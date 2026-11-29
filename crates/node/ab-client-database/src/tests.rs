@@ -1303,6 +1303,144 @@ fn reopen_after_interrupted_writes() {
     }
 }
 
+/// What a database knows from storage items of all kinds
+#[derive(Debug, Clone, PartialEq)]
+struct ReadStorageItems {
+    /// See [`block_and_fork_tip_roots()`]
+    block_and_fork_tip_roots: (Vec<Vec<BlockRoot>>, Vec<BlockRoot>),
+    last_segment_header: Option<SegmentHeader>,
+    last_super_segment_header: Option<SuperSegmentHeader>,
+    beacon_chain_max_local_segment_index: Option<LocalSegmentIndex>,
+}
+
+impl ReadStorageItems {
+    fn new(database: &Database) -> Self {
+        Self {
+            block_and_fork_tip_roots: block_and_fork_tip_roots(database),
+            last_segment_header: database.last_segment_header(),
+            last_super_segment_header: database.last_super_segment_header(),
+            beacon_chain_max_local_segment_index: database
+                .shard_max_local_segment_index(ShardIndex::BEACON_CHAIN),
+        }
+    }
+}
+
+/// Write storage items of all kinds into a new database with page group size 4 after `fault` of
+/// the write at the given index (counted from the first write of a storage item) and with only
+/// `num_writes` writes reaching the pages, as if the process was killed. Reopen and check that the
+/// database is consistent, then write more, losing the second of these writes while later ones
+/// reach the pages, reopen and check again.
+///
+/// Returns storage items read after the first reopen and the number of pages of each write before
+/// it.
+fn crash_and_reopen(
+    fault: Option<(usize, Fault)>,
+    num_writes: Option<usize>,
+) -> (ReadStorageItems, Vec<u32>) {
+    // genesis - c1 .. c5 -+- c6 - c7
+    //                     \- a6 .. a12 (best block)
+    //
+    // With segment headers and super segments in between, a few storage items fill a page group
+    let page_group_size = NonZeroU32::new(4).unwrap();
+    let storage_backend =
+        MemoryStorageBackend::with_size(16 * page_group_size.get(), page_group_size);
+    let database = open_database(&storage_backend);
+    let num_writes_before = storage_backend.write_num_pages().len();
+    if let Some((write_index, fault)) = fault {
+        storage_backend.fail_write(write_index, fault);
+    }
+    storage_backend.limit_writes(num_writes);
+    let mut chain = vec![database.best_root()];
+    chain.extend(persist_chain(&database, chain[0], 1..=7, 0));
+    block_on(database.persist_segment_headers(vec![segment_header(0)])).unwrap();
+    let a6 = persist_block(&database, 6, chain[5], 1).unwrap();
+    block_on(
+        database.persist_super_segments(&[super_segment(0, &[(ShardIndex::BEACON_CHAIN, 0)])]),
+    )
+    .unwrap();
+    // Takes two pages
+    block_on(database.persist_segment_headers((1..=48).map(segment_header).collect())).unwrap();
+    // Reorg with `a8`
+    persist_chain(&database, a6, 7..=12, 1);
+    let write_num_pages = storage_backend
+        .write_num_pages()
+        .split_off(num_writes_before);
+    storage_backend.limit_writes(None);
+
+    let database = reopen(database, &storage_backend);
+    let best_number = u64::from(database.best_header().header().prefix.number);
+    assert_consistent(&database, best_number);
+    let read_after_reopen = ReadStorageItems::new(&database);
+
+    // Segment headers are written at the end of the log, the first block written after them is
+    // lost, so blocks written after it are not read. The segment header differs from the one with
+    // the same index written before the crash, which may still be in the pages after the end of
+    // the log and would let storage items written after it continue the log.
+    let next_segment_header = SegmentHeader {
+        root: SegmentRoot::from([u8::MAX; _]),
+        ..segment_header(database.last_segment_header().map_or(0, |segment_header| {
+            u64::from(segment_header.index.as_inner()) + 1
+        }))
+    };
+    storage_backend.fail_write(1, Fault::Tear { num_pages: 0 });
+    block_on(database.persist_segment_headers(vec![next_segment_header])).unwrap();
+    persist_chain(
+        &database,
+        database.best_root(),
+        best_number + 1..=best_number + 6,
+        2,
+    );
+
+    let database = reopen(database, &storage_backend);
+    assert_consistent(&database, best_number);
+    assert_eq!(
+        ReadStorageItems::new(&database),
+        ReadStorageItems {
+            last_segment_header: Some(next_segment_header),
+            ..read_after_reopen.clone()
+        }
+    );
+
+    (read_after_reopen, write_num_pages)
+}
+
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "Reopening many times is safe code, too slow under Miri"
+)]
+fn crash_at_any_write_leaves_consistent_database() {
+    let (_read_without_crash, write_num_pages) = crash_and_reopen(None, None);
+    // Storage items read when only the writes in front of the write at each index reached the
+    // pages, as if the process was killed right after them
+    let read_after_writes = (0..write_num_pages.len())
+        .map(|num_writes| crash_and_reopen(None, Some(num_writes)).0)
+        .collect::<Vec<_>>();
+
+    for (write_index, num_pages) in write_num_pages.into_iter().enumerate() {
+        // The write is lost while later ones reach the pages, so the log ends in front of it
+        assert_eq!(
+            crash_and_reopen(Some((write_index, Fault::Tear { num_pages: 0 })), None).0,
+            read_after_writes[write_index],
+            "Lost write {write_index}"
+        );
+        // Only the first page of the write reaches the pages and later writes are lost, so the log
+        // ends in front of the storage item of the write. A write of a single page can't be torn,
+        // stopping right after it is the same.
+        if num_pages > 1 {
+            assert_eq!(
+                crash_and_reopen(
+                    Some((write_index, Fault::Tear { num_pages: 1 })),
+                    Some(write_index + 1),
+                )
+                .0,
+                read_after_writes[write_index],
+                "Torn write {write_index}"
+            );
+        }
+    }
+}
+
 /// Persist a canonical chain (`c`) and a fork (`a`) that split after `c3`: for every block number
 /// in `4..=interleave_until` a canonical block and then a fork block, after that only fork blocks
 /// up to `fork_until`. Returns roots of the canonical chain from genesis and the result of
