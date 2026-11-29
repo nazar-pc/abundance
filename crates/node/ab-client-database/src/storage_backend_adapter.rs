@@ -34,7 +34,7 @@ use tracing::{Instrument, debug, error, info_span};
 pub(crate) enum PageGroupKind {
     /// These pages are stored permanently and are never removed
     Permanent = 0,
-    /// These pages are temporary and are pruned over time as blocks become buried deeper in
+    /// These pages are temporary and are freed over time as blocks become buried deeper in
     /// blockchain history
     Temporary = 1,
 }
@@ -55,10 +55,10 @@ struct PageGroups {
     next_sequence_number: u64,
     /// A list of page groups.
     ///
-    /// The front page is the active one, meaning it is being appended to, the back page is the
-    /// oldest page.
+    /// The front page group is the active one, meaning it is being appended to, the back page
+    /// group is the oldest one.
     ///
-    /// If pruning is needed, old pages are freed from back to front without gaps.
+    /// Old page groups are freed from back to front without gaps.
     list: VecDeque<PageGroup>,
 }
 
@@ -307,6 +307,9 @@ where
         page_group_size: u32,
         num_pages: u32,
     ) -> Result<(), PageGroupSizeError> {
+        // TODO: Check that the largest storage item fits into a page group and that the storage
+        //  backend fits the upper bound of the database size, once both follow from chain
+        //  parameters
         if page_group_size < 2 {
             return Err(PageGroupSizeError::TooSmall { page_group_size });
         }
@@ -441,6 +444,9 @@ where
             )
             .await?;
 
+            // TODO: A page group that doesn't continue the sequence is where the log ends rather
+            //  than an error, like after a crash in which the first write to it reached the storage
+            //  backend, but an earlier write to the previous page group didn't
             // Account for the page group header that was already read
             if page_group.first_sequence_number == next_sequence_number {
                 next_sequence_number += 1;
@@ -468,6 +474,9 @@ where
                 ) {
                     Ok(result) => result,
                     Err(error) => {
+                        // TODO: Storage items left over from earlier use of the pages after the end
+                        //  of the log are accepted if new storage items in front of them make their
+                        //  sequence numbers continue the log
                         debug!(
                             page_offset,
                             %error,
@@ -480,6 +489,8 @@ where
 
                 let sequence_number = container.sequence_number;
 
+                // TODO: A storage item that doesn't continue the sequence is where the log ends
+                //  rather than an error
                 if sequence_number == next_sequence_number {
                     next_sequence_number += 1;
                 } else {

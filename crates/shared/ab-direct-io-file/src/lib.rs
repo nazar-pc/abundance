@@ -161,6 +161,7 @@ impl DirectIoFile {
     /// Get file size
     #[inline]
     pub fn len(&self) -> io::Result<u64> {
+        // TODO: The size of a block device is not in its metadata, which reports 0 there
         Ok(self.file.metadata()?.len())
     }
 

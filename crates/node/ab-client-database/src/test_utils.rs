@@ -193,7 +193,10 @@ impl MemoryStorageBackend {
         Self::with_size(NUM_PAGES, PAGE_GROUP_SIZE)
     }
 
-    /// Create a new storage backend of `num_pages` pages formatted with `page_group_size`
+    /// Create a new storage backend of `num_pages` pages formatted with `page_group_size`.
+    ///
+    /// With page groups of a few pages, a few storage items are enough to start new page groups and
+    /// to run out of them.
     pub(crate) fn with_size(num_pages: u32, page_group_size: NonZeroU32) -> Self {
         let storage_backend = Self {
             bytes: Arc::new(Mutex::new(vec![

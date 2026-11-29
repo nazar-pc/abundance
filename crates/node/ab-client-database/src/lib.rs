@@ -1,73 +1,61 @@
-//! Client database.
+//! Client database of a single shard.
 //!
-//! ## High-level architecture overview
+//! ## Architecture
 //!
-//! The database operates on [`ClientDatabaseStorageBackend`], which is backed by pages of
-//! [`OwnedPages::ALIGN`] bytes that can be read or written. Pages contain `StorageItem`s, one
-//! storage item can occupy one or more pages, but pages always belong to a single storage item.
-//! Pages are the smallest unit and align nicely with the hardware architecture of modern SSDs. Each
-//! storage item starts with a prefix that describes it, followed by its fields, each of which
-//! starts at a multiple of 16 bytes, allowing for direct memory mapping onto target data
-//! structures.
+//! The database is stored on a [`ClientDatabaseStorageBackend`], a file preallocated to its full
+//! size or a raw block device, so no write fails due to lack of disk space. It is read and written
+//! in whole pages of [`OwnedPages::ALIGN`] bytes, which is a multiple of the sector size of modern
+//! SSDs, and has to be formatted with [`ClientDatabase::format()`] before it can be opened.
 //!
 //! [`OwnedPages::ALIGN`]: crate::storage_backend::OwnedPages::ALIGN
 //!
-//! Individual pages are grouped into page groups (configurable via [`ClientDatabaseOptions`]). Page
-//! groups can be permanent and ephemeral. Permanent page groups store information that is never
-//! going to be deleted, like segment headers. Ephemeral page groups store the majority of the
-//! information about blocks, blockchain state and other things that are being created all the time.
-//! Once information in an ephemeral page group is too old and no longer needed, it can be
-//! repurposed for a new permanent or ephemeral page group. There are different kinds of page groups
-//! defined in `PageGroupKind`, and each variant has independent sequence numbers.
+//! Pages are grouped into page groups of [`ClientDatabaseFormatOptions::page_group_size`] pages,
+//! which are the unit of allocation. Each page group starts with a header that identifies the
+//! database and the kind of the page group, the first page group is always permanent. Permanent
+//! page groups are never freed, so data only goes there in amounts that fill whole pages, like
+//! segment headers once there are enough of them. Temporary page groups store blocks and everything
+//! else until it becomes outdated or moves to permanent page groups, and are freed whole once
+//! nothing in them is needed anymore.
 //!
-//! Page groups are append-only, there is only one active permanent and one ephemeral page group.
-//! They are appended with more pages containing storage items until there is no space to add a
-//! complete storage item, after which the next page group is started.
+//! Page groups of each kind form an append-only log of storage items. A storage item that doesn't
+//! fit into the rest of the latest page group of its kind starts a new page group and is written
+//! together with its header. A storage item occupies whole pages and starts with a prefix that
+//! tells whether it was written completely. Every storage item, page group headers included, takes
+//! the next sequence number of its page group kind, so sequence numbers order page groups and the
+//! storage items in them.
 //!
-//! Ephemeral page groups can be freed only when they contain 100% outdated storage items.
-//! Individual pages can't be freed.
-//!
-//! Each storage item has a sequence number and checksums that help to define the global ordering
-//! and check whether a storage item was written fully. Upon restart, the page group containing the
-//! latest storage items is found, and the latest fully written storage item is identified to
-//! reconstruct the database state.
-//!
-//! Each page group starts with a `StorageItemPageGroupHeader` storage item for easier
-//! identification.
-//!
-//! The database is typically contained in a single file (though in principle could be contained in
-//! multiple if necessary). Before the database can be used, it needs to be formatted with a
-//! specific size (it is possible to increase the size afterward) before it can be used. It is
-//! expected (but depends on the storage backend) that the whole file size is pre-allocated on disk
-//! and no writes will fail due to lack of disk space (which could be the case with a sparse file).
+//! [`ClientDatabase::open()`] reads the headers of all page groups. Page groups whose header is
+//! missing or belongs to another database, like an earlier formatting of the same storage, are
+//! free, since storage items left over from earlier use must never be accepted as current. Then it
+//! reads all storage items in the order they were written, permanent ones first, and reconstructs
+//! the state in memory by replaying them. The block lifecycle in [`ClientDatabaseOptions`]
+//! describes which blocks are kept in memory and when they are written to disk.
 //!
 //! ## Design constraints
 //!
-//! The goal is essentially fixed disk usage and fixed (upper bound) RAM usage. On disk, this is why
-//! the database is formatted with a specific size upfront and page groups are freed and reused
-//! whole instead of deleting individual storage items. In RAM, this is why only recent blocks are
-//! kept with their details (see the block lifecycle in [`ClientDatabaseOptions`]), why a new fork
-//! is only supposed to start being imported if it is going to become the new best block (which
-//! limits how many forks are in memory), and why the number of in-flight writes is bounded by
-//! [`ClientDatabaseOptions::write_buffer_size`]. Block headers stay in memory much longer than
-//! bodies, so they must not keep body allocations alive.
+//! Disk usage is fixed by the size of the storage backend, so the space the database needs has an
+//! upper bound that follows from chain parameters, and storage is reused one page group at a time.
 //!
-//! The blockchain is a highly replicated database, on restart the node re-syncs to whatever the tip
-//! is at that point anyway. So the database avoids losing data when it can help it, but doesn't
-//! spend extra writes to keep a perfect state or order on disk. Pruning and confirmation are not
-//! recorded, [`ClientDatabase::open()`] replays all stored blocks in the order they were written
-//! and prunes them again, and the best block after opening doesn't have to be the best block
-//! before shutdown. The same data may also end up written more than once (for example, when page
-//! groups are compacted or recycled), which [`ClientDatabase::open()`] will have to handle.
+//! RAM usage has an upper bound too, which matters as much as disk usage, since a node participates
+//! in several shards, each with its own database instance on the same storage. Only recent blocks
+//! are kept in memory with their details, and a new fork is only supposed to start being imported
+//! if it is going to become the new best block, which limits how many forks are in memory.
+//!
+//! The blockchain is replicated by every node, after a crash the node re-syncs whatever didn't
+//! make it to disk. So writes don't need hard durability: nothing waits for data to reach the disk
+//! (there is no `fsync`), and nothing should add latency for it. Writes that are in flight complete
+//! in any order, so after a crash any of them may be missing while later ones are present. The
+//! first storage item that is broken (incomplete, corrupted or not continuing the sequence) is
+//! where the log ends, which is not an error. Pruning and confirmation are not recorded either,
+//! [`ClientDatabase::open()`] prunes and confirms blocks again as it replays them, and the best
+//! block after opening doesn't have to be the best block before shutdown. The same data may also
+//! end up written more than once (for example, when page groups are compacted or recycled), which
+//! [`ClientDatabase::open()`] handles by replaying it once.
 //!
 //! Storage backend read and write errors are fatal by design: if the storage backend fails, the
 //! node is broken and can't make progress anyway, so it is expected to stop. Nothing tries to
 //! recover from such errors (for example, a write buffer entry stays occupied after its write
 //! failed), and there is no need to add recovery logic.
-//!
-//! Other client crates don't depend on the database directly, they use abstract interfaces like
-//! [`ChainInfo`] and mock them in tests. The implementation is incomplete and has few tests, it is
-//! mostly exercised by running the node.
 
 #![feature(
     const_convert,
@@ -283,28 +271,21 @@ pub struct ClientDatabaseOptions<GBB, StorageBackend> {
     pub storage_backend: StorageBackend,
 }
 
-/// Options for [`ClientDatabase`]
+/// Options for [`ClientDatabase::format()`]
 #[derive(Debug, Copy, Clone)]
 pub struct ClientDatabaseFormatOptions {
     /// The number of pages of [`OwnedPages::ALIGN`] bytes in a single page group.
     ///
     /// [`OwnedPages::ALIGN`]: crate::storage_backend::OwnedPages::ALIGN
     ///
-    /// Each group always has a set of storage items with monotonically increasing sequence
-    /// numbers. The database only frees page groups for reuse when all storage items there are
-    /// no longer in use.
-    ///
-    /// A smaller number means storage can be reclaimed for reuse more quickly and higher
-    /// concurrency during restart, but must not be too small that no storage item fits within a
-    /// page group anymore. A larger number allows finding the range of sequence numbers that are
-    /// already used and where potential write interruption happened on restart more efficiently,
-    /// but will use more RAM in the process.
+    /// A storage item must fit into a single page group together with the page group header, so
+    /// this bounds the size of the largest storage item, like a block. A larger number also wastes
+    /// a smaller share of each page group at its end, where the next storage item doesn't fit. A
+    /// smaller number reclaims storage in smaller steps, since page groups are freed whole, and
+    /// makes [`ClientDatabase::open()`] use less RAM, since it reads a whole page group at once.
     ///
     /// The recommended size is 256 MiB unless a tiny database is used for testing purposes, where
     /// a smaller value might work too.
-    ///
-    /// A storage item must fit into a single page group together with the page group header, so
-    /// this also bounds the size of the largest block that can be stored.
     pub page_group_size: NonZeroU32,
     /// By default, formatting will be aborted if the database appears to be already formatted.
     ///
@@ -670,7 +651,7 @@ where
     /// offset `1` or higher, and pruning never removes the block at fork offset `0`. Block offset
     /// [`ClientDatabaseInnerOptions::fork_pruning_block_offset()`] and deeper ones have no forks.
     ///
-    /// A position withing this data structure is called "block offset". This is an ephemeral value
+    /// A position within this data structure is called "block offset". This is an ephemeral value
     /// and changes as new best blocks are added. Blocks at the same height are collectively called
     /// "block forks" and the position of the block within the same block height is called
     /// "fork offset". While fork offset `0` always corresponds to the canonical version of the
@@ -1888,6 +1869,7 @@ where
                 let block_root = *header.root();
                 let block_number = header.header().prefix.number;
 
+                // TODO: A block that was written more than once must only be replayed once
                 state_data.block_roots.insert(block_root, block_number);
 
                 let maybe_best_number = state_data

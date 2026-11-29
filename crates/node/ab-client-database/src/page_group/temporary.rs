@@ -24,7 +24,10 @@ enum StorageItemBlockVariant {
     ShardMaxLocalSegmentIndices = 3,
 }
 
-/// Temporary storage items that will be pruned from the database eventually
+/// Storage items of temporary page groups.
+///
+/// They are freed with their page group once they are outdated, segment headers are only stored
+/// here until there are enough of them for permanent page groups.
 #[derive(Debug)]
 pub(crate) enum StorageItemTemporary {
     Block(StorageItemTemporaryBlock),
