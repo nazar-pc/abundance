@@ -156,7 +156,7 @@ pub(crate) struct StorageBackendAdapter<StorageBackend> {
     page_group_size: u32,
     storage_backend: StorageBackend,
     /// Entries are reused in the order they were occupied, from front to back, see
-    /// [`Self::write_storage_item_inner()`]
+    /// [`Self::take_write_buffer_entry()`]
     write_buffer: VecDeque<WriteBufferEntry>,
     page_groups: EnumMap<PageGroupKind, PageGroups>,
     /// Offsets of the first pages that correspond to free page groups.
@@ -655,15 +655,19 @@ where
             })
     }
 
+    /// Write `storage_item` into the next free pages of its page group kind.
+    ///
+    /// Nothing that affects the log changes before a free write buffer entry is taken, the only
+    /// await point before the write is submitted. So a future that is dropped while waiting for it
+    /// leaves no gap in the log, which would end the log there and drop everything written after.
     async fn write_storage_item_inner<SI>(&mut self, storage_item: SI) -> io::Result<WriteLocation>
     where
         SI: UniqueStorageItem,
     {
         let page_group_kind = SI::page_group_kind();
-        let target_page_groups = &mut self.page_groups[page_group_kind];
+        let target_page_groups = &self.page_groups[page_group_kind];
 
         let sequence_number = target_page_groups.next_sequence_number;
-        target_page_groups.next_sequence_number += 1;
         let previous_link = target_page_groups.last_link;
 
         let mut container = StorageItemContainer {
@@ -675,39 +679,40 @@ where
             .layout()
             .map_err(|error| io::Error::new(io::ErrorKind::QuotaExceeded, error))?;
         let num_pages = layout.num_pages;
-        let mut num_pages_to_write = num_pages;
         // Ensure a storage item doesn't exceed page group size. `-1` accounts for the page group
         // header.
-        if num_pages_to_write > (self.page_group_size - 1) {
+        if num_pages > (self.page_group_size - 1) {
             return Err(io::Error::new(
                 io::ErrorKind::QuotaExceeded,
                 format!(
-                    "Storage item is too large: {num_pages_to_write} pages, max supported is {} \
-                    pages",
+                    "Storage item is too large: {num_pages} pages, max supported is {} pages",
                     self.page_group_size - 1
                 ),
             ));
         }
 
         // Check if there is an active page group and whether it has enough free pages in it
-        let (active_page_group, maybe_page_group_header) = if let Some(page_group) =
-            target_page_groups.list.front_mut()
+        let maybe_page_group_header = if let Some(page_group) = target_page_groups.list.front()
             && let Some(remaining_pages_in_group) = self
                 .page_group_size
                 .checked_sub(page_group.inner_next_page_offset)
-            && remaining_pages_in_group >= num_pages_to_write
+            && remaining_pages_in_group >= num_pages
         {
-            (page_group, None)
+            None
         } else {
-            // Allocate a new page group
-            let first_page_offset = self.free_page_groups.pop_front().ok_or_else(|| {
-                io::Error::new(
+            // A new page group is needed
+            if self.free_page_groups.is_empty() {
+                return Err(io::Error::new(
                     io::ErrorKind::StorageFull,
                     "No free pages available to write a new storage item",
-                )
-            })?;
+                ));
+            }
 
-            let page_group_header = StorageItemContainer {
+            // Adjust the sequence number since the previous value is reused by a new page group
+            // header
+            container.sequence_number += 1;
+
+            Some(StorageItemContainer {
                 sequence_number,
                 storage_item: StorageItemPageGroupHeader::new(
                     self.database_id,
@@ -716,31 +721,44 @@ where
                     self.page_group_size,
                 )
                 .map_err(io::Error::other)?,
-            };
+            })
+        };
+        // Add a page that corresponds to the page group header
+        let num_pages_to_write = num_pages + u32::from(maybe_page_group_header.is_some());
 
-            // Adjust sequence numbers since the previous value was reused by a new page group
-            // header
-            target_page_groups.next_sequence_number += 1;
-            container.sequence_number += 1;
-            // Add a page that corresponds to the page group header
-            num_pages_to_write += 1;
+        // In case buffering is disabled, a buffer is allocated on demand below
+        let maybe_buffer = if self.write_buffer.is_empty() {
+            None
+        } else {
+            Some(self.take_write_buffer_entry().await?)
+        };
 
-            let active_page_group = target_page_groups.list.push_front_mut(PageGroup {
+        let target_page_groups = &mut self.page_groups[page_group_kind];
+        let active_page_group = if maybe_page_group_header.is_some() {
+            let first_page_offset = self
+                .free_page_groups
+                .pop_front()
+                .expect("Checked above, waiting doesn't change page groups; qed");
+
+            target_page_groups.list.push_front_mut(PageGroup {
                 first_sequence_number: sequence_number,
                 inner_next_page_offset: 0,
                 first_page_offset,
-            });
-
-            (active_page_group, Some(page_group_header))
+            })
+        } else {
+            target_page_groups
+                .list
+                .front_mut()
+                .expect("Checked above, waiting doesn't change page groups; qed")
         };
-
         let write_page_offset =
             active_page_group.first_page_offset + active_page_group.inner_next_page_offset;
         active_page_group.inner_next_page_offset += num_pages_to_write;
+        target_page_groups.next_sequence_number = container.sequence_number + 1;
 
         // In case buffering is disabled, allocate a buffer on demand and wait for write to
         // finish
-        if self.write_buffer.is_empty() {
+        let Some(mut buffer) = maybe_buffer else {
             let mut buffer = OwnedPages::EMPTY;
 
             let (page_offset, link) = Self::write_pages_to_buffer(
@@ -769,12 +787,57 @@ where
                 page_offset,
                 num_pages,
             });
-        }
+        };
 
-        // The first entry that is free or whose write finished is moved to the back. Entries in
-        // front of it are still in flight, so entries are reused in the order they were occupied,
-        // which bounds how long a finished write keeps its pages in memory.
-        let mut buffer = future::poll_fn(|cx| {
+        let (page_offset, link) = match Self::write_pages_to_buffer(
+            &container,
+            layout,
+            maybe_page_group_header.as_ref(),
+            previous_link,
+            &mut buffer,
+            write_page_offset,
+        ) {
+            Ok(result) => result,
+            Err(error) => {
+                self.write_buffer.push_back(WriteBufferEntry::Free(buffer));
+                return Err(error);
+            }
+        };
+        self.page_groups[page_group_kind].last_link = link;
+
+        let location = WriteLocation {
+            page_offset,
+            num_pages,
+        };
+        let buffer = buffer.into_shared();
+        let item_pages = if maybe_page_group_header.is_some() {
+            buffer
+                .get_slice(SharedPages::ALIGN..)
+                .and_then(|item_pages| item_pages.try_into_start_align().ok())
+                .expect(
+                    "Page group header page is in front of storage item pages, which start at a \
+                    page boundary; qed",
+                )
+        } else {
+            buffer.clone()
+        };
+        let receiver = self.storage_backend.write(buffer, write_page_offset);
+        self.write_buffer.push_back(WriteBufferEntry::Occupied {
+            location,
+            item_pages,
+            receiver,
+        });
+
+        Ok(location)
+    }
+
+    /// Wait for the first write buffer entry that is free or whose write finished, remove it and
+    /// return its buffer.
+    ///
+    /// Entries in front of it are still in flight, so entries are reused in the order they were
+    /// occupied, which bounds how long a finished write keeps its pages in memory.
+    async fn take_write_buffer_entry(&mut self) -> io::Result<OwnedPages> {
+        future::poll_fn(|cx| {
             for index in 0..self.write_buffer.len() {
                 let written_buffer = match &mut self.write_buffer[index] {
                     WriteBufferEntry::Free(_buffer) => None,
@@ -821,48 +884,7 @@ where
 
             Poll::Pending
         })
-        .await?;
-
-        let (page_offset, link) = match Self::write_pages_to_buffer(
-            &container,
-            layout,
-            maybe_page_group_header.as_ref(),
-            previous_link,
-            &mut buffer,
-            write_page_offset,
-        ) {
-            Ok(result) => result,
-            Err(error) => {
-                self.write_buffer.push_back(WriteBufferEntry::Free(buffer));
-                return Err(error);
-            }
-        };
-        self.page_groups[page_group_kind].last_link = link;
-
-        let location = WriteLocation {
-            page_offset,
-            num_pages,
-        };
-        let buffer = buffer.into_shared();
-        let item_pages = if maybe_page_group_header.is_some() {
-            buffer
-                .get_slice(SharedPages::ALIGN..)
-                .and_then(|item_pages| item_pages.try_into_start_align().ok())
-                .expect(
-                    "Page group header page is in front of storage item pages, which start at a \
-                    page boundary; qed",
-                )
-        } else {
-            buffer.clone()
-        };
-        let receiver = self.storage_backend.write(buffer, write_page_offset);
-        self.write_buffer.push_back(WriteBufferEntry::Occupied {
-            location,
-            item_pages,
-            receiver,
-        });
-
-        Ok(location)
+        .await
     }
 
     /// Write a storage item with `layout` with an optional page group header in front of it into

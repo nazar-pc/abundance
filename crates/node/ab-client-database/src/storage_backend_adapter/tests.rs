@@ -22,6 +22,7 @@ use ab_client_api::{ChainInfo, ChainInfoWrite};
 use ab_core_primitives::block::BlockNumber;
 use ab_core_primitives::block::owned::OwnedBeaconChainBlock;
 use ab_core_primitives::segments::SegmentHeader;
+use futures::FutureExt;
 use futures::executor::block_on;
 use std::assert_matches;
 use std::num::NonZeroU32;
@@ -422,6 +423,42 @@ fn log_ends_at_write_lost_while_later_writes_are_in_flight() {
     let (storage_backend_adapter, storage_items) = open_storage_backend_adapter(&storage_backend);
     assert_eq!(storage_items, single_segment_headers(&[(5, 0), (6, 1)]));
     assert_eq!(storage_backend_adapter.free_page_groups, [8, 12, 16]);
+}
+
+#[test]
+fn write_dropped_while_waiting_for_a_write_buffer_entry_leaves_no_gap() {
+    // The only write buffer entry is occupied by the write of segment header 0, which is held
+    // back, while the write of segment header 1 is dropped
+    let page_group_size = NonZeroU32::new(4).unwrap();
+    let storage_backend =
+        MemoryStorageBackend::with_size(2 * page_group_size.get(), page_group_size);
+    let mut storage_backend_adapter = block_on(StorageBackendAdapter::open(
+        1,
+        StorageItemHandlers {
+            permanent: |_arg| Ok(()),
+            temporary: |_arg| Ok(()),
+        },
+        storage_backend.clone(),
+    ))
+    .unwrap();
+    storage_backend.hold_writes();
+    write_segment_headers(&mut storage_backend_adapter, vec![segment_header(0)]);
+    assert!(
+        storage_backend_adapter
+            .write_storage_item(StorageItemTemporary::SegmentHeaders(
+                StorageItemTemporarySlice {
+                    entries: vec![segment_header(1)],
+                },
+            ))
+            .now_or_never()
+            .is_none()
+    );
+    storage_backend.release_writes();
+    write_segment_headers(&mut storage_backend_adapter, vec![segment_header(2)]);
+    drop(storage_backend_adapter);
+
+    let (_storage_backend_adapter, storage_items) = open_storage_backend_adapter(&storage_backend);
+    assert_eq!(storage_items, single_segment_headers(&[(5, 0), (6, 2)]));
 }
 
 #[test]
