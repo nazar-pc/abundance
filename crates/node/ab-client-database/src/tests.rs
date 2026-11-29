@@ -6,7 +6,7 @@ use crate::page_group::temporary::shard_max_local_segment_indices::{
 use crate::page_group::temporary::super_segment_headers::StorageItemTemporarySuperSegmentHeaders;
 use crate::storage_backend::{ClientDatabaseStorageBackend, OwnedPages, SharedPages};
 use crate::storage_backend_adapter::storage_item::fields::SINGLE_FIELD_TABLE_SIZE;
-use crate::storage_backend_adapter::storage_item::{StorageItemError, min_segment_item_overhead};
+use crate::storage_backend_adapter::storage_item::{StorageItemError, StorageItemPrefix};
 use crate::storage_backend_adapter::{
     StorageBackendAdapter, StorageItemHandlerArg, StorageItemHandlers, WriteLocation,
 };
@@ -31,7 +31,6 @@ use ab_client_api::{
 use ab_core_primitives::address::Address;
 use ab_core_primitives::block::owned::OwnedBeaconChainBlock;
 use ab_core_primitives::block::{BlockNumber, BlockRoot};
-use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::segments::{
     ArchivedBlockProgress, LastArchivedBlock, LocalSegmentIndex, SegmentHeader, SegmentIndex,
     SegmentRoot, SuperSegment, SuperSegmentHeader, SuperSegmentIndex,
@@ -2163,7 +2162,7 @@ fn storage_item_must_fit_into_page_group_with_page_group_header() {
     // With page groups of 4 pages, the largest storage item takes 3 pages, segment headers are a
     // single field
     let max_num_segment_headers = u64::try_from(
-        (3 * OwnedPages::ALIGN as usize - min_segment_item_overhead() - SINGLE_FIELD_TABLE_SIZE)
+        (3 * OwnedPages::ALIGN as usize - size_of::<StorageItemPrefix>() - SINGLE_FIELD_TABLE_SIZE)
             / size_of::<SegmentHeader>(),
     )
     .unwrap();
@@ -2479,26 +2478,7 @@ fn persisted_block_read_fails_on_corrupted_page() {
         page_offset,
         num_pages: _,
     } = persisted_write_location(&database, &block_root);
-    let (result, page) = block_on(storage_backend.read(OwnedPages::EMPTY, 1, page_offset)).unwrap();
-    result.unwrap();
-    // The storage item follows the prefix, which takes the overhead without the two checksums of
-    // the suffix, and its size follows the sequence number and the variant in the prefix
-    let storage_item_offset = min_segment_item_overhead() - 2 * Blake3Hash::SIZE;
-    let storage_item_size_offset = size_of::<u64>() + size_of::<u8>();
-    let storage_item_size = u32::from_le_bytes(
-        page.as_slice()[storage_item_size_offset..][..size_of::<u32>()]
-            .try_into()
-            .unwrap(),
-    ) as usize;
-    let suffix_offset = storage_item_offset + storage_item_size;
-    let stored_checksum = |offset: usize| {
-        Blake3Hash::new(
-            page.as_slice()[offset..][..Blake3Hash::SIZE]
-                .try_into()
-                .unwrap(),
-        )
-    };
-    let storage_item_checksum_error = |byte_offset: usize| {
+    let storage_item_error = |byte_offset: usize| {
         let byte_offset = u32::try_from(byte_offset).unwrap();
         storage_backend.flip_byte(page_offset, byte_offset);
         let error = read_block_error(&database, &block_root);
@@ -2512,23 +2492,21 @@ fn persisted_block_read_fails_on_corrupted_page() {
             .unwrap()
     };
 
-    let error = storage_item_checksum_error(storage_item_offset);
-    let StorageItemError::StorageItemChecksumMismatch { expected, actual } = error else {
-        panic!("Unexpected error: {error:?}");
-    };
-    assert_ne!(expected, actual);
-    assert_eq!(actual, stored_checksum(suffix_offset));
-
-    // The first byte of the repeat of the prefix checksum at the end of the suffix
-    let prefix_checksum_repeat_offset = suffix_offset + Blake3Hash::SIZE;
-    let error = storage_item_checksum_error(prefix_checksum_repeat_offset);
-    let StorageItemError::RepeatChecksumMismatch { expected, actual } = error else {
-        panic!("Unexpected error: {error:?}");
-    };
-    assert_eq!(expected, stored_checksum(prefix_checksum_repeat_offset));
-    let mut corrupted_checksum = *expected;
-    corrupted_checksum[0] ^= u8::MAX;
-    assert_eq!(*actual, corrupted_checksum);
+    // The first byte of the prefix and the first byte of the storage item that follows it
+    assert_matches!(
+        storage_item_error(0),
+        StorageItemError::DescriptorChecksumMismatch {
+            expected: _,
+            actual: _
+        }
+    );
+    assert_matches!(
+        storage_item_error(size_of::<StorageItemPrefix>()),
+        StorageItemError::StorageItemChecksumMismatch {
+            expected: _,
+            actual: _
+        }
+    );
 
     block_on(database.block(&block_root)).unwrap();
 }

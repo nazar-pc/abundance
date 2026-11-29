@@ -2,7 +2,7 @@ use crate::storage_backend::OwnedPages;
 use crate::storage_backend_adapter::storage_item::fields::{
     FieldsReader, FieldsWriter, SINGLE_FIELD_TABLE_SIZE, StorageItemFields,
 };
-use crate::storage_backend_adapter::storage_item::{StorageItemError, min_segment_item_overhead};
+use crate::storage_backend_adapter::storage_item::{StorageItemError, StorageItemPrefix};
 use ab_core_primitives::segments::LocalSegmentIndex;
 use ab_core_primitives::shard::ShardIndex;
 use ab_io_type::trivial_type::TrivialType;
@@ -48,7 +48,7 @@ impl StorageItemTemporaryShardMaxLocalSegmentIndices {
             .len()
             .checked_mul(size_of::<ShardMaxLocalSegmentIndex>())
             .and_then(|entries_len| {
-                entries_len.checked_add(SINGLE_FIELD_TABLE_SIZE + min_segment_item_overhead())
+                entries_len.checked_add(SINGLE_FIELD_TABLE_SIZE + size_of::<StorageItemPrefix>())
             })
             .and_then(|num_bytes| {
                 let num_occupied_bytes =

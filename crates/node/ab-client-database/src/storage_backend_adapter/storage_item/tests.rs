@@ -11,7 +11,7 @@ use crate::storage_backend::{OwnedPages, SharedPages};
 use crate::storage_backend_adapter::page_group_header::StorageItemPageGroupHeader;
 use crate::storage_backend_adapter::storage_item::fields::{FieldsReader, FieldsWriter};
 use crate::storage_backend_adapter::storage_item::{
-    StorageItem, StorageItemContainer, StorageItemError,
+    StorageItem, StorageItemContainer, StorageItemError, StorageItemPrefix,
 };
 use crate::storage_backend_adapter::{PageGroupKind, StorageBackendAdapter};
 use crate::test_utils::{
@@ -48,9 +48,8 @@ fn read_of_truncated_storage_item_needs_more_bytes() {
         &container, layout, None, &mut pages, 0,
     )
     .unwrap();
-    let storage_item_bytes_in_first_page = OwnedPages::ALIGN as usize
-        - StorageItemContainer::<StorageItemTemporary>::prefix_size()
-            .next_multiple_of(size_of::<u128>());
+    let storage_item_bytes_in_first_page =
+        OwnedPages::ALIGN as usize - size_of::<StorageItemPrefix>();
 
     let (first_page, _rest) = pages.into_shared().split_at(OwnedPages::ALIGN).unwrap();
     let result = StorageItemContainer::<StorageItemTemporary>::read_from_pages(&first_page);
@@ -64,27 +63,128 @@ fn read_of_truncated_storage_item_needs_more_bytes() {
 }
 
 #[test]
-fn write_zeroes_prefix_padding() {
+fn write_zeroes_padding() {
     let container = StorageItemContainer {
         sequence_number: 0,
         storage_item: StorageItemTemporary::SegmentHeaders(StorageItemTemporarySegmentHeaders {
             segment_headers: vec![segment_header(0)],
         }),
     };
+    let layout = container.layout().unwrap();
     // A page with garbage in it, so that bytes that are not written can be detected
     let mut page = OwnedPages::from_bytes(&[u8::MAX; OwnedPages::ALIGN as usize]);
     page.truncate(0);
 
-    container
-        .write_to_pages(container.layout().unwrap(), &mut page)
-        .unwrap();
+    container.write_to_pages(layout, &mut page).unwrap();
 
     let bytes = page.as_slice();
     assert_eq!(bytes.len(), OwnedPages::ALIGN as usize);
-    let prefix_size = StorageItemContainer::<StorageItemTemporary>::prefix_size();
-    let prefix_padding = &bytes[prefix_size..prefix_size.next_multiple_of(size_of::<u128>())];
-    assert!(!prefix_padding.is_empty());
-    assert!(prefix_padding.iter().all(|&byte| byte == 0));
+    let (prefix, _storage_item_bytes) = StorageItemPrefix::from_bytes(bytes).unwrap();
+    assert_eq!(prefix.descriptor.padding, [0; _]);
+    let padding_after_storage_item =
+        &bytes[size_of::<StorageItemPrefix>() + layout.storage_item_size as usize..];
+    assert!(!padding_after_storage_item.is_empty());
+    assert!(padding_after_storage_item.iter().all(|&byte| byte == 0));
+}
+
+/// Read `bytes` as a temporary storage item
+fn read_from_bytes(
+    bytes: &[u8],
+) -> Result<(StorageItemContainer<StorageItemTemporary>, u32), StorageItemError> {
+    StorageItemContainer::read_from_pages(&SharedPages::from_bytes(bytes))
+}
+
+#[test]
+fn read_of_corrupted_storage_item_fails() {
+    let container = StorageItemContainer {
+        sequence_number: 1,
+        storage_item: StorageItemTemporary::SegmentHeaders(StorageItemTemporarySegmentHeaders {
+            segment_headers: vec![segment_header(0)],
+        }),
+    };
+    let layout = container.layout().unwrap();
+    let mut pages = OwnedPages::EMPTY;
+    container.write_to_pages(layout, &mut pages).unwrap();
+    let bytes = pages.as_slice();
+    let read_with_flipped_byte = |offset: usize| {
+        let mut bytes = bytes.to_vec();
+        bytes[offset] ^= u8::MAX;
+        read_from_bytes(&bytes)
+    };
+
+    // The descriptor checksum covers the whole prefix
+    for offset in [
+        offset_of!(StorageItemPrefix, descriptor.sequence_number),
+        offset_of!(StorageItemPrefix, descriptor.storage_item_size),
+        offset_of!(StorageItemPrefix, descriptor.variant),
+        offset_of!(StorageItemPrefix, descriptor.padding),
+        offset_of!(StorageItemPrefix, descriptor.storage_item_checksum),
+        offset_of!(StorageItemPrefix, descriptor_checksum),
+        size_of::<StorageItemPrefix>() - 1,
+    ] {
+        assert_matches!(
+            read_with_flipped_byte(offset),
+            Err(StorageItemError::DescriptorChecksumMismatch { expected, actual })
+                if expected != actual,
+            "{offset}"
+        );
+    }
+
+    // The storage item checksum covers the storage item up to its last byte
+    let storage_item_end = size_of::<StorageItemPrefix>() + layout.storage_item_size as usize;
+    let result = read_with_flipped_byte(storage_item_end - 1);
+    let Err(StorageItemError::StorageItemChecksumMismatch { expected, actual }) = result else {
+        panic!("Unexpected result: {result:?}");
+    };
+    assert_ne!(expected, actual);
+    let (prefix, _storage_item_bytes) = StorageItemPrefix::from_bytes(bytes).unwrap();
+    assert_eq!(actual, prefix.descriptor.storage_item_checksum);
+
+    // Padding after the storage item is not read
+    let (read_container, num_pages) = read_with_flipped_byte(storage_item_end).unwrap();
+    assert_eq!(read_container.sequence_number, 1);
+    assert_eq!(num_pages, 1);
+}
+
+/// Pages of a storage item that were written at different times, as when the same storage item
+/// is written again at the same location after a restart, and only some of its pages reach the disk
+#[test]
+fn read_of_torn_storage_item_fails() {
+    // Enough segment headers to not fit into the first page
+    let num_segment_headers = OwnedPages::ALIGN as usize / size_of::<SegmentHeader>() + 1;
+    let write = |first_segment_index| {
+        let container = StorageItemContainer {
+            sequence_number: 1,
+            storage_item: StorageItemTemporary::SegmentHeaders(
+                StorageItemTemporarySegmentHeaders {
+                    segment_headers: (first_segment_index..)
+                        .map(segment_header)
+                        .take(num_segment_headers)
+                        .collect(),
+                },
+            ),
+        };
+        let mut pages = OwnedPages::EMPTY;
+        container
+            .write_to_pages(container.layout().unwrap(), &mut pages)
+            .unwrap();
+        pages.as_slice().to_vec()
+    };
+    let old_bytes = write(0);
+    let new_bytes = write(1);
+    let page_size = OwnedPages::ALIGN as usize;
+    assert_eq!(new_bytes.len(), 2 * page_size);
+
+    for (first_page, second_page) in [(&old_bytes, &new_bytes), (&new_bytes, &old_bytes)] {
+        let torn_bytes = [&first_page[..page_size], &second_page[page_size..]].concat();
+        assert_matches!(
+            read_from_bytes(&torn_bytes),
+            Err(StorageItemError::StorageItemChecksumMismatch {
+                expected: _,
+                actual: _
+            })
+        );
+    }
 }
 
 /// Free entries fill the last page exactly, as the storage backend adapter allocates pages
