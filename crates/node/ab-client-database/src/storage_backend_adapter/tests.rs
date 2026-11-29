@@ -2,7 +2,10 @@ use crate::page_group::temporary::StorageItemTemporary;
 use crate::page_group::temporary::slice::StorageItemTemporarySlice;
 use crate::storage_backend::{ClientDatabaseStorageBackend, OwnedPages};
 use crate::storage_backend_adapter::page_group_header::StorageItemPageGroupHeader;
-use crate::storage_backend_adapter::storage_item::StorageItemContainer;
+use crate::storage_backend_adapter::storage_item::fields::{FieldsReader, FieldsWriter};
+use crate::storage_backend_adapter::storage_item::{
+    StorageItem, StorageItemContainer, StorageItemError, UniqueStorageItem,
+};
 use crate::storage_backend_adapter::{
     PageGroupKind, StorageBackendAdapter, StorageItemHandlerArg, StorageItemHandlers, WriteLocation,
 };
@@ -328,4 +331,56 @@ fn page_groups_are_read_in_order_of_sequence_numbers_not_page_offsets() {
     let (_storage_backend_adapter, storage_items) = open_storage_backend_adapter(&storage_backend);
     expected_storage_items.push((5, segment_headers));
     assert_eq!(storage_items, expected_storage_items);
+}
+
+/// Permanent storage item that [`StorageItemPermanent`] doesn't have, as if it was written by a
+/// different version of the code
+///
+/// [`StorageItemPermanent`]: crate::page_group::permanent::StorageItemPermanent
+#[derive(Debug)]
+struct UnknownPermanentStorageItem;
+
+impl StorageItem for UnknownPermanentStorageItem {
+    fn write_fields<Writer>(&self, _writer: &mut Writer) -> Result<u8, Writer::Error>
+    where
+        Writer: FieldsWriter,
+    {
+        Ok(0)
+    }
+
+    fn read_fields(_variant: u8, _reader: &mut FieldsReader<'_>) -> Result<Self, StorageItemError> {
+        panic!("Only written in tests");
+    }
+}
+
+impl UniqueStorageItem for UnknownPermanentStorageItem {
+    fn page_group_kind() -> PageGroupKind {
+        PageGroupKind::Permanent
+    }
+}
+
+#[test]
+fn storage_item_that_continues_the_log_but_cannot_be_decoded_is_an_error() {
+    let page_group_size = NonZeroU32::new(4).unwrap();
+    let storage_backend =
+        MemoryStorageBackend::with_size(2 * page_group_size.get(), page_group_size);
+    let (mut storage_backend_adapter, _storage_items) =
+        open_storage_backend_adapter(&storage_backend);
+    // Follows the page group header of the first page group
+    assert_eq!(
+        block_on(storage_backend_adapter.write_storage_item(UnknownPermanentStorageItem)).unwrap(),
+        WriteLocation {
+            page_offset: 1,
+            num_pages: 1,
+        }
+    );
+    drop(storage_backend_adapter);
+
+    assert_matches!(
+        open_database_with_options(database_options(&storage_backend)),
+        Err(ClientDatabaseError::FailedToDecodeStorageItem {
+            sequence_number: 1,
+            page_offset: 1,
+        })
+    );
 }

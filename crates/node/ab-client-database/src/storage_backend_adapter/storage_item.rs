@@ -12,9 +12,9 @@ use crate::storage_backend_adapter::PageGroupKind;
 use crate::storage_backend_adapter::storage_item::fields::{
     AppendingFieldsWriter, CountingFieldsWriter, FieldsReader, FieldsWriter,
 };
-use ab_aligned_buffer::AllocationError;
 use ab_aligned_buffer::alignment::{Align16, Align4096, Alignment};
 use ab_aligned_buffer::reader::ReadError;
+use ab_aligned_buffer::{AllocationError, SharedAlignedBuffer};
 use ab_blake3::single_block_hash;
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_io_type::trivial_type::TrivialType;
@@ -240,12 +240,33 @@ where
         buffer.pad_to_alignment::<Align4096>()
     }
 
-    /// The inverse of [`Self::write_to_pages()`].
-    ///
-    /// Pages start with the storage item, which references them without copying.
+    /// The inverse of [`Self::write_to_pages()`], see [`EncodedStorageItem::read_from_pages()`]
+    /// and [`EncodedStorageItem::decode()`].
     ///
     /// Returns the storage item container and the number of pages it occupies.
     pub(super) fn read_from_pages(pages: &SharedPages) -> Result<(Self, u32), StorageItemError> {
+        let storage_item = EncodedStorageItem::read_from_pages(pages)?;
+        let num_pages = storage_item.num_pages;
+
+        Ok((storage_item.decode()?, num_pages))
+    }
+}
+
+/// Storage item whose checksums match, but whose fields are not decoded yet
+#[derive(Debug)]
+pub(super) struct EncodedStorageItem {
+    pub(super) sequence_number: u64,
+    variant: u8,
+    storage_item: SharedAlignedBuffer<Align16>,
+    /// The number of pages the storage item occupies
+    pub(super) num_pages: u32,
+}
+
+impl EncodedStorageItem {
+    /// Read the storage item at the start of `pages` and check that it was written completely.
+    ///
+    /// The storage item references `pages` without copying.
+    pub(super) fn read_from_pages(pages: &SharedPages) -> Result<Self, StorageItemError> {
         let mut reader = pages.reader();
 
         let prefix = reader.read_trivial::<StorageItemPrefix>()?;
@@ -276,17 +297,29 @@ where
             });
         }
 
-        let mut fields_reader = FieldsReader::new(&storage_item)?;
-        let storage_item = SI::read_fields(variant, &mut fields_reader)?;
-        fields_reader.finish()?;
-        let num_pages = reader.position().div_ceil(SharedPages::ALIGN);
+        Ok(Self {
+            sequence_number,
+            variant,
+            storage_item,
+            num_pages: reader.position().div_ceil(SharedPages::ALIGN),
+        })
+    }
 
-        Ok((
-            Self {
-                sequence_number,
-                storage_item,
-            },
-            num_pages,
-        ))
+    /// Decode fields of the storage item.
+    ///
+    /// Checksums match, so an error means the storage item was written by different code, like
+    /// after a change of the format without a change of the database version.
+    pub(super) fn decode<SI>(self) -> Result<StorageItemContainer<SI>, StorageItemError>
+    where
+        SI: StorageItem,
+    {
+        let mut fields_reader = FieldsReader::new(&self.storage_item)?;
+        let storage_item = SI::read_fields(self.variant, &mut fields_reader)?;
+        fields_reader.finish()?;
+
+        Ok(StorageItemContainer {
+            sequence_number: self.sequence_number,
+            storage_item,
+        })
     }
 }

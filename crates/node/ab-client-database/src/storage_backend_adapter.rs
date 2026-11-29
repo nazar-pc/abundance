@@ -9,7 +9,7 @@ use crate::storage_backend::{
     ClientDatabaseStorageBackend, OwnedPages, SharedPages, StorageBackendError,
 };
 use crate::storage_backend_adapter::storage_item::{
-    StorageItem, StorageItemContainer, StorageItemLayout, UniqueStorageItem,
+    EncodedStorageItem, StorageItem, StorageItemContainer, StorageItemLayout, UniqueStorageItem,
 };
 use crate::{
     ClientDatabaseError, ClientDatabaseFormatError, ClientDatabaseFormatOptions, DatabaseId,
@@ -469,10 +469,8 @@ where
 
             while !remaining_pages.is_empty() {
                 let page_offset = page_group.first_page_offset + page_group.inner_next_page_offset;
-                let (container, num_pages) = match StorageItemContainer::read_from_pages(
-                    &remaining_pages,
-                ) {
-                    Ok(result) => result,
+                let storage_item = match EncodedStorageItem::read_from_pages(&remaining_pages) {
+                    Ok(storage_item) => storage_item,
                     Err(error) => {
                         // TODO: Storage items left over from earlier use of the pages after the end
                         //  of the log are accepted if new storage items in front of them make their
@@ -487,7 +485,7 @@ where
                     }
                 };
 
-                let sequence_number = container.sequence_number;
+                let sequence_number = storage_item.sequence_number;
 
                 // TODO: A storage item that doesn't continue the sequence is where the log ends
                 //  rather than an error
@@ -506,6 +504,21 @@ where
                         page_offset,
                     });
                 }
+
+                let num_pages = storage_item.num_pages;
+                let container = storage_item.decode::<SI>().map_err(|error| {
+                    debug!(
+                        page_offset,
+                        sequence_number,
+                        %error,
+                        "Failed to decode storage item"
+                    );
+
+                    ClientDatabaseError::FailedToDecodeStorageItem {
+                        sequence_number,
+                        page_offset,
+                    }
+                })?;
 
                 storage_item_handler(StorageItemHandlerArg {
                     storage_item: container.storage_item,

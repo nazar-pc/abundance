@@ -41,16 +41,18 @@
 //! are kept in memory with their details, and a new fork is only supposed to start being imported
 //! if it is going to become the new best block, which limits how many forks are in memory.
 //!
-//! The blockchain is replicated by every node, after a crash the node re-syncs whatever didn't
-//! make it to disk. So writes don't need hard durability: nothing waits for data to reach the disk
+//! The blockchain is replicated by every node, after a crash the node re-syncs whatever didn't make
+//! it to disk. So writes don't need hard durability: nothing waits for data to reach the disk
 //! (there is no `fsync`), and nothing should add latency for it. Writes that are in flight complete
 //! in any order, so after a crash any of them may be missing while later ones are present. The
 //! first storage item that is broken (incomplete, corrupted or not continuing the sequence) is
-//! where the log ends, which is not an error. Pruning and confirmation are not recorded either,
-//! [`ClientDatabase::open()`] prunes and confirms blocks again as it replays them, and the best
-//! block after opening doesn't have to be the best block before shutdown. The same data may also
-//! end up written more than once (for example, when page groups are compacted or recycled), which
-//! [`ClientDatabase::open()`] handles by replaying it once.
+//! where the log ends, which is not an error. A storage item that continues the log, but can't be
+//! decoded is an error though, since checksums leave nothing but a bug as the cause, like a change
+//! of the format without a change of the database version. Pruning and confirmation are not
+//! recorded either, [`ClientDatabase::open()`] prunes and confirms blocks again as it replays them,
+//! and the best block after opening doesn't have to be the best block before shutdown. The same
+//! data may also end up written more than once (for example, when page groups are compacted or
+//! recycled), which [`ClientDatabase::open()`] handles by replaying it once.
 //!
 //! Storage backend read and write errors are fatal by design: if the storage backend fails, the
 //! node is broken and can't make progress anyway, so it is expected to stop. Nothing tries to
@@ -375,6 +377,15 @@ pub enum ClientDatabaseError {
     InvalidStorageItem {
         /// Name of the storage item
         storage_item: &'static str,
+        /// Page offset where storage item is found
+        page_offset: u32,
+    },
+    /// Failed to decode storage item that continues the log, like after a change of the format
+    /// without a change of the database version
+    #[error("Failed to decode storage item {sequence_number} at page offset {page_offset}")]
+    FailedToDecodeStorageItem {
+        /// Sequence number of the storage item
+        sequence_number: u64,
         /// Page offset where storage item is found
         page_offset: u32,
     },
