@@ -1,5 +1,5 @@
 use crate::page_group::temporary::StorageItemTemporary;
-use crate::page_group::temporary::segment_headers::StorageItemTemporarySegmentHeaders;
+use crate::page_group::temporary::slice::StorageItemTemporarySlice;
 use crate::storage_backend::{ClientDatabaseStorageBackend, OwnedPages};
 use crate::storage_backend_adapter::page_group_header::StorageItemPageGroupHeader;
 use crate::storage_backend_adapter::storage_item::StorageItemContainer;
@@ -239,7 +239,7 @@ fn open_storage_backend_adapter(
                 let StorageItemTemporary::SegmentHeaders(storage_item) = arg.storage_item else {
                     panic!("Only segment headers are written");
                 };
-                storage_items.push((arg.page_offset, storage_item.segment_headers));
+                storage_items.push((arg.page_offset, storage_item.entries));
                 Ok(())
             },
         },
@@ -257,7 +257,9 @@ fn write_segment_headers(
 ) -> WriteLocation {
     block_on(
         storage_backend_adapter.write_storage_item(StorageItemTemporary::SegmentHeaders(
-            StorageItemTemporarySegmentHeaders { segment_headers },
+            StorageItemTemporarySlice {
+                entries: segment_headers,
+            },
         )),
     )
     .unwrap()

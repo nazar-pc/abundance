@@ -86,11 +86,8 @@ mod tests;
 
 use crate::page_group::temporary::StorageItemTemporary;
 use crate::page_group::temporary::block::StorageItemTemporaryBlock;
-use crate::page_group::temporary::segment_headers::StorageItemTemporarySegmentHeaders;
-use crate::page_group::temporary::shard_max_local_segment_indices::{
-    ShardMaxLocalSegmentIndex, StorageItemTemporaryShardMaxLocalSegmentIndices,
-};
-use crate::page_group::temporary::super_segment_headers::StorageItemTemporarySuperSegmentHeaders;
+use crate::page_group::temporary::shard_max_local_segment_indices::ShardMaxLocalSegmentIndex;
+use crate::page_group::temporary::slice::StorageItemTemporarySlice;
 use crate::storage_backend::ClientDatabaseStorageBackend;
 use crate::storage_backend_adapter::{
     StorageBackendAdapter, StorageItemHandlerArg, StorageItemHandlers, WriteLocation,
@@ -1553,8 +1550,8 @@ where
 
         storage_backend_adapter
             .write_storage_item(StorageItemTemporary::SegmentHeaders(
-                StorageItemTemporarySegmentHeaders {
-                    segment_headers: added_segment_headers,
+                StorageItemTemporarySlice {
+                    entries: added_segment_headers,
                 },
             ))
             .await?;
@@ -1714,8 +1711,8 @@ where
         let maybe_shard_max_local_segment_indices = if changed_entries.is_empty() {
             None
         } else {
-            let mut storage_item = StorageItemTemporaryShardMaxLocalSegmentIndices {
-                shard_max_local_segment_indices: changed_entries
+            let mut storage_item = StorageItemTemporarySlice {
+                entries: changed_entries
                     .iter()
                     .map(
                         |(&shard_index, &local_segment_index)| ShardMaxLocalSegmentIndex {
@@ -1750,13 +1747,11 @@ where
                     }
                 })
                 .collect::<Vec<_>>();
-            storage_item
-                .shard_max_local_segment_indices
-                .extend(other_entries);
+            storage_item.entries.extend(other_entries);
 
             state
                 .shard_max_local_segment_indices
-                .add_written_entries(&storage_item.shard_max_local_segment_indices);
+                .add_written_entries(&storage_item.entries);
 
             Some(storage_item)
         };
@@ -1781,8 +1776,8 @@ where
 
         storage_backend_adapter
             .write_storage_item(StorageItemTemporary::SuperSegmentHeaders(
-                StorageItemTemporarySuperSegmentHeaders {
-                    super_segment_headers: added_super_segment_headers,
+                StorageItemTemporarySlice {
+                    entries: added_super_segment_headers,
                 },
             ))
             .await?;
@@ -1859,9 +1854,9 @@ where
                 let storage_item_block = match storage_item {
                     StorageItemTemporary::Block(storage_item_block) => storage_item_block,
                     StorageItemTemporary::SegmentHeaders(segment_headers) => {
-                        let num_segment_headers = segment_headers.segment_headers.len();
+                        let num_segment_headers = segment_headers.entries.len();
                         return match segment_headers_cache
-                            .add_segment_headers(segment_headers.segment_headers)
+                            .add_segment_headers(segment_headers.entries)
                         {
                             Ok(_) => Ok(()),
                             Err(error) => {
@@ -1877,10 +1872,9 @@ where
                         };
                     }
                     StorageItemTemporary::SuperSegmentHeaders(super_segment_headers) => {
-                        let num_super_segment_headers =
-                            super_segment_headers.super_segment_headers.len();
+                        let num_super_segment_headers = super_segment_headers.entries.len();
                         return match super_segment_headers_cache
-                            .add_super_segment_headers(super_segment_headers.super_segment_headers)
+                            .add_super_segment_headers(super_segment_headers.entries)
                         {
                             Ok(_) => Ok(()),
                             Err(error) => {
@@ -1896,8 +1890,7 @@ where
                         };
                     }
                     StorageItemTemporary::ShardMaxLocalSegmentIndices(storage_item) => {
-                        shard_max_local_segment_indices
-                            .add_written_entries(&storage_item.shard_max_local_segment_indices);
+                        shard_max_local_segment_indices.add_written_entries(&storage_item.entries);
                         return Ok(());
                     }
                 };

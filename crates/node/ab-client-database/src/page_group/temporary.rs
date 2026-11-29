@@ -1,12 +1,10 @@
 pub(crate) mod block;
-pub(crate) mod segment_headers;
 pub(crate) mod shard_max_local_segment_indices;
-pub(crate) mod super_segment_headers;
+pub(crate) mod slice;
 
 use crate::page_group::temporary::block::StorageItemTemporaryBlock;
-use crate::page_group::temporary::segment_headers::StorageItemTemporarySegmentHeaders;
-use crate::page_group::temporary::shard_max_local_segment_indices::StorageItemTemporaryShardMaxLocalSegmentIndices;
-use crate::page_group::temporary::super_segment_headers::StorageItemTemporarySuperSegmentHeaders;
+use crate::page_group::temporary::shard_max_local_segment_indices::ShardMaxLocalSegmentIndex;
+use crate::page_group::temporary::slice::StorageItemTemporarySlice;
 use crate::storage_backend_adapter::PageGroupKind;
 use crate::storage_backend_adapter::storage_item::fields::{
     FieldsReader, FieldsWriter, StorageItemFields,
@@ -14,6 +12,7 @@ use crate::storage_backend_adapter::storage_item::fields::{
 use crate::storage_backend_adapter::storage_item::{
     StorageItem, StorageItemError, UniqueStorageItem,
 };
+use ab_core_primitives::segments::{SegmentHeader, SuperSegmentHeader};
 use ab_io_type::trivial_type::TrivialType;
 
 #[derive(Debug, Copy, Clone, TrivialType)]
@@ -29,9 +28,9 @@ enum StorageItemBlockVariant {
 #[derive(Debug)]
 pub(crate) enum StorageItemTemporary {
     Block(StorageItemTemporaryBlock),
-    SegmentHeaders(StorageItemTemporarySegmentHeaders),
-    SuperSegmentHeaders(StorageItemTemporarySuperSegmentHeaders),
-    ShardMaxLocalSegmentIndices(StorageItemTemporaryShardMaxLocalSegmentIndices),
+    SegmentHeaders(StorageItemTemporarySlice<SegmentHeader>),
+    SuperSegmentHeaders(StorageItemTemporarySlice<SuperSegmentHeader>),
+    ShardMaxLocalSegmentIndices(StorageItemTemporarySlice<ShardMaxLocalSegmentIndex>),
 }
 
 impl StorageItem for StorageItemTemporary {
@@ -73,15 +72,13 @@ impl StorageItem for StorageItemTemporary {
                 Self::Block(StorageItemTemporaryBlock::read_fields(reader)?)
             }
             StorageItemBlockVariant::SegmentHeaders => {
-                Self::SegmentHeaders(StorageItemTemporarySegmentHeaders::read_fields(reader)?)
+                Self::SegmentHeaders(StorageItemTemporarySlice::read_fields(reader)?)
             }
-            StorageItemBlockVariant::SuperSegmentHeaders => Self::SuperSegmentHeaders(
-                StorageItemTemporarySuperSegmentHeaders::read_fields(reader)?,
-            ),
+            StorageItemBlockVariant::SuperSegmentHeaders => {
+                Self::SuperSegmentHeaders(StorageItemTemporarySlice::read_fields(reader)?)
+            }
             StorageItemBlockVariant::ShardMaxLocalSegmentIndices => {
-                Self::ShardMaxLocalSegmentIndices(
-                    StorageItemTemporaryShardMaxLocalSegmentIndices::read_fields(reader)?,
-                )
+                Self::ShardMaxLocalSegmentIndices(StorageItemTemporarySlice::read_fields(reader)?)
             }
         })
     }

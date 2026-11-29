@@ -1,9 +1,6 @@
 use crate::page_group::temporary::StorageItemTemporary;
-use crate::page_group::temporary::segment_headers::StorageItemTemporarySegmentHeaders;
-use crate::page_group::temporary::shard_max_local_segment_indices::{
-    ShardMaxLocalSegmentIndex, StorageItemTemporaryShardMaxLocalSegmentIndices,
-};
-use crate::page_group::temporary::super_segment_headers::StorageItemTemporarySuperSegmentHeaders;
+use crate::page_group::temporary::shard_max_local_segment_indices::ShardMaxLocalSegmentIndex;
+use crate::page_group::temporary::slice::StorageItemTemporarySlice;
 use crate::storage_backend::{ClientDatabaseStorageBackend, OwnedPages, SharedPages};
 use crate::storage_backend_adapter::storage_item::fields::SINGLE_FIELD_TABLE_SIZE;
 use crate::storage_backend_adapter::storage_item::{StorageItemError, StorageItemPrefix};
@@ -384,8 +381,8 @@ fn shard_max_local_segment_indices_are_merged_on_reopen() {
             .write()
             .await
             .write_storage_item(StorageItemTemporary::ShardMaxLocalSegmentIndices(
-                StorageItemTemporaryShardMaxLocalSegmentIndices {
-                    shard_max_local_segment_indices: vec![ShardMaxLocalSegmentIndex {
+                StorageItemTemporarySlice {
+                    entries: vec![ShardMaxLocalSegmentIndex {
                         shard_index: shard_index_1,
                         local_segment_index: Unaligned::from(LocalSegmentIndex::ONE),
                     }],
@@ -411,8 +408,8 @@ fn shard_max_local_segment_indices_are_merged_on_reopen() {
 /// rest of its last page filled with the least recently written other entries
 #[test]
 fn shard_max_local_segment_indices_writes_cycle_through_all_entries() {
-    let num_entries_per_page = StorageItemTemporaryShardMaxLocalSegmentIndices {
-        shard_max_local_segment_indices: Vec::new(),
+    let num_entries_per_page = StorageItemTemporarySlice::<ShardMaxLocalSegmentIndex> {
+        entries: Vec::new(),
     }
     .num_free_entries_in_last_page();
     // Shards don't fit into a single page, but those that one storage item doesn't hold fit into
@@ -465,8 +462,7 @@ fn shard_max_local_segment_indices_writes_cycle_through_all_entries() {
                 if let StorageItemTemporary::ShardMaxLocalSegmentIndices(storage_item) =
                     arg.storage_item
                 {
-                    storage_items
-                        .push((storage_item.shard_max_local_segment_indices, arg.num_pages));
+                    storage_items.push((storage_item.entries, arg.num_pages));
                 }
                 Ok(())
             },
@@ -2542,23 +2538,21 @@ fn persisted_block_read_fails_on_storage_item_that_is_not_block() {
     let (_storage_backend, database, block_root) = database_with_persisted_block();
     let storage_items = [
         (
-            StorageItemTemporary::SegmentHeaders(StorageItemTemporarySegmentHeaders {
-                segment_headers: vec![segment_header(0)],
+            StorageItemTemporary::SegmentHeaders(StorageItemTemporarySlice {
+                entries: vec![segment_header(0)],
             }),
             "SegmentHeaders",
         ),
         (
-            StorageItemTemporary::SuperSegmentHeaders(StorageItemTemporarySuperSegmentHeaders {
-                super_segment_headers: vec![super_segment_header(0)],
+            StorageItemTemporary::SuperSegmentHeaders(StorageItemTemporarySlice {
+                entries: vec![super_segment_header(0)],
             }),
             "SuperSegmentHeaders",
         ),
         (
-            StorageItemTemporary::ShardMaxLocalSegmentIndices(
-                StorageItemTemporaryShardMaxLocalSegmentIndices {
-                    shard_max_local_segment_indices: Vec::new(),
-                },
-            ),
+            StorageItemTemporary::ShardMaxLocalSegmentIndices(StorageItemTemporarySlice {
+                entries: Vec::new(),
+            }),
             "ShardMaxLocalSegmentIndices",
         ),
     ];
