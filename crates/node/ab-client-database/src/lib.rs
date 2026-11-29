@@ -1379,6 +1379,235 @@ where
     options: ClientDatabaseInnerOptions,
 }
 
+/// State that [`ClientDatabase::open()`] reconstructs from storage items, with one method per
+/// storage item, in the order they were written
+struct Replay<'a, Block>
+where
+    Block: GenericOwnedBlock,
+{
+    options: &'a ClientDatabaseInnerOptions,
+    state_data: StateData<Block>,
+    segment_headers_cache: SegmentHeadersCache,
+    super_segment_headers_cache: SuperSegmentHeadersCache,
+    shard_max_local_segment_indices: ShardMaxLocalSegmentIndices,
+}
+
+impl<Block> Replay<'_, Block>
+where
+    Block: GenericOwnedBlock,
+{
+    fn add_block(
+        &mut self,
+        storage_item: StorageItemTemporaryBlock,
+        page_offset: u32,
+        num_pages: u32,
+    ) -> Result<(), ClientDatabaseError> {
+        let StorageItemTemporaryBlock {
+            header,
+            body,
+            mmr_with_block,
+            mut system_contract_states,
+        } = storage_item;
+
+        // Headers stay in memory for a long time and must not keep the memory of the whole page
+        // group alive
+        let header = Block::Header::from_buffer(header.into_standalone()).map_err(|_buffer| {
+            error!(%page_offset, "Failed to decode block header from bytes");
+
+            ClientDatabaseError::InvalidStorageItem {
+                storage_item: "block",
+                page_offset,
+            }
+        })?;
+        let body = Block::Body::from_buffer(body).map_err(|_buffer| {
+            error!(%page_offset, "Failed to decode block body from bytes");
+
+            ClientDatabaseError::InvalidStorageItem {
+                storage_item: "block",
+                page_offset,
+            }
+        })?;
+
+        let block_root = *header.root();
+        let block_number = header.header().prefix.number;
+
+        // TODO: A block that was written more than once must only be replayed once
+        self.state_data.block_roots.insert(block_root, block_number);
+
+        let maybe_best_number = self
+            .state_data
+            .blocks
+            .front()
+            .and_then(|block_forks| block_forks.first())
+            .map(|best_block| {
+                // Type inference is not working here for some reason
+                let header: &Block::Header = best_block.header();
+
+                header.header().prefix.number
+            });
+
+        let block_offset = if let Some(best_number) = maybe_best_number {
+            if block_number <= best_number {
+                u64::from(best_number - block_number) as usize
+            } else {
+                // The new best block must follow the previous best block
+                if block_number - best_number != BlockNumber::ONE {
+                    error!(
+                        %page_offset,
+                        %best_number,
+                        %block_number,
+                        "Invalid new best block number, it must be only one block higher than \
+                        the best block"
+                    );
+
+                    return Err(ClientDatabaseError::InvalidStorageItem {
+                        storage_item: "block",
+                        page_offset,
+                    });
+                }
+
+                self.state_data.blocks.push_front(SmallVec::new());
+                // Will insert a new block at the front
+                0
+            }
+        } else {
+            self.state_data.blocks.push_front(SmallVec::new());
+            // Will insert a new block at the front
+            0
+        };
+
+        let Some(block_forks) = self.state_data.blocks.get_mut(block_offset) else {
+            // Ignore the older block, other blocks at its height were already pruned anyway
+            return Ok(());
+        };
+
+        // Contents stay in memory for a long time and must not keep the memory of the whole page
+        // group alive
+        let system_contract_states_mut = Arc::get_mut(&mut system_contract_states)
+            .expect("Decoded above and not shared with anything yet; qed");
+        for system_contract_state in system_contract_states_mut {
+            system_contract_state.contents =
+                mem::take(&mut system_contract_state.contents).into_standalone();
+        }
+
+        // Push a new block to the end of the list, we'll fix it up later
+        let beacon_chain_block_details = <dyn Any>::downcast_ref::<OwnedBeaconChainBody>(&body)
+            .map(|body| BeaconChainBlockDetails::from_body(body.body()));
+        block_forks.push(ClientDatabaseBlock::Persisted {
+            header,
+            block_details: BlockDetails {
+                mmr_with_block,
+                system_contract_states,
+            },
+            beacon_chain_block_details,
+            write_location: WriteLocation {
+                page_offset,
+                num_pages,
+            },
+        });
+
+        // If a new block was inserted, prune forks and confirm a new canonical block to prune extra
+        // in-memory information, like `ClientDatabase::insert_new_best_block()` does (see the
+        // block lifecycle in `ClientDatabaseOptions`)
+        if block_offset == 0 && block_forks.len() == 1 {
+            // Deeper block offsets only have a single block, so ancestor walks stop there
+            let fork_pruning_block_offset = self.options.fork_pruning_block_offset();
+
+            // Block forks are in the order they were written in rather than in canonical order
+            // here. Any block at a new highest block number descends from the only block that was
+            // left at the fork pruning block offset when it was written, so the forks are adjusted
+            // towards the block just read first.
+            if self
+                .state_data
+                .blocks
+                .get(fork_pruning_block_offset)
+                .is_some_and(|block_forks| block_forks.len() > 1)
+            {
+                if !self.state_data.adjust_ancestor_block_forks(
+                    block_root,
+                    AncestorBlockForksWalk::UpToBlockOffset {
+                        max_block_offset: fork_pruning_block_offset,
+                    },
+                ) {
+                    error!(
+                        %page_offset,
+                        %block_number,
+                        "Failed to find ancestors of the block read from the database"
+                    );
+
+                    return Err(ClientDatabaseError::FailedToAdjustAncestorBlockForks);
+                }
+
+                self.state_data
+                    .prune_non_canonical_blocks(fork_pruning_block_offset);
+            }
+
+            self.state_data
+                .confirm_canonical_block(block_number, self.options);
+        }
+
+        Ok(())
+    }
+
+    fn add_segment_headers(
+        &mut self,
+        storage_item: StorageItemTemporarySlice<SegmentHeader>,
+        page_offset: u32,
+    ) -> Result<(), ClientDatabaseError> {
+        let num_segment_headers = storage_item.entries.len();
+        self.segment_headers_cache
+            .add_segment_headers(storage_item.entries)
+            .map_err(|error| {
+                error!(
+                    %page_offset,
+                    %num_segment_headers,
+                    %error,
+                    "Failed to add segment headers from storage item"
+                );
+
+                ClientDatabaseError::InvalidStorageItem {
+                    storage_item: "segment headers",
+                    page_offset,
+                }
+            })?;
+
+        Ok(())
+    }
+
+    fn add_super_segment_headers(
+        &mut self,
+        storage_item: StorageItemTemporarySlice<SuperSegmentHeader>,
+        page_offset: u32,
+    ) -> Result<(), ClientDatabaseError> {
+        let num_super_segment_headers = storage_item.entries.len();
+        self.super_segment_headers_cache
+            .add_super_segment_headers(storage_item.entries)
+            .map_err(|error| {
+                error!(
+                    %page_offset,
+                    %num_super_segment_headers,
+                    %error,
+                    "Failed to add super segment headers from storage item"
+                );
+
+                ClientDatabaseError::InvalidStorageItem {
+                    storage_item: "super segment headers",
+                    page_offset,
+                }
+            })?;
+
+        Ok(())
+    }
+
+    fn add_shard_max_local_segment_indices(
+        &mut self,
+        storage_item: StorageItemTemporarySlice<ShardMaxLocalSegmentIndex>,
+    ) {
+        self.shard_max_local_segment_indices
+            .add_written_entries(&storage_item.entries);
+    }
+}
+
 /// Client database
 #[derive(Debug)]
 pub struct ClientDatabase<Block, StorageBackend>
@@ -2085,21 +2314,21 @@ where
             max_fork_tip_distance,
         )?;
 
-        let mut state_data = StateData {
-            fork_tips: VecDeque::new(),
-            block_roots: HashMap::default(),
-            blocks: VecDeque::new(),
+        let mut replay = Replay {
+            options: &options,
+            state_data: StateData {
+                fork_tips: VecDeque::new(),
+                block_roots: HashMap::default(),
+                blocks: VecDeque::new(),
+            },
+            segment_headers_cache: SegmentHeadersCache {
+                segment_headers_cache: Vec::new(),
+            },
+            super_segment_headers_cache: SuperSegmentHeadersCache {
+                super_segment_headers_cache: Vec::new(),
+            },
+            shard_max_local_segment_indices: ShardMaxLocalSegmentIndices::default(),
         };
-        let mut segment_headers_cache = SegmentHeadersCache {
-            segment_headers_cache: Vec::new(),
-        };
-        let mut super_segment_headers_cache = SuperSegmentHeadersCache {
-            super_segment_headers_cache: Vec::new(),
-        };
-        let mut shard_max_local_segment_indices = ShardMaxLocalSegmentIndices::default();
-
-        // Deeper block offsets only have a single block, so ancestor walks stop there
-        let fork_pruning_block_offset = options.fork_pruning_block_offset();
 
         let storage_item_handlers = StorageItemHandlers {
             permanent: |_arg| {
@@ -2112,201 +2341,34 @@ where
                     page_offset,
                     num_pages,
                 } = arg;
-                let storage_item_block = match storage_item {
-                    StorageItemTemporary::Block(storage_item_block) => storage_item_block,
-                    StorageItemTemporary::SegmentHeaders(segment_headers) => {
-                        let num_segment_headers = segment_headers.entries.len();
-                        segment_headers_cache
-                            .add_segment_headers(segment_headers.entries)
-                            .map_err(|error| {
-                                error!(
-                                    %page_offset,
-                                    %num_segment_headers,
-                                    %error,
-                                    "Failed to add segment headers from storage item"
-                                );
-
-                                ClientDatabaseError::InvalidStorageItem {
-                                    storage_item: "segment headers",
-                                    page_offset,
-                                }
-                            })?;
-
-                        return Ok(());
+                match storage_item {
+                    StorageItemTemporary::Block(storage_item) => {
+                        replay.add_block(storage_item, page_offset, num_pages)
                     }
-                    StorageItemTemporary::SuperSegmentHeaders(super_segment_headers) => {
-                        let num_super_segment_headers = super_segment_headers.entries.len();
-                        super_segment_headers_cache
-                            .add_super_segment_headers(super_segment_headers.entries)
-                            .map_err(|error| {
-                                error!(
-                                    %page_offset,
-                                    %num_super_segment_headers,
-                                    %error,
-                                    "Failed to add super segment headers from storage item"
-                                );
-
-                                ClientDatabaseError::InvalidStorageItem {
-                                    storage_item: "super segment headers",
-                                    page_offset,
-                                }
-                            })?;
-
-                        return Ok(());
+                    StorageItemTemporary::SegmentHeaders(storage_item) => {
+                        replay.add_segment_headers(storage_item, page_offset)
+                    }
+                    StorageItemTemporary::SuperSegmentHeaders(storage_item) => {
+                        replay.add_super_segment_headers(storage_item, page_offset)
                     }
                     StorageItemTemporary::ShardMaxLocalSegmentIndices(storage_item) => {
-                        shard_max_local_segment_indices.add_written_entries(&storage_item.entries);
-                        return Ok(());
+                        replay.add_shard_max_local_segment_indices(storage_item);
+                        Ok(())
                     }
-                };
-
-                let StorageItemTemporaryBlock {
-                    header,
-                    body,
-                    mmr_with_block,
-                    mut system_contract_states,
-                } = storage_item_block;
-
-                // Headers stay in memory for a long time and must not keep the memory of the whole
-                // page group alive
-                let header =
-                    Block::Header::from_buffer(header.into_standalone()).map_err(|_buffer| {
-                        error!(%page_offset, "Failed to decode block header from bytes");
-
-                        ClientDatabaseError::InvalidStorageItem {
-                            storage_item: "block",
-                            page_offset,
-                        }
-                    })?;
-                let body = Block::Body::from_buffer(body).map_err(|_buffer| {
-                    error!(%page_offset, "Failed to decode block body from bytes");
-
-                    ClientDatabaseError::InvalidStorageItem {
-                        storage_item: "block",
-                        page_offset,
-                    }
-                })?;
-
-                let block_root = *header.root();
-                let block_number = header.header().prefix.number;
-
-                // TODO: A block that was written more than once must only be replayed once
-                state_data.block_roots.insert(block_root, block_number);
-
-                let maybe_best_number = state_data
-                    .blocks
-                    .front()
-                    .and_then(|block_forks| block_forks.first())
-                    .map(|best_block| {
-                        // Type inference is not working here for some reason
-                        let header: &Block::Header = best_block.header();
-
-                        header.header().prefix.number
-                    });
-
-                let block_offset = if let Some(best_number) = maybe_best_number {
-                    if block_number <= best_number {
-                        u64::from(best_number - block_number) as usize
-                    } else {
-                        // The new best block must follow the previous best block
-                        if block_number - best_number != BlockNumber::ONE {
-                            error!(
-                                %page_offset,
-                                %best_number,
-                                %block_number,
-                                "Invalid new best block number, it must be only one block \
-                                higher than the best block"
-                            );
-
-                            return Err(ClientDatabaseError::InvalidStorageItem {
-                                storage_item: "block",
-                                page_offset,
-                            });
-                        }
-
-                        state_data.blocks.push_front(SmallVec::new());
-                        // Will insert a new block at the front
-                        0
-                    }
-                } else {
-                    state_data.blocks.push_front(SmallVec::new());
-                    // Will insert a new block at the front
-                    0
-                };
-
-                let Some(block_forks) = state_data.blocks.get_mut(block_offset) else {
-                    // Ignore the older block, other blocks at its height were already pruned
-                    // anyway
-                    return Ok(());
-                };
-
-                // Contents stay in memory for a long time and must not keep the memory of the whole
-                // page group alive
-                let system_contract_states_mut = Arc::get_mut(&mut system_contract_states)
-                    .expect("Decoded above and not shared with anything yet; qed");
-                for system_contract_state in system_contract_states_mut {
-                    system_contract_state.contents =
-                        mem::take(&mut system_contract_state.contents).into_standalone();
                 }
-
-                // Push a new block to the end of the list, we'll fix it up later
-                let beacon_chain_block_details =
-                    <dyn Any>::downcast_ref::<OwnedBeaconChainBody>(&body)
-                        .map(|body| BeaconChainBlockDetails::from_body(body.body()));
-                block_forks.push(ClientDatabaseBlock::Persisted {
-                    header,
-                    block_details: BlockDetails {
-                        mmr_with_block,
-                        system_contract_states,
-                    },
-                    beacon_chain_block_details,
-                    write_location: WriteLocation {
-                        page_offset,
-                        num_pages,
-                    },
-                });
-
-                // If a new block was inserted, prune forks and confirm a new canonical block to
-                // prune extra in-memory information, like `Self::insert_new_best_block()` does
-                // (see the block lifecycle in `ClientDatabaseOptions`)
-                if block_offset == 0 && block_forks.len() == 1 {
-                    // Block forks are in the order they were written in rather than in canonical
-                    // order here. Any block at a new highest block number descends from the only
-                    // block that was left at the fork pruning block offset when it was written, so
-                    // the forks are adjusted towards the block just read first.
-                    if state_data
-                        .blocks
-                        .get(fork_pruning_block_offset)
-                        .is_some_and(|block_forks| block_forks.len() > 1)
-                    {
-                        if !state_data.adjust_ancestor_block_forks(
-                            block_root,
-                            AncestorBlockForksWalk::UpToBlockOffset {
-                                max_block_offset: fork_pruning_block_offset,
-                            },
-                        ) {
-                            error!(
-                                %page_offset,
-                                %block_number,
-                                "Failed to find ancestors of the block read from the database"
-                            );
-
-                            return Err(ClientDatabaseError::FailedToAdjustAncestorBlockForks);
-                        }
-
-                        state_data.prune_non_canonical_blocks(fork_pruning_block_offset);
-                    }
-
-                    state_data.confirm_canonical_block(block_number, &options);
-                }
-
-                Ok(())
             },
         };
 
         let storage_backend_adapter =
             StorageBackendAdapter::open(write_buffer_size, storage_item_handlers, storage_backend)
                 .await?;
+        let Replay {
+            options: _,
+            mut state_data,
+            segment_headers_cache,
+            super_segment_headers_cache,
+            shard_max_local_segment_indices,
+        } = replay;
 
         // NOTE: Confirmation is not stored, a deep reorg right after opening may revert blocks that
         // were confirmed before shutdown, consumers like the archiver then fail loudly, as intended
@@ -2326,7 +2388,7 @@ where
             if !state_data.adjust_ancestor_block_forks(
                 block_root,
                 AncestorBlockForksWalk::UpToBlockOffset {
-                    max_block_offset: fork_pruning_block_offset,
+                    max_block_offset: options.fork_pruning_block_offset(),
                 },
             ) {
                 return Err(ClientDatabaseError::FailedToAdjustAncestorBlockForks);
