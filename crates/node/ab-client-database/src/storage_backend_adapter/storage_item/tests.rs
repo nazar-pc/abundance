@@ -1,23 +1,30 @@
+use crate::DatabaseId;
 use crate::page_group::permanent::StorageItemPermanent;
 use crate::page_group::temporary::StorageItemTemporary;
-use crate::page_group::temporary::segment_headers::StorageItemTemporarySegmentHeaders;
-use crate::page_group::temporary::shard_max_local_segment_indices::{
-    ShardMaxLocalSegmentIndex, StorageItemTemporaryShardMaxLocalSegmentIndices,
-};
-use crate::storage_backend::OwnedPages;
-use crate::storage_backend_adapter::StorageBackendAdapter;
+use crate::page_group::temporary::block::StorageItemTemporaryBlock;
+use crate::page_group::temporary::shard_max_local_segment_indices::ShardMaxLocalSegmentIndex;
+use crate::page_group::temporary::slice::StorageItemTemporarySlice;
+use crate::storage_backend::{OwnedPages, SharedPages};
 use crate::storage_backend_adapter::page_group_header::StorageItemPageGroupHeader;
+use crate::storage_backend_adapter::storage_item::fields::{FieldsReader, FieldsWriter};
 use crate::storage_backend_adapter::storage_item::{
-    StorageItem, StorageItemContainer, StorageItemError,
+    StorageItem, StorageItemContainer, StorageItemError, StorageItemPrefix,
 };
-use crate::test_utils::{MemoryStorageBackend, segment_header};
+use crate::storage_backend_adapter::{PageGroupKind, StorageBackendAdapter};
+use crate::test_utils::{
+    MemoryStorageBackend, segment_header, storage_item_with_fields, super_segment_header,
+};
 use ab_aligned_buffer::SharedAlignedBuffer;
+use ab_client_api::ContractSlotState;
+use ab_core_primitives::address::Address;
 use ab_core_primitives::segments::{LocalSegmentIndex, SegmentHeader};
 use ab_core_primitives::shard::ShardIndex;
+use ab_core_primitives::trees::BlockMerkleMountainRange;
 use ab_io_type::trivial_type::TrivialType;
 use ab_io_type::unaligned::Unaligned;
 use std::assert_matches;
 use std::mem::offset_of;
+use triomphe::Arc;
 
 #[test]
 fn read_of_truncated_storage_item_needs_more_bytes() {
@@ -25,25 +32,21 @@ fn read_of_truncated_storage_item_needs_more_bytes() {
     let num_segment_headers = OwnedPages::ALIGN as usize / size_of::<SegmentHeader>() + 1;
     let container = StorageItemContainer {
         sequence_number: 0,
-        storage_item: StorageItemTemporary::SegmentHeaders(StorageItemTemporarySegmentHeaders {
-            segment_headers: (0..)
+        storage_item: StorageItemTemporary::SegmentHeaders(StorageItemTemporarySlice {
+            entries: (0..)
                 .map(segment_header)
                 .take(num_segment_headers)
                 .collect(),
         }),
     };
+    let layout = container.layout().unwrap();
     let mut pages = OwnedPages::EMPTY;
     StorageBackendAdapter::<MemoryStorageBackend>::write_pages_to_buffer(
-        &container,
-        None,
-        &mut pages,
-        container.num_pages().unwrap(),
-        0,
+        &container, layout, None, &mut pages, 0,
     )
     .unwrap();
-    let storage_item_bytes_in_first_page = OwnedPages::ALIGN as usize
-        - StorageItemContainer::<StorageItemTemporary>::prefix_size()
-            .next_multiple_of(size_of::<u128>());
+    let storage_item_bytes_in_first_page =
+        OwnedPages::ALIGN as usize - size_of::<StorageItemPrefix>();
 
     let (first_page, _rest) = pages.into_shared().split_at(OwnedPages::ALIGN).unwrap();
     let result = StorageItemContainer::<StorageItemTemporary>::read_from_pages(&first_page);
@@ -52,42 +55,138 @@ fn read_of_truncated_storage_item_needs_more_bytes() {
     };
     assert_eq!(
         missing_bytes,
-        container.storage_item.total_bytes().unwrap() as usize - storage_item_bytes_in_first_page
+        layout.storage_item_size as usize - storage_item_bytes_in_first_page
     );
 }
 
 #[test]
-fn write_zeroes_prefix_padding() {
+fn write_zeroes_padding() {
     let container = StorageItemContainer {
         sequence_number: 0,
-        storage_item: StorageItemTemporary::SegmentHeaders(StorageItemTemporarySegmentHeaders {
-            segment_headers: vec![segment_header(0)],
+        storage_item: StorageItemTemporary::SegmentHeaders(StorageItemTemporarySlice {
+            entries: vec![segment_header(0)],
         }),
     };
+    let layout = container.layout().unwrap();
     // A page with garbage in it, so that bytes that are not written can be detected
     let mut page = OwnedPages::from_bytes(&[u8::MAX; OwnedPages::ALIGN as usize]);
     page.truncate(0);
 
-    container
-        .write_to_pages(&mut page.spare_capacity_mut()[..OwnedPages::ALIGN as usize])
-        .unwrap();
+    container.write_to_pages(layout, &mut page).unwrap();
 
-    // SAFETY: The page was initialized above
-    unsafe {
-        page.set_len(OwnedPages::ALIGN);
-    }
     let bytes = page.as_slice();
-    let prefix_size = StorageItemContainer::<StorageItemTemporary>::prefix_size();
-    let prefix_padding = &bytes[prefix_size..prefix_size.next_multiple_of(size_of::<u128>())];
-    assert!(!prefix_padding.is_empty());
-    assert!(prefix_padding.iter().all(|&byte| byte == 0));
+    assert_eq!(bytes.len(), OwnedPages::ALIGN as usize);
+    let (prefix, _storage_item_bytes) = StorageItemPrefix::from_bytes(bytes).unwrap();
+    assert_eq!(prefix.descriptor.padding, [0; _]);
+    let padding_after_storage_item =
+        &bytes[size_of::<StorageItemPrefix>() + layout.storage_item_size as usize..];
+    assert!(!padding_after_storage_item.is_empty());
+    assert!(padding_after_storage_item.iter().all(|&byte| byte == 0));
+}
+
+/// Read `bytes` as a temporary storage item
+fn read_from_bytes(
+    bytes: &[u8],
+) -> Result<(StorageItemContainer<StorageItemTemporary>, u32), StorageItemError> {
+    StorageItemContainer::read_from_pages(&SharedPages::from_bytes(bytes))
+}
+
+#[test]
+fn read_of_corrupted_storage_item_fails() {
+    let container = StorageItemContainer {
+        sequence_number: 1,
+        storage_item: StorageItemTemporary::SegmentHeaders(StorageItemTemporarySlice {
+            entries: vec![segment_header(0)],
+        }),
+    };
+    let layout = container.layout().unwrap();
+    let mut pages = OwnedPages::EMPTY;
+    container.write_to_pages(layout, &mut pages).unwrap();
+    let bytes = pages.as_slice();
+    let read_with_flipped_byte = |offset: usize| {
+        let mut bytes = bytes.to_vec();
+        bytes[offset] ^= u8::MAX;
+        read_from_bytes(&bytes)
+    };
+
+    // The descriptor checksum covers the whole prefix
+    for offset in [
+        offset_of!(StorageItemPrefix, descriptor.sequence_number),
+        offset_of!(StorageItemPrefix, descriptor.storage_item_size),
+        offset_of!(StorageItemPrefix, descriptor.variant),
+        offset_of!(StorageItemPrefix, descriptor.padding),
+        offset_of!(StorageItemPrefix, descriptor.storage_item_checksum),
+        offset_of!(StorageItemPrefix, descriptor_checksum),
+        size_of::<StorageItemPrefix>() - 1,
+    ] {
+        assert_matches!(
+            read_with_flipped_byte(offset),
+            Err(StorageItemError::DescriptorChecksumMismatch { expected, actual })
+                if expected != actual,
+            "{offset}"
+        );
+    }
+
+    // The storage item checksum covers the storage item up to its last byte
+    let storage_item_end = size_of::<StorageItemPrefix>() + layout.storage_item_size as usize;
+    let result = read_with_flipped_byte(storage_item_end - 1);
+    let Err(StorageItemError::StorageItemChecksumMismatch { expected, actual }) = result else {
+        panic!("Unexpected result: {result:?}");
+    };
+    assert_ne!(expected, actual);
+    let (prefix, _storage_item_bytes) = StorageItemPrefix::from_bytes(bytes).unwrap();
+    assert_eq!(actual, prefix.descriptor.storage_item_checksum);
+
+    // Padding after the storage item is not read
+    let (read_container, num_pages) = read_with_flipped_byte(storage_item_end).unwrap();
+    assert_eq!(read_container.sequence_number, 1);
+    assert_eq!(num_pages, 1);
+}
+
+/// Pages of a storage item that were written at different times, as when the same storage item
+/// is written again at the same location after a restart, and only some of its pages reach the disk
+#[test]
+fn read_of_torn_storage_item_fails() {
+    // Enough segment headers to not fit into the first page
+    let num_segment_headers = OwnedPages::ALIGN as usize / size_of::<SegmentHeader>() + 1;
+    let write = |first_segment_index| {
+        let container = StorageItemContainer {
+            sequence_number: 1,
+            storage_item: StorageItemTemporary::SegmentHeaders(StorageItemTemporarySlice {
+                entries: (first_segment_index..)
+                    .map(segment_header)
+                    .take(num_segment_headers)
+                    .collect(),
+            }),
+        };
+        let mut pages = OwnedPages::EMPTY;
+        container
+            .write_to_pages(container.layout().unwrap(), &mut pages)
+            .unwrap();
+        pages.as_slice().to_vec()
+    };
+    let old_bytes = write(0);
+    let new_bytes = write(1);
+    let page_size = OwnedPages::ALIGN as usize;
+    assert_eq!(new_bytes.len(), 2 * page_size);
+
+    for (first_page, second_page) in [(&old_bytes, &new_bytes), (&new_bytes, &old_bytes)] {
+        let torn_bytes = [&first_page[..page_size], &second_page[page_size..]].concat();
+        assert_matches!(
+            read_from_bytes(&torn_bytes),
+            Err(StorageItemError::StorageItemChecksumMismatch {
+                expected: _,
+                actual: _
+            })
+        );
+    }
 }
 
 /// Free entries fill the last page exactly, as the storage backend adapter allocates pages
 #[test]
 fn shard_max_local_segment_indices_free_entries_fill_last_page() {
-    let storage_item = |num_entries| StorageItemTemporaryShardMaxLocalSegmentIndices {
-        shard_max_local_segment_indices: (0..)
+    let storage_item = |num_entries| StorageItemTemporarySlice {
+        entries: (0..)
             .map(|shard_index| ShardMaxLocalSegmentIndex {
                 shard_index: ShardIndex::new(shard_index).unwrap(),
                 local_segment_index: Unaligned::from(LocalSegmentIndex::ZERO),
@@ -102,8 +201,9 @@ fn shard_max_local_segment_indices_free_entries_fill_last_page() {
                 num_entries,
             )),
         }
-        .num_pages()
+        .layout()
         .unwrap()
+        .num_pages
     };
     let num_entries_per_page = storage_item(0).num_free_entries_in_last_page();
 
@@ -131,20 +231,22 @@ fn shard_max_local_segment_indices_free_entries_fill_last_page() {
 
 #[test]
 fn read_of_unknown_storage_item_variant_fails() {
-    let buffer = SharedAlignedBuffer::from_bytes(&[0; 16]);
+    let storage_item = storage_item_with_fields(&[]);
 
     // Temporary storage items have variants 0 to 3
     for variant in [4, u8::MAX] {
+        let mut reader = FieldsReader::new(&storage_item).unwrap();
         assert_matches!(
-            StorageItemTemporary::read(variant, &buffer),
+            StorageItemTemporary::read_fields(variant, &mut reader),
             Err(StorageItemError::UnknownStorageItemVariant(unknown_variant))
                 if unknown_variant == variant
         );
     }
     // There are no permanent storage items yet
     for variant in [0, u8::MAX] {
+        let mut reader = FieldsReader::new(&storage_item).unwrap();
         assert_matches!(
-            StorageItemPermanent::read(variant, &buffer),
+            StorageItemPermanent::read_fields(variant, &mut reader),
             Err(StorageItemError::UnknownStorageItemVariant(unknown_variant))
                 if unknown_variant == variant
         );
@@ -153,27 +255,199 @@ fn read_of_unknown_storage_item_variant_fails() {
 
 #[test]
 fn read_of_invalid_page_group_header_fails() {
+    let read = |variant, bytes: &[u8]| {
+        let storage_item = storage_item_with_fields(&[bytes]);
+        StorageItemPageGroupHeader::read_fields(
+            variant,
+            &mut FieldsReader::new(&storage_item).unwrap(),
+        )
+    };
     let size = StorageItemPageGroupHeader::SIZE as usize;
     let mut bytes = vec![0; size];
-    assert_matches!(
-        StorageItemPageGroupHeader::read(0, &SharedAlignedBuffer::from_bytes(&bytes)),
-        Ok(_)
-    );
+    assert_matches!(read(0, &bytes), Ok(_));
 
     assert_matches!(
-        StorageItemPageGroupHeader::read(1, &SharedAlignedBuffer::from_bytes(&bytes)),
+        read(1, &bytes),
         Err(StorageItemError::UnknownStorageItemVariant(1))
     );
     assert_matches!(
-        StorageItemPageGroupHeader::read(0, &SharedAlignedBuffer::from_bytes(&bytes[..size - 1])),
-        Err(StorageItemError::BufferTooSmall { expected, actual })
+        read(0, &bytes[..size - 1]),
+        Err(StorageItemError::InvalidDataLength { data_type: _, expected, actual })
             if expected == size && actual == size - 1
     );
 
     // Page group kinds are 0 and 1
     bytes[offset_of!(StorageItemPageGroupHeader, page_group_kind)] = 2;
     assert_matches!(
-        StorageItemPageGroupHeader::read(0, &SharedAlignedBuffer::from_bytes(&bytes)),
+        read(0, &bytes),
         Err(StorageItemError::InvalidBufferContents)
     );
+}
+
+/// Page group header followed by a field that it doesn't have
+#[derive(Debug)]
+struct PageGroupHeaderWithExtraField(StorageItemPageGroupHeader);
+
+impl StorageItem for PageGroupHeaderWithExtraField {
+    fn write_fields<Writer>(&self, writer: &mut Writer) -> Result<u8, Writer::Error>
+    where
+        Writer: FieldsWriter,
+    {
+        let variant = self.0.write_fields(writer)?;
+        writer.write_field(&[])?;
+
+        Ok(variant)
+    }
+
+    fn read_fields(_variant: u8, _reader: &mut FieldsReader<'_>) -> Result<Self, StorageItemError> {
+        panic!("Only written in tests");
+    }
+}
+
+#[test]
+fn read_of_storage_item_with_unexpected_fields_fails() {
+    let container = StorageItemContainer {
+        sequence_number: 0,
+        storage_item: PageGroupHeaderWithExtraField(StorageItemPageGroupHeader {
+            database_id: DatabaseId::new([1; _]),
+            database_version: 0,
+            page_group_kind: PageGroupKind::Permanent,
+            padding: [0; _],
+            page_group_size: 2,
+        }),
+    };
+    let mut pages = OwnedPages::EMPTY;
+    container
+        .write_to_pages(container.layout().unwrap(), &mut pages)
+        .unwrap();
+
+    assert_matches!(
+        StorageItemContainer::<StorageItemPageGroupHeader>::read_from_pages(&pages.into_shared()),
+        Err(StorageItemError::UnexpectedFields { num_fields: 1 })
+    );
+}
+
+/// Write `storage_item` to pages and read it back, returns it together with the pages
+fn round_trip(storage_item: StorageItemTemporary) -> (StorageItemTemporary, SharedPages) {
+    let container = StorageItemContainer {
+        sequence_number: 1,
+        storage_item,
+    };
+    let layout = container.layout().unwrap();
+    let mut pages = OwnedPages::EMPTY;
+    container.write_to_pages(layout, &mut pages).unwrap();
+    let pages = pages.into_shared();
+    assert_eq!(pages.len(), layout.num_pages * OwnedPages::ALIGN);
+
+    let (read_container, num_pages) = StorageItemContainer::read_from_pages(&pages).unwrap();
+    assert_eq!(read_container.sequence_number, 1);
+    assert_eq!(num_pages, layout.num_pages);
+
+    (read_container.storage_item, pages)
+}
+
+#[test]
+fn temporary_storage_items_are_read_back() {
+    for (body_len, contents_lens) in [(0, &[][..]), (33, &[17, 0, 1])] {
+        let mut mmr_with_block = BlockMerkleMountainRange::new();
+        assert!(mmr_with_block.add_leaf(&[1; _]));
+        let block = StorageItemTemporaryBlock {
+            header: SharedAlignedBuffer::from_bytes(&[2; 17]),
+            body: SharedAlignedBuffer::from_bytes(&vec![3; body_len]),
+            mmr_with_block: Arc::new(mmr_with_block),
+            system_contract_states: contents_lens
+                .iter()
+                .zip(0..)
+                .map(|(&contents_len, index)| ContractSlotState {
+                    owner: Address::from(u128::from(index) * 2),
+                    contract: Address::from(u128::from(index) * 2 + 1),
+                    contents: SharedAlignedBuffer::from_bytes(&vec![4 + index; contents_len]),
+                })
+                .collect(),
+        };
+
+        let (storage_item, pages) =
+            round_trip(StorageItemTemporary::Block(StorageItemTemporaryBlock {
+                header: block.header.clone(),
+                body: block.body.clone(),
+                mmr_with_block: Arc::clone(&block.mmr_with_block),
+                system_contract_states: Arc::clone(&block.system_contract_states),
+            }));
+        let StorageItemTemporary::Block(read_block) = storage_item else {
+            panic!("Unexpected storage item: {storage_item:?}");
+        };
+        // Buffers reference the pages without copying
+        let pages_range = pages.as_slice().as_ptr_range();
+        let assert_same_buffer = |read_buffer: &SharedAlignedBuffer,
+                                  buffer: &SharedAlignedBuffer| {
+            assert_eq!(read_buffer.as_slice(), buffer.as_slice());
+            if !buffer.is_empty() {
+                assert!(pages_range.contains(&read_buffer.as_slice().as_ptr()));
+            }
+        };
+        assert_same_buffer(&read_block.header, &block.header);
+        assert_same_buffer(&read_block.body, &block.body);
+        assert_eq!(
+            read_block.mmr_with_block.as_bytes().as_slice(),
+            block.mmr_with_block.as_bytes().as_slice()
+        );
+        assert_eq!(
+            read_block.system_contract_states.len(),
+            block.system_contract_states.len()
+        );
+        for (read_state, state) in read_block
+            .system_contract_states
+            .iter()
+            .zip(block.system_contract_states.iter())
+        {
+            assert_eq!(
+                (read_state.owner, read_state.contract),
+                (state.owner, state.contract)
+            );
+            assert_same_buffer(&read_state.contents, &state.contents);
+        }
+    }
+
+    for num_headers in [0, 2] {
+        let segment_headers = (0..num_headers).map(segment_header).collect::<Vec<_>>();
+        let (storage_item, _pages) = round_trip(StorageItemTemporary::SegmentHeaders(
+            StorageItemTemporarySlice {
+                entries: segment_headers.clone(),
+            },
+        ));
+        let StorageItemTemporary::SegmentHeaders(read_storage_item) = storage_item else {
+            panic!("Unexpected storage item: {storage_item:?}");
+        };
+        assert_eq!(read_storage_item.entries, segment_headers);
+
+        let super_segment_headers = (0..num_headers)
+            .map(super_segment_header)
+            .collect::<Vec<_>>();
+        let (storage_item, _pages) = round_trip(StorageItemTemporary::SuperSegmentHeaders(
+            StorageItemTemporarySlice {
+                entries: super_segment_headers.clone(),
+            },
+        ));
+        let StorageItemTemporary::SuperSegmentHeaders(read_storage_item) = storage_item else {
+            panic!("Unexpected storage item: {storage_item:?}");
+        };
+        assert_eq!(read_storage_item.entries, super_segment_headers);
+
+        let shard_max_local_segment_indices = (0..num_headers)
+            .map(|index| ShardMaxLocalSegmentIndex {
+                shard_index: ShardIndex::new(u32::try_from(index).unwrap()).unwrap(),
+                local_segment_index: Unaligned::from(LocalSegmentIndex::from(index * 3)),
+            })
+            .collect::<Vec<_>>();
+        let (storage_item, _pages) = round_trip(StorageItemTemporary::ShardMaxLocalSegmentIndices(
+            StorageItemTemporarySlice {
+                entries: shard_max_local_segment_indices.clone(),
+            },
+        ));
+        let StorageItemTemporary::ShardMaxLocalSegmentIndices(read_storage_item) = storage_item
+        else {
+            panic!("Unexpected storage item: {storage_item:?}");
+        };
+        assert_eq!(read_storage_item.entries, shard_max_local_segment_indices);
+    }
 }

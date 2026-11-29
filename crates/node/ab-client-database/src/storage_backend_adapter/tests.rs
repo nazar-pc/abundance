@@ -1,5 +1,5 @@
 use crate::page_group::temporary::StorageItemTemporary;
-use crate::page_group::temporary::segment_headers::StorageItemTemporarySegmentHeaders;
+use crate::page_group::temporary::slice::StorageItemTemporarySlice;
 use crate::storage_backend::{ClientDatabaseStorageBackend, OwnedPages};
 use crate::storage_backend_adapter::page_group_header::StorageItemPageGroupHeader;
 use crate::storage_backend_adapter::storage_item::StorageItemContainer;
@@ -10,7 +10,9 @@ use crate::test_utils::{
     HugeStorageBackend, MemoryStorageBackend, database_options, genesis_block_builder,
     open_database, open_database_with_options, segment_header,
 };
-use crate::{ClientDatabase, ClientDatabaseError, ClientDatabaseOptions, DatabaseId};
+use crate::{
+    ClientDatabase, ClientDatabaseError, ClientDatabaseOptions, DatabaseId, PageGroupSizeError,
+};
 use ab_client_api::{ChainInfo, ChainInfoWrite};
 use ab_core_primitives::block::BlockNumber;
 use ab_core_primitives::block::owned::OwnedBeaconChainBlock;
@@ -26,9 +28,9 @@ fn page_group_header_page(
     let mut page = OwnedPages::EMPTY;
     StorageBackendAdapter::<MemoryStorageBackend>::write_pages_to_buffer(
         container,
+        container.layout().unwrap(),
         None,
         &mut page,
-        container.num_pages().unwrap(),
         0,
     )
     .unwrap();
@@ -73,9 +75,12 @@ fn open_rejects_page_group_size_larger_than_storage_backend() {
     });
 
     let result = open_database_with_options(database_options(&storage_backend));
-    let Err(ClientDatabaseError::PageGroupSizeTooLarge {
-        page_group_size,
-        num_pages: error_num_pages,
+    let Err(ClientDatabaseError::InvalidPageGroupSize {
+        error:
+            PageGroupSizeError::TooLarge {
+                page_group_size,
+                num_pages: error_num_pages,
+            },
     }) = result
     else {
         panic!("Unexpected result: {:?}", result.err());
@@ -108,7 +113,9 @@ fn open_rejects_invalid_first_page_group_header() {
         open_with_first_page_group_header(|page_group_header| {
             page_group_header.page_group_size = 1;
         }),
-        Some(ClientDatabaseError::PageGroupSizeTooSmall { page_group_size: 1 })
+        Some(ClientDatabaseError::InvalidPageGroupSize {
+            error: PageGroupSizeError::TooSmall { page_group_size: 1 }
+        })
     );
     assert_matches!(
         open_with_first_page_group_header(|page_group_header| {
@@ -160,8 +167,10 @@ fn open_rejects_page_group_size_exceeding_buffer_capacity() {
     ));
     assert_matches!(
         result.err(),
-        Some(ClientDatabaseError::PageGroupSizeExceedsBufferCapacity {
-            page_group_size: u32::MAX
+        Some(ClientDatabaseError::InvalidPageGroupSize {
+            error: PageGroupSizeError::ExceedsBufferCapacity {
+                page_group_size: u32::MAX
+            }
         })
     );
 }
@@ -239,7 +248,7 @@ fn open_storage_backend_adapter(
                 let StorageItemTemporary::SegmentHeaders(storage_item) = arg.storage_item else {
                     panic!("Only segment headers are written");
                 };
-                storage_items.push((arg.page_offset, storage_item.segment_headers));
+                storage_items.push((arg.page_offset, storage_item.entries));
                 Ok(())
             },
         },
@@ -257,7 +266,9 @@ fn write_segment_headers(
 ) -> WriteLocation {
     block_on(
         storage_backend_adapter.write_storage_item(StorageItemTemporary::SegmentHeaders(
-            StorageItemTemporarySegmentHeaders { segment_headers },
+            StorageItemTemporarySlice {
+                entries: segment_headers,
+            },
         )),
     )
     .unwrap()

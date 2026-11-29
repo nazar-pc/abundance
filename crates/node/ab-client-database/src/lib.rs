@@ -1,81 +1,67 @@
-//! Client database.
+//! Client database of a single shard.
 //!
-//! ## High-level architecture overview
+//! ## Architecture
 //!
-//! The database operates on [`ClientDatabaseStorageBackend`], which is backed by pages of
-//! [`OwnedPages::ALIGN`] bytes that can be read or written. Pages contain `StorageItem`s, one
-//! storage item can occupy one or more pages, but pages always belong to a single storage item.
-//! Pages are the smallest unit and align nicely with the hardware architecture of modern SSDs. Each
-//! page starts with a prefix that describes the contents of the page. `StorageItem` always starts
-//! at the multiple of the `u128`/16 bytes, allowing for direct memory mapping onto target data
-//! structures.
+//! The database is stored on a [`ClientDatabaseStorageBackend`], a file preallocated to its full
+//! size or a raw block device, so no write fails due to lack of disk space. It is read and written
+//! in whole pages of [`OwnedPages::ALIGN`] bytes, which is a multiple of the sector size of modern
+//! SSDs, and has to be formatted with [`ClientDatabase::format()`] before it can be opened.
 //!
 //! [`OwnedPages::ALIGN`]: crate::storage_backend::OwnedPages::ALIGN
 //!
-//! Individual pages are grouped into page groups (configurable via [`ClientDatabaseOptions`]). Page
-//! groups can be permanent and ephemeral. Permanent page groups store information that is never
-//! going to be deleted, like segment headers. Ephemeral page groups store the majority of the
-//! information about blocks, blockchain state and other things that are being created all the time.
-//! Once information in an ephemeral page group is too old and no longer needed, it can be
-//! repurposed for a new permanent or ephemeral page group. There are different kinds of page groups
-//! defined in `PageGroupKind`, and each variant has independent sequence numbers.
+//! Pages are grouped into page groups of [`ClientDatabaseFormatOptions::page_group_size`] pages,
+//! which are the unit of allocation. Each page group starts with a header that identifies the
+//! database and the kind of the page group, the first page group is always permanent. Permanent
+//! page groups are never freed, so data only goes there in amounts that fill whole pages, like
+//! segment headers once there are enough of them. Temporary page groups store blocks and everything
+//! else until it becomes outdated or moves to permanent page groups, and are freed whole once
+//! nothing in them is needed anymore.
 //!
-//! Page groups are append-only, there is only one active permanent and one ephemeral page group.
-//! They are appended with more pages containing storage items until there is no space to add a
-//! complete storage item, after which the next page group is started.
+//! Page groups of each kind form an append-only log of storage items. A storage item that doesn't
+//! fit into the rest of the latest page group of its kind starts a new page group and is written
+//! together with its header. A storage item occupies whole pages and starts with a prefix that
+//! tells whether it was written completely. Every storage item, page group headers included, takes
+//! the next sequence number of its page group kind, so sequence numbers order page groups and the
+//! storage items in them.
 //!
-//! Ephemeral page groups can be freed only when they contain 100% outdated storage items.
-//! Individual pages can't be freed.
-//!
-//! Each storage item has a sequence number and checksums that help to define the global ordering
-//! and check whether a storage item was written fully. Upon restart, the page group containing the
-//! latest storage items is found, and the latest fully written storage item is identified to
-//! reconstruct the database state.
-//!
-//! Each page group starts with a `StorageItemPageGroupHeader` storage item for easier
-//! identification.
-//!
-//! The database is typically contained in a single file (though in principle could be contained in
-//! multiple if necessary). Before the database can be used, it needs to be formatted with a
-//! specific size (it is possible to increase the size afterward) before it can be used. It is
-//! expected (but depends on the storage backend) that the whole file size is pre-allocated on disk
-//! and no writes will fail due to lack of disk space (which could be the case with a sparse file).
+//! [`ClientDatabase::open()`] reads the headers of all page groups. Page groups whose header is
+//! missing or belongs to another database, like an earlier formatting of the same storage, are
+//! free, since storage items left over from earlier use must never be accepted as current. Then it
+//! reads all storage items in the order they were written, permanent ones first, and reconstructs
+//! the state in memory by replaying them. The block lifecycle in [`ClientDatabaseOptions`]
+//! describes which blocks are kept in memory and when they are written to disk.
 //!
 //! ## Design constraints
 //!
-//! The goal is essentially fixed disk usage and fixed (upper bound) RAM usage. On disk, this is why
-//! the database is formatted with a specific size upfront and page groups are freed and reused
-//! whole instead of deleting individual storage items. In RAM, this is why only recent blocks are
-//! kept with their details (see the block lifecycle in [`ClientDatabaseOptions`]), why a new fork
-//! is only supposed to start being imported if it is going to become the new best block (which
-//! limits how many forks are in memory), and why the number of in-flight writes is bounded by
-//! [`ClientDatabaseOptions::write_buffer_size`]. Block headers stay in memory much longer than
-//! bodies, so they must not keep body allocations alive.
+//! Disk usage is fixed by the size of the storage backend, so the space the database needs has an
+//! upper bound that follows from chain parameters, and storage is reused one page group at a time.
 //!
-//! The blockchain is a highly replicated database, on restart the node re-syncs to whatever the tip
-//! is at that point anyway. So the database avoids losing data when it can help it, but doesn't
-//! spend extra writes to keep a perfect state or order on disk. Pruning and confirmation are not
-//! recorded, [`ClientDatabase::open()`] replays all stored blocks in the order they were written
-//! and prunes them again, and the best block after opening doesn't have to be the best block
-//! before shutdown. The same data may also end up written more than once (for example, when page
-//! groups are compacted or recycled), which [`ClientDatabase::open()`] will have to handle.
+//! RAM usage has an upper bound too, which matters as much as disk usage, since a node participates
+//! in several shards, each with its own database instance on the same storage. Only recent blocks
+//! are kept in memory with their details, and a new fork is only supposed to start being imported
+//! if it is going to become the new best block, which limits how many forks are in memory.
+//!
+//! The blockchain is replicated by every node, after a crash the node re-syncs whatever didn't
+//! make it to disk. So writes don't need hard durability: nothing waits for data to reach the disk
+//! (there is no `fsync`), and nothing should add latency for it. Writes that are in flight complete
+//! in any order, so after a crash any of them may be missing while later ones are present. The
+//! first storage item that is broken (incomplete, corrupted or not continuing the sequence) is
+//! where the log ends, which is not an error. Pruning and confirmation are not recorded either,
+//! [`ClientDatabase::open()`] prunes and confirms blocks again as it replays them, and the best
+//! block after opening doesn't have to be the best block before shutdown. The same data may also
+//! end up written more than once (for example, when page groups are compacted or recycled), which
+//! [`ClientDatabase::open()`] handles by replaying it once.
 //!
 //! Storage backend read and write errors are fatal by design: if the storage backend fails, the
 //! node is broken and can't make progress anyway, so it is expected to stop. Nothing tries to
 //! recover from such errors (for example, a write buffer entry stays occupied after its write
 //! failed), and there is no need to add recovery logic.
-//!
-//! Other client crates don't depend on the database directly, they use abstract interfaces like
-//! [`ChainInfo`] and mock them in tests. The implementation is incomplete and has few tests, it is
-//! mostly exercised by running the node.
 
 #![feature(
-    const_block_items,
     const_convert,
     const_trait_impl,
     default_field_values,
-    iter_collect_into,
-    maybe_uninit_fill
+    iter_collect_into
 )]
 
 mod page_group;
@@ -88,11 +74,8 @@ mod tests;
 
 use crate::page_group::temporary::StorageItemTemporary;
 use crate::page_group::temporary::block::StorageItemTemporaryBlock;
-use crate::page_group::temporary::segment_headers::StorageItemTemporarySegmentHeaders;
-use crate::page_group::temporary::shard_max_local_segment_indices::{
-    ShardMaxLocalSegmentIndex, StorageItemTemporaryShardMaxLocalSegmentIndices,
-};
-use crate::page_group::temporary::super_segment_headers::StorageItemTemporarySuperSegmentHeaders;
+use crate::page_group::temporary::shard_max_local_segment_indices::ShardMaxLocalSegmentIndex;
+use crate::page_group::temporary::slice::StorageItemTemporarySlice;
 use crate::storage_backend::ClientDatabaseStorageBackend;
 use crate::storage_backend_adapter::{
     StorageBackendAdapter, StorageItemHandlerArg, StorageItemHandlers, WriteLocation,
@@ -127,7 +110,7 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::hash::{BuildHasherDefault, Hasher};
 use std::num::{NonZeroU32, NonZeroUsize};
 use std::ops::Deref;
-use std::{fmt, io};
+use std::{io, mem};
 use tracing::error;
 use triomphe::Arc;
 
@@ -288,33 +271,58 @@ pub struct ClientDatabaseOptions<GBB, StorageBackend> {
     pub storage_backend: StorageBackend,
 }
 
-/// Options for [`ClientDatabase`]
+/// Options for [`ClientDatabase::format()`]
 #[derive(Debug, Copy, Clone)]
 pub struct ClientDatabaseFormatOptions {
     /// The number of pages of [`OwnedPages::ALIGN`] bytes in a single page group.
     ///
     /// [`OwnedPages::ALIGN`]: crate::storage_backend::OwnedPages::ALIGN
     ///
-    /// Each group always has a set of storage items with monotonically increasing sequence
-    /// numbers. The database only frees page groups for reuse when all storage items there are
-    /// no longer in use.
-    ///
-    /// A smaller number means storage can be reclaimed for reuse more quickly and higher
-    /// concurrency during restart, but must not be too small that no storage item fits within a
-    /// page group anymore. A larger number allows finding the range of sequence numbers that are
-    /// already used and where potential write interruption happened on restart more efficiently,
-    /// but will use more RAM in the process.
+    /// A storage item must fit into a single page group together with the page group header, so
+    /// this bounds the size of the largest storage item, like a block. A larger number also wastes
+    /// a smaller share of each page group at its end, where the next storage item doesn't fit. A
+    /// smaller number reclaims storage in smaller steps, since page groups are freed whole, and
+    /// makes [`ClientDatabase::open()`] use less RAM, since it reads a whole page group at once.
     ///
     /// The recommended size is 256 MiB unless a tiny database is used for testing purposes, where
     /// a smaller value might work too.
-    ///
-    /// A storage item must fit into a single page group together with the page group header, so
-    /// this also bounds the size of the largest block that can be stored.
     pub page_group_size: NonZeroU32,
     /// By default, formatting will be aborted if the database appears to be already formatted.
     ///
     /// Setting this option to `true` skips the check and formats the database anyway.
     pub force: bool,
+}
+
+/// Invalid page group size, see [`ClientDatabaseFormatOptions::page_group_size`]
+#[derive(Debug, thiserror::Error)]
+pub enum PageGroupSizeError {
+    /// Page group size is too small, must be at least two pages
+    #[error("Page group size is too small ({page_group_size}), must be at least two pages")]
+    TooSmall {
+        /// Page group size in pages
+        page_group_size: u32,
+    },
+    /// Page group size is larger than the storage backend
+    #[error(
+        "Page group size is too large ({page_group_size}), storage backend only has {num_pages} \
+        pages"
+    )]
+    TooLarge {
+        /// Page group size in pages
+        page_group_size: u32,
+        /// Number of pages in the storage backend
+        num_pages: u32,
+    },
+    /// Page group size is too large, the whole page group must fit into an aligned buffer, whose
+    /// max capacity is less than 4 GiB
+    #[error(
+        "Page group size is too large ({page_group_size}), the whole page group must fit into an \
+        aligned buffer"
+    )]
+    ExceedsBufferCapacity {
+        /// Page group size in pages
+        page_group_size: u32,
+    },
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -337,38 +345,17 @@ pub enum ClientDatabaseError {
         /// Low-level error
         error: io::Error,
     },
-    /// Page group size is too large, the whole page group must fit into an aligned buffer, whose
-    /// max capacity is less than 4 GiB
-    #[error(
-        "Page group size is too large ({page_group_size}), the whole page group must fit into an \
-        aligned buffer"
-    )]
-    PageGroupSizeExceedsBufferCapacity {
-        /// Page group size in pages
-        page_group_size: u32,
-    },
     /// Unsupported database version
     #[error("Unsupported database version: {database_version}")]
     UnsupportedDatabaseVersion {
         /// Database version
         database_version: u8,
     },
-    /// Page group size is too small, must be at least two pages
-    #[error("Page group size is too small ({page_group_size}), must be at least two pages")]
-    PageGroupSizeTooSmall {
-        /// Page group size in pages
-        page_group_size: u32,
-    },
-    /// Page group size is larger than the storage backend
-    #[error(
-        "Page group size is too large ({page_group_size}), storage backend only has {num_pages} \
-        pages"
-    )]
-    PageGroupSizeTooLarge {
-        /// Page group size in pages
-        page_group_size: u32,
-        /// Number of pages in the storage backend
-        num_pages: u32,
+    /// Invalid page group size in the page group header
+    #[error("Invalid page group size: {error}")]
+    InvalidPageGroupSize {
+        /// Low-level error
+        error: PageGroupSizeError,
     },
     /// Unexpected sequence number
     #[error(
@@ -383,23 +370,11 @@ pub enum ClientDatabaseError {
         /// Page offset where storage item is found
         page_offset: u32,
     },
-    /// Unexpected storage item
-    #[error("Unexpected storage item at offset {page_offset}: {storage_item:?}")]
-    UnexpectedStorageItem {
-        /// First storage item
-        storage_item: Box<dyn fmt::Debug + Send + Sync>,
-        /// Page offset where storage item is found
-        page_offset: u32,
-    },
-    /// Invalid block
-    #[error("Invalid block at offset {page_offset}")]
-    InvalidBlock {
-        /// Page offset where storage item is found
-        page_offset: u32,
-    },
-    /// Invalid segment headers
-    #[error("Invalid segment headers at offset {page_offset}")]
-    InvalidSegmentHeaders {
+    /// Storage item was read successfully, but its contents are not valid
+    #[error("Invalid {storage_item} storage item at page offset {page_offset}")]
+    InvalidStorageItem {
+        /// Name of the storage item
+        storage_item: &'static str,
         /// Page offset where storage item is found
         page_offset: u32,
     },
@@ -433,32 +408,11 @@ pub enum ClientDatabaseFormatError {
         #[from]
         error: SysError,
     },
-    /// Page group size is too small, must be at least two pages
-    #[error("Page group size is too small ({page_group_size}), must be at least two pages")]
-    PageGroupSizeTooSmall {
-        /// Page group size in pages
-        page_group_size: u32,
-    },
-    /// Page group size is larger than the storage backend
-    #[error(
-        "Page group size is too large ({page_group_size}), storage backend only has {num_pages} \
-        pages"
-    )]
-    PageGroupSizeTooLarge {
-        /// Page group size in pages
-        page_group_size: u32,
-        /// Number of pages in the storage backend
-        num_pages: u32,
-    },
-    /// Page group size is too large, the whole page group must fit into an aligned buffer, whose
-    /// max capacity is less than 4 GiB
-    #[error(
-        "Page group size is too large ({page_group_size}), the whole page group must fit into an \
-        aligned buffer"
-    )]
-    PageGroupSizeExceedsBufferCapacity {
-        /// Page group size in pages
-        page_group_size: u32,
+    /// Invalid page group size
+    #[error("Invalid page group size: {error}")]
+    InvalidPageGroupSize {
+        /// Low-level error
+        error: PageGroupSizeError,
     },
     /// Database is already formatted yet
     #[error("Database is already formatted yet")]
@@ -481,7 +435,7 @@ struct ForkTip {
     root: BlockRoot,
 }
 
-/// How far [`ClientDatabase::adjust_ancestor_block_forks()`] walks towards older blocks
+/// How far [`StateData::adjust_ancestor_block_forks()`] walks towards older blocks
 #[derive(Debug, Copy, Clone)]
 enum AncestorBlockForksWalk {
     /// Stop at the first ancestor that is already at fork offset `0`, relies on the invariant
@@ -693,16 +647,335 @@ where
     /// In other words, except while reading blocks in [`ClientDatabase::open()`], the block at
     /// block offset `n + 1` and fork offset `0` is always the parent of the block at block offset
     /// `n` and fork offset `0`. New best blocks establish this with
-    /// [`ClientDatabase::adjust_ancestor_block_forks()`], other blocks are only appended at fork
+    /// [`Self::adjust_ancestor_block_forks()`], other blocks are only appended at fork
     /// offset `1` or higher, and pruning never removes the block at fork offset `0`. Block offset
     /// [`ClientDatabaseInnerOptions::fork_pruning_block_offset()`] and deeper ones have no forks.
     ///
-    /// A position withing this data structure is called "block offset". This is an ephemeral value
+    /// A position within this data structure is called "block offset". This is an ephemeral value
     /// and changes as new best blocks are added. Blocks at the same height are collectively called
     /// "block forks" and the position of the block within the same block height is called
     /// "fork offset". While fork offset `0` always corresponds to the canonical version of the
     /// blockchain, other offsets are not guaranteed to follow any particular ordering rules.
     blocks: VecDeque<SmallVec<[ClientDatabaseBlock<Block>; 2]>>,
+}
+
+impl<Block> StateData<Block>
+where
+    Block: GenericOwnedBlock,
+{
+    /// Adjust the relative order of forks to ensure the first index always corresponds to
+    /// `parent_block_root` and its ancestors.
+    ///
+    /// Returns `true` on success and `false` if one of the parents was not found.
+    #[must_use = "The return value indicates whether all parent blocks were found"]
+    fn adjust_ancestor_block_forks(
+        &mut self,
+        mut parent_block_root: BlockRoot,
+        walk: AncestorBlockForksWalk,
+    ) -> bool {
+        for (block_offset, parent_blocks) in self.blocks.iter_mut().enumerate() {
+            if let AncestorBlockForksWalk::UpToBlockOffset { max_block_offset } = walk
+                && block_offset > max_block_offset
+            {
+                break;
+            }
+
+            let Some(fork_offset_parent_block_root) =
+                parent_blocks
+                    .iter()
+                    .enumerate()
+                    .find_map(|(fork_offset, fork_block)| {
+                        let fork_header = fork_block.header().header();
+                        if *fork_header.root() == parent_block_root {
+                            Some((fork_offset, fork_header.prefix.parent_root))
+                        } else {
+                            None
+                        }
+                    })
+            else {
+                return false;
+            };
+
+            let fork_offset;
+            (fork_offset, parent_block_root) = fork_offset_parent_block_root;
+
+            if fork_offset == 0 && matches!(walk, AncestorBlockForksWalk::UntilCanonical) {
+                // All older ancestors are already at fork offset `0` too
+                break;
+            }
+
+            parent_blocks.swap(0, fork_offset);
+        }
+
+        true
+    }
+
+    /// Prune outdated fork tips that are too deep and have not been updated for a long time.
+    ///
+    /// Note that actual headers, blocks and MMRs could remain if they are currently used by
+    /// something or were already persisted on disk. With persisted blocks specifically, RAM usage
+    /// implications are minimal, and we wouldn't want to re-download already stored blocks in case
+    /// they end up being necessary later.
+    fn prune_outdated_fork_tips(
+        &mut self,
+        best_number: BlockNumber,
+        options: &ClientDatabaseInnerOptions,
+    ) {
+        // These forks are just candidates because they will not be pruned if the reference count is
+        // not 1, indicating they are still in use by something
+        let mut candidate_forks_to_remove = Vec::with_capacity(options.max_fork_tips.get());
+
+        // Prune forks that are too far away from the best block
+        self.fork_tips.retain(|fork_tip| {
+            if best_number - fork_tip.number > options.max_fork_tip_distance {
+                candidate_forks_to_remove.push(*fork_tip);
+                false
+            } else {
+                true
+            }
+        });
+        // Prune forks that exceed the maximum number of forks
+        if self.fork_tips.len() > options.max_fork_tips.get() {
+            self.fork_tips
+                .drain(options.max_fork_tips.get()..)
+                .collect_into(&mut candidate_forks_to_remove);
+        }
+
+        // Prune all possible candidates
+        candidate_forks_to_remove
+            .retain(|fork_tip| !self.prune_outdated_fork(best_number, fork_tip));
+        // Return those that were not pruned back to the list of tips
+        self.fork_tips.extend(candidate_forks_to_remove);
+    }
+
+    /// Returns `true` if the tip was pruned successfully and `false` if it should be returned to
+    /// the list of fork tips
+    #[must_use = "The return value indicates whether the fork tip was pruned"]
+    fn prune_outdated_fork(&mut self, best_number: BlockNumber, fork_tip: &ForkTip) -> bool {
+        let block_offset = u64::from(best_number - fork_tip.number) as usize;
+
+        // Prune fork top and all its ancestors that are not used
+        let mut block_root_to_prune = fork_tip.root;
+        let mut pruned_tip = false;
+        for block_offset in block_offset.. {
+            let Some(fork_blocks) = self.blocks.get_mut(block_offset) else {
+                if !pruned_tip {
+                    error!(
+                        %best_number,
+                        ?fork_tip,
+                        block_offset,
+                        "Block offset was not present in the database, this is an implementation \
+                        bug #1"
+                    );
+                }
+                // No forks left to prune
+                break;
+            };
+
+            if fork_blocks.len() == 1 {
+                if !pruned_tip {
+                    error!(
+                        %best_number,
+                        ?fork_tip,
+                        block_offset,
+                        "Block offset was not present in the database, this is an implementation \
+                        bug #2"
+                    );
+                }
+
+                // No forks left to prune
+                break;
+            }
+
+            let Some((fork_offset, block)) = fork_blocks
+                .iter()
+                .enumerate()
+                // Skip ancestor of the best block, it is certainly not a fork to be pruned
+                .skip(1)
+                .find(|(_fork_offset, block)| *block.header().root() == block_root_to_prune)
+            else {
+                if !pruned_tip {
+                    error!(
+                        %best_number,
+                        ?fork_tip,
+                        block_offset,
+                        "Block offset was not present in the database, this is an implementation \
+                        bug #3"
+                    );
+                }
+
+                // Nothing left to prune
+                break;
+            };
+
+            let header = block.header();
+
+            // More than one instance means something somewhere is using this block, children are
+            // not counted here and are checked separately below
+            if header.ref_count() > 1 {
+                break;
+            }
+
+            // Blocks that are already persisted
+            #[expect(
+                clippy::rest_pattern_accessible_field,
+                reason = "Do not care about fields"
+            )]
+            match block {
+                ClientDatabaseBlock::InMemory { .. } => {
+                    // Prune
+                }
+                ClientDatabaseBlock::Persisted { .. }
+                | ClientDatabaseBlock::PersistedConfirmed { .. } => {
+                    // Already on disk, keep it in memory for later, but prune the tip
+                    pruned_tip = true;
+                    break;
+                }
+            }
+
+            let parent_root = header.header().prefix.parent_root;
+            self.block_roots.remove(&block_root_to_prune);
+            fork_blocks.swap_remove(fork_offset);
+
+            pruned_tip = true;
+
+            // The parent is still needed by its other children
+            if fork_blocks
+                .iter()
+                .any(|fork_block| fork_block.header().header().prefix.parent_root == parent_root)
+            {
+                break;
+            }
+
+            block_root_to_prune = parent_root;
+        }
+
+        pruned_tip
+    }
+
+    /// Confirm the block at block offset `block_confirmation_depth`.
+    ///
+    /// The block at that block offset must be an ancestor of the block at `best_number` that was
+    /// just added, other blocks at that block offset were pruned by
+    /// [`Self::prune_non_canonical_blocks()`] at
+    /// [`ClientDatabaseInnerOptions::fork_pruning_block_offset()`] already.
+    fn confirm_canonical_block(
+        &mut self,
+        best_number: BlockNumber,
+        options: &ClientDatabaseInnerOptions,
+    ) {
+        // Blocks keep their `BlockDetails` in memory until they are confirmed here, and
+        // `ChainInfo::header_with_details()` only returns them from memory. Block import needs them
+        // for the parent of every block it imports. Fork blocks are only accepted above the fork
+        // pruning block offset, so their parents are at most at it, which is exactly what is left
+        // in memory:
+        //
+        // block offset                        block details
+        // 0 ..= block_confirmation_depth - 2  in memory, fork blocks and their parents
+        // block_confirmation_depth - 1        in memory, parents of the deepest fork blocks
+        // block_confirmation_depth            dropped from memory here
+        let block_offset = u64::from(options.block_confirmation_depth) as usize;
+
+        let Some(fork_blocks) = self.blocks.get_mut(block_offset) else {
+            // Nothing to confirm yet
+            return;
+        };
+
+        // Mark the canonical block as confirmed
+        let Some(canonical_block) = fork_blocks.first_mut() else {
+            error!(
+                %best_number,
+                block_offset,
+                "Have not found a canonical block to confirm, this is an implementation bug"
+            );
+            return;
+        };
+
+        replace_with_or_abort(canonical_block, |block| {
+            #[expect(
+                clippy::rest_pattern_accessible_field,
+                reason = "Do not need other fields"
+            )]
+            match block {
+                ClientDatabaseBlock::InMemory { .. } => {
+                    error!(
+                        %best_number,
+                        block_offset,
+                        header = ?block.header(),
+                        "Block to be confirmed is still in memory because of an earlier write \
+                        failure"
+                    );
+                    block
+                }
+                ClientDatabaseBlock::Persisted {
+                    header,
+                    block_details: _,
+                    beacon_chain_block_details,
+                    write_location,
+                } => ClientDatabaseBlock::PersistedConfirmed {
+                    header,
+                    beacon_chain_block_details,
+                    write_location,
+                },
+                ClientDatabaseBlock::PersistedConfirmed { .. } => {
+                    error!(
+                        %best_number,
+                        block_offset,
+                        header = ?block.header(),
+                        "Block to be confirmed must not be confirmed yet, this is an \
+                        implementation bug"
+                    );
+                    block
+                }
+            }
+        });
+    }
+
+    /// Prune blocks other than the one at fork offset `0` at `block_offset` with their descendants
+    fn prune_non_canonical_blocks(&mut self, block_offset: usize) {
+        let Some(fork_blocks) = self.blocks.get_mut(block_offset) else {
+            return;
+        };
+
+        let mut block_roots_to_prune = fork_blocks
+            .drain(1..)
+            .map(|block| *block.header().root())
+            .collect::<Vec<_>>();
+        let mut current_block_offset = block_offset;
+        while !block_roots_to_prune.is_empty() {
+            // Prune fork tips (if any)
+            self.fork_tips
+                .retain(|fork_tip| !block_roots_to_prune.contains(&fork_tip.root));
+
+            // Prune removed block roots
+            for block_root in &block_roots_to_prune {
+                self.block_roots.remove(block_root);
+            }
+
+            // Block offset for direct descendants
+            if let Some(next_block_offset) = current_block_offset.checked_sub(1) {
+                current_block_offset = next_block_offset;
+            } else {
+                // Reached the tip
+                break;
+            }
+
+            let fork_blocks = self
+                .blocks
+                .get_mut(current_block_offset)
+                .expect("Lower block offset always exists; qed");
+
+            // Collect descendants of pruned blocks to prune them next
+            block_roots_to_prune = fork_blocks
+                .drain_filter(|block| {
+                    let header = block.header().header();
+
+                    block_roots_to_prune.contains(&header.prefix.parent_root)
+                })
+                .map(|block| *block.header().root())
+                .collect();
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -1106,6 +1379,235 @@ where
     options: ClientDatabaseInnerOptions,
 }
 
+/// State that [`ClientDatabase::open()`] reconstructs from storage items, with one method per
+/// storage item, in the order they were written
+struct Replay<'a, Block>
+where
+    Block: GenericOwnedBlock,
+{
+    options: &'a ClientDatabaseInnerOptions,
+    state_data: StateData<Block>,
+    segment_headers_cache: SegmentHeadersCache,
+    super_segment_headers_cache: SuperSegmentHeadersCache,
+    shard_max_local_segment_indices: ShardMaxLocalSegmentIndices,
+}
+
+impl<Block> Replay<'_, Block>
+where
+    Block: GenericOwnedBlock,
+{
+    fn add_block(
+        &mut self,
+        storage_item: StorageItemTemporaryBlock,
+        page_offset: u32,
+        num_pages: u32,
+    ) -> Result<(), ClientDatabaseError> {
+        let StorageItemTemporaryBlock {
+            header,
+            body,
+            mmr_with_block,
+            mut system_contract_states,
+        } = storage_item;
+
+        // Headers stay in memory for a long time and must not keep the memory of the whole page
+        // group alive
+        let header = Block::Header::from_buffer(header.into_standalone()).map_err(|_buffer| {
+            error!(%page_offset, "Failed to decode block header from bytes");
+
+            ClientDatabaseError::InvalidStorageItem {
+                storage_item: "block",
+                page_offset,
+            }
+        })?;
+        let body = Block::Body::from_buffer(body).map_err(|_buffer| {
+            error!(%page_offset, "Failed to decode block body from bytes");
+
+            ClientDatabaseError::InvalidStorageItem {
+                storage_item: "block",
+                page_offset,
+            }
+        })?;
+
+        let block_root = *header.root();
+        let block_number = header.header().prefix.number;
+
+        // TODO: A block that was written more than once must only be replayed once
+        self.state_data.block_roots.insert(block_root, block_number);
+
+        let maybe_best_number = self
+            .state_data
+            .blocks
+            .front()
+            .and_then(|block_forks| block_forks.first())
+            .map(|best_block| {
+                // Type inference is not working here for some reason
+                let header: &Block::Header = best_block.header();
+
+                header.header().prefix.number
+            });
+
+        let block_offset = if let Some(best_number) = maybe_best_number {
+            if block_number <= best_number {
+                u64::from(best_number - block_number) as usize
+            } else {
+                // The new best block must follow the previous best block
+                if block_number - best_number != BlockNumber::ONE {
+                    error!(
+                        %page_offset,
+                        %best_number,
+                        %block_number,
+                        "Invalid new best block number, it must be only one block higher than \
+                        the best block"
+                    );
+
+                    return Err(ClientDatabaseError::InvalidStorageItem {
+                        storage_item: "block",
+                        page_offset,
+                    });
+                }
+
+                self.state_data.blocks.push_front(SmallVec::new());
+                // Will insert a new block at the front
+                0
+            }
+        } else {
+            self.state_data.blocks.push_front(SmallVec::new());
+            // Will insert a new block at the front
+            0
+        };
+
+        let Some(block_forks) = self.state_data.blocks.get_mut(block_offset) else {
+            // Ignore the older block, other blocks at its height were already pruned anyway
+            return Ok(());
+        };
+
+        // Contents stay in memory for a long time and must not keep the memory of the whole page
+        // group alive
+        let system_contract_states_mut = Arc::get_mut(&mut system_contract_states)
+            .expect("Decoded above and not shared with anything yet; qed");
+        for system_contract_state in system_contract_states_mut {
+            system_contract_state.contents =
+                mem::take(&mut system_contract_state.contents).into_standalone();
+        }
+
+        // Push a new block to the end of the list, we'll fix it up later
+        let beacon_chain_block_details = <dyn Any>::downcast_ref::<OwnedBeaconChainBody>(&body)
+            .map(|body| BeaconChainBlockDetails::from_body(body.body()));
+        block_forks.push(ClientDatabaseBlock::Persisted {
+            header,
+            block_details: BlockDetails {
+                mmr_with_block,
+                system_contract_states,
+            },
+            beacon_chain_block_details,
+            write_location: WriteLocation {
+                page_offset,
+                num_pages,
+            },
+        });
+
+        // If a new block was inserted, prune forks and confirm a new canonical block to prune extra
+        // in-memory information, like `ClientDatabase::insert_new_best_block()` does (see the
+        // block lifecycle in `ClientDatabaseOptions`)
+        if block_offset == 0 && block_forks.len() == 1 {
+            // Deeper block offsets only have a single block, so ancestor walks stop there
+            let fork_pruning_block_offset = self.options.fork_pruning_block_offset();
+
+            // Block forks are in the order they were written in rather than in canonical order
+            // here. Any block at a new highest block number descends from the only block that was
+            // left at the fork pruning block offset when it was written, so the forks are adjusted
+            // towards the block just read first.
+            if self
+                .state_data
+                .blocks
+                .get(fork_pruning_block_offset)
+                .is_some_and(|block_forks| block_forks.len() > 1)
+            {
+                if !self.state_data.adjust_ancestor_block_forks(
+                    block_root,
+                    AncestorBlockForksWalk::UpToBlockOffset {
+                        max_block_offset: fork_pruning_block_offset,
+                    },
+                ) {
+                    error!(
+                        %page_offset,
+                        %block_number,
+                        "Failed to find ancestors of the block read from the database"
+                    );
+
+                    return Err(ClientDatabaseError::FailedToAdjustAncestorBlockForks);
+                }
+
+                self.state_data
+                    .prune_non_canonical_blocks(fork_pruning_block_offset);
+            }
+
+            self.state_data
+                .confirm_canonical_block(block_number, self.options);
+        }
+
+        Ok(())
+    }
+
+    fn add_segment_headers(
+        &mut self,
+        storage_item: StorageItemTemporarySlice<SegmentHeader>,
+        page_offset: u32,
+    ) -> Result<(), ClientDatabaseError> {
+        let num_segment_headers = storage_item.entries.len();
+        self.segment_headers_cache
+            .add_segment_headers(storage_item.entries)
+            .map_err(|error| {
+                error!(
+                    %page_offset,
+                    %num_segment_headers,
+                    %error,
+                    "Failed to add segment headers from storage item"
+                );
+
+                ClientDatabaseError::InvalidStorageItem {
+                    storage_item: "segment headers",
+                    page_offset,
+                }
+            })?;
+
+        Ok(())
+    }
+
+    fn add_super_segment_headers(
+        &mut self,
+        storage_item: StorageItemTemporarySlice<SuperSegmentHeader>,
+        page_offset: u32,
+    ) -> Result<(), ClientDatabaseError> {
+        let num_super_segment_headers = storage_item.entries.len();
+        self.super_segment_headers_cache
+            .add_super_segment_headers(storage_item.entries)
+            .map_err(|error| {
+                error!(
+                    %page_offset,
+                    %num_super_segment_headers,
+                    %error,
+                    "Failed to add super segment headers from storage item"
+                );
+
+                ClientDatabaseError::InvalidStorageItem {
+                    storage_item: "super segment headers",
+                    page_offset,
+                }
+            })?;
+
+        Ok(())
+    }
+
+    fn add_shard_max_local_segment_indices(
+        &mut self,
+        storage_item: StorageItemTemporarySlice<ShardMaxLocalSegmentIndex>,
+    ) {
+        self.shard_max_local_segment_indices
+            .add_written_entries(&storage_item.entries);
+    }
+}
+
 /// Client database
 #[derive(Debug)]
 pub struct ClientDatabase<Block, StorageBackend>
@@ -1275,29 +1777,10 @@ where
                             .read_storage_item::<StorageItemTemporary>(write_location)
                             .await?;
 
-                        let storage_item_block = match storage_item {
-                            StorageItemTemporary::Block(storage_item_block) => storage_item_block,
-                            StorageItemTemporary::SegmentHeaders(_) => {
-                                return Err(ReadBlockError::StorageItemReadError {
-                                    error: io::Error::other(
-                                        "Unexpected storage item: `SegmentHeaders`",
-                                    ),
-                                });
-                            }
-                            StorageItemTemporary::SuperSegmentHeaders(_) => {
-                                return Err(ReadBlockError::StorageItemReadError {
-                                    error: io::Error::other(
-                                        "Unexpected storage item: `SuperSegmentHeaders`",
-                                    ),
-                                });
-                            }
-                            StorageItemTemporary::ShardMaxLocalSegmentIndices(_) => {
-                                return Err(ReadBlockError::StorageItemReadError {
-                                    error: io::Error::other(
-                                        "Unexpected storage item: `ShardMaxLocalSegmentIndices`",
-                                    ),
-                                });
-                            }
+                        let StorageItemTemporary::Block(storage_item_block) = storage_item else {
+                            return Err(ReadBlockError::StorageItemReadError {
+                                error: io::Error::other("Storage item is not a block"),
+                            });
                         };
 
                         let StorageItemTemporaryBlock {
@@ -1526,7 +2009,9 @@ where
         // imported as part of a chain that is about to become the best chain and are persisted by
         // `Self::insert_new_best_block()` once it does
 
-        Self::prune_outdated_fork_tips(best_number, &mut state.data, &self.inner.options);
+        state
+            .data
+            .prune_outdated_fork_tips(best_number, &self.inner.options);
 
         Ok(PersistedBlockInfo { is_new_best: false })
     }
@@ -1555,8 +2040,8 @@ where
 
         storage_backend_adapter
             .write_storage_item(StorageItemTemporary::SegmentHeaders(
-                StorageItemTemporarySegmentHeaders {
-                    segment_headers: added_segment_headers,
+                StorageItemTemporarySlice {
+                    entries: added_segment_headers,
                 },
             ))
             .await?;
@@ -1716,8 +2201,8 @@ where
         let maybe_shard_max_local_segment_indices = if changed_entries.is_empty() {
             None
         } else {
-            let mut storage_item = StorageItemTemporaryShardMaxLocalSegmentIndices {
-                shard_max_local_segment_indices: changed_entries
+            let mut storage_item = StorageItemTemporarySlice {
+                entries: changed_entries
                     .iter()
                     .map(
                         |(&shard_index, &local_segment_index)| ShardMaxLocalSegmentIndex {
@@ -1752,13 +2237,11 @@ where
                     }
                 })
                 .collect::<Vec<_>>();
-            storage_item
-                .shard_max_local_segment_indices
-                .extend(other_entries);
+            storage_item.entries.extend(other_entries);
 
             state
                 .shard_max_local_segment_indices
-                .add_written_entries(&storage_item.shard_max_local_segment_indices);
+                .add_written_entries(&storage_item.entries);
 
             Some(storage_item)
         };
@@ -1783,8 +2266,8 @@ where
 
         storage_backend_adapter
             .write_storage_item(StorageItemTemporary::SuperSegmentHeaders(
-                StorageItemTemporarySuperSegmentHeaders {
-                    super_segment_headers: added_super_segment_headers,
+                StorageItemTemporarySlice {
+                    entries: added_super_segment_headers,
                 },
             ))
             .await?;
@@ -1831,21 +2314,21 @@ where
             max_fork_tip_distance,
         )?;
 
-        let mut state_data = StateData {
-            fork_tips: VecDeque::new(),
-            block_roots: HashMap::default(),
-            blocks: VecDeque::new(),
+        let mut replay = Replay {
+            options: &options,
+            state_data: StateData {
+                fork_tips: VecDeque::new(),
+                block_roots: HashMap::default(),
+                blocks: VecDeque::new(),
+            },
+            segment_headers_cache: SegmentHeadersCache {
+                segment_headers_cache: Vec::new(),
+            },
+            super_segment_headers_cache: SuperSegmentHeadersCache {
+                super_segment_headers_cache: Vec::new(),
+            },
+            shard_max_local_segment_indices: ShardMaxLocalSegmentIndices::default(),
         };
-        let mut segment_headers_cache = SegmentHeadersCache {
-            segment_headers_cache: Vec::new(),
-        };
-        let mut super_segment_headers_cache = SuperSegmentHeadersCache {
-            super_segment_headers_cache: Vec::new(),
-        };
-        let mut shard_max_local_segment_indices = ShardMaxLocalSegmentIndices::default();
-
-        // Deeper block offsets only have a single block, so ancestor walks stop there
-        let fork_pruning_block_offset = options.fork_pruning_block_offset();
 
         let storage_item_handlers = StorageItemHandlers {
             permanent: |_arg| {
@@ -1858,181 +2341,34 @@ where
                     page_offset,
                     num_pages,
                 } = arg;
-                let storage_item_block = match storage_item {
-                    StorageItemTemporary::Block(storage_item_block) => storage_item_block,
-                    StorageItemTemporary::SegmentHeaders(segment_headers) => {
-                        let num_segment_headers = segment_headers.segment_headers.len();
-                        return match segment_headers_cache
-                            .add_segment_headers(segment_headers.segment_headers)
-                        {
-                            Ok(_) => Ok(()),
-                            Err(error) => {
-                                error!(
-                                    %page_offset,
-                                    %num_segment_headers,
-                                    %error,
-                                    "Failed to add segment headers from storage item"
-                                );
-
-                                Err(ClientDatabaseError::InvalidSegmentHeaders { page_offset })
-                            }
-                        };
+                match storage_item {
+                    StorageItemTemporary::Block(storage_item) => {
+                        replay.add_block(storage_item, page_offset, num_pages)
                     }
-                    StorageItemTemporary::SuperSegmentHeaders(super_segment_headers) => {
-                        let num_super_segment_headers =
-                            super_segment_headers.super_segment_headers.len();
-                        return match super_segment_headers_cache
-                            .add_super_segment_headers(super_segment_headers.super_segment_headers)
-                        {
-                            Ok(_) => Ok(()),
-                            Err(error) => {
-                                error!(
-                                    %page_offset,
-                                    %num_super_segment_headers,
-                                    %error,
-                                    "Failed to add segment headers from storage item"
-                                );
-
-                                Err(ClientDatabaseError::InvalidSegmentHeaders { page_offset })
-                            }
-                        };
+                    StorageItemTemporary::SegmentHeaders(storage_item) => {
+                        replay.add_segment_headers(storage_item, page_offset)
+                    }
+                    StorageItemTemporary::SuperSegmentHeaders(storage_item) => {
+                        replay.add_super_segment_headers(storage_item, page_offset)
                     }
                     StorageItemTemporary::ShardMaxLocalSegmentIndices(storage_item) => {
-                        shard_max_local_segment_indices
-                            .add_written_entries(&storage_item.shard_max_local_segment_indices);
-                        return Ok(());
+                        replay.add_shard_max_local_segment_indices(storage_item);
+                        Ok(())
                     }
-                };
-
-                let StorageItemTemporaryBlock {
-                    header,
-                    body,
-                    mmr_with_block,
-                    system_contract_states,
-                } = storage_item_block;
-
-                let header = Block::Header::from_buffer(header).map_err(|_buffer| {
-                    error!(%page_offset, "Failed to decode block header from bytes");
-
-                    ClientDatabaseError::InvalidBlock { page_offset }
-                })?;
-                let body = Block::Body::from_buffer(body).map_err(|_buffer| {
-                    error!(%page_offset, "Failed to decode block body from bytes");
-
-                    ClientDatabaseError::InvalidBlock { page_offset }
-                })?;
-
-                let block_root = *header.root();
-                let block_number = header.header().prefix.number;
-
-                state_data.block_roots.insert(block_root, block_number);
-
-                let maybe_best_number = state_data
-                    .blocks
-                    .front()
-                    .and_then(|block_forks| block_forks.first())
-                    .map(|best_block| {
-                        // Type inference is not working here for some reason
-                        let header: &Block::Header = best_block.header();
-
-                        header.header().prefix.number
-                    });
-
-                let block_offset = if let Some(best_number) = maybe_best_number {
-                    if block_number <= best_number {
-                        u64::from(best_number - block_number) as usize
-                    } else {
-                        // The new best block must follow the previous best block
-                        if block_number - best_number != BlockNumber::ONE {
-                            error!(
-                                %page_offset,
-                                %best_number,
-                                %block_number,
-                                "Invalid new best block number, it must be only one block \
-                                higher than the best block"
-                            );
-
-                            return Err(ClientDatabaseError::InvalidBlock { page_offset });
-                        }
-
-                        state_data.blocks.push_front(SmallVec::new());
-                        // Will insert a new block at the front
-                        0
-                    }
-                } else {
-                    state_data.blocks.push_front(SmallVec::new());
-                    // Will insert a new block at the front
-                    0
-                };
-
-                let Some(block_forks) = state_data.blocks.get_mut(block_offset) else {
-                    // Ignore the older block, other blocks at its height were already pruned
-                    // anyway
-                    return Ok(());
-                };
-
-                // Push a new block to the end of the list, we'll fix it up later
-                let beacon_chain_block_details =
-                    <dyn Any>::downcast_ref::<OwnedBeaconChainBody>(&body)
-                        .map(|body| BeaconChainBlockDetails::from_body(body.body()));
-                block_forks.push(ClientDatabaseBlock::Persisted {
-                    header,
-                    block_details: BlockDetails {
-                        mmr_with_block,
-                        system_contract_states,
-                    },
-                    beacon_chain_block_details,
-                    write_location: WriteLocation {
-                        page_offset,
-                        num_pages,
-                    },
-                });
-
-                // If a new block was inserted, prune forks and confirm a new canonical block to
-                // prune extra in-memory information, like `Self::insert_new_best_block()` does
-                // (see the block lifecycle in `ClientDatabaseOptions`)
-                if block_offset == 0 && block_forks.len() == 1 {
-                    // Block forks are in the order they were written in rather than in canonical
-                    // order here. Any block at a new highest block number descends from the only
-                    // block that was left at the fork pruning block offset when it was written, so
-                    // the forks are adjusted towards the block just read first.
-                    if state_data
-                        .blocks
-                        .get(fork_pruning_block_offset)
-                        .is_some_and(|block_forks| block_forks.len() > 1)
-                    {
-                        if !Self::adjust_ancestor_block_forks(
-                            &mut state_data.blocks,
-                            block_root,
-                            AncestorBlockForksWalk::UpToBlockOffset {
-                                max_block_offset: fork_pruning_block_offset,
-                            },
-                        ) {
-                            error!(
-                                %page_offset,
-                                %block_number,
-                                "Failed to find ancestors of the block read from the database"
-                            );
-
-                            return Err(ClientDatabaseError::FailedToAdjustAncestorBlockForks);
-                        }
-
-                        Self::prune_non_canonical_blocks(
-                            fork_pruning_block_offset,
-                            &mut state_data,
-                        );
-                    }
-
-                    Self::confirm_canonical_block(block_number, &mut state_data, &options);
                 }
-
-                Ok(())
             },
         };
 
         let storage_backend_adapter =
             StorageBackendAdapter::open(write_buffer_size, storage_item_handlers, storage_backend)
                 .await?;
+        let Replay {
+            options: _,
+            mut state_data,
+            segment_headers_cache,
+            super_segment_headers_cache,
+            shard_max_local_segment_indices,
+        } = replay;
 
         // NOTE: Confirmation is not stored, a deep reorg right after opening may revert blocks that
         // were confirmed before shutdown, consumers like the archiver then fail loudly, as intended
@@ -2049,11 +2385,10 @@ where
 
             // Block forks are in the order they were written in, so all block offsets that may
             // have forks are adjusted
-            if !Self::adjust_ancestor_block_forks(
-                &mut state_data.blocks,
+            if !state_data.adjust_ancestor_block_forks(
                 block_root,
                 AncestorBlockForksWalk::UpToBlockOffset {
-                    max_block_offset: fork_pruning_block_offset,
+                    max_block_offset: options.fork_pruning_block_offset(),
                 },
             ) {
                 return Err(ClientDatabaseError::FailedToAdjustAncestorBlockForks);
@@ -2163,11 +2498,10 @@ where
 
         // Adjust the relative order of forks to ensure the first index always corresponds to
         // ancestors of the new best block
-        if !Self::adjust_ancestor_block_forks(
-            &mut state.data.blocks,
-            parent_root,
-            AncestorBlockForksWalk::UntilCanonical,
-        ) {
+        if !state
+            .data
+            .adjust_ancestor_block_forks(parent_root, AncestorBlockForksWalk::UntilCanonical)
+        {
             return Err(PersistBlockError::MissingParent);
         }
 
@@ -2205,9 +2539,11 @@ where
         // pruning block offset could only become a part of the best chain with a reorg of
         // `block_confirmation_depth` blocks now (see the block lifecycle in
         // `ClientDatabaseOptions`)
-        Self::prune_non_canonical_blocks(options.fork_pruning_block_offset(), &mut state.data);
-        Self::confirm_canonical_block(block_number, &mut state.data, options);
-        Self::prune_outdated_fork_tips(block_number, &mut state.data, options);
+        state
+            .data
+            .prune_non_canonical_blocks(options.fork_pruning_block_offset());
+        state.data.confirm_canonical_block(block_number, options);
+        state.data.prune_outdated_fork_tips(block_number, options);
 
         // Convert write lock into upgradable read lock to allow reads, while preventing concurrent
         // block modifications
@@ -2338,327 +2674,5 @@ where
         //  canonical ancestor at such a block number.
 
         Ok(())
-    }
-
-    /// Adjust the relative order of forks to ensure the first index always corresponds to
-    /// `parent_block_root` and its ancestors.
-    ///
-    /// Returns `true` on success and `false` if one of the parents was not found.
-    #[must_use = "The return value indicates whether all parent blocks were found"]
-    fn adjust_ancestor_block_forks(
-        blocks: &mut VecDeque<SmallVec<[ClientDatabaseBlock<Block>; 2]>>,
-        mut parent_block_root: BlockRoot,
-        walk: AncestorBlockForksWalk,
-    ) -> bool {
-        for (block_offset, parent_blocks) in blocks.iter_mut().enumerate() {
-            if let AncestorBlockForksWalk::UpToBlockOffset { max_block_offset } = walk
-                && block_offset > max_block_offset
-            {
-                break;
-            }
-
-            let Some(fork_offset_parent_block_root) =
-                parent_blocks
-                    .iter()
-                    .enumerate()
-                    .find_map(|(fork_offset, fork_block)| {
-                        let fork_header = fork_block.header().header();
-                        if *fork_header.root() == parent_block_root {
-                            Some((fork_offset, fork_header.prefix.parent_root))
-                        } else {
-                            None
-                        }
-                    })
-            else {
-                return false;
-            };
-
-            let fork_offset;
-            (fork_offset, parent_block_root) = fork_offset_parent_block_root;
-
-            if fork_offset == 0 && matches!(walk, AncestorBlockForksWalk::UntilCanonical) {
-                // All older ancestors are already at fork offset `0` too
-                break;
-            }
-
-            parent_blocks.swap(0, fork_offset);
-        }
-
-        true
-    }
-
-    /// Prune outdated fork tips that are too deep and have not been updated for a long time.
-    ///
-    /// Note that actual headers, blocks and MMRs could remain if they are currently used by
-    /// something or were already persisted on disk. With persisted blocks specifically, RAM usage
-    /// implications are minimal, and we wouldn't want to re-download already stored blocks in case
-    /// they end up being necessary later.
-    fn prune_outdated_fork_tips(
-        best_number: BlockNumber,
-        state: &mut StateData<Block>,
-        options: &ClientDatabaseInnerOptions,
-    ) {
-        let state = &mut *state;
-
-        // These forks are just candidates because they will not be pruned if the reference count is
-        // not 1, indicating they are still in use by something
-        let mut candidate_forks_to_remove = Vec::with_capacity(options.max_fork_tips.get());
-
-        // Prune forks that are too far away from the best block
-        state.fork_tips.retain(|fork_tip| {
-            if best_number - fork_tip.number > options.max_fork_tip_distance {
-                candidate_forks_to_remove.push(*fork_tip);
-                false
-            } else {
-                true
-            }
-        });
-        // Prune forks that exceed the maximum number of forks
-        if state.fork_tips.len() > options.max_fork_tips.get() {
-            state
-                .fork_tips
-                .drain(options.max_fork_tips.get()..)
-                .collect_into(&mut candidate_forks_to_remove);
-        }
-
-        // Prune all possible candidates
-        candidate_forks_to_remove
-            .retain(|fork_tip| !Self::prune_outdated_fork(best_number, fork_tip, state));
-        // Return those that were not pruned back to the list of tips
-        state.fork_tips.extend(candidate_forks_to_remove);
-    }
-
-    /// Returns `true` if the tip was pruned successfully and `false` if it should be returned to
-    /// the list of fork tips
-    #[must_use = "The return value indicates whether the fork tip was pruned"]
-    fn prune_outdated_fork(
-        best_number: BlockNumber,
-        fork_tip: &ForkTip,
-        state: &mut StateData<Block>,
-    ) -> bool {
-        let block_offset = u64::from(best_number - fork_tip.number) as usize;
-
-        // Prune fork top and all its ancestors that are not used
-        let mut block_root_to_prune = fork_tip.root;
-        let mut pruned_tip = false;
-        for block_offset in block_offset.. {
-            let Some(fork_blocks) = state.blocks.get_mut(block_offset) else {
-                if !pruned_tip {
-                    error!(
-                        %best_number,
-                        ?fork_tip,
-                        block_offset,
-                        "Block offset was not present in the database, this is an implementation \
-                        bug #1"
-                    );
-                }
-                // No forks left to prune
-                break;
-            };
-
-            if fork_blocks.len() == 1 {
-                if !pruned_tip {
-                    error!(
-                        %best_number,
-                        ?fork_tip,
-                        block_offset,
-                        "Block offset was not present in the database, this is an implementation \
-                        bug #2"
-                    );
-                }
-
-                // No forks left to prune
-                break;
-            }
-
-            let Some((fork_offset, block)) = fork_blocks
-                .iter()
-                .enumerate()
-                // Skip ancestor of the best block, it is certainly not a fork to be pruned
-                .skip(1)
-                .find(|(_fork_offset, block)| *block.header().root() == block_root_to_prune)
-            else {
-                if !pruned_tip {
-                    error!(
-                        %best_number,
-                        ?fork_tip,
-                        block_offset,
-                        "Block offset was not present in the database, this is an implementation \
-                        bug #3"
-                    );
-                }
-
-                // Nothing left to prune
-                break;
-            };
-
-            let header = block.header();
-
-            // More than one instance means something somewhere is using this block, children are
-            // not counted here and are checked separately below
-            if header.ref_count() > 1 {
-                break;
-            }
-
-            // Blocks that are already persisted
-            #[expect(
-                clippy::rest_pattern_accessible_field,
-                reason = "Do not care about fields"
-            )]
-            match block {
-                ClientDatabaseBlock::InMemory { .. } => {
-                    // Prune
-                }
-                ClientDatabaseBlock::Persisted { .. }
-                | ClientDatabaseBlock::PersistedConfirmed { .. } => {
-                    // Already on disk, keep it in memory for later, but prune the tip
-                    pruned_tip = true;
-                    break;
-                }
-            }
-
-            let parent_root = header.header().prefix.parent_root;
-            state.block_roots.remove(&block_root_to_prune);
-            fork_blocks.swap_remove(fork_offset);
-
-            pruned_tip = true;
-
-            // The parent is still needed by its other children
-            if fork_blocks
-                .iter()
-                .any(|fork_block| fork_block.header().header().prefix.parent_root == parent_root)
-            {
-                break;
-            }
-
-            block_root_to_prune = parent_root;
-        }
-
-        pruned_tip
-    }
-
-    /// Confirm the block at block offset `block_confirmation_depth`.
-    ///
-    /// The block at that block offset must be an ancestor of the block at `best_number` that was
-    /// just added, other blocks at that block offset were pruned by
-    /// [`Self::prune_non_canonical_blocks()`] at
-    /// [`ClientDatabaseInnerOptions::fork_pruning_block_offset()`] already.
-    fn confirm_canonical_block(
-        best_number: BlockNumber,
-        state_data: &mut StateData<Block>,
-        options: &ClientDatabaseInnerOptions,
-    ) {
-        // Blocks keep their `BlockDetails` in memory until they are confirmed here, and
-        // `ChainInfo::header_with_details()` only returns them from memory. Block import needs them
-        // for the parent of every block it imports. Fork blocks are only accepted above the fork
-        // pruning block offset, so their parents are at most at it, which is exactly what is left
-        // in memory:
-        //
-        // block offset                        block details
-        // 0 ..= block_confirmation_depth - 2  in memory, fork blocks and their parents
-        // block_confirmation_depth - 1        in memory, parents of the deepest fork blocks
-        // block_confirmation_depth            dropped from memory here
-        let block_offset = u64::from(options.block_confirmation_depth) as usize;
-
-        let Some(fork_blocks) = state_data.blocks.get_mut(block_offset) else {
-            // Nothing to confirm yet
-            return;
-        };
-
-        // Mark the canonical block as confirmed
-        let Some(canonical_block) = fork_blocks.first_mut() else {
-            error!(
-                %best_number,
-                block_offset,
-                "Have not found a canonical block to confirm, this is an implementation bug"
-            );
-            return;
-        };
-
-        replace_with_or_abort(canonical_block, |block| {
-            #[expect(
-                clippy::rest_pattern_accessible_field,
-                reason = "Do not need other fields"
-            )]
-            match block {
-                ClientDatabaseBlock::InMemory { .. } => {
-                    error!(
-                        %best_number,
-                        block_offset,
-                        header = ?block.header(),
-                        "Block to be confirmed is still in memory because of an earlier write \
-                        failure"
-                    );
-                    block
-                }
-                ClientDatabaseBlock::Persisted {
-                    header,
-                    block_details: _,
-                    beacon_chain_block_details,
-                    write_location,
-                } => ClientDatabaseBlock::PersistedConfirmed {
-                    header,
-                    beacon_chain_block_details,
-                    write_location,
-                },
-                ClientDatabaseBlock::PersistedConfirmed { .. } => {
-                    error!(
-                        %best_number,
-                        block_offset,
-                        header = ?block.header(),
-                        "Block to be confirmed must not be confirmed yet, this is an \
-                        implementation bug"
-                    );
-                    block
-                }
-            }
-        });
-    }
-
-    /// Prune blocks other than the one at fork offset `0` at `block_offset` with their descendants
-    fn prune_non_canonical_blocks(block_offset: usize, state_data: &mut StateData<Block>) {
-        let Some(fork_blocks) = state_data.blocks.get_mut(block_offset) else {
-            return;
-        };
-
-        let mut block_roots_to_prune = fork_blocks
-            .drain(1..)
-            .map(|block| *block.header().root())
-            .collect::<Vec<_>>();
-        let mut current_block_offset = block_offset;
-        while !block_roots_to_prune.is_empty() {
-            // Prune fork tips (if any)
-            state_data
-                .fork_tips
-                .retain(|fork_tip| !block_roots_to_prune.contains(&fork_tip.root));
-
-            // Prune removed block roots
-            for block_root in &block_roots_to_prune {
-                state_data.block_roots.remove(block_root);
-            }
-
-            // Block offset for direct descendants
-            if let Some(next_block_offset) = current_block_offset.checked_sub(1) {
-                current_block_offset = next_block_offset;
-            } else {
-                // Reached the tip
-                break;
-            }
-
-            let fork_blocks = state_data
-                .blocks
-                .get_mut(current_block_offset)
-                .expect("Lower block offset always exists; qed");
-
-            // Collect descendants of pruned blocks to prune them next
-            block_roots_to_prune = fork_blocks
-                .drain_filter(|block| {
-                    let header = block.header().header();
-
-                    block_roots_to_prune.contains(&header.prefix.parent_root)
-                })
-                .map(|block| *block.header().root())
-                .collect();
-        }
     }
 }

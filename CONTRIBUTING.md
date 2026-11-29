@@ -178,8 +178,9 @@ enforces those instead.
 * Comments and documentation describe the intent and the current state of the code, not the history of the branch or
   alternatives that were considered (that is what commit messages and pull request descriptions are for). Don't restate
   the obvious, enumerate the contents of data structures or refer to other crates, it all drifts out of sync quickly.
-  Documentation is updated in the same commit as the code it describes. Write it as plain prose, the way you would
-  explain it to a colleague.
+  Documentation is updated in the same commit as the code it describes. Where the code doesn't do what is intended
+  yet, documentation still describes the intent and a `TODO` marks the code that has to change. Write it as plain
+  prose, the way you would explain it to a colleague.
 * Dependencies in `Cargo.toml` are kept sorted, adding one out of order introduces entropy and irritates maintainers.
 * Every file ends with exactly one newline, and no line ends with whitespace, in code, Markdown, configs, and everything
   else. Configure your editor to do it automatically.

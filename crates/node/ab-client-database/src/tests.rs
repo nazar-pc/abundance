@@ -1,13 +1,9 @@
 use crate::page_group::temporary::StorageItemTemporary;
-use crate::page_group::temporary::segment_headers::StorageItemTemporarySegmentHeaders;
-use crate::page_group::temporary::shard_max_local_segment_indices::{
-    ShardMaxLocalSegmentIndex, StorageItemTemporaryShardMaxLocalSegmentIndices,
-};
-use crate::page_group::temporary::super_segment_headers::StorageItemTemporarySuperSegmentHeaders;
+use crate::page_group::temporary::shard_max_local_segment_indices::ShardMaxLocalSegmentIndex;
+use crate::page_group::temporary::slice::StorageItemTemporarySlice;
 use crate::storage_backend::{ClientDatabaseStorageBackend, OwnedPages, SharedPages};
-use crate::storage_backend_adapter::storage_item::{
-    StorageItem, StorageItemError, min_segment_item_overhead,
-};
+use crate::storage_backend_adapter::storage_item::fields::SINGLE_FIELD_TABLE_SIZE;
+use crate::storage_backend_adapter::storage_item::{StorageItemError, StorageItemPrefix};
 use crate::storage_backend_adapter::{
     StorageBackendAdapter, StorageItemHandlerArg, StorageItemHandlers, WriteLocation,
 };
@@ -21,7 +17,7 @@ use crate::test_utils::{
 };
 use crate::{
     ClientDatabase, ClientDatabaseBlock, ClientDatabaseError, ClientDatabaseFormatError,
-    ClientDatabaseFormatOptions, FullBlock,
+    ClientDatabaseFormatOptions, FullBlock, PageGroupSizeError,
 };
 use ab_aligned_buffer::SharedAlignedBuffer;
 use ab_client_api::{
@@ -32,7 +28,6 @@ use ab_client_api::{
 use ab_core_primitives::address::Address;
 use ab_core_primitives::block::owned::OwnedBeaconChainBlock;
 use ab_core_primitives::block::{BlockNumber, BlockRoot};
-use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::segments::{
     ArchivedBlockProgress, LastArchivedBlock, LocalSegmentIndex, SegmentHeader, SegmentIndex,
     SegmentRoot, SuperSegment, SuperSegmentHeader, SuperSegmentIndex,
@@ -207,6 +202,53 @@ fn segment_headers_and_blocks_survive_reopen() {
     assert_persisted_chain(&database, chain, 12);
 }
 
+/// Whether `buffer` doesn't keep a larger allocation alive than its contents need, like the pages
+/// it was read from
+fn is_standalone(buffer: &SharedAlignedBuffer) -> bool {
+    buffer.offset() == 0 && buffer.capacity() == buffer.len()
+}
+
+#[test]
+fn reopen_keeps_no_references_to_read_pages() {
+    // genesis - c1 (system contract states) - c2 .. c4 (`c1` is persisted, the rest is not)
+    let storage_backend = MemoryStorageBackend::new();
+    let database = open_database(&storage_backend);
+    let c1 = beacon_chain_block(1, database.best_root(), 0);
+    let c1_root = *c1.header.root();
+    let block_details = BlockDetails {
+        mmr_with_block: Arc::new(BlockMerkleMountainRange::new()),
+        system_contract_states: [17, 0, 1]
+            .into_iter()
+            .map(|contents_len| ContractSlotState {
+                owner: Address::NULL,
+                contract: Address::SYSTEM_STATE,
+                contents: SharedAlignedBuffer::from_bytes(&vec![1; contents_len]),
+            })
+            .collect(),
+    };
+    block_on(database.persist_block(c1, block_details.clone())).unwrap();
+    persist_chain(&database, c1_root, 2..=4, 0);
+    assert_eq!(highest_persisted_number(&database, 4), 1);
+
+    let database = reopen(database, &storage_backend);
+
+    assert_eq!(database.best_root(), c1_root);
+    let (header, read_block_details) = database.header_with_details(&c1_root).unwrap();
+    assert!(is_standalone(header.buffer()));
+    assert_eq!(
+        read_block_details.system_contract_states.len(),
+        block_details.system_contract_states.len()
+    );
+    for (read_state, state) in read_block_details
+        .system_contract_states
+        .iter()
+        .zip(block_details.system_contract_states.iter())
+    {
+        assert_eq!(read_state.contents.as_slice(), state.contents.as_slice());
+        assert!(is_standalone(&read_state.contents));
+    }
+}
+
 #[test]
 fn super_segments_and_blocks_survive_reopen() {
     let storage_backend = MemoryStorageBackend::new();
@@ -339,8 +381,8 @@ fn shard_max_local_segment_indices_are_merged_on_reopen() {
             .write()
             .await
             .write_storage_item(StorageItemTemporary::ShardMaxLocalSegmentIndices(
-                StorageItemTemporaryShardMaxLocalSegmentIndices {
-                    shard_max_local_segment_indices: vec![ShardMaxLocalSegmentIndex {
+                StorageItemTemporarySlice {
+                    entries: vec![ShardMaxLocalSegmentIndex {
                         shard_index: shard_index_1,
                         local_segment_index: Unaligned::from(LocalSegmentIndex::ONE),
                     }],
@@ -366,8 +408,8 @@ fn shard_max_local_segment_indices_are_merged_on_reopen() {
 /// rest of its last page filled with the least recently written other entries
 #[test]
 fn shard_max_local_segment_indices_writes_cycle_through_all_entries() {
-    let num_entries_per_page = StorageItemTemporaryShardMaxLocalSegmentIndices {
-        shard_max_local_segment_indices: Vec::new(),
+    let num_entries_per_page = StorageItemTemporarySlice::<ShardMaxLocalSegmentIndex> {
+        entries: Vec::new(),
     }
     .num_free_entries_in_last_page();
     // Shards don't fit into a single page, but those that one storage item doesn't hold fit into
@@ -420,8 +462,7 @@ fn shard_max_local_segment_indices_writes_cycle_through_all_entries() {
                 if let StorageItemTemporary::ShardMaxLocalSegmentIndices(storage_item) =
                     arg.storage_item
                 {
-                    storage_items
-                        .push((storage_item.shard_max_local_segment_indices, arg.num_pages));
+                    storage_items.push((storage_item.entries, arg.num_pages));
                 }
                 Ok(())
             },
@@ -1769,7 +1810,9 @@ fn format_rejects_invalid_page_group_size() {
                 force: true,
             },
         )),
-        Err(ClientDatabaseFormatError::PageGroupSizeTooSmall { page_group_size: 1 })
+        Err(ClientDatabaseFormatError::InvalidPageGroupSize {
+            error: PageGroupSizeError::TooSmall { page_group_size: 1 }
+        })
     );
 
     let page_group_size = num_pages + 1;
@@ -1780,9 +1823,12 @@ fn format_rejects_invalid_page_group_size() {
             force: true,
         },
     ));
-    let Err(ClientDatabaseFormatError::PageGroupSizeTooLarge {
-        page_group_size: error_page_group_size,
-        num_pages: error_num_pages,
+    let Err(ClientDatabaseFormatError::InvalidPageGroupSize {
+        error:
+            PageGroupSizeError::TooLarge {
+                page_group_size: error_page_group_size,
+                num_pages: error_num_pages,
+            },
     }) = result
     else {
         panic!("Unexpected result: {result:?}");
@@ -1804,11 +1850,11 @@ fn format_rejects_invalid_page_group_size() {
     ));
     assert_matches!(
         result,
-        Err(
-            ClientDatabaseFormatError::PageGroupSizeExceedsBufferCapacity {
+        Err(ClientDatabaseFormatError::InvalidPageGroupSize {
+            error: PageGroupSizeError::ExceedsBufferCapacity {
                 page_group_size: u32::MAX
             }
-        )
+        })
     );
 
     // The previously formatted database is left intact
@@ -2114,17 +2160,10 @@ fn writes_are_refused_once_storage_is_full() {
 
 #[test]
 fn storage_item_must_fit_into_page_group_with_page_group_header() {
-    // With page groups of 4 pages, the largest storage item takes 3 pages
-    let empty_storage_item_bytes =
-        StorageItemTemporary::SegmentHeaders(StorageItemTemporarySegmentHeaders {
-            segment_headers: Vec::new(),
-        })
-        .total_bytes()
-        .unwrap();
+    // With page groups of 4 pages, the largest storage item takes 3 pages, segment headers are a
+    // single field
     let max_num_segment_headers = u64::try_from(
-        (3 * OwnedPages::ALIGN as usize
-            - min_segment_item_overhead()
-            - empty_storage_item_bytes as usize)
+        (3 * OwnedPages::ALIGN as usize - size_of::<StorageItemPrefix>() - SINGLE_FIELD_TABLE_SIZE)
             / size_of::<SegmentHeader>(),
     )
     .unwrap();
@@ -2153,11 +2192,9 @@ fn storage_item_must_fit_into_page_group_with_page_group_header() {
     let error =
         persist_segment_headers_error(&database, segment_headers(max_num_segment_headers + 1));
     assert_eq!(error.kind(), io::ErrorKind::QuotaExceeded);
-    assert!(
-        error
-            .to_string()
-            .starts_with("Storage item is too large: 4 pages"),
-        "{error}"
+    assert_eq!(
+        error.to_string(),
+        "Storage item is too large: 4 pages, max supported is 3 pages"
     );
 }
 
@@ -2440,26 +2477,7 @@ fn persisted_block_read_fails_on_corrupted_page() {
         page_offset,
         num_pages: _,
     } = persisted_write_location(&database, &block_root);
-    let (result, page) = block_on(storage_backend.read(OwnedPages::EMPTY, 1, page_offset)).unwrap();
-    result.unwrap();
-    // The storage item follows the prefix, which takes the overhead without the two checksums of
-    // the suffix, and its size follows the sequence number and the variant in the prefix
-    let storage_item_offset = min_segment_item_overhead() - 2 * Blake3Hash::SIZE;
-    let storage_item_size_offset = size_of::<u64>() + size_of::<u8>();
-    let storage_item_size = u32::from_le_bytes(
-        page.as_slice()[storage_item_size_offset..][..size_of::<u32>()]
-            .try_into()
-            .unwrap(),
-    ) as usize;
-    let suffix_offset = storage_item_offset + storage_item_size;
-    let stored_checksum = |offset: usize| {
-        Blake3Hash::new(
-            page.as_slice()[offset..][..Blake3Hash::SIZE]
-                .try_into()
-                .unwrap(),
-        )
-    };
-    let storage_item_checksum_error = |byte_offset: usize| {
+    let storage_item_error = |byte_offset: usize| {
         let byte_offset = u32::try_from(byte_offset).unwrap();
         storage_backend.flip_byte(page_offset, byte_offset);
         let error = read_block_error(&database, &block_root);
@@ -2473,23 +2491,21 @@ fn persisted_block_read_fails_on_corrupted_page() {
             .unwrap()
     };
 
-    let error = storage_item_checksum_error(storage_item_offset);
-    let StorageItemError::StorageItemChecksumMismatch { expected, actual } = error else {
-        panic!("Unexpected error: {error:?}");
-    };
-    assert_ne!(expected, actual);
-    assert_eq!(actual, stored_checksum(suffix_offset));
-
-    // The first byte of the repeat of the prefix checksum at the end of the suffix
-    let prefix_checksum_repeat_offset = suffix_offset + Blake3Hash::SIZE;
-    let error = storage_item_checksum_error(prefix_checksum_repeat_offset);
-    let StorageItemError::RepeatChecksumMismatch { expected, actual } = error else {
-        panic!("Unexpected error: {error:?}");
-    };
-    assert_eq!(expected, stored_checksum(prefix_checksum_repeat_offset));
-    let mut corrupted_checksum = *expected;
-    corrupted_checksum[0] ^= u8::MAX;
-    assert_eq!(*actual, corrupted_checksum);
+    // The first byte of the prefix and the first byte of the storage item that follows it
+    assert_matches!(
+        storage_item_error(0),
+        StorageItemError::DescriptorChecksumMismatch {
+            expected: _,
+            actual: _
+        }
+    );
+    assert_matches!(
+        storage_item_error(size_of::<StorageItemPrefix>()),
+        StorageItemError::StorageItemChecksumMismatch {
+            expected: _,
+            actual: _
+        }
+    );
 
     block_on(database.block(&block_root)).unwrap();
 }
@@ -2523,66 +2539,42 @@ fn persisted_block_read_fails_on_failed_backend_read() {
 fn persisted_block_read_fails_on_storage_item_that_is_not_block() {
     // The write location of the block is replaced with that of another storage item
     let (_storage_backend, database, block_root) = database_with_persisted_block();
-    let storage_items = [
-        (
-            StorageItemTemporary::SegmentHeaders(StorageItemTemporarySegmentHeaders {
-                segment_headers: vec![segment_header(0)],
-            }),
-            "SegmentHeaders",
-        ),
-        (
-            StorageItemTemporary::SuperSegmentHeaders(StorageItemTemporarySuperSegmentHeaders {
-                super_segment_headers: vec![super_segment_header(0)],
-            }),
-            "SuperSegmentHeaders",
-        ),
-        (
-            StorageItemTemporary::ShardMaxLocalSegmentIndices(
-                StorageItemTemporaryShardMaxLocalSegmentIndices {
-                    shard_max_local_segment_indices: Vec::new(),
+    let storage_item_write_location = block_on(async {
+        let state = database.inner.state.read().await;
+        state
+            .storage_backend_adapter
+            .write()
+            .await
+            .write_storage_item(StorageItemTemporary::SegmentHeaders(
+                StorageItemTemporarySlice {
+                    entries: vec![segment_header(0)],
                 },
-            ),
-            "ShardMaxLocalSegmentIndices",
-        ),
-    ];
-
-    for (storage_item, name) in storage_items {
-        let storage_item_write_location = block_on(async {
-            let state = database.inner.state.read().await;
-            state
-                .storage_backend_adapter
-                .write()
-                .await
-                .write_storage_item(storage_item)
-                .await
-        })
-        .unwrap();
-        {
-            let mut state = database.inner.state.write_blocking();
-            let block = state
-                .data
-                .blocks
-                .iter_mut()
-                .flatten()
-                .find(|block| *block.header().root() == block_root)
-                .unwrap();
-            #[expect(
-                clippy::rest_pattern_accessible_field,
-                reason = "Do not need other fields"
-            )]
-            let (ClientDatabaseBlock::Persisted { write_location, .. }
-            | ClientDatabaseBlock::PersistedConfirmed { write_location, .. }) = block
-            else {
-                panic!("Block is not persisted");
-            };
-            *write_location = storage_item_write_location;
-        }
-
-        let error = read_block_error(&database, &block_root);
-        assert_eq!(error.kind(), io::ErrorKind::Other, "{name}");
-        assert_eq!(
-            error.to_string(),
-            format!("Unexpected storage item: `{name}`")
-        );
+            ))
+            .await
+    })
+    .unwrap();
+    {
+        let mut state = database.inner.state.write_blocking();
+        let block = state
+            .data
+            .blocks
+            .iter_mut()
+            .flatten()
+            .find(|block| *block.header().root() == block_root)
+            .unwrap();
+        #[expect(
+            clippy::rest_pattern_accessible_field,
+            reason = "Do not need other fields"
+        )]
+        let (ClientDatabaseBlock::Persisted { write_location, .. }
+        | ClientDatabaseBlock::PersistedConfirmed { write_location, .. }) = block
+        else {
+            panic!("Block is not persisted");
+        };
+        *write_location = storage_item_write_location;
     }
+
+    let error = read_block_error(&database, &block_root);
+    assert_eq!(error.kind(), io::ErrorKind::Other);
+    assert_eq!(error.to_string(), "Storage item is not a block");
 }

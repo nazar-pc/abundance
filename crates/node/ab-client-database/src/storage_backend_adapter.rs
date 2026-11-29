@@ -9,10 +9,11 @@ use crate::storage_backend::{
     ClientDatabaseStorageBackend, OwnedPages, SharedPages, StorageBackendError,
 };
 use crate::storage_backend_adapter::storage_item::{
-    StorageItem, StorageItemContainer, UniqueStorageItem,
+    StorageItem, StorageItemContainer, StorageItemLayout, UniqueStorageItem,
 };
 use crate::{
     ClientDatabaseError, ClientDatabaseFormatError, ClientDatabaseFormatOptions, DatabaseId,
+    PageGroupSizeError,
 };
 use ab_aligned_buffer::AllocationError;
 use ab_io_type::trivial_type::TrivialType;
@@ -33,7 +34,7 @@ use tracing::{Instrument, debug, error, info_span};
 pub(crate) enum PageGroupKind {
     /// These pages are stored permanently and are never removed
     Permanent = 0,
-    /// These pages are temporary and are pruned over time as blocks become buried deeper in
+    /// These pages are temporary and are freed over time as blocks become buried deeper in
     /// blockchain history
     Temporary = 1,
 }
@@ -54,10 +55,10 @@ struct PageGroups {
     next_sequence_number: u64,
     /// A list of page groups.
     ///
-    /// The front page is the active one, meaning it is being appended to, the back page is the
-    /// oldest page.
+    /// The front page group is the active one, meaning it is being appended to, the back page
+    /// group is the oldest one.
     ///
-    /// If pruning is needed, old pages are freed from back to front without gaps.
+    /// Old page groups are freed from back to front without gaps.
     list: VecDeque<PageGroup>,
 }
 
@@ -188,21 +189,9 @@ where
             database_id = page_group_header.database_id;
             database_version = page_group_header.database_version;
             page_group_size = page_group_header.page_group_size;
-            if page_group_size < 2 {
-                return Err(ClientDatabaseError::PageGroupSizeTooSmall { page_group_size });
-            }
             let num_pages = storage_backend.num_pages();
-            if page_group_size > num_pages {
-                return Err(ClientDatabaseError::PageGroupSizeTooLarge {
-                    page_group_size,
-                    num_pages,
-                });
-            }
-            if !Self::page_group_fits_buffer(page_group_size) {
-                return Err(ClientDatabaseError::PageGroupSizeExceedsBufferCapacity {
-                    page_group_size,
-                });
-            }
+            Self::check_page_group_size(page_group_size, num_pages)
+                .map_err(|error| ClientDatabaseError::InvalidPageGroupSize { error })?;
             num_page_groups = num_pages / page_group_size;
 
             match page_group_header.page_group_kind {
@@ -302,8 +291,11 @@ where
         })
     }
 
-    /// Whether a whole page group of `page_group_size` pages fits into a buffer, which is
-    /// necessary for writing the page group header together with the largest storage item
+    /// Check that a page group of `page_group_size` pages has space for a storage item after the
+    /// page group header and fits into a storage backend of `num_pages` pages.
+    ///
+    /// A whole page group must also fit into a buffer, which is necessary for writing the page
+    /// group header together with the largest storage item.
     #[cfg_attr(
         target_pointer_width = "64",
         expect(
@@ -311,10 +303,30 @@ where
             reason = "Max capacity is only lower than `u32::MAX` on 32-bit platforms"
         )
     )]
-    fn page_group_fits_buffer(page_group_size: u32) -> bool {
-        page_group_size
+    fn check_page_group_size(
+        page_group_size: u32,
+        num_pages: u32,
+    ) -> Result<(), PageGroupSizeError> {
+        // TODO: Check that the largest storage item fits into a page group and that the storage
+        //  backend fits the upper bound of the database size, once both follow from chain
+        //  parameters
+        if page_group_size < 2 {
+            return Err(PageGroupSizeError::TooSmall { page_group_size });
+        }
+        if page_group_size > num_pages {
+            return Err(PageGroupSizeError::TooLarge {
+                page_group_size,
+                num_pages,
+            });
+        }
+        if page_group_size
             .checked_mul(OwnedPages::ALIGN)
-            .is_some_and(|capacity| capacity <= OwnedPages::MAX_CAPACITY)
+            .is_none_or(|capacity| capacity > OwnedPages::MAX_CAPACITY)
+        {
+            return Err(PageGroupSizeError::ExceedsBufferCapacity { page_group_size });
+        }
+
+        Ok(())
     }
 
     pub(crate) async fn format(
@@ -322,21 +334,8 @@ where
         options: ClientDatabaseFormatOptions,
     ) -> Result<(), ClientDatabaseFormatError> {
         let page_group_size = options.page_group_size.get();
-        if page_group_size < 2 {
-            return Err(ClientDatabaseFormatError::PageGroupSizeTooSmall { page_group_size });
-        }
-        let num_pages = storage_backend.num_pages();
-        if page_group_size > num_pages {
-            return Err(ClientDatabaseFormatError::PageGroupSizeTooLarge {
-                page_group_size,
-                num_pages,
-            });
-        }
-        if !Self::page_group_fits_buffer(page_group_size) {
-            return Err(
-                ClientDatabaseFormatError::PageGroupSizeExceedsBufferCapacity { page_group_size },
-            );
-        }
+        Self::check_page_group_size(page_group_size, storage_backend.num_pages())
+            .map_err(|error| ClientDatabaseFormatError::InvalidPageGroupSize { error })?;
 
         let mut buffer = OwnedPages::EMPTY;
 
@@ -373,7 +372,8 @@ where
         };
         // Page group header always takes a single page, just like when it is written in front of
         // another storage item
-        Self::write_pages_to_buffer(&container, None, &mut buffer, 1, 0)?;
+        let layout = container.layout().map_err(io::Error::other)?;
+        Self::write_pages_to_buffer(&container, layout, None, &mut buffer, 0)?;
 
         let (result, _buffer) = storage_backend
             .write(buffer.into_shared(), 0)
@@ -444,6 +444,9 @@ where
             )
             .await?;
 
+            // TODO: A page group that doesn't continue the sequence is where the log ends rather
+            //  than an error, like after a crash in which the first write to it reached the storage
+            //  backend, but an earlier write to the previous page group didn't
             // Account for the page group header that was already read
             if page_group.first_sequence_number == next_sequence_number {
                 next_sequence_number += 1;
@@ -471,6 +474,9 @@ where
                 ) {
                     Ok(result) => result,
                     Err(error) => {
+                        // TODO: Storage items left over from earlier use of the pages after the end
+                        //  of the log are accepted if new storage items in front of them make their
+                        //  sequence numbers continue the log
                         debug!(
                             page_offset,
                             %error,
@@ -483,6 +489,8 @@ where
 
                 let sequence_number = container.sequence_number;
 
+                // TODO: A storage item that doesn't continue the sequence is where the log ends
+                //  rather than an error
                 if sequence_number == next_sequence_number {
                     next_sequence_number += 1;
                 } else {
@@ -611,9 +619,10 @@ where
             storage_item,
         };
 
-        let num_pages = container
-            .num_pages()
+        let layout = container
+            .layout()
             .map_err(|error| io::Error::new(io::ErrorKind::QuotaExceeded, error))?;
+        let num_pages = layout.num_pages;
         let mut num_pages_to_write = num_pages;
         // Ensure a storage item doesn't exceed page group size. `-1` accounts for the page group
         // header.
@@ -623,7 +632,7 @@ where
                 format!(
                     "Storage item is too large: {num_pages_to_write} pages, max supported is {} \
                     pages",
-                    self.page_group_size
+                    self.page_group_size - 1
                 ),
             ));
         }
@@ -684,9 +693,9 @@ where
 
             let page_offset = Self::write_pages_to_buffer(
                 &container,
+                layout,
                 maybe_page_group_header.as_ref(),
                 &mut buffer,
-                num_pages,
                 write_page_offset,
             )?;
 
@@ -762,9 +771,9 @@ where
 
         let page_offset = match Self::write_pages_to_buffer(
             &container,
+            layout,
             maybe_page_group_header.as_ref(),
             &mut buffer,
-            num_pages,
             write_page_offset,
         ) {
             Ok(page_offset) => page_offset,
@@ -800,16 +809,16 @@ where
         Ok(location)
     }
 
-    /// Write a storage item that takes `num_pages` pages with an optional page group header in
-    /// front of it into `buffer`, replacing its contents.
+    /// Write a storage item with `layout` with an optional page group header in front of it into
+    /// `buffer`, replacing its contents.
     ///
     /// Returns page offset at which an item is written based on `preliminary_page_offset`.
     #[inline(always)]
     fn write_pages_to_buffer<SI>(
         container: &StorageItemContainer<SI>,
+        layout: StorageItemLayout,
         maybe_page_group_header: Option<&StorageItemContainer<StorageItemPageGroupHeader>>,
         buffer: &mut OwnedPages,
-        num_pages: u32,
         preliminary_page_offset: u32,
     ) -> io::Result<u32>
     where
@@ -817,32 +826,28 @@ where
     {
         // Content is replaced, so nothing is copied if the buffer has to grow
         buffer.truncate(0);
-        let num_pages_to_write = num_pages + u32::from(maybe_page_group_header.is_some());
-        let length = num_pages_to_write
+        let num_pages_to_write = layout.num_pages + u32::from(maybe_page_group_header.is_some());
+        num_pages_to_write
             .checked_mul(OwnedPages::ALIGN)
             .ok_or(AllocationError::CapacityOverflow)
-            .and_then(|length| buffer.try_ensure_capacity(length).map(|()| length))
+            .and_then(|length| buffer.try_ensure_capacity(length))
             .map_err(|error| io::Error::new(io::ErrorKind::OutOfMemory, error))?;
 
-        let pages = &mut buffer.spare_capacity_mut()[..length as usize];
-        let page_offset = if let Some(page_group_header) = maybe_page_group_header {
-            let (header_page, pages) = pages.split_at_mut(OwnedPages::ALIGN as usize);
-            page_group_header
-                .write_to_pages(header_page)
-                .map_err(io::Error::other)?;
-            container.write_to_pages(pages).map_err(io::Error::other)?;
+        let (result, page_offset) = if let Some(page_group_header) = maybe_page_group_header {
+            let page_group_header_layout = page_group_header.layout().map_err(io::Error::other)?;
+            let result = page_group_header
+                .write_to_pages(page_group_header_layout, buffer)
+                .and_then(|()| container.write_to_pages(layout, buffer));
 
             // +1 because the page header was written in front of the storage item
-            preliminary_page_offset + 1
+            (result, preliminary_page_offset + 1)
         } else {
-            container.write_to_pages(pages).map_err(io::Error::other)?;
-
-            preliminary_page_offset
+            (
+                container.write_to_pages(layout, buffer),
+                preliminary_page_offset,
+            )
         };
-        // SAFETY: Successful writes above fully initialized `length` bytes
-        unsafe {
-            buffer.set_len(length);
-        }
+        result.map_err(|error| io::Error::new(io::ErrorKind::OutOfMemory, error))?;
 
         Ok(page_offset)
     }

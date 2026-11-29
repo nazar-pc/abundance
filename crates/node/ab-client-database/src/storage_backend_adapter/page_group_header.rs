@@ -1,12 +1,8 @@
 use crate::DatabaseId;
 use crate::storage_backend_adapter::PageGroupKind;
-use crate::storage_backend_adapter::storage_item::{
-    StorageItem, StorageItemError, StorageItemWriteResult,
-};
-use ab_aligned_buffer::SharedAlignedBuffer;
-use ab_aligned_buffer::alignment::Align16;
+use crate::storage_backend_adapter::storage_item::fields::{FieldsReader, FieldsWriter};
+use crate::storage_backend_adapter::storage_item::{StorageItem, StorageItemError};
 use ab_io_type::trivial_type::TrivialType;
-use std::mem::MaybeUninit;
 
 #[derive(Debug, Copy, Clone, TrivialType)]
 #[repr(C)]
@@ -27,50 +23,21 @@ pub(crate) struct StorageItemPageGroupHeader {
 
 impl StorageItem for StorageItemPageGroupHeader {
     #[inline(always)]
-    fn total_bytes(&self) -> Result<u32, StorageItemError> {
-        Ok(Self::SIZE)
+    fn write_fields<Writer>(&self, writer: &mut Writer) -> Result<u8, Writer::Error>
+    where
+        Writer: FieldsWriter,
+    {
+        writer.write_trivial(self)?;
+
+        Ok(0)
     }
 
     #[inline(always)]
-    fn write<'a>(
-        &self,
-        buffer: &'a mut [MaybeUninit<u8>],
-    ) -> Result<StorageItemWriteResult<'a>, StorageItemError> {
-        let total_bytes = size_of::<Self>();
-
-        if buffer.len() < total_bytes {
-            return Err(StorageItemError::BufferTooSmall {
-                expected: total_bytes,
-                actual: buffer.len(),
-            });
-        }
-
-        let (storage_item_bytes, buffer) = buffer.split_at_mut(total_bytes);
-        let storage_item_bytes = storage_item_bytes.write_copy_of_slice(self.as_bytes());
-
-        Ok(StorageItemWriteResult {
-            storage_item_variant: 0,
-            storage_item_bytes,
-            buffer,
-        })
-    }
-
-    #[inline(always)]
-    fn read(variant: u8, buffer: &SharedAlignedBuffer<Align16>) -> Result<Self, StorageItemError> {
-        let buffer = buffer.as_slice();
+    fn read_fields(variant: u8, reader: &mut FieldsReader<'_>) -> Result<Self, StorageItemError> {
         if variant != 0 {
             return Err(StorageItemError::UnknownStorageItemVariant(variant));
         }
 
-        if buffer.len() < size_of::<Self>() {
-            return Err(StorageItemError::BufferTooSmall {
-                expected: size_of::<Self>(),
-                actual: buffer.len(),
-            });
-        }
-        let (item, _remainder) =
-            Self::try_from_bytes(buffer).ok_or(StorageItemError::InvalidBufferContents)?;
-
-        Ok(*item)
+        reader.read_trivial().copied()
     }
 }
