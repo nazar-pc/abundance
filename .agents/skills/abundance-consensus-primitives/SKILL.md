@@ -100,6 +100,8 @@ extra stack as possible:
   rejected: the gain on the tree of owners wasn't worth the extra code, and trees of individual owners got slower.
   Measure changes with the `sparse_scattered()` cases in `benches/sparse.rs`, which are the closest to these
   distributions.
+- Tree tests use the cheap hashers in `tests/integration/test_hasher.rs`, so they stay fast under Miri. BLAKE3 hashers
+  are tested once, in `tests/integration/blake3.rs`.
 
 ## Super segments and shard segments
 
@@ -134,6 +136,8 @@ details, this is the intent behind them:
 - Block production doesn't verify solutions again, block import does that, and so does every other node. The slot
   worker in `ab-client-block-authoring` uses the first solution for a slot, more than one per slot is assumed too rare
   to be worth handling.
+- The farmer trusts its node by design: it signs the pre-seal hash its node sends without checking what it commits to,
+  so the lack of such checks on the farmer side is not a bug.
 
 ## Archiving and sync
 

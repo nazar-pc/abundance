@@ -139,6 +139,26 @@ The Miri policy, test cost and 32-bit coverage are in the "Testing" section of `
 - For large values like blocks, compare with `assert!(a == b, "...")` instead of `assert_eq!()`, the `Debug` output of a
   failed `assert_eq!()` can be gigabytes of logs (see `crates/shared/ab-archiving/tests/integration/reconstructor.rs`).
 
+## Measuring test coverage
+
+Coverage is not part of CI, measure it when adding or trimming tests of a crate. It needs the `llvm-tools` component,
+which `rust-toolchain.toml` doesn't install (`rustup component add llvm-tools` for the pinned toolchain), and a separate
+target directory, since the flags invalidate the regular build cache:
+
+```bash
+CARGO_TARGET_DIR=target/coverage RUSTFLAGS="-C instrument-coverage -Zcoverage-options=branch" \
+  LLVM_PROFILE_FILE=target/coverage/profiles/%p-%m.profraw cargo test --package ab-foo
+TOOLS="$(rustc --print sysroot)/lib/rustlib/$(rustc --print host-tuple)/bin"
+"$TOOLS/llvm-profdata" merge -sparse target/coverage/profiles/*.profraw -o target/coverage/ab-foo.profdata
+"$TOOLS/llvm-cov" report <test binary> --instr-profile=target/coverage/ab-foo.profdata --show-branch-summary \
+  --ignore-filename-regex='(tests?\.rs$|test_utils)' crates/<area>/ab-foo/src
+```
+
+The test binary is the path cargo prints in its `Running unittests ...` line. Dependencies are instrumented too, so the
+source directory at the end limits the report to the crate itself. `llvm-cov export -format=lcov` with the same
+arguments gives per-line and per-branch data for comparing two runs. Coverage only shows what runs, not what is
+checked, so a new test is also checked by breaking the code it targets and seeing it fail.
+
 ## When `no-panic` can't be proven
 
 If the compiler can't prove a function doesn't panic and restructuring isn't reasonable (panics in a dependency like
