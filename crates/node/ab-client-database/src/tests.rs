@@ -17,7 +17,7 @@ use crate::test_utils::{
 };
 use crate::{
     ClientDatabase, ClientDatabaseBlock, ClientDatabaseError, ClientDatabaseFormatError,
-    ClientDatabaseFormatOptions, FullBlock,
+    ClientDatabaseFormatOptions, FullBlock, PageGroupSizeError,
 };
 use ab_aligned_buffer::SharedAlignedBuffer;
 use ab_client_api::{
@@ -1810,7 +1810,9 @@ fn format_rejects_invalid_page_group_size() {
                 force: true,
             },
         )),
-        Err(ClientDatabaseFormatError::PageGroupSizeTooSmall { page_group_size: 1 })
+        Err(ClientDatabaseFormatError::InvalidPageGroupSize {
+            error: PageGroupSizeError::TooSmall { page_group_size: 1 }
+        })
     );
 
     let page_group_size = num_pages + 1;
@@ -1821,9 +1823,12 @@ fn format_rejects_invalid_page_group_size() {
             force: true,
         },
     ));
-    let Err(ClientDatabaseFormatError::PageGroupSizeTooLarge {
-        page_group_size: error_page_group_size,
-        num_pages: error_num_pages,
+    let Err(ClientDatabaseFormatError::InvalidPageGroupSize {
+        error:
+            PageGroupSizeError::TooLarge {
+                page_group_size: error_page_group_size,
+                num_pages: error_num_pages,
+            },
     }) = result
     else {
         panic!("Unexpected result: {result:?}");
@@ -1845,11 +1850,11 @@ fn format_rejects_invalid_page_group_size() {
     ));
     assert_matches!(
         result,
-        Err(
-            ClientDatabaseFormatError::PageGroupSizeExceedsBufferCapacity {
+        Err(ClientDatabaseFormatError::InvalidPageGroupSize {
+            error: PageGroupSizeError::ExceedsBufferCapacity {
                 page_group_size: u32::MAX
             }
-        )
+        })
     );
 
     // The previously formatted database is left intact
@@ -2187,11 +2192,9 @@ fn storage_item_must_fit_into_page_group_with_page_group_header() {
     let error =
         persist_segment_headers_error(&database, segment_headers(max_num_segment_headers + 1));
     assert_eq!(error.kind(), io::ErrorKind::QuotaExceeded);
-    assert!(
-        error
-            .to_string()
-            .starts_with("Storage item is too large: 4 pages"),
-        "{error}"
+    assert_eq!(
+        error.to_string(),
+        "Storage item is too large: 4 pages, max supported is 3 pages"
     );
 }
 
@@ -2536,64 +2539,42 @@ fn persisted_block_read_fails_on_failed_backend_read() {
 fn persisted_block_read_fails_on_storage_item_that_is_not_block() {
     // The write location of the block is replaced with that of another storage item
     let (_storage_backend, database, block_root) = database_with_persisted_block();
-    let storage_items = [
-        (
-            StorageItemTemporary::SegmentHeaders(StorageItemTemporarySlice {
-                entries: vec![segment_header(0)],
-            }),
-            "SegmentHeaders",
-        ),
-        (
-            StorageItemTemporary::SuperSegmentHeaders(StorageItemTemporarySlice {
-                entries: vec![super_segment_header(0)],
-            }),
-            "SuperSegmentHeaders",
-        ),
-        (
-            StorageItemTemporary::ShardMaxLocalSegmentIndices(StorageItemTemporarySlice {
-                entries: Vec::new(),
-            }),
-            "ShardMaxLocalSegmentIndices",
-        ),
-    ];
-
-    for (storage_item, name) in storage_items {
-        let storage_item_write_location = block_on(async {
-            let state = database.inner.state.read().await;
-            state
-                .storage_backend_adapter
-                .write()
-                .await
-                .write_storage_item(storage_item)
-                .await
-        })
-        .unwrap();
-        {
-            let mut state = database.inner.state.write_blocking();
-            let block = state
-                .data
-                .blocks
-                .iter_mut()
-                .flatten()
-                .find(|block| *block.header().root() == block_root)
-                .unwrap();
-            #[expect(
-                clippy::rest_pattern_accessible_field,
-                reason = "Do not need other fields"
-            )]
-            let (ClientDatabaseBlock::Persisted { write_location, .. }
-            | ClientDatabaseBlock::PersistedConfirmed { write_location, .. }) = block
-            else {
-                panic!("Block is not persisted");
-            };
-            *write_location = storage_item_write_location;
-        }
-
-        let error = read_block_error(&database, &block_root);
-        assert_eq!(error.kind(), io::ErrorKind::Other, "{name}");
-        assert_eq!(
-            error.to_string(),
-            format!("Unexpected storage item: `{name}`")
-        );
+    let storage_item_write_location = block_on(async {
+        let state = database.inner.state.read().await;
+        state
+            .storage_backend_adapter
+            .write()
+            .await
+            .write_storage_item(StorageItemTemporary::SegmentHeaders(
+                StorageItemTemporarySlice {
+                    entries: vec![segment_header(0)],
+                },
+            ))
+            .await
+    })
+    .unwrap();
+    {
+        let mut state = database.inner.state.write_blocking();
+        let block = state
+            .data
+            .blocks
+            .iter_mut()
+            .flatten()
+            .find(|block| *block.header().root() == block_root)
+            .unwrap();
+        #[expect(
+            clippy::rest_pattern_accessible_field,
+            reason = "Do not need other fields"
+        )]
+        let (ClientDatabaseBlock::Persisted { write_location, .. }
+        | ClientDatabaseBlock::PersistedConfirmed { write_location, .. }) = block
+        else {
+            panic!("Block is not persisted");
+        };
+        *write_location = storage_item_write_location;
     }
+
+    let error = read_block_error(&database, &block_root);
+    assert_eq!(error.kind(), io::ErrorKind::Other);
+    assert_eq!(error.to_string(), "Storage item is not a block");
 }

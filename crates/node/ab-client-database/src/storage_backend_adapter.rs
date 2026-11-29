@@ -13,6 +13,7 @@ use crate::storage_backend_adapter::storage_item::{
 };
 use crate::{
     ClientDatabaseError, ClientDatabaseFormatError, ClientDatabaseFormatOptions, DatabaseId,
+    PageGroupSizeError,
 };
 use ab_aligned_buffer::AllocationError;
 use ab_io_type::trivial_type::TrivialType;
@@ -188,21 +189,9 @@ where
             database_id = page_group_header.database_id;
             database_version = page_group_header.database_version;
             page_group_size = page_group_header.page_group_size;
-            if page_group_size < 2 {
-                return Err(ClientDatabaseError::PageGroupSizeTooSmall { page_group_size });
-            }
             let num_pages = storage_backend.num_pages();
-            if page_group_size > num_pages {
-                return Err(ClientDatabaseError::PageGroupSizeTooLarge {
-                    page_group_size,
-                    num_pages,
-                });
-            }
-            if !Self::page_group_fits_buffer(page_group_size) {
-                return Err(ClientDatabaseError::PageGroupSizeExceedsBufferCapacity {
-                    page_group_size,
-                });
-            }
+            Self::check_page_group_size(page_group_size, num_pages)
+                .map_err(|error| ClientDatabaseError::InvalidPageGroupSize { error })?;
             num_page_groups = num_pages / page_group_size;
 
             match page_group_header.page_group_kind {
@@ -302,8 +291,11 @@ where
         })
     }
 
-    /// Whether a whole page group of `page_group_size` pages fits into a buffer, which is
-    /// necessary for writing the page group header together with the largest storage item
+    /// Check that a page group of `page_group_size` pages has space for a storage item after the
+    /// page group header and fits into a storage backend of `num_pages` pages.
+    ///
+    /// A whole page group must also fit into a buffer, which is necessary for writing the page
+    /// group header together with the largest storage item.
     #[cfg_attr(
         target_pointer_width = "64",
         expect(
@@ -311,10 +303,27 @@ where
             reason = "Max capacity is only lower than `u32::MAX` on 32-bit platforms"
         )
     )]
-    fn page_group_fits_buffer(page_group_size: u32) -> bool {
-        page_group_size
+    fn check_page_group_size(
+        page_group_size: u32,
+        num_pages: u32,
+    ) -> Result<(), PageGroupSizeError> {
+        if page_group_size < 2 {
+            return Err(PageGroupSizeError::TooSmall { page_group_size });
+        }
+        if page_group_size > num_pages {
+            return Err(PageGroupSizeError::TooLarge {
+                page_group_size,
+                num_pages,
+            });
+        }
+        if page_group_size
             .checked_mul(OwnedPages::ALIGN)
-            .is_some_and(|capacity| capacity <= OwnedPages::MAX_CAPACITY)
+            .is_none_or(|capacity| capacity > OwnedPages::MAX_CAPACITY)
+        {
+            return Err(PageGroupSizeError::ExceedsBufferCapacity { page_group_size });
+        }
+
+        Ok(())
     }
 
     pub(crate) async fn format(
@@ -322,21 +331,8 @@ where
         options: ClientDatabaseFormatOptions,
     ) -> Result<(), ClientDatabaseFormatError> {
         let page_group_size = options.page_group_size.get();
-        if page_group_size < 2 {
-            return Err(ClientDatabaseFormatError::PageGroupSizeTooSmall { page_group_size });
-        }
-        let num_pages = storage_backend.num_pages();
-        if page_group_size > num_pages {
-            return Err(ClientDatabaseFormatError::PageGroupSizeTooLarge {
-                page_group_size,
-                num_pages,
-            });
-        }
-        if !Self::page_group_fits_buffer(page_group_size) {
-            return Err(
-                ClientDatabaseFormatError::PageGroupSizeExceedsBufferCapacity { page_group_size },
-            );
-        }
+        Self::check_page_group_size(page_group_size, storage_backend.num_pages())
+            .map_err(|error| ClientDatabaseFormatError::InvalidPageGroupSize { error })?;
 
         let mut buffer = OwnedPages::EMPTY;
 
@@ -625,7 +621,7 @@ where
                 format!(
                     "Storage item is too large: {num_pages_to_write} pages, max supported is {} \
                     pages",
-                    self.page_group_size
+                    self.page_group_size - 1
                 ),
             ));
         }

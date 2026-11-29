@@ -122,7 +122,7 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::hash::{BuildHasherDefault, Hasher};
 use std::num::{NonZeroU32, NonZeroUsize};
 use std::ops::Deref;
-use std::{fmt, io, mem};
+use std::{io, mem};
 use tracing::error;
 use triomphe::Arc;
 
@@ -312,6 +312,38 @@ pub struct ClientDatabaseFormatOptions {
     pub force: bool,
 }
 
+/// Invalid page group size, see [`ClientDatabaseFormatOptions::page_group_size`]
+#[derive(Debug, thiserror::Error)]
+pub enum PageGroupSizeError {
+    /// Page group size is too small, must be at least two pages
+    #[error("Page group size is too small ({page_group_size}), must be at least two pages")]
+    TooSmall {
+        /// Page group size in pages
+        page_group_size: u32,
+    },
+    /// Page group size is larger than the storage backend
+    #[error(
+        "Page group size is too large ({page_group_size}), storage backend only has {num_pages} \
+        pages"
+    )]
+    TooLarge {
+        /// Page group size in pages
+        page_group_size: u32,
+        /// Number of pages in the storage backend
+        num_pages: u32,
+    },
+    /// Page group size is too large, the whole page group must fit into an aligned buffer, whose
+    /// max capacity is less than 4 GiB
+    #[error(
+        "Page group size is too large ({page_group_size}), the whole page group must fit into an \
+        aligned buffer"
+    )]
+    ExceedsBufferCapacity {
+        /// Page group size in pages
+        page_group_size: u32,
+    },
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum ClientDatabaseError {
     /// Invalid block confirmation depth, it must be at least 2.
@@ -332,38 +364,17 @@ pub enum ClientDatabaseError {
         /// Low-level error
         error: io::Error,
     },
-    /// Page group size is too large, the whole page group must fit into an aligned buffer, whose
-    /// max capacity is less than 4 GiB
-    #[error(
-        "Page group size is too large ({page_group_size}), the whole page group must fit into an \
-        aligned buffer"
-    )]
-    PageGroupSizeExceedsBufferCapacity {
-        /// Page group size in pages
-        page_group_size: u32,
-    },
     /// Unsupported database version
     #[error("Unsupported database version: {database_version}")]
     UnsupportedDatabaseVersion {
         /// Database version
         database_version: u8,
     },
-    /// Page group size is too small, must be at least two pages
-    #[error("Page group size is too small ({page_group_size}), must be at least two pages")]
-    PageGroupSizeTooSmall {
-        /// Page group size in pages
-        page_group_size: u32,
-    },
-    /// Page group size is larger than the storage backend
-    #[error(
-        "Page group size is too large ({page_group_size}), storage backend only has {num_pages} \
-        pages"
-    )]
-    PageGroupSizeTooLarge {
-        /// Page group size in pages
-        page_group_size: u32,
-        /// Number of pages in the storage backend
-        num_pages: u32,
+    /// Invalid page group size in the page group header
+    #[error("Invalid page group size: {error}")]
+    InvalidPageGroupSize {
+        /// Low-level error
+        error: PageGroupSizeError,
     },
     /// Unexpected sequence number
     #[error(
@@ -378,23 +389,11 @@ pub enum ClientDatabaseError {
         /// Page offset where storage item is found
         page_offset: u32,
     },
-    /// Unexpected storage item
-    #[error("Unexpected storage item at offset {page_offset}: {storage_item:?}")]
-    UnexpectedStorageItem {
-        /// First storage item
-        storage_item: Box<dyn fmt::Debug + Send + Sync>,
-        /// Page offset where storage item is found
-        page_offset: u32,
-    },
-    /// Invalid block
-    #[error("Invalid block at offset {page_offset}")]
-    InvalidBlock {
-        /// Page offset where storage item is found
-        page_offset: u32,
-    },
-    /// Invalid segment headers
-    #[error("Invalid segment headers at offset {page_offset}")]
-    InvalidSegmentHeaders {
+    /// Storage item was read successfully, but its contents are not valid
+    #[error("Invalid {storage_item} storage item at page offset {page_offset}")]
+    InvalidStorageItem {
+        /// Name of the storage item
+        storage_item: &'static str,
         /// Page offset where storage item is found
         page_offset: u32,
     },
@@ -428,32 +427,11 @@ pub enum ClientDatabaseFormatError {
         #[from]
         error: SysError,
     },
-    /// Page group size is too small, must be at least two pages
-    #[error("Page group size is too small ({page_group_size}), must be at least two pages")]
-    PageGroupSizeTooSmall {
-        /// Page group size in pages
-        page_group_size: u32,
-    },
-    /// Page group size is larger than the storage backend
-    #[error(
-        "Page group size is too large ({page_group_size}), storage backend only has {num_pages} \
-        pages"
-    )]
-    PageGroupSizeTooLarge {
-        /// Page group size in pages
-        page_group_size: u32,
-        /// Number of pages in the storage backend
-        num_pages: u32,
-    },
-    /// Page group size is too large, the whole page group must fit into an aligned buffer, whose
-    /// max capacity is less than 4 GiB
-    #[error(
-        "Page group size is too large ({page_group_size}), the whole page group must fit into an \
-        aligned buffer"
-    )]
-    PageGroupSizeExceedsBufferCapacity {
-        /// Page group size in pages
-        page_group_size: u32,
+    /// Invalid page group size
+    #[error("Invalid page group size: {error}")]
+    InvalidPageGroupSize {
+        /// Low-level error
+        error: PageGroupSizeError,
     },
     /// Database is already formatted yet
     #[error("Database is already formatted yet")]
@@ -1270,29 +1248,10 @@ where
                             .read_storage_item::<StorageItemTemporary>(write_location)
                             .await?;
 
-                        let storage_item_block = match storage_item {
-                            StorageItemTemporary::Block(storage_item_block) => storage_item_block,
-                            StorageItemTemporary::SegmentHeaders(_) => {
-                                return Err(ReadBlockError::StorageItemReadError {
-                                    error: io::Error::other(
-                                        "Unexpected storage item: `SegmentHeaders`",
-                                    ),
-                                });
-                            }
-                            StorageItemTemporary::SuperSegmentHeaders(_) => {
-                                return Err(ReadBlockError::StorageItemReadError {
-                                    error: io::Error::other(
-                                        "Unexpected storage item: `SuperSegmentHeaders`",
-                                    ),
-                                });
-                            }
-                            StorageItemTemporary::ShardMaxLocalSegmentIndices(_) => {
-                                return Err(ReadBlockError::StorageItemReadError {
-                                    error: io::Error::other(
-                                        "Unexpected storage item: `ShardMaxLocalSegmentIndices`",
-                                    ),
-                                });
-                            }
+                        let StorageItemTemporary::Block(storage_item_block) = storage_item else {
+                            return Err(ReadBlockError::StorageItemReadError {
+                                error: io::Error::other("Storage item is not a block"),
+                            });
                         };
 
                         let StorageItemTemporaryBlock {
@@ -1855,11 +1814,9 @@ where
                     StorageItemTemporary::Block(storage_item_block) => storage_item_block,
                     StorageItemTemporary::SegmentHeaders(segment_headers) => {
                         let num_segment_headers = segment_headers.entries.len();
-                        return match segment_headers_cache
+                        segment_headers_cache
                             .add_segment_headers(segment_headers.entries)
-                        {
-                            Ok(_) => Ok(()),
-                            Err(error) => {
+                            .map_err(|error| {
                                 error!(
                                     %page_offset,
                                     %num_segment_headers,
@@ -1867,27 +1824,33 @@ where
                                     "Failed to add segment headers from storage item"
                                 );
 
-                                Err(ClientDatabaseError::InvalidSegmentHeaders { page_offset })
-                            }
-                        };
+                                ClientDatabaseError::InvalidStorageItem {
+                                    storage_item: "segment headers",
+                                    page_offset,
+                                }
+                            })?;
+
+                        return Ok(());
                     }
                     StorageItemTemporary::SuperSegmentHeaders(super_segment_headers) => {
                         let num_super_segment_headers = super_segment_headers.entries.len();
-                        return match super_segment_headers_cache
+                        super_segment_headers_cache
                             .add_super_segment_headers(super_segment_headers.entries)
-                        {
-                            Ok(_) => Ok(()),
-                            Err(error) => {
+                            .map_err(|error| {
                                 error!(
                                     %page_offset,
                                     %num_super_segment_headers,
                                     %error,
-                                    "Failed to add segment headers from storage item"
+                                    "Failed to add super segment headers from storage item"
                                 );
 
-                                Err(ClientDatabaseError::InvalidSegmentHeaders { page_offset })
-                            }
-                        };
+                                ClientDatabaseError::InvalidStorageItem {
+                                    storage_item: "super segment headers",
+                                    page_offset,
+                                }
+                            })?;
+
+                        return Ok(());
                     }
                     StorageItemTemporary::ShardMaxLocalSegmentIndices(storage_item) => {
                         shard_max_local_segment_indices.add_written_entries(&storage_item.entries);
@@ -1908,12 +1871,18 @@ where
                     Block::Header::from_buffer(header.into_standalone()).map_err(|_buffer| {
                         error!(%page_offset, "Failed to decode block header from bytes");
 
-                        ClientDatabaseError::InvalidBlock { page_offset }
+                        ClientDatabaseError::InvalidStorageItem {
+                            storage_item: "block",
+                            page_offset,
+                        }
                     })?;
                 let body = Block::Body::from_buffer(body).map_err(|_buffer| {
                     error!(%page_offset, "Failed to decode block body from bytes");
 
-                    ClientDatabaseError::InvalidBlock { page_offset }
+                    ClientDatabaseError::InvalidStorageItem {
+                        storage_item: "block",
+                        page_offset,
+                    }
                 })?;
 
                 let block_root = *header.root();
@@ -1946,7 +1915,10 @@ where
                                 higher than the best block"
                             );
 
-                            return Err(ClientDatabaseError::InvalidBlock { page_offset });
+                            return Err(ClientDatabaseError::InvalidStorageItem {
+                                storage_item: "block",
+                                page_offset,
+                            });
                         }
 
                         state_data.blocks.push_front(SmallVec::new());
