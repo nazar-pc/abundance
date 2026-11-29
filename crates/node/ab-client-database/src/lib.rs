@@ -435,7 +435,7 @@ struct ForkTip {
     root: BlockRoot,
 }
 
-/// How far [`ClientDatabase::adjust_ancestor_block_forks()`] walks towards older blocks
+/// How far [`StateData::adjust_ancestor_block_forks()`] walks towards older blocks
 #[derive(Debug, Copy, Clone)]
 enum AncestorBlockForksWalk {
     /// Stop at the first ancestor that is already at fork offset `0`, relies on the invariant
@@ -647,7 +647,7 @@ where
     /// In other words, except while reading blocks in [`ClientDatabase::open()`], the block at
     /// block offset `n + 1` and fork offset `0` is always the parent of the block at block offset
     /// `n` and fork offset `0`. New best blocks establish this with
-    /// [`ClientDatabase::adjust_ancestor_block_forks()`], other blocks are only appended at fork
+    /// [`Self::adjust_ancestor_block_forks()`], other blocks are only appended at fork
     /// offset `1` or higher, and pruning never removes the block at fork offset `0`. Block offset
     /// [`ClientDatabaseInnerOptions::fork_pruning_block_offset()`] and deeper ones have no forks.
     ///
@@ -657,6 +657,325 @@ where
     /// "fork offset". While fork offset `0` always corresponds to the canonical version of the
     /// blockchain, other offsets are not guaranteed to follow any particular ordering rules.
     blocks: VecDeque<SmallVec<[ClientDatabaseBlock<Block>; 2]>>,
+}
+
+impl<Block> StateData<Block>
+where
+    Block: GenericOwnedBlock,
+{
+    /// Adjust the relative order of forks to ensure the first index always corresponds to
+    /// `parent_block_root` and its ancestors.
+    ///
+    /// Returns `true` on success and `false` if one of the parents was not found.
+    #[must_use = "The return value indicates whether all parent blocks were found"]
+    fn adjust_ancestor_block_forks(
+        &mut self,
+        mut parent_block_root: BlockRoot,
+        walk: AncestorBlockForksWalk,
+    ) -> bool {
+        for (block_offset, parent_blocks) in self.blocks.iter_mut().enumerate() {
+            if let AncestorBlockForksWalk::UpToBlockOffset { max_block_offset } = walk
+                && block_offset > max_block_offset
+            {
+                break;
+            }
+
+            let Some(fork_offset_parent_block_root) =
+                parent_blocks
+                    .iter()
+                    .enumerate()
+                    .find_map(|(fork_offset, fork_block)| {
+                        let fork_header = fork_block.header().header();
+                        if *fork_header.root() == parent_block_root {
+                            Some((fork_offset, fork_header.prefix.parent_root))
+                        } else {
+                            None
+                        }
+                    })
+            else {
+                return false;
+            };
+
+            let fork_offset;
+            (fork_offset, parent_block_root) = fork_offset_parent_block_root;
+
+            if fork_offset == 0 && matches!(walk, AncestorBlockForksWalk::UntilCanonical) {
+                // All older ancestors are already at fork offset `0` too
+                break;
+            }
+
+            parent_blocks.swap(0, fork_offset);
+        }
+
+        true
+    }
+
+    /// Prune outdated fork tips that are too deep and have not been updated for a long time.
+    ///
+    /// Note that actual headers, blocks and MMRs could remain if they are currently used by
+    /// something or were already persisted on disk. With persisted blocks specifically, RAM usage
+    /// implications are minimal, and we wouldn't want to re-download already stored blocks in case
+    /// they end up being necessary later.
+    fn prune_outdated_fork_tips(
+        &mut self,
+        best_number: BlockNumber,
+        options: &ClientDatabaseInnerOptions,
+    ) {
+        // These forks are just candidates because they will not be pruned if the reference count is
+        // not 1, indicating they are still in use by something
+        let mut candidate_forks_to_remove = Vec::with_capacity(options.max_fork_tips.get());
+
+        // Prune forks that are too far away from the best block
+        self.fork_tips.retain(|fork_tip| {
+            if best_number - fork_tip.number > options.max_fork_tip_distance {
+                candidate_forks_to_remove.push(*fork_tip);
+                false
+            } else {
+                true
+            }
+        });
+        // Prune forks that exceed the maximum number of forks
+        if self.fork_tips.len() > options.max_fork_tips.get() {
+            self.fork_tips
+                .drain(options.max_fork_tips.get()..)
+                .collect_into(&mut candidate_forks_to_remove);
+        }
+
+        // Prune all possible candidates
+        candidate_forks_to_remove
+            .retain(|fork_tip| !self.prune_outdated_fork(best_number, fork_tip));
+        // Return those that were not pruned back to the list of tips
+        self.fork_tips.extend(candidate_forks_to_remove);
+    }
+
+    /// Returns `true` if the tip was pruned successfully and `false` if it should be returned to
+    /// the list of fork tips
+    #[must_use = "The return value indicates whether the fork tip was pruned"]
+    fn prune_outdated_fork(&mut self, best_number: BlockNumber, fork_tip: &ForkTip) -> bool {
+        let block_offset = u64::from(best_number - fork_tip.number) as usize;
+
+        // Prune fork top and all its ancestors that are not used
+        let mut block_root_to_prune = fork_tip.root;
+        let mut pruned_tip = false;
+        for block_offset in block_offset.. {
+            let Some(fork_blocks) = self.blocks.get_mut(block_offset) else {
+                if !pruned_tip {
+                    error!(
+                        %best_number,
+                        ?fork_tip,
+                        block_offset,
+                        "Block offset was not present in the database, this is an implementation \
+                        bug #1"
+                    );
+                }
+                // No forks left to prune
+                break;
+            };
+
+            if fork_blocks.len() == 1 {
+                if !pruned_tip {
+                    error!(
+                        %best_number,
+                        ?fork_tip,
+                        block_offset,
+                        "Block offset was not present in the database, this is an implementation \
+                        bug #2"
+                    );
+                }
+
+                // No forks left to prune
+                break;
+            }
+
+            let Some((fork_offset, block)) = fork_blocks
+                .iter()
+                .enumerate()
+                // Skip ancestor of the best block, it is certainly not a fork to be pruned
+                .skip(1)
+                .find(|(_fork_offset, block)| *block.header().root() == block_root_to_prune)
+            else {
+                if !pruned_tip {
+                    error!(
+                        %best_number,
+                        ?fork_tip,
+                        block_offset,
+                        "Block offset was not present in the database, this is an implementation \
+                        bug #3"
+                    );
+                }
+
+                // Nothing left to prune
+                break;
+            };
+
+            let header = block.header();
+
+            // More than one instance means something somewhere is using this block, children are
+            // not counted here and are checked separately below
+            if header.ref_count() > 1 {
+                break;
+            }
+
+            // Blocks that are already persisted
+            #[expect(
+                clippy::rest_pattern_accessible_field,
+                reason = "Do not care about fields"
+            )]
+            match block {
+                ClientDatabaseBlock::InMemory { .. } => {
+                    // Prune
+                }
+                ClientDatabaseBlock::Persisted { .. }
+                | ClientDatabaseBlock::PersistedConfirmed { .. } => {
+                    // Already on disk, keep it in memory for later, but prune the tip
+                    pruned_tip = true;
+                    break;
+                }
+            }
+
+            let parent_root = header.header().prefix.parent_root;
+            self.block_roots.remove(&block_root_to_prune);
+            fork_blocks.swap_remove(fork_offset);
+
+            pruned_tip = true;
+
+            // The parent is still needed by its other children
+            if fork_blocks
+                .iter()
+                .any(|fork_block| fork_block.header().header().prefix.parent_root == parent_root)
+            {
+                break;
+            }
+
+            block_root_to_prune = parent_root;
+        }
+
+        pruned_tip
+    }
+
+    /// Confirm the block at block offset `block_confirmation_depth`.
+    ///
+    /// The block at that block offset must be an ancestor of the block at `best_number` that was
+    /// just added, other blocks at that block offset were pruned by
+    /// [`Self::prune_non_canonical_blocks()`] at
+    /// [`ClientDatabaseInnerOptions::fork_pruning_block_offset()`] already.
+    fn confirm_canonical_block(
+        &mut self,
+        best_number: BlockNumber,
+        options: &ClientDatabaseInnerOptions,
+    ) {
+        // Blocks keep their `BlockDetails` in memory until they are confirmed here, and
+        // `ChainInfo::header_with_details()` only returns them from memory. Block import needs them
+        // for the parent of every block it imports. Fork blocks are only accepted above the fork
+        // pruning block offset, so their parents are at most at it, which is exactly what is left
+        // in memory:
+        //
+        // block offset                        block details
+        // 0 ..= block_confirmation_depth - 2  in memory, fork blocks and their parents
+        // block_confirmation_depth - 1        in memory, parents of the deepest fork blocks
+        // block_confirmation_depth            dropped from memory here
+        let block_offset = u64::from(options.block_confirmation_depth) as usize;
+
+        let Some(fork_blocks) = self.blocks.get_mut(block_offset) else {
+            // Nothing to confirm yet
+            return;
+        };
+
+        // Mark the canonical block as confirmed
+        let Some(canonical_block) = fork_blocks.first_mut() else {
+            error!(
+                %best_number,
+                block_offset,
+                "Have not found a canonical block to confirm, this is an implementation bug"
+            );
+            return;
+        };
+
+        replace_with_or_abort(canonical_block, |block| {
+            #[expect(
+                clippy::rest_pattern_accessible_field,
+                reason = "Do not need other fields"
+            )]
+            match block {
+                ClientDatabaseBlock::InMemory { .. } => {
+                    error!(
+                        %best_number,
+                        block_offset,
+                        header = ?block.header(),
+                        "Block to be confirmed is still in memory because of an earlier write \
+                        failure"
+                    );
+                    block
+                }
+                ClientDatabaseBlock::Persisted {
+                    header,
+                    block_details: _,
+                    beacon_chain_block_details,
+                    write_location,
+                } => ClientDatabaseBlock::PersistedConfirmed {
+                    header,
+                    beacon_chain_block_details,
+                    write_location,
+                },
+                ClientDatabaseBlock::PersistedConfirmed { .. } => {
+                    error!(
+                        %best_number,
+                        block_offset,
+                        header = ?block.header(),
+                        "Block to be confirmed must not be confirmed yet, this is an \
+                        implementation bug"
+                    );
+                    block
+                }
+            }
+        });
+    }
+
+    /// Prune blocks other than the one at fork offset `0` at `block_offset` with their descendants
+    fn prune_non_canonical_blocks(&mut self, block_offset: usize) {
+        let Some(fork_blocks) = self.blocks.get_mut(block_offset) else {
+            return;
+        };
+
+        let mut block_roots_to_prune = fork_blocks
+            .drain(1..)
+            .map(|block| *block.header().root())
+            .collect::<Vec<_>>();
+        let mut current_block_offset = block_offset;
+        while !block_roots_to_prune.is_empty() {
+            // Prune fork tips (if any)
+            self.fork_tips
+                .retain(|fork_tip| !block_roots_to_prune.contains(&fork_tip.root));
+
+            // Prune removed block roots
+            for block_root in &block_roots_to_prune {
+                self.block_roots.remove(block_root);
+            }
+
+            // Block offset for direct descendants
+            if let Some(next_block_offset) = current_block_offset.checked_sub(1) {
+                current_block_offset = next_block_offset;
+            } else {
+                // Reached the tip
+                break;
+            }
+
+            let fork_blocks = self
+                .blocks
+                .get_mut(current_block_offset)
+                .expect("Lower block offset always exists; qed");
+
+            // Collect descendants of pruned blocks to prune them next
+            block_roots_to_prune = fork_blocks
+                .drain_filter(|block| {
+                    let header = block.header().header();
+
+                    block_roots_to_prune.contains(&header.prefix.parent_root)
+                })
+                .map(|block| *block.header().root())
+                .collect();
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -1461,7 +1780,9 @@ where
         // imported as part of a chain that is about to become the best chain and are persisted by
         // `Self::insert_new_best_block()` once it does
 
-        Self::prune_outdated_fork_tips(best_number, &mut state.data, &self.inner.options);
+        state
+            .data
+            .prune_outdated_fork_tips(best_number, &self.inner.options);
 
         Ok(PersistedBlockInfo { is_new_best: false })
     }
@@ -1958,8 +2279,7 @@ where
                         .get(fork_pruning_block_offset)
                         .is_some_and(|block_forks| block_forks.len() > 1)
                     {
-                        if !Self::adjust_ancestor_block_forks(
-                            &mut state_data.blocks,
+                        if !state_data.adjust_ancestor_block_forks(
                             block_root,
                             AncestorBlockForksWalk::UpToBlockOffset {
                                 max_block_offset: fork_pruning_block_offset,
@@ -1974,13 +2294,10 @@ where
                             return Err(ClientDatabaseError::FailedToAdjustAncestorBlockForks);
                         }
 
-                        Self::prune_non_canonical_blocks(
-                            fork_pruning_block_offset,
-                            &mut state_data,
-                        );
+                        state_data.prune_non_canonical_blocks(fork_pruning_block_offset);
                     }
 
-                    Self::confirm_canonical_block(block_number, &mut state_data, &options);
+                    state_data.confirm_canonical_block(block_number, &options);
                 }
 
                 Ok(())
@@ -2006,8 +2323,7 @@ where
 
             // Block forks are in the order they were written in, so all block offsets that may
             // have forks are adjusted
-            if !Self::adjust_ancestor_block_forks(
-                &mut state_data.blocks,
+            if !state_data.adjust_ancestor_block_forks(
                 block_root,
                 AncestorBlockForksWalk::UpToBlockOffset {
                     max_block_offset: fork_pruning_block_offset,
@@ -2120,11 +2436,10 @@ where
 
         // Adjust the relative order of forks to ensure the first index always corresponds to
         // ancestors of the new best block
-        if !Self::adjust_ancestor_block_forks(
-            &mut state.data.blocks,
-            parent_root,
-            AncestorBlockForksWalk::UntilCanonical,
-        ) {
+        if !state
+            .data
+            .adjust_ancestor_block_forks(parent_root, AncestorBlockForksWalk::UntilCanonical)
+        {
             return Err(PersistBlockError::MissingParent);
         }
 
@@ -2162,9 +2477,11 @@ where
         // pruning block offset could only become a part of the best chain with a reorg of
         // `block_confirmation_depth` blocks now (see the block lifecycle in
         // `ClientDatabaseOptions`)
-        Self::prune_non_canonical_blocks(options.fork_pruning_block_offset(), &mut state.data);
-        Self::confirm_canonical_block(block_number, &mut state.data, options);
-        Self::prune_outdated_fork_tips(block_number, &mut state.data, options);
+        state
+            .data
+            .prune_non_canonical_blocks(options.fork_pruning_block_offset());
+        state.data.confirm_canonical_block(block_number, options);
+        state.data.prune_outdated_fork_tips(block_number, options);
 
         // Convert write lock into upgradable read lock to allow reads, while preventing concurrent
         // block modifications
@@ -2295,327 +2612,5 @@ where
         //  canonical ancestor at such a block number.
 
         Ok(())
-    }
-
-    /// Adjust the relative order of forks to ensure the first index always corresponds to
-    /// `parent_block_root` and its ancestors.
-    ///
-    /// Returns `true` on success and `false` if one of the parents was not found.
-    #[must_use = "The return value indicates whether all parent blocks were found"]
-    fn adjust_ancestor_block_forks(
-        blocks: &mut VecDeque<SmallVec<[ClientDatabaseBlock<Block>; 2]>>,
-        mut parent_block_root: BlockRoot,
-        walk: AncestorBlockForksWalk,
-    ) -> bool {
-        for (block_offset, parent_blocks) in blocks.iter_mut().enumerate() {
-            if let AncestorBlockForksWalk::UpToBlockOffset { max_block_offset } = walk
-                && block_offset > max_block_offset
-            {
-                break;
-            }
-
-            let Some(fork_offset_parent_block_root) =
-                parent_blocks
-                    .iter()
-                    .enumerate()
-                    .find_map(|(fork_offset, fork_block)| {
-                        let fork_header = fork_block.header().header();
-                        if *fork_header.root() == parent_block_root {
-                            Some((fork_offset, fork_header.prefix.parent_root))
-                        } else {
-                            None
-                        }
-                    })
-            else {
-                return false;
-            };
-
-            let fork_offset;
-            (fork_offset, parent_block_root) = fork_offset_parent_block_root;
-
-            if fork_offset == 0 && matches!(walk, AncestorBlockForksWalk::UntilCanonical) {
-                // All older ancestors are already at fork offset `0` too
-                break;
-            }
-
-            parent_blocks.swap(0, fork_offset);
-        }
-
-        true
-    }
-
-    /// Prune outdated fork tips that are too deep and have not been updated for a long time.
-    ///
-    /// Note that actual headers, blocks and MMRs could remain if they are currently used by
-    /// something or were already persisted on disk. With persisted blocks specifically, RAM usage
-    /// implications are minimal, and we wouldn't want to re-download already stored blocks in case
-    /// they end up being necessary later.
-    fn prune_outdated_fork_tips(
-        best_number: BlockNumber,
-        state: &mut StateData<Block>,
-        options: &ClientDatabaseInnerOptions,
-    ) {
-        let state = &mut *state;
-
-        // These forks are just candidates because they will not be pruned if the reference count is
-        // not 1, indicating they are still in use by something
-        let mut candidate_forks_to_remove = Vec::with_capacity(options.max_fork_tips.get());
-
-        // Prune forks that are too far away from the best block
-        state.fork_tips.retain(|fork_tip| {
-            if best_number - fork_tip.number > options.max_fork_tip_distance {
-                candidate_forks_to_remove.push(*fork_tip);
-                false
-            } else {
-                true
-            }
-        });
-        // Prune forks that exceed the maximum number of forks
-        if state.fork_tips.len() > options.max_fork_tips.get() {
-            state
-                .fork_tips
-                .drain(options.max_fork_tips.get()..)
-                .collect_into(&mut candidate_forks_to_remove);
-        }
-
-        // Prune all possible candidates
-        candidate_forks_to_remove
-            .retain(|fork_tip| !Self::prune_outdated_fork(best_number, fork_tip, state));
-        // Return those that were not pruned back to the list of tips
-        state.fork_tips.extend(candidate_forks_to_remove);
-    }
-
-    /// Returns `true` if the tip was pruned successfully and `false` if it should be returned to
-    /// the list of fork tips
-    #[must_use = "The return value indicates whether the fork tip was pruned"]
-    fn prune_outdated_fork(
-        best_number: BlockNumber,
-        fork_tip: &ForkTip,
-        state: &mut StateData<Block>,
-    ) -> bool {
-        let block_offset = u64::from(best_number - fork_tip.number) as usize;
-
-        // Prune fork top and all its ancestors that are not used
-        let mut block_root_to_prune = fork_tip.root;
-        let mut pruned_tip = false;
-        for block_offset in block_offset.. {
-            let Some(fork_blocks) = state.blocks.get_mut(block_offset) else {
-                if !pruned_tip {
-                    error!(
-                        %best_number,
-                        ?fork_tip,
-                        block_offset,
-                        "Block offset was not present in the database, this is an implementation \
-                        bug #1"
-                    );
-                }
-                // No forks left to prune
-                break;
-            };
-
-            if fork_blocks.len() == 1 {
-                if !pruned_tip {
-                    error!(
-                        %best_number,
-                        ?fork_tip,
-                        block_offset,
-                        "Block offset was not present in the database, this is an implementation \
-                        bug #2"
-                    );
-                }
-
-                // No forks left to prune
-                break;
-            }
-
-            let Some((fork_offset, block)) = fork_blocks
-                .iter()
-                .enumerate()
-                // Skip ancestor of the best block, it is certainly not a fork to be pruned
-                .skip(1)
-                .find(|(_fork_offset, block)| *block.header().root() == block_root_to_prune)
-            else {
-                if !pruned_tip {
-                    error!(
-                        %best_number,
-                        ?fork_tip,
-                        block_offset,
-                        "Block offset was not present in the database, this is an implementation \
-                        bug #3"
-                    );
-                }
-
-                // Nothing left to prune
-                break;
-            };
-
-            let header = block.header();
-
-            // More than one instance means something somewhere is using this block, children are
-            // not counted here and are checked separately below
-            if header.ref_count() > 1 {
-                break;
-            }
-
-            // Blocks that are already persisted
-            #[expect(
-                clippy::rest_pattern_accessible_field,
-                reason = "Do not care about fields"
-            )]
-            match block {
-                ClientDatabaseBlock::InMemory { .. } => {
-                    // Prune
-                }
-                ClientDatabaseBlock::Persisted { .. }
-                | ClientDatabaseBlock::PersistedConfirmed { .. } => {
-                    // Already on disk, keep it in memory for later, but prune the tip
-                    pruned_tip = true;
-                    break;
-                }
-            }
-
-            let parent_root = header.header().prefix.parent_root;
-            state.block_roots.remove(&block_root_to_prune);
-            fork_blocks.swap_remove(fork_offset);
-
-            pruned_tip = true;
-
-            // The parent is still needed by its other children
-            if fork_blocks
-                .iter()
-                .any(|fork_block| fork_block.header().header().prefix.parent_root == parent_root)
-            {
-                break;
-            }
-
-            block_root_to_prune = parent_root;
-        }
-
-        pruned_tip
-    }
-
-    /// Confirm the block at block offset `block_confirmation_depth`.
-    ///
-    /// The block at that block offset must be an ancestor of the block at `best_number` that was
-    /// just added, other blocks at that block offset were pruned by
-    /// [`Self::prune_non_canonical_blocks()`] at
-    /// [`ClientDatabaseInnerOptions::fork_pruning_block_offset()`] already.
-    fn confirm_canonical_block(
-        best_number: BlockNumber,
-        state_data: &mut StateData<Block>,
-        options: &ClientDatabaseInnerOptions,
-    ) {
-        // Blocks keep their `BlockDetails` in memory until they are confirmed here, and
-        // `ChainInfo::header_with_details()` only returns them from memory. Block import needs them
-        // for the parent of every block it imports. Fork blocks are only accepted above the fork
-        // pruning block offset, so their parents are at most at it, which is exactly what is left
-        // in memory:
-        //
-        // block offset                        block details
-        // 0 ..= block_confirmation_depth - 2  in memory, fork blocks and their parents
-        // block_confirmation_depth - 1        in memory, parents of the deepest fork blocks
-        // block_confirmation_depth            dropped from memory here
-        let block_offset = u64::from(options.block_confirmation_depth) as usize;
-
-        let Some(fork_blocks) = state_data.blocks.get_mut(block_offset) else {
-            // Nothing to confirm yet
-            return;
-        };
-
-        // Mark the canonical block as confirmed
-        let Some(canonical_block) = fork_blocks.first_mut() else {
-            error!(
-                %best_number,
-                block_offset,
-                "Have not found a canonical block to confirm, this is an implementation bug"
-            );
-            return;
-        };
-
-        replace_with_or_abort(canonical_block, |block| {
-            #[expect(
-                clippy::rest_pattern_accessible_field,
-                reason = "Do not need other fields"
-            )]
-            match block {
-                ClientDatabaseBlock::InMemory { .. } => {
-                    error!(
-                        %best_number,
-                        block_offset,
-                        header = ?block.header(),
-                        "Block to be confirmed is still in memory because of an earlier write \
-                        failure"
-                    );
-                    block
-                }
-                ClientDatabaseBlock::Persisted {
-                    header,
-                    block_details: _,
-                    beacon_chain_block_details,
-                    write_location,
-                } => ClientDatabaseBlock::PersistedConfirmed {
-                    header,
-                    beacon_chain_block_details,
-                    write_location,
-                },
-                ClientDatabaseBlock::PersistedConfirmed { .. } => {
-                    error!(
-                        %best_number,
-                        block_offset,
-                        header = ?block.header(),
-                        "Block to be confirmed must not be confirmed yet, this is an \
-                        implementation bug"
-                    );
-                    block
-                }
-            }
-        });
-    }
-
-    /// Prune blocks other than the one at fork offset `0` at `block_offset` with their descendants
-    fn prune_non_canonical_blocks(block_offset: usize, state_data: &mut StateData<Block>) {
-        let Some(fork_blocks) = state_data.blocks.get_mut(block_offset) else {
-            return;
-        };
-
-        let mut block_roots_to_prune = fork_blocks
-            .drain(1..)
-            .map(|block| *block.header().root())
-            .collect::<Vec<_>>();
-        let mut current_block_offset = block_offset;
-        while !block_roots_to_prune.is_empty() {
-            // Prune fork tips (if any)
-            state_data
-                .fork_tips
-                .retain(|fork_tip| !block_roots_to_prune.contains(&fork_tip.root));
-
-            // Prune removed block roots
-            for block_root in &block_roots_to_prune {
-                state_data.block_roots.remove(block_root);
-            }
-
-            // Block offset for direct descendants
-            if let Some(next_block_offset) = current_block_offset.checked_sub(1) {
-                current_block_offset = next_block_offset;
-            } else {
-                // Reached the tip
-                break;
-            }
-
-            let fork_blocks = state_data
-                .blocks
-                .get_mut(current_block_offset)
-                .expect("Lower block offset always exists; qed");
-
-            // Collect descendants of pruned blocks to prune them next
-            block_roots_to_prune = fork_blocks
-                .drain_filter(|block| {
-                    let header = block.header().header();
-
-                    block_roots_to_prune.contains(&header.prefix.parent_root)
-                })
-                .map(|block| *block.header().root())
-                .collect();
-        }
     }
 }
