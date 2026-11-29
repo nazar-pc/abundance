@@ -74,7 +74,7 @@ and prefer obvious code to clever code.
   than checking `.is_err()` and returning.
 * Check an invariant once, where it is owned: in a constructor, a fallible allocation or at the boundary where untrusted
   input enters, rather than with guards scattered across callers. Don't re-check what is already checked further along
-  the same path.
+  the same path, and don't add checks without a concrete failure they prevent.
 * Avoid indexing with `[]`, prefer `.get()` and friends with explicit handling of the missing case.
 * Use explicit checked, wrapping, or saturating math, especially in consensus-critical code. Don't reach for saturating
   math just to make things compile: if business logic doesn't expect an overflow, use checked math with `.expect()` or
@@ -118,6 +118,7 @@ and prefer obvious code to clever code.
   // TODO: Make it `final` once supported:
   //  https://internals.rust-lang.org/t/final-associated-constants/24655
   ```
+  A `TODO` marks code that has to change later, an upstream issue that wouldn't change the code here doesn't need one.
 
 ### Lints
 
@@ -156,6 +157,10 @@ enforces those instead.
 * Don't introduce type aliases that only rename a type used in a few places, the reader then has to look up what it is.
   Aliases that shorten long generic types repeated many times, which is common in tests, are fine. The same applies to
   helper functions, closures and constants used in a single place, inline them.
+* Explicit code is often easier to read than reuse: don't extract a helper taking closures just to share a few lines,
+  and don't hide expensive work behind something that looks like a cheap accessor.
+* A function belongs to the type whose data it works on.
+* Prefer `if let` chains over match arm guards.
 * Use explicit generics over `impl Trait` in argument position.
 * Prefer longer variable names, 1-3 character names are usually a bad choice. Exceptions like `id` in an entity or `i`
   in a simple loop are fine, though iterator chains often express the same thing without an explicit index. This
@@ -187,7 +192,7 @@ enforces those instead.
 ### Types and APIs
 
 * Most crates, especially low-level primitives, are `no_std` by default, but may opt into `alloc` or `std` if really
-  needed.
+  needed. They don't use `std::` paths where `core::` or `alloc::` would do, tests included.
 * Primitives are wrapped in newtypes, so a block number can't be passed where a shard index is expected, with arithmetic
   and conversions implemented deliberately rather than inherited from the underlying type.
 * Configuration known at compile time is checked at compile time: with a trait bound where possible, with a `const`
@@ -200,6 +205,9 @@ enforces those instead.
 * Low-level APIs are explicit and minimal: no implicit padding or reallocation behind the caller's back, and no bounds
   beyond what is needed (`?Sized` is rarely required). An `*_unchecked` variant exists only when skipping an expensive
   validity check is worth it, never to skip checks that prevent unsafety or panics.
+* Only little-endian platforms are supported, so fixed layouts are `TrivialType` structs stored as they are in memory,
+  not assembled with `to_le_bytes()` and byte offsets.
+* Libraries take configuration as arguments rather than reading environment variables.
 * Nothing is unbounded: concurrency, queues and buffers have explicit limits. Blocking calls stay visibly blocking,
   don't hide them behind an `async` API.
 * Library crates define precise error types with `thiserror`, typically one enum per fallible operation, linked from
@@ -244,6 +252,10 @@ access the file system or run the Tokio I/O driver, gate such tests with a `TODO
 `#[tokio::test]` where no runtime is needed.
 
 32-bit platforms are covered by `riscv32gc-unknown-linux-gnu`, there is no need to test on other 32-bit targets.
+
+Keep tests small in code and run time: cover each distinct case once, with boundary values on both sides, rather than
+every value in a range. A new test should fail when the code it targets is broken. `test_utils` is for general helpers,
+values that only make sense for one test stay in it.
 
 ### API changes
 
@@ -291,7 +303,8 @@ More specifically:
 * Every commit must compile and pass tests on its own, check that after folding changes into earlier commits, not just
   the final state.
 * Crates with a `CHANGELOG.md` get an entry for user-visible changes in the upcoming version. It describes the net
-  effect compared to the last release, not intermediate steps made during development of the upcoming one.
+  effect compared to the last release, not intermediate steps made during development of the upcoming one. A long
+  changelog starts with a short paragraph summarizing the release.
 * For automated changes like a mass rename or a formatting pass, put the command in the commit message, so the reviewer
   can run it and check that it produces the same diff.
 * Push regularly, but not necessarily every commit, since it may occupy CI time.
