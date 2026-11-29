@@ -350,3 +350,15 @@ read the `name` and `description` at the top of each `.agents/skills/*/SKILL.md`
 on anything it covers.
 
 [Agent Skills]: https://agentskills.io
+
+This document, skills and code documentation are where knowledge about the repository lives, not an agent's private
+notes. Keeping them current doesn't wait to be asked for: when something in them turns out to be outdated, wrong,
+redundant or missing, including after a maintainer's correction or decision that applies beyond the task at hand, fix
+it in the same commit as the change that makes it necessary, or in a separate commit when there is no such change, and
+say what changed. Rules for everyone go here, knowledge about one area into the documentation of its code, or into a
+skill when it doesn't fit there.
+
+When working with the maintainer, look for problems with real impact rather than esoteric ones, use names from the code
+instead of invented abbreviations, and group small related changes into one branch while keeping unrelated ones
+separate.
+
