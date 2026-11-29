@@ -8,7 +8,8 @@ use crate::storage_backend::{OwnedPages, SharedPages};
 use crate::storage_backend_adapter::page_group_header::StorageItemPageGroupHeader;
 use crate::storage_backend_adapter::storage_item::fields::{FieldsReader, FieldsWriter};
 use crate::storage_backend_adapter::storage_item::{
-    StorageItem, StorageItemContainer, StorageItemError, StorageItemPrefix,
+    EncodedStorageItem, StorageItem, StorageItemContainer, StorageItemError, StorageItemLink,
+    StorageItemPrefix,
 };
 use crate::storage_backend_adapter::{PageGroupKind, StorageBackendAdapter};
 use crate::test_utils::{
@@ -42,7 +43,12 @@ fn read_of_truncated_storage_item_needs_more_bytes() {
     let layout = container.layout().unwrap();
     let mut pages = OwnedPages::EMPTY;
     StorageBackendAdapter::<MemoryStorageBackend>::write_pages_to_buffer(
-        &container, layout, None, &mut pages, 0,
+        &container,
+        layout,
+        None,
+        StorageItemLink::NONE,
+        &mut pages,
+        0,
     )
     .unwrap();
     let storage_item_bytes_in_first_page =
@@ -72,7 +78,9 @@ fn write_zeroes_padding() {
     let mut page = OwnedPages::from_bytes(&[u8::MAX; OwnedPages::ALIGN as usize]);
     page.truncate(0);
 
-    container.write_to_pages(layout, &mut page).unwrap();
+    container
+        .write_to_pages(layout, StorageItemLink::NONE, &mut page)
+        .unwrap();
 
     let bytes = page.as_slice();
     assert_eq!(bytes.len(), OwnedPages::ALIGN as usize);
@@ -101,7 +109,9 @@ fn read_of_corrupted_storage_item_fails() {
     };
     let layout = container.layout().unwrap();
     let mut pages = OwnedPages::EMPTY;
-    container.write_to_pages(layout, &mut pages).unwrap();
+    container
+        .write_to_pages(layout, StorageItemLink::NONE, &mut pages)
+        .unwrap();
     let bytes = pages.as_slice();
     let read_with_flipped_byte = |offset: usize| {
         let mut bytes = bytes.to_vec();
@@ -116,6 +126,7 @@ fn read_of_corrupted_storage_item_fails() {
         offset_of!(StorageItemPrefix, descriptor.variant),
         offset_of!(StorageItemPrefix, descriptor.padding),
         offset_of!(StorageItemPrefix, descriptor.storage_item_checksum),
+        offset_of!(StorageItemPrefix, descriptor.previous_link),
         offset_of!(StorageItemPrefix, descriptor_checksum),
         size_of::<StorageItemPrefix>() - 1,
     ] {
@@ -161,7 +172,11 @@ fn read_of_torn_storage_item_fails() {
         };
         let mut pages = OwnedPages::EMPTY;
         container
-            .write_to_pages(container.layout().unwrap(), &mut pages)
+            .write_to_pages(
+                container.layout().unwrap(),
+                StorageItemLink::NONE,
+                &mut pages,
+            )
             .unwrap();
         pages.as_slice().to_vec()
     };
@@ -314,11 +329,16 @@ fn read_of_storage_item_with_unexpected_fields_fails() {
             page_group_kind: PageGroupKind::Permanent,
             padding: [0; _],
             page_group_size: 2,
+            nonce: [0; _],
         }),
     };
     let mut pages = OwnedPages::EMPTY;
     container
-        .write_to_pages(container.layout().unwrap(), &mut pages)
+        .write_to_pages(
+            container.layout().unwrap(),
+            StorageItemLink::NONE,
+            &mut pages,
+        )
         .unwrap();
 
     assert_matches!(
@@ -334,16 +354,23 @@ fn round_trip(storage_item: StorageItemTemporary) -> (StorageItemTemporary, Shar
         storage_item,
     };
     let layout = container.layout().unwrap();
+    let previous_link = StorageItemLink([1; _]);
     let mut pages = OwnedPages::EMPTY;
-    container.write_to_pages(layout, &mut pages).unwrap();
+    let link = container
+        .write_to_pages(layout, previous_link, &mut pages)
+        .unwrap();
     let pages = pages.into_shared();
     assert_eq!(pages.len(), layout.num_pages * OwnedPages::ALIGN);
 
-    let (read_container, num_pages) = StorageItemContainer::read_from_pages(&pages).unwrap();
-    assert_eq!(read_container.sequence_number, 1);
-    assert_eq!(num_pages, layout.num_pages);
+    let read_storage_item = EncodedStorageItem::read_from_pages(&pages).unwrap();
+    assert_eq!(read_storage_item.sequence_number, 1);
+    assert_eq!(
+        (read_storage_item.previous_link, read_storage_item.link),
+        (previous_link, link)
+    );
+    assert_eq!(read_storage_item.num_pages, layout.num_pages);
 
-    (read_container.storage_item, pages)
+    (read_storage_item.decode().unwrap().storage_item, pages)
 }
 
 #[test]

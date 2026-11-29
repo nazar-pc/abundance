@@ -20,16 +20,21 @@
 //! Page groups of each kind form an append-only log of storage items. A storage item that doesn't
 //! fit into the rest of the latest page group of its kind starts a new page group and is written
 //! together with its header. A storage item occupies whole pages and starts with a prefix that
-//! tells whether it was written completely. Every storage item, page group headers included, takes
-//! the next sequence number of its page group kind, so sequence numbers order page groups and the
-//! storage items in them.
+//! tells whether it was written completely and links it to the previous storage item of its kind,
+//! which for a page group header is the last storage item of the previous page group. So the log
+//! can only be followed in the order it was written. Every storage item, page group headers
+//! included, also takes the next sequence number of its kind, so page groups can be put in order
+//! before the storage items in them are read.
 //!
 //! [`ClientDatabase::open()`] reads the headers of all page groups. Page groups whose header is
 //! missing or belongs to another database, like an earlier formatting of the same storage, are
-//! free, since storage items left over from earlier use must never be accepted as current. Then it
-//! reads all storage items in the order they were written, permanent ones first, and reconstructs
-//! the state in memory by replaying them. The block lifecycle in [`ClientDatabaseOptions`]
-//! describes which blocks are kept in memory and when they are written to disk.
+//! free. Then it follows the log of each kind from its first page group, permanent ones first, and
+//! reconstructs the state in memory by replaying storage items. Once the storage items of a page
+//! group are read, the log continues in the page group whose header has the next sequence number
+//! and links to the last storage item that was read. Other page groups are free too and get a new
+//! header once they are reused, and writing continues at the end of the log. The block lifecycle
+//! in [`ClientDatabaseOptions`] describes which blocks are kept in memory and when they are written
+//! to disk.
 //!
 //! ## Design constraints
 //!
@@ -45,8 +50,10 @@
 //! it to disk. So writes don't need hard durability: nothing waits for data to reach the disk
 //! (there is no `fsync`), and nothing should add latency for it. Writes that are in flight complete
 //! in any order, so after a crash any of them may be missing while later ones are present. The
-//! first storage item that is broken (incomplete, corrupted or not continuing the sequence) is
-//! where the log ends, which is not an error. A storage item that continues the log, but can't be
+//! first storage item that is broken (incomplete, corrupted, out of sequence or not linked to the
+//! previous one) is where the log ends, which is not an error. Storage items left over from before,
+//! like the ones after the end of the log or in a reused page group, never continue the log, so
+//! nothing has to be erased to keep them out. A storage item that continues the log, but can't be
 //! decoded is an error though, since checksums leave nothing but a bug as the cause, like a change
 //! of the format without a change of the database version. Pruning and confirmation are not
 //! recorded either, [`ClientDatabase::open()`] prunes and confirms blocks again as it replays them,
@@ -358,19 +365,6 @@ pub enum ClientDatabaseError {
     InvalidPageGroupSize {
         /// Low-level error
         error: PageGroupSizeError,
-    },
-    /// Unexpected sequence number
-    #[error(
-        "Unexpected sequence number {actual} at page offset {page_offset} (expected \
-        {expected})"
-    )]
-    UnexpectedSequenceNumber {
-        /// Sequence number in the database
-        actual: u64,
-        /// Expected sequence number
-        expected: u64,
-        /// Page offset where storage item is found
-        page_offset: u32,
     },
     /// Storage item was read successfully, but its contents are not valid
     #[error("Invalid {storage_item} storage item at page offset {page_offset}")]

@@ -2,6 +2,10 @@
 //!
 //! A container occupies whole pages: [`StorageItemPrefix`], the fields of the storage item (see
 //! [`fields`]) and zero padding to the end of the last page.
+//!
+//! Storage items of each page group kind form a chain: the prefix of every storage item has a
+//! [`StorageItemLink`] to the previous storage item of its kind, so a storage item is only accepted
+//! in the place where it was written.
 
 pub(crate) mod fields;
 #[cfg(test)]
@@ -15,11 +19,34 @@ use crate::storage_backend_adapter::storage_item::fields::{
 use ab_aligned_buffer::alignment::{Align16, Align4096, Alignment};
 use ab_aligned_buffer::reader::ReadError;
 use ab_aligned_buffer::{AllocationError, SharedAlignedBuffer};
-use ab_blake3::single_block_hash;
+use ab_blake3::{BLOCK_LEN, single_block_hash};
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_io_type::trivial_type::TrivialType;
 use blake3::hash;
 use std::fmt;
+
+/// Link to the previous storage item of the same page group kind: the first bytes of its descriptor
+/// checksum.
+///
+/// A storage item left over from before, like after a crash or in a reused page group, never
+/// continues the log.
+#[derive(Debug, Copy, Clone, Eq, PartialEq, TrivialType)]
+#[repr(C)]
+pub(super) struct StorageItemLink([u8; 16]);
+
+impl StorageItemLink {
+    /// Link of the page group header of the first page group, which has no storage item before it
+    pub(super) const NONE: Self = Self([0; _]);
+
+    /// Link to the storage item with `descriptor_checksum`
+    fn new(descriptor_checksum: &Blake3Hash) -> Self {
+        Self(
+            *descriptor_checksum
+                .first_chunk()
+                .expect("Checksum is larger than a link; qed"),
+        )
+    }
+}
 
 /// Describes the storage item that follows [`StorageItemPrefix`]
 #[derive(Debug, Copy, Clone, TrivialType)]
@@ -34,6 +61,24 @@ struct StorageItemDescriptor {
     padding: [u8; 3],
     /// Checksum of the storage item
     storage_item_checksum: Blake3Hash,
+    /// Link to the storage item before this one
+    previous_link: StorageItemLink,
+}
+
+impl StorageItemDescriptor {
+    /// Checksum of the descriptor
+    fn checksum(&self) -> Blake3Hash {
+        const {
+            assert!(
+                size_of::<Self>() == BLOCK_LEN,
+                "Descriptor checksum is a single compression"
+            );
+        }
+
+        Blake3Hash::new(
+            single_block_hash(self.as_bytes()).expect("Exactly one block worth of data; qed"),
+        )
+    }
 }
 
 /// Prefix in front of every storage item.
@@ -183,15 +228,18 @@ where
     }
 
     /// Append the storage item with `layout` from [`Self::layout()`] to `buffer` as
-    /// `layout.num_pages` whole pages.
+    /// `layout.num_pages` whole pages, linked to the storage item `previous_link` links to.
     ///
     /// `buffer` must end at a page boundary. Nothing is reallocated if the capacity of `buffer` is
     /// already sufficient.
+    ///
+    /// Returns the link to the written storage item.
     pub(super) fn write_to_pages(
         &self,
         layout: StorageItemLayout,
+        previous_link: StorageItemLink,
         buffer: &mut OwnedPages,
-    ) -> Result<(), AllocationError> {
+    ) -> Result<StorageItemLink, AllocationError> {
         debug_assert!(
             buffer.len().is_multiple_of(OwnedPages::ALIGN),
             "Storage item must start at a page boundary"
@@ -227,17 +275,17 @@ where
             variant: layout.variant,
             padding: [0; _],
             storage_item_checksum: Blake3Hash::from(hash(storage_item_bytes)),
+            previous_link,
         };
         let prefix = StorageItemPrefix {
             descriptor,
-            descriptor_checksum: Blake3Hash::new(
-                single_block_hash(descriptor.as_bytes())
-                    .expect("Less than one block worth of data; qed"),
-            ),
+            descriptor_checksum: descriptor.checksum(),
         };
         prefix_bytes.copy_from_slice(prefix.as_bytes());
 
-        buffer.pad_to_alignment::<Align4096>()
+        buffer.pad_to_alignment::<Align4096>()?;
+
+        Ok(StorageItemLink::new(&prefix.descriptor_checksum))
     }
 
     /// The inverse of [`Self::write_to_pages()`], see [`EncodedStorageItem::read_from_pages()`]
@@ -256,6 +304,10 @@ where
 #[derive(Debug)]
 pub(super) struct EncodedStorageItem {
     pub(super) sequence_number: u64,
+    /// Link to the storage item before this one
+    pub(super) previous_link: StorageItemLink,
+    /// Link to this storage item
+    pub(super) link: StorageItemLink,
     variant: u8,
     storage_item: SharedAlignedBuffer<Align16>,
     /// The number of pages the storage item occupies
@@ -270,10 +322,7 @@ impl EncodedStorageItem {
         let mut reader = pages.reader();
 
         let prefix = reader.read_trivial::<StorageItemPrefix>()?;
-        let descriptor_checksum = Blake3Hash::new(
-            single_block_hash(prefix.descriptor.as_bytes())
-                .expect("Less than one block worth of data; qed"),
-        );
+        let descriptor_checksum = prefix.descriptor.checksum();
         if descriptor_checksum != prefix.descriptor_checksum {
             return Err(StorageItemError::DescriptorChecksumMismatch {
                 expected: descriptor_checksum,
@@ -286,6 +335,7 @@ impl EncodedStorageItem {
             variant,
             padding: _,
             storage_item_checksum,
+            previous_link,
         } = prefix.descriptor;
 
         let storage_item = reader.read_buffer::<Align16>(storage_item_size)?;
@@ -299,6 +349,8 @@ impl EncodedStorageItem {
 
         Ok(Self {
             sequence_number,
+            previous_link,
+            link: StorageItemLink::new(&descriptor_checksum),
             variant,
             storage_item,
             num_pages: reader.position().div_ceil(SharedPages::ALIGN),

@@ -52,6 +52,15 @@ pub(crate) enum Fault {
     Error,
     /// The request is cancelled, its result is never sent
     Cancel,
+    /// The write finishes successfully, but only its first `num_pages` pages reach the pages, as
+    /// if the process was killed before all of it reached the disk. With zero pages the write is
+    /// lost entirely.
+    ///
+    /// Reads are not torn.
+    Tear {
+        /// Number of pages that reach the pages
+        num_pages: u32,
+    },
 }
 
 /// Fault of a read or write that is scheduled after a number of requests, clones share the same
@@ -87,6 +96,8 @@ impl ScheduledFault {
 struct HeldWrite {
     buffer: SharedPages,
     offset: u32,
+    /// Number of pages of `buffer` that reach the pages
+    num_pages: u32,
     sender: oneshot::Sender<(Result<(), StorageBackendError>, SharedPages)>,
 }
 
@@ -133,6 +144,7 @@ impl ClientDatabaseStorageBackend for MemoryStorageBackend {
                         .unwrap();
                 }
                 Fault::Cancel => drop(sender),
+                Fault::Tear { num_pages: _ } => panic!("Reads are not torn"),
             }
             return receiver;
         }
@@ -161,26 +173,31 @@ impl ClientDatabaseStorageBackend for MemoryStorageBackend {
         let (sender, receiver) = oneshot::channel();
         assert!(buffer.len().is_multiple_of(SharedPages::ALIGN));
 
-        if let Some(fault) = self.write_fault.take() {
-            match fault {
-                Fault::Error => {
-                    sender
-                        .send((Err(io::Error::other("Write failed").into()), buffer))
-                        .unwrap();
-                }
-                Fault::Cancel => drop(sender),
+        let num_pages = match self.write_fault.take() {
+            Some(Fault::Error) => {
+                sender
+                    .send((Err(io::Error::other("Write failed").into()), buffer))
+                    .unwrap();
+                return receiver;
             }
-            return receiver;
-        }
+            Some(Fault::Cancel) => {
+                return receiver;
+            }
+            Some(Fault::Tear { num_pages }) => num_pages,
+            None => buffer.len() / SharedPages::ALIGN,
+        };
 
         if let Some(held_writes) = self.held_writes.lock().unwrap().as_mut() {
             held_writes.push(HeldWrite {
                 buffer,
                 offset,
+                num_pages,
                 sender,
             });
         } else {
-            sender.send(self.write_now(buffer, offset)).unwrap();
+            sender
+                .send(self.write_now(buffer, offset, num_pages))
+                .unwrap();
         }
 
         receiver
@@ -226,8 +243,7 @@ impl MemoryStorageBackend {
         self.read_fault.set(num_reads, fault);
     }
 
-    /// Fail the write after `num_writes` more writes with `fault` without it reaching the pages,
-    /// other writes succeed
+    /// Fail the write after `num_writes` more writes with `fault`, other writes succeed
     pub(crate) fn fail_write(&self, num_writes: usize, fault: Fault) {
         self.write_fault.set(num_writes, fault);
     }
@@ -256,10 +272,13 @@ impl MemoryStorageBackend {
         for HeldWrite {
             buffer,
             offset,
+            num_pages,
             sender,
         } in held_writes
         {
-            sender.send(self.write_now(buffer, offset)).unwrap();
+            sender
+                .send(self.write_now(buffer, offset, num_pages))
+                .unwrap();
         }
     }
 
@@ -269,6 +288,7 @@ impl MemoryStorageBackend {
         for HeldWrite {
             buffer,
             offset: _,
+            num_pages: _,
             sender,
         } in held_writes
         {
@@ -278,12 +298,16 @@ impl MemoryStorageBackend {
         }
     }
 
+    /// Write the first `num_pages` pages of `buffer` at `offset`
     fn write_now(
         &self,
         buffer: SharedPages,
         offset: u32,
+        num_pages: u32,
     ) -> (Result<(), StorageBackendError>, SharedPages) {
         let offset = (offset * SharedPages::ALIGN) as usize;
+        let length =
+            (num_pages.min(buffer.len() / SharedPages::ALIGN) * SharedPages::ALIGN) as usize;
 
         if let Some(remaining_writes) = self.remaining_writes.lock().unwrap().as_mut() {
             let Some(new_remaining_writes) = remaining_writes.checked_sub(1) else {
@@ -300,7 +324,7 @@ impl MemoryStorageBackend {
             .get_mut(offset..offset + buffer.len() as usize)
         {
             Some(bytes) => {
-                bytes.copy_from_slice(&buffer);
+                bytes[..length].copy_from_slice(&buffer[..length]);
                 Ok(())
             }
             None => Err(io::Error::other("Write out of bounds").into()),
