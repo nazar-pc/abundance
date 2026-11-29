@@ -5,9 +5,8 @@ use crate::page_group::temporary::shard_max_local_segment_indices::{
 };
 use crate::page_group::temporary::super_segment_headers::StorageItemTemporarySuperSegmentHeaders;
 use crate::storage_backend::{ClientDatabaseStorageBackend, OwnedPages, SharedPages};
-use crate::storage_backend_adapter::storage_item::{
-    StorageItem, StorageItemError, min_segment_item_overhead,
-};
+use crate::storage_backend_adapter::storage_item::fields::SINGLE_FIELD_TABLE_SIZE;
+use crate::storage_backend_adapter::storage_item::{StorageItemError, min_segment_item_overhead};
 use crate::storage_backend_adapter::{
     StorageBackendAdapter, StorageItemHandlerArg, StorageItemHandlers, WriteLocation,
 };
@@ -205,6 +204,53 @@ fn segment_headers_and_blocks_survive_reopen() {
         );
     }
     assert_persisted_chain(&database, chain, 12);
+}
+
+/// Whether `buffer` doesn't keep a larger allocation alive than its contents need, like the pages
+/// it was read from
+fn is_standalone(buffer: &SharedAlignedBuffer) -> bool {
+    buffer.offset() == 0 && buffer.capacity() == buffer.len()
+}
+
+#[test]
+fn reopen_keeps_no_references_to_read_pages() {
+    // genesis - c1 (system contract states) - c2 .. c4 (`c1` is persisted, the rest is not)
+    let storage_backend = MemoryStorageBackend::new();
+    let database = open_database(&storage_backend);
+    let c1 = beacon_chain_block(1, database.best_root(), 0);
+    let c1_root = *c1.header.root();
+    let block_details = BlockDetails {
+        mmr_with_block: Arc::new(BlockMerkleMountainRange::new()),
+        system_contract_states: [17, 0, 1]
+            .into_iter()
+            .map(|contents_len| ContractSlotState {
+                owner: Address::NULL,
+                contract: Address::SYSTEM_STATE,
+                contents: SharedAlignedBuffer::from_bytes(&vec![1; contents_len]),
+            })
+            .collect(),
+    };
+    block_on(database.persist_block(c1, block_details.clone())).unwrap();
+    persist_chain(&database, c1_root, 2..=4, 0);
+    assert_eq!(highest_persisted_number(&database, 4), 1);
+
+    let database = reopen(database, &storage_backend);
+
+    assert_eq!(database.best_root(), c1_root);
+    let (header, read_block_details) = database.header_with_details(&c1_root).unwrap();
+    assert!(is_standalone(header.buffer()));
+    assert_eq!(
+        read_block_details.system_contract_states.len(),
+        block_details.system_contract_states.len()
+    );
+    for (read_state, state) in read_block_details
+        .system_contract_states
+        .iter()
+        .zip(block_details.system_contract_states.iter())
+    {
+        assert_eq!(read_state.contents.as_slice(), state.contents.as_slice());
+        assert!(is_standalone(&read_state.contents));
+    }
 }
 
 #[test]
@@ -2114,17 +2160,10 @@ fn writes_are_refused_once_storage_is_full() {
 
 #[test]
 fn storage_item_must_fit_into_page_group_with_page_group_header() {
-    // With page groups of 4 pages, the largest storage item takes 3 pages
-    let empty_storage_item_bytes =
-        StorageItemTemporary::SegmentHeaders(StorageItemTemporarySegmentHeaders {
-            segment_headers: Vec::new(),
-        })
-        .total_bytes()
-        .unwrap();
+    // With page groups of 4 pages, the largest storage item takes 3 pages, segment headers are a
+    // single field
     let max_num_segment_headers = u64::try_from(
-        (3 * OwnedPages::ALIGN as usize
-            - min_segment_item_overhead()
-            - empty_storage_item_bytes as usize)
+        (3 * OwnedPages::ALIGN as usize - min_segment_item_overhead() - SINGLE_FIELD_TABLE_SIZE)
             / size_of::<SegmentHeader>(),
     )
     .unwrap();

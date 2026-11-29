@@ -26,9 +26,9 @@ fn page_group_header_page(
     let mut page = OwnedPages::EMPTY;
     StorageBackendAdapter::<MemoryStorageBackend>::write_pages_to_buffer(
         container,
+        container.layout().unwrap(),
         None,
         &mut page,
-        container.num_pages().unwrap(),
         0,
     )
     .unwrap();

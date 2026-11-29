@@ -1,16 +1,19 @@
+pub(crate) mod fields;
 #[cfg(test)]
 mod tests;
 
 use crate::storage_backend::{OwnedPages, SharedPages};
 use crate::storage_backend_adapter::PageGroupKind;
-use ab_aligned_buffer::SharedAlignedBuffer;
-use ab_aligned_buffer::alignment::Align16;
+use crate::storage_backend_adapter::storage_item::fields::{
+    AppendingFieldsWriter, CountingFieldsWriter, FieldsReader, FieldsWriter,
+};
+use ab_aligned_buffer::AllocationError;
+use ab_aligned_buffer::alignment::{Align16, Align4096};
 use ab_aligned_buffer::reader::ReadError;
 use ab_blake3::single_block_hash;
 use ab_core_primitives::hashes::Blake3Hash;
 use blake3::hash;
 use std::fmt;
-use std::mem::MaybeUninit;
 
 /// The minimum overhead that the storage item will have due to the way it is stored on disk
 pub(crate) const fn min_segment_item_overhead() -> usize {
@@ -22,12 +25,6 @@ pub(crate) const fn min_segment_item_overhead() -> usize {
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum StorageItemError {
-    /// Buffer too small
-    #[error("Buffer too small: expected {expected}, actual {actual}")]
-    BufferTooSmall { expected: usize, actual: usize },
-    /// Buffer too large
-    #[error("Buffer too large, {extra_bytes} extra bytes were provided")]
-    BufferTooLarge { extra_bytes: usize },
     /// Need more bytes
     #[error("Need {0} more bytes")]
     NeedMoreBytes(usize),
@@ -41,6 +38,28 @@ pub(crate) enum StorageItemError {
         expected: usize,
         actual: usize,
     },
+    /// Invalid slice length, which must be a multiple of the size of a value
+    #[error("Invalid slice length {data_type}: expected multiple of {value_size}, actual {actual}")]
+    InvalidSliceLength {
+        data_type: &'static str,
+        value_size: usize,
+        actual: usize,
+    },
+    /// Lengths of fields don't add up to the size of the storage item
+    #[error(
+        "Lengths of fields add up to {fields_size} bytes, while storage item has \
+        {available_bytes} bytes for them"
+    )]
+    InvalidFieldLengths {
+        fields_size: u64,
+        available_bytes: usize,
+    },
+    /// Storage item has fewer fields than expected
+    #[error("Storage item has fewer fields than expected")]
+    MissingField,
+    /// Storage item has more fields than expected
+    #[error("Storage item has {num_fields} more fields than expected")]
+    UnexpectedFields { num_fields: usize },
     /// Invalid data alignment
     #[error("Invalid data alignment {data_type}")]
     InvalidDataAlignment { data_type: &'static str },
@@ -84,35 +103,17 @@ impl From<ReadError> for StorageItemError {
     }
 }
 
-/// The result of [`StorageItem::write()`] call
-pub(crate) struct StorageItemWriteResult<'a> {
-    /// Storage item variant
-    pub(crate) storage_item_variant: u8,
-    /// Bytes where storage item was written
-    pub(crate) storage_item_bytes: &'a [u8],
-    /// Remaining bytes of the input buffer
-    pub(crate) buffer: &'a mut [MaybeUninit<u8>],
-}
-
 pub(crate) trait StorageItem: fmt::Debug + Send + Sync + Sized + 'static {
-    /// Total number of bytes
-    fn total_bytes(&self) -> Result<u32, StorageItemError>;
+    /// Write fields of the storage item, see [`fields::StorageItemFields::write_fields()`].
+    ///
+    /// Returns the storage item variant.
+    fn write_fields<Writer>(&self, writer: &mut Writer) -> Result<u8, Writer::Error>
+    where
+        Writer: FieldsWriter;
 
-    /// Write a storage item to the provided buffer.
-    ///
-    /// The buffer is required to be aligned to 128-bit.
-    ///
-    /// Returns the storage item variant and the number of bytes written.
-    fn write<'a>(
-        &self,
-        buffer: &'a mut [MaybeUninit<u8>],
-    ) -> Result<StorageItemWriteResult<'a>, StorageItemError>;
-
-    /// The inverse of [`Self::write()`].
-    ///
-    /// The buffer references the memory of the storage item, which may be large. Parts of it that
-    /// are kept in memory for a long time should be copied.
-    fn read(variant: u8, buffer: &SharedAlignedBuffer<Align16>) -> Result<Self, StorageItemError>;
+    /// The inverse of [`Self::write_fields()`], see
+    /// [`fields::StorageItemFields::read_fields()`]
+    fn read_fields(variant: u8, reader: &mut FieldsReader<'_>) -> Result<Self, StorageItemError>;
 }
 
 /// Storage item that maps to a unique page group kind
@@ -139,87 +140,93 @@ impl<SI> StorageItemContainer<SI> {
     }
 }
 
+/// What is known about a storage item before it is written, see
+/// [`StorageItemContainer::layout()`]
+#[derive(Debug, Copy, Clone)]
+pub(super) struct StorageItemLayout {
+    variant: u8,
+    num_fields: u32,
+    storage_item_size: u32,
+    /// The number of pages necessary to write the storage item
+    pub(super) num_pages: u32,
+}
+
 impl<SI> StorageItemContainer<SI>
 where
     SI: StorageItem,
 {
-    /// Returns the number of pages necessary to write this storage item
-    pub(super) fn num_pages(&self) -> Result<u32, StorageItemError> {
-        let storage_item_size = self.storage_item.total_bytes()?;
+    /// Count fields of the storage item and the pages necessary to write it
+    pub(super) fn layout(&self) -> Result<StorageItemLayout, StorageItemError> {
+        let mut writer = CountingFieldsWriter::default();
+        let variant = self.storage_item.write_fields(&mut writer)?;
+        let storage_item_size = writer.storage_item_size()?;
 
         let num_bytes = u32::try_from(min_segment_item_overhead())
             .ok()
             .and_then(|overhead| storage_item_size.checked_add(overhead))
             .ok_or(StorageItemError::StorageItemTooLarge)?;
 
-        Ok(num_bytes.div_ceil(OwnedPages::ALIGN))
+        Ok(StorageItemLayout {
+            variant,
+            num_fields: writer.num_fields(),
+            storage_item_size,
+            num_pages: num_bytes.div_ceil(OwnedPages::ALIGN),
+        })
     }
 
-    /// Write a storage item to the provided buffer of whole pages, which must be aligned to 16
-    /// bytes.
+    /// Append the storage item with `layout` from [`Self::layout()`] to `buffer` as
+    /// `layout.num_pages` whole pages.
     ///
-    /// Successful write means the whole buffer is fully initialized.
+    /// `buffer` must end at a page boundary. Nothing is reallocated if the capacity of `buffer` is
+    /// already sufficient.
     pub(super) fn write_to_pages(
         &self,
-        mut buffer: &mut [MaybeUninit<u8>],
-    ) -> Result<(), StorageItemError> {
+        layout: StorageItemLayout,
+        buffer: &mut OwnedPages,
+    ) -> Result<(), AllocationError> {
         debug_assert!(
-            buffer.len().is_multiple_of(OwnedPages::ALIGN as usize),
-            "Buffer must contain whole pages"
+            buffer.len().is_multiple_of(OwnedPages::ALIGN),
+            "Storage item must start at a page boundary"
         );
 
-        // Align buffer used by storage item to 128 bytes
-        let prefix_bytes = buffer
-            .split_off_mut(..Self::prefix_size().next_multiple_of(size_of::<u128>()))
-            .expect("Always fits one page; qed");
-        let (prefix_bytes, prefix_padding_bytes) = prefix_bytes.split_at_mut(Self::prefix_size());
-        prefix_padding_bytes.write_filled(0);
-
-        let StorageItemWriteResult {
-            storage_item_variant,
-            storage_item_bytes,
-            mut buffer,
-        } = self.storage_item.write(buffer)?;
-
-        let buffer_len = buffer.len();
-        let suffix_bytes = buffer
-            .split_off_mut(..Self::suffix_size())
-            .ok_or_else(|| StorageItemError::NeedMoreBytes(Self::suffix_size() - buffer_len))?;
-
+        let mut prefix = [0; StorageItemContainer::<()>::prefix_size()];
         let (before_checksum, checksum_bytes) =
-            prefix_bytes.split_at_mut(size_of::<u64>() + size_of::<u8>() + size_of::<u32>());
+            prefix.split_at_mut(size_of::<u64>() + size_of::<u8>() + size_of::<u32>());
         let (sequence_number_bytes, remainder) = before_checksum.split_at_mut(size_of::<u64>());
         let (storage_item_variant_bytes, storage_item_size_bytes) =
             remainder.split_at_mut(size_of::<u8>());
+        sequence_number_bytes.copy_from_slice(&self.sequence_number.to_le_bytes());
+        storage_item_variant_bytes.copy_from_slice(&[layout.variant]);
+        storage_item_size_bytes.copy_from_slice(&layout.storage_item_size.to_le_bytes());
+        let checksum =
+            single_block_hash(before_checksum).expect("Less than one block worth of data; qed");
+        checksum_bytes.copy_from_slice(&checksum);
 
-        // Write prefix
-        sequence_number_bytes.write_copy_of_slice(&self.sequence_number.to_le_bytes());
-        storage_item_variant_bytes[0].write(storage_item_variant);
-        let storage_item_size = u32::try_from(storage_item_bytes.len())
-            .map_err(|_error| StorageItemError::StorageItemTooLarge)?;
-        storage_item_size_bytes.write_copy_of_slice(&storage_item_size.to_le_bytes());
-        // SAFETY: Wrote to all components of `before_checksum` above
-        let checksum = single_block_hash(unsafe { before_checksum.assume_init_ref() })
-            .expect("Less than one block worth of data; qed");
-        checksum_bytes.write_copy_of_slice(&checksum);
+        buffer.append(&prefix)?;
+        // Storage item starts at a multiple of 16 bytes after the prefix
+        buffer.pad_to_alignment::<Align16>()?;
+        let storage_item_offset = buffer.len();
+        self.storage_item
+            .write_fields(&mut AppendingFieldsWriter::new(buffer, layout.num_fields)?)?;
+        debug_assert_eq!(
+            buffer.len() - storage_item_offset,
+            layout.storage_item_size,
+            "Storage item size must match the layout"
+        );
 
-        let (storage_item_checksum_bytes, prefix_checksum_repeat_bytes) =
-            suffix_bytes.split_at_mut(size_of::<Blake3Hash>());
-
-        // Write suffix
-        let storage_item_checksum = *hash(storage_item_bytes).as_bytes();
-        storage_item_checksum_bytes.write_copy_of_slice(&storage_item_checksum);
-        prefix_checksum_repeat_bytes.write_copy_of_slice(&checksum);
-
-        if buffer.len() < OwnedPages::ALIGN as usize {
-            buffer.write_filled(0);
-        } else {
-            return Err(StorageItemError::BufferTooLarge {
-                extra_bytes: buffer.len(),
-            });
-        }
-
-        Ok(())
+        let storage_item_checksum = *hash(
+            buffer
+                .as_slice()
+                .get(
+                    usize::try_from(storage_item_offset)
+                        .expect("`u32` always fits into `usize`; qed")..,
+                )
+                .expect("Storage item was appended above; qed"),
+        )
+        .as_bytes();
+        buffer.append(&storage_item_checksum)?;
+        buffer.append(&checksum)?;
+        buffer.pad_to_alignment::<Align4096>()
     }
 
     /// The inverse of [`Self::write_to_pages()`].
@@ -291,7 +298,9 @@ where
             });
         }
 
-        let storage_item = SI::read(storage_item_variant, &storage_item)?;
+        let mut fields_reader = FieldsReader::new(&storage_item)?;
+        let storage_item = SI::read_fields(storage_item_variant, &mut fields_reader)?;
+        fields_reader.finish()?;
         let num_pages = reader.position().div_ceil(SharedPages::ALIGN);
 
         Ok((

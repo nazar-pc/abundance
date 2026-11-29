@@ -1,11 +1,13 @@
 use crate::storage_backend::{
     ClientDatabaseStorageBackend, OwnedPages, SharedPages, StorageBackendError,
 };
-use crate::storage_backend_adapter::storage_item::StorageItemError;
+use crate::storage_backend_adapter::storage_item::fields::{AppendingFieldsWriter, FieldsWriter};
 use crate::{
     ClientDatabase, ClientDatabaseError, ClientDatabaseFormatOptions, ClientDatabaseInnerOptions,
     ClientDatabaseOptions, GenesisBlockBuilderResult,
 };
+use ab_aligned_buffer::SharedAlignedBuffer;
+use ab_aligned_buffer::alignment::Align16;
 use ab_client_api::{BlockDetails, ChainInfoWrite, PersistBlockError};
 use ab_core_primitives::block::body::owned::{
     OwnedIntermediateShardBlockInfo, OwnedLeafShardBlockInfo,
@@ -33,11 +35,10 @@ use ab_core_primitives::solutions::{Solution, SolutionRange};
 use ab_core_primitives::trees::BlockMerkleMountainRange;
 use futures::channel::oneshot;
 use futures::executor::block_on;
-use std::mem::MaybeUninit;
 use std::num::{NonZeroU16, NonZeroU32, NonZeroUsize};
 use std::ops::RangeInclusive;
 use std::sync::Mutex;
-use std::{fmt, io, slice};
+use std::{fmt, io};
 use triomphe::Arc;
 
 const NUM_PAGES: u32 = 4096;
@@ -667,27 +668,14 @@ pub(crate) fn super_segment(
     }
 }
 
-/// Call `write` with the first `buffer_len` bytes of zeroed pages, which is how storage items are
-/// written, and return its result together with the pages
-pub(crate) fn write_to_aligned_pages<W>(
-    buffer_len: usize,
-    write: W,
-) -> (Result<usize, StorageItemError>, SharedPages)
-where
-    W: FnOnce(&mut [MaybeUninit<u8>]) -> Result<usize, StorageItemError>,
-{
-    let num_bytes = u32::try_from(buffer_len)
-        .unwrap()
-        .next_multiple_of(OwnedPages::ALIGN);
-    let mut pages = OwnedPages::zeroed(num_bytes);
-    // SAFETY: Bytes are initialized and storage items only write initialized bytes
-    let bytes = unsafe {
-        slice::from_raw_parts_mut(
-            pages.as_mut_byte_ptr().cast::<MaybeUninit<u8>>(),
-            buffer_len,
-        )
-    };
-    let result = write(bytes);
+/// Storage item with `fields`, written the same way as storage items are written to pages
+pub(crate) fn storage_item_with_fields(fields: &[&[u8]]) -> SharedAlignedBuffer<Align16> {
+    let mut buffer = OwnedPages::EMPTY;
+    let mut writer =
+        AppendingFieldsWriter::new(&mut buffer, u32::try_from(fields.len()).unwrap()).unwrap();
+    for field in fields {
+        writer.write_field(field).unwrap();
+    }
 
-    (result, pages.into_shared())
+    buffer.into_shared().into_start_align()
 }

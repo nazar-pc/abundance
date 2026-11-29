@@ -6,8 +6,8 @@
 //! [`OwnedPages::ALIGN`] bytes that can be read or written. Pages contain `StorageItem`s, one
 //! storage item can occupy one or more pages, but pages always belong to a single storage item.
 //! Pages are the smallest unit and align nicely with the hardware architecture of modern SSDs. Each
-//! page starts with a prefix that describes the contents of the page. `StorageItem` always starts
-//! at the multiple of the `u128`/16 bytes, allowing for direct memory mapping onto target data
+//! storage item starts with a prefix that describes it, followed by its fields, each of which
+//! starts at a multiple of 16 bytes, allowing for direct memory mapping onto target data
 //! structures.
 //!
 //! [`OwnedPages::ALIGN`]: crate::storage_backend::OwnedPages::ALIGN
@@ -70,12 +70,10 @@
 //! mostly exercised by running the node.
 
 #![feature(
-    const_block_items,
     const_convert,
     const_trait_impl,
     default_field_values,
-    iter_collect_into,
-    maybe_uninit_fill
+    iter_collect_into
 )]
 
 mod page_group;
@@ -127,7 +125,7 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::hash::{BuildHasherDefault, Hasher};
 use std::num::{NonZeroU32, NonZeroUsize};
 use std::ops::Deref;
-use std::{fmt, io};
+use std::{fmt, io, mem};
 use tracing::error;
 use triomphe::Arc;
 
@@ -1908,14 +1906,17 @@ where
                     header,
                     body,
                     mmr_with_block,
-                    system_contract_states,
+                    mut system_contract_states,
                 } = storage_item_block;
 
-                let header = Block::Header::from_buffer(header).map_err(|_buffer| {
-                    error!(%page_offset, "Failed to decode block header from bytes");
+                // Headers stay in memory for a long time and must not keep the memory of the whole
+                // page group alive
+                let header =
+                    Block::Header::from_buffer(header.into_standalone()).map_err(|_buffer| {
+                        error!(%page_offset, "Failed to decode block header from bytes");
 
-                    ClientDatabaseError::InvalidBlock { page_offset }
-                })?;
+                        ClientDatabaseError::InvalidBlock { page_offset }
+                    })?;
                 let body = Block::Body::from_buffer(body).map_err(|_buffer| {
                     error!(%page_offset, "Failed to decode block body from bytes");
 
@@ -1970,6 +1971,15 @@ where
                     // anyway
                     return Ok(());
                 };
+
+                // Contents stay in memory for a long time and must not keep the memory of the whole
+                // page group alive
+                let system_contract_states_mut = Arc::get_mut(&mut system_contract_states)
+                    .expect("Decoded above and not shared with anything yet; qed");
+                for system_contract_state in system_contract_states_mut {
+                    system_contract_state.contents =
+                        mem::take(&mut system_contract_state.contents).into_standalone();
+                }
 
                 // Push a new block to the end of the list, we'll fix it up later
                 let beacon_chain_block_details =

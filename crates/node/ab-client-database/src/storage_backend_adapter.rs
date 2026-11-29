@@ -9,7 +9,7 @@ use crate::storage_backend::{
     ClientDatabaseStorageBackend, OwnedPages, SharedPages, StorageBackendError,
 };
 use crate::storage_backend_adapter::storage_item::{
-    StorageItem, StorageItemContainer, UniqueStorageItem,
+    StorageItem, StorageItemContainer, StorageItemLayout, UniqueStorageItem,
 };
 use crate::{
     ClientDatabaseError, ClientDatabaseFormatError, ClientDatabaseFormatOptions, DatabaseId,
@@ -373,7 +373,8 @@ where
         };
         // Page group header always takes a single page, just like when it is written in front of
         // another storage item
-        Self::write_pages_to_buffer(&container, None, &mut buffer, 1, 0)?;
+        let layout = container.layout().map_err(io::Error::other)?;
+        Self::write_pages_to_buffer(&container, layout, None, &mut buffer, 0)?;
 
         let (result, _buffer) = storage_backend
             .write(buffer.into_shared(), 0)
@@ -611,9 +612,10 @@ where
             storage_item,
         };
 
-        let num_pages = container
-            .num_pages()
+        let layout = container
+            .layout()
             .map_err(|error| io::Error::new(io::ErrorKind::QuotaExceeded, error))?;
+        let num_pages = layout.num_pages;
         let mut num_pages_to_write = num_pages;
         // Ensure a storage item doesn't exceed page group size. `-1` accounts for the page group
         // header.
@@ -684,9 +686,9 @@ where
 
             let page_offset = Self::write_pages_to_buffer(
                 &container,
+                layout,
                 maybe_page_group_header.as_ref(),
                 &mut buffer,
-                num_pages,
                 write_page_offset,
             )?;
 
@@ -762,9 +764,9 @@ where
 
         let page_offset = match Self::write_pages_to_buffer(
             &container,
+            layout,
             maybe_page_group_header.as_ref(),
             &mut buffer,
-            num_pages,
             write_page_offset,
         ) {
             Ok(page_offset) => page_offset,
@@ -800,16 +802,16 @@ where
         Ok(location)
     }
 
-    /// Write a storage item that takes `num_pages` pages with an optional page group header in
-    /// front of it into `buffer`, replacing its contents.
+    /// Write a storage item with `layout` with an optional page group header in front of it into
+    /// `buffer`, replacing its contents.
     ///
     /// Returns page offset at which an item is written based on `preliminary_page_offset`.
     #[inline(always)]
     fn write_pages_to_buffer<SI>(
         container: &StorageItemContainer<SI>,
+        layout: StorageItemLayout,
         maybe_page_group_header: Option<&StorageItemContainer<StorageItemPageGroupHeader>>,
         buffer: &mut OwnedPages,
-        num_pages: u32,
         preliminary_page_offset: u32,
     ) -> io::Result<u32>
     where
@@ -817,32 +819,28 @@ where
     {
         // Content is replaced, so nothing is copied if the buffer has to grow
         buffer.truncate(0);
-        let num_pages_to_write = num_pages + u32::from(maybe_page_group_header.is_some());
-        let length = num_pages_to_write
+        let num_pages_to_write = layout.num_pages + u32::from(maybe_page_group_header.is_some());
+        num_pages_to_write
             .checked_mul(OwnedPages::ALIGN)
             .ok_or(AllocationError::CapacityOverflow)
-            .and_then(|length| buffer.try_ensure_capacity(length).map(|()| length))
+            .and_then(|length| buffer.try_ensure_capacity(length))
             .map_err(|error| io::Error::new(io::ErrorKind::OutOfMemory, error))?;
 
-        let pages = &mut buffer.spare_capacity_mut()[..length as usize];
-        let page_offset = if let Some(page_group_header) = maybe_page_group_header {
-            let (header_page, pages) = pages.split_at_mut(OwnedPages::ALIGN as usize);
-            page_group_header
-                .write_to_pages(header_page)
-                .map_err(io::Error::other)?;
-            container.write_to_pages(pages).map_err(io::Error::other)?;
+        let (result, page_offset) = if let Some(page_group_header) = maybe_page_group_header {
+            let page_group_header_layout = page_group_header.layout().map_err(io::Error::other)?;
+            let result = page_group_header
+                .write_to_pages(page_group_header_layout, buffer)
+                .and_then(|()| container.write_to_pages(layout, buffer));
 
             // +1 because the page header was written in front of the storage item
-            preliminary_page_offset + 1
+            (result, preliminary_page_offset + 1)
         } else {
-            container.write_to_pages(pages).map_err(io::Error::other)?;
-
-            preliminary_page_offset
+            (
+                container.write_to_pages(layout, buffer),
+                preliminary_page_offset,
+            )
         };
-        // SAFETY: Successful writes above fully initialized `length` bytes
-        unsafe {
-            buffer.set_len(length);
-        }
+        result.map_err(|error| io::Error::new(io::ErrorKind::OutOfMemory, error))?;
 
         Ok(page_offset)
     }

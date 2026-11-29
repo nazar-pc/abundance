@@ -1,110 +1,28 @@
-#[cfg(test)]
-mod tests;
-
 use crate::storage_backend_adapter::storage_item::StorageItemError;
+use crate::storage_backend_adapter::storage_item::fields::{
+    FieldsReader, FieldsWriter, StorageItemFields,
+};
 use ab_core_primitives::segments::SegmentHeader;
-use ab_io_type::trivial_type::TrivialType;
-use std::mem::MaybeUninit;
 
+/// Segment headers, written as a single field
 #[derive(Debug)]
 pub(crate) struct StorageItemTemporarySegmentHeaders {
     pub(crate) segment_headers: Vec<SegmentHeader>,
 }
 
-impl StorageItemTemporarySegmentHeaders {
-    pub(super) fn total_bytes(&self) -> Result<u32, StorageItemError> {
-        u32::try_from(size_of_val(self.segment_headers.as_slice()))
-            .ok()
-            .and_then(|segment_headers_len| {
-                segment_headers_len.checked_add(Self::prefix_size() as u32)
-            })
-            .ok_or(StorageItemError::StorageItemTooLarge)
+impl StorageItemFields for StorageItemTemporarySegmentHeaders {
+    #[inline(always)]
+    fn write_fields<Writer>(&self, writer: &mut Writer) -> Result<(), Writer::Error>
+    where
+        Writer: FieldsWriter,
+    {
+        writer.write_trivial_slice(&self.segment_headers)
     }
 
-    const fn prefix_size() -> usize {
-        const PREFIX_SIZE: usize = size_of::<u32>();
-        const {
-            // Ensure that writing segment headers after `u32` length prefix will result in
-            // correctly aligned data
-            assert!(align_of::<SegmentHeader>() == PREFIX_SIZE);
-        }
-        PREFIX_SIZE
-    }
-
-    pub(super) fn write(
-        &self,
-        mut buffer: &mut [MaybeUninit<u8>],
-    ) -> Result<usize, StorageItemError> {
-        let buffer_len = buffer.len();
-        let total_bytes = self.total_bytes()? as usize;
-
-        if buffer_len < total_bytes {
-            return Err(StorageItemError::BufferTooSmall {
-                expected: total_bytes,
-                actual: buffer_len,
-            });
-        }
-
-        // Write the number of segment headers
-        {
-            let num_segment_headers = buffer
-                .split_off_mut(..Self::prefix_size())
-                .expect("Total length checked above; qed");
-
-            num_segment_headers.write_copy_of_slice(
-                &u32::try_from(self.segment_headers.len())
-                    .expect(
-                        "Each segment header takes at least one byte out of \
-                        `Self::total_bytes()`, which is `u32`; qed",
-                    )
-                    .to_le_bytes(),
-            );
-        }
-
-        // Write content bytes
-        {
-            let segment_headers_bytes = buffer
-                .split_off_mut(..size_of_val(self.segment_headers.as_slice()))
-                .expect("Total length checked above; qed");
-
-            segment_headers_bytes
-                .write_copy_of_slice(SegmentHeader::slice_as_bytes(&self.segment_headers));
-        }
-
-        Ok(total_bytes)
-    }
-
-    /// Read the storage item from `buffer`.
-    ///
-    /// The layout is as follows:
-    /// * number of segment headers: u32 as aligned little-endian bytes
-    /// * segment headers bytes concatenated
-    pub(super) fn read(mut buffer: &[u8]) -> Result<Self, StorageItemError> {
-        let buffer_len = buffer.len();
-        let prefix_bytes;
-        (prefix_bytes, buffer) = buffer
-            .split_first_chunk::<{ Self::prefix_size() }>()
-            .ok_or_else(|| StorageItemError::NeedMoreBytes(Self::prefix_size() - buffer_len))?;
-
-        // Read the number of segment headers
-        let num_segment_headers = u32::from_le_bytes(*prefix_bytes) as usize;
-
-        let Some((segment_headers, _remainder)) =
-            SegmentHeader::slice_from_bytes(buffer, num_segment_headers)
-        else {
-            if !buffer.as_ptr().cast::<SegmentHeader>().is_aligned() {
-                return Err(StorageItemError::InvalidDataAlignment {
-                    data_type: "SegmentHeader",
-                });
-            }
-            // Missing bytes of the first segment header that doesn't fit
-            return Err(StorageItemError::NeedMoreBytes(
-                size_of::<SegmentHeader>() - buffer.len() % size_of::<SegmentHeader>(),
-            ));
-        };
-
+    #[inline(always)]
+    fn read_fields(reader: &mut FieldsReader<'_>) -> Result<Self, StorageItemError> {
         Ok(Self {
-            segment_headers: segment_headers.to_vec(),
+            segment_headers: reader.read_trivial_slice()?.to_vec(),
         })
     }
 }
