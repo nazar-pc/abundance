@@ -129,6 +129,11 @@ The `act4` job runs RISC-V conformance tests, see the `abundance-riscv` skill fo
 
 The Miri policy, test cost and 32-bit coverage are in the "Testing" section of `CONTRIBUTING.md`. In addition:
 
+- Tests of a binary run one after another under Miri in CI, on several targets, so the budget is the whole binary, not
+  each test: many tests of tens of seconds add up to a job that takes twice as long. When adding tests, run the crate
+  under Miri and compare the total with its base (`-- -Z unstable-options --report-time` gives per-test times), and
+  skip slow tests of safe code there, like the existing ones in `ab-client-database`, keeping cheap tests that cover
+  `unsafe` code.
 - When Miri lacks support on a particular OS or architecture, gate narrowly with a `TODO` linking the Miri issue, see
   `crates/farmer/ab-farmer/src/utils/tests.rs` (`cfg(not(all(miri, target_os = "windows")))` and macOS) and
   `crates/execution/ab-riscv-interpreter/src/rv64/zk/zkn/zknd/tests.rs` (aarch64 intrinsics). Where a test needs to

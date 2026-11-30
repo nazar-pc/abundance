@@ -35,12 +35,13 @@ use ab_core_primitives::segments::{
 use ab_core_primitives::shard::ShardIndex;
 use ab_core_primitives::trees::BlockMerkleMountainRange;
 use ab_io_type::unaligned::Unaligned;
+use futures::FutureExt;
 use futures::executor::block_on;
 use std::collections::BTreeSet;
 use std::num::{NonZeroU32, NonZeroUsize};
 use std::pin::pin;
 use std::task::{Context, Poll, Waker};
-use std::{assert_matches, io, iter};
+use std::{assert_matches, io, iter, slice};
 use triomphe::Arc;
 
 /// Check that blocks up to the highest persisted block number survived reopening the database
@@ -1303,6 +1304,142 @@ fn reopen_after_interrupted_writes() {
     }
 }
 
+/// What a database knows from storage items of all kinds
+#[derive(Debug, Clone, PartialEq)]
+struct ReadStorageItems {
+    /// See [`block_and_fork_tip_roots()`]
+    block_and_fork_tip_roots: (Vec<Vec<BlockRoot>>, Vec<BlockRoot>),
+    last_segment_header: Option<SegmentHeader>,
+    last_super_segment_header: Option<SuperSegmentHeader>,
+    beacon_chain_max_local_segment_index: Option<LocalSegmentIndex>,
+}
+
+impl ReadStorageItems {
+    fn new(database: &Database) -> Self {
+        Self {
+            block_and_fork_tip_roots: block_and_fork_tip_roots(database),
+            last_segment_header: database.last_segment_header(),
+            last_super_segment_header: database.last_super_segment_header(),
+            beacon_chain_max_local_segment_index: database
+                .shard_max_local_segment_index(ShardIndex::BEACON_CHAIN),
+        }
+    }
+}
+
+/// Write storage items of all kinds into a new database with page group size 4 after `fault` of
+/// the write at the given index (counted from the first write of a storage item) and with only
+/// `num_writes` writes reaching the pages, as if the process was killed. Reopen and check that the
+/// database is consistent, then write more, losing the second of these writes while later ones
+/// reach the pages, reopen and check again.
+///
+/// Returns storage items read after the first reopen and the number of pages of each write before
+/// it.
+fn crash_and_reopen(
+    fault: Option<(usize, Fault)>,
+    num_writes: Option<usize>,
+) -> (ReadStorageItems, Vec<u32>) {
+    // genesis - c1 .. c5 -+- c6 - c7
+    //                     \- a6 .. a12 (best block)
+    //
+    // With segment headers and super segments in between, a few storage items fill a page group
+    let page_group_size = NonZeroU32::new(4).unwrap();
+    let storage_backend =
+        MemoryStorageBackend::with_size(16 * page_group_size.get(), page_group_size);
+    let database = open_database(&storage_backend);
+    let num_writes_before = storage_backend.write_num_pages().len();
+    if let Some((write_index, fault)) = fault {
+        storage_backend.fail_write(write_index, fault);
+    }
+    storage_backend.limit_writes(num_writes);
+    let mut chain = vec![database.best_root()];
+    chain.extend(persist_chain(&database, chain[0], 1..=7, 0));
+    block_on(database.persist_segment_headers(vec![segment_header(0)])).unwrap();
+    let a6 = persist_block(&database, 6, chain[5], 1).unwrap();
+    block_on(
+        database.persist_super_segments(&[super_segment(0, &[(ShardIndex::BEACON_CHAIN, 0)])]),
+    )
+    .unwrap();
+    // Takes two pages
+    block_on(database.persist_segment_headers((1..=48).map(segment_header).collect())).unwrap();
+    // Reorg with `a8`
+    persist_chain(&database, a6, 7..=12, 1);
+    let write_num_pages = storage_backend
+        .write_num_pages()
+        .split_off(num_writes_before);
+    storage_backend.limit_writes(None);
+
+    let database = reopen(database, &storage_backend);
+    let best_number = u64::from(database.best_header().header().prefix.number);
+    assert_consistent(&database, best_number);
+    let read_after_reopen = ReadStorageItems::new(&database);
+
+    // Segment headers are written at the end of the log, the first block written after them is
+    // lost, so blocks written after it are not read. The segment header may be the same as the one
+    // with the same index written before the crash, which may still be in the pages after the end
+    // of the log with storage items after it, and those storage items must not continue the log.
+    let next_segment_header =
+        segment_header(database.last_segment_header().map_or(0, |segment_header| {
+            u64::from(segment_header.index.as_inner()) + 1
+        }));
+    storage_backend.fail_write(1, Fault::Tear { num_pages: 0 });
+    block_on(database.persist_segment_headers(vec![next_segment_header])).unwrap();
+    persist_chain(
+        &database,
+        database.best_root(),
+        best_number + 1..=best_number + 6,
+        2,
+    );
+
+    let database = reopen(database, &storage_backend);
+    assert_consistent(&database, best_number);
+    assert_eq!(
+        ReadStorageItems::new(&database),
+        ReadStorageItems {
+            last_segment_header: Some(next_segment_header),
+            ..read_after_reopen.clone()
+        }
+    );
+
+    (read_after_reopen, write_num_pages)
+}
+
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "Reopening many times is safe code, too slow under Miri"
+)]
+fn crash_at_any_write_leaves_consistent_database() {
+    let (_read_without_crash, write_num_pages) = crash_and_reopen(None, None);
+    // Storage items read when only the writes in front of the write at each index reached the
+    // pages, as if the process was killed right after them
+    let read_after_writes = (0..write_num_pages.len())
+        .map(|num_writes| crash_and_reopen(None, Some(num_writes)).0)
+        .collect::<Vec<_>>();
+
+    for (write_index, num_pages) in write_num_pages.into_iter().enumerate() {
+        // The write is lost while later ones reach the pages, so the log ends in front of it
+        assert_eq!(
+            crash_and_reopen(Some((write_index, Fault::Tear { num_pages: 0 })), None).0,
+            read_after_writes[write_index],
+            "Lost write {write_index}"
+        );
+        // Only the first page of the write reaches the pages and later writes are lost, so the log
+        // ends in front of the storage item of the write. A write of a single page can't be torn,
+        // stopping right after it is the same.
+        if num_pages > 1 {
+            assert_eq!(
+                crash_and_reopen(
+                    Some((write_index, Fault::Tear { num_pages: 1 })),
+                    Some(write_index + 1),
+                )
+                .0,
+                read_after_writes[write_index],
+                "Torn write {write_index}"
+            );
+        }
+    }
+}
+
 /// Persist a canonical chain (`c`) and a fork (`a`) that split after `c3`: for every block number
 /// in `4..=interleave_until` a canonical block and then a fork block, after that only fork blocks
 /// up to `fork_until`. Returns roots of the canonical chain from genesis and the result of
@@ -2145,7 +2282,7 @@ fn writes_are_refused_once_storage_is_full() {
     assert_eq!(error.kind(), io::ErrorKind::StorageFull);
     assert_refused_after_write_failure(persist_segment_headers_error(
         &database,
-        vec![segment_header(7)],
+        vec![segment_header(6)],
     ));
 
     let database = reopen(database, &storage_backend);
@@ -2223,7 +2360,7 @@ fn writes_are_refused_after_a_write_failure() {
         );
         assert_refused_after_write_failure(persist_segment_headers_error(
             &database,
-            vec![segment_header(2)],
+            vec![segment_header(1)],
         ));
 
         let database = reopen(database, &storage_backend);
@@ -2256,6 +2393,214 @@ fn writes_wait_for_a_free_write_buffer_entry() {
 
     let database = reopen(database, &storage_backend);
     assert_eq!(database.last_segment_header(), Some(segment_header(1)));
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "Reopening is safe code, too slow under Miri")]
+fn segment_headers_of_a_dropped_write_are_not_added() {
+    for retry in [false, true] {
+        // The only write buffer entry is occupied by the write of segment header `0`, which is held
+        // back, while the write of segment header `1` is dropped
+        let storage_backend = MemoryStorageBackend::new();
+        let database =
+            open_database_with_options(buffered_database_options(&storage_backend, 1)).unwrap();
+        storage_backend.hold_writes();
+        block_on(database.persist_segment_headers(vec![segment_header(0)])).unwrap();
+        assert!(
+            database
+                .persist_segment_headers(vec![segment_header(1)])
+                .now_or_never()
+                .is_none()
+        );
+        storage_backend.release_writes();
+        assert_eq!(database.last_segment_header(), Some(segment_header(0)));
+
+        if retry {
+            block_on(database.persist_segment_headers(vec![segment_header(1)])).unwrap();
+        } else {
+            // Segment header `2` would be written after a missing segment index
+            assert_matches!(
+                block_on(database.persist_segment_headers(vec![segment_header(2)])),
+                Err(PersistSegmentHeadersError::MustFollowLastSegmentIndex {
+                    local_segment_index,
+                    last_local_segment_index,
+                }) if local_segment_index == LocalSegmentIndex::from(2)
+                    && last_local_segment_index == LocalSegmentIndex::ZERO
+            );
+        }
+        block_on(database.persist_segment_headers(vec![segment_header(1), segment_header(2)]))
+            .unwrap();
+
+        let database = reopen(database, &storage_backend);
+        assert_eq!(database.last_segment_header(), Some(segment_header(2)));
+        assert_eq!(
+            database.get_segment_header(LocalSegmentIndex::ONE),
+            Some(segment_header(1))
+        );
+    }
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "Reopening is safe code, too slow under Miri")]
+fn segment_headers_written_by_a_dropped_future_are_written_again() {
+    // A read lock keeps segment header `0` from being added after its write is submitted
+    let storage_backend = MemoryStorageBackend::new();
+    let database = open_database(&storage_backend);
+    {
+        let _state = database.inner.state.read_blocking();
+        assert!(
+            database
+                .persist_segment_headers(vec![segment_header(0)])
+                .now_or_never()
+                .is_none()
+        );
+    }
+    assert_eq!(database.last_segment_header(), None);
+    block_on(database.persist_segment_headers(vec![segment_header(0)])).unwrap();
+    block_on(database.persist_segment_headers(vec![segment_header(1)])).unwrap();
+
+    let database = reopen(database, &storage_backend);
+    assert_eq!(database.last_segment_header(), Some(segment_header(1)));
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "Reopening is safe code, too slow under Miri")]
+fn super_segments_of_a_dropped_write_are_not_added() {
+    for retry in [false, true] {
+        // The only write buffer entry is occupied by the write of shard max local segment indices
+        // of super segment `1`, which is held back, while the write of its header is dropped
+        let storage_backend = MemoryStorageBackend::new();
+        let database =
+            open_database_with_options(buffered_database_options(&storage_backend, 1)).unwrap();
+        block_on(database.persist_super_segments(&[super_segment(0, &[])])).unwrap();
+        storage_backend.hold_writes();
+        let super_segment_1 = super_segment(1, &[(ShardIndex::BEACON_CHAIN, 0)]);
+        assert!(
+            database
+                .persist_super_segments(slice::from_ref(&super_segment_1))
+                .now_or_never()
+                .is_none()
+        );
+        storage_backend.release_writes();
+        assert_eq!(
+            database.last_super_segment_header(),
+            Some(super_segment_header(0))
+        );
+        assert_eq!(
+            database.shard_max_local_segment_index(ShardIndex::BEACON_CHAIN),
+            None
+        );
+
+        let super_segment_2 = super_segment(2, &[(ShardIndex::BEACON_CHAIN, 1)]);
+        if retry {
+            assert!(
+                block_on(database.persist_super_segments(slice::from_ref(&super_segment_1)))
+                    .unwrap()
+            );
+        } else {
+            // Super segment `2` would be written after a missing super segment index
+            assert_matches!(
+                block_on(database.persist_super_segments(slice::from_ref(&super_segment_2))),
+                Err(PersistSuperSegmentsError::MustFollowLastSegmentIndex {
+                    super_segment_index,
+                    last_super_segment_index,
+                }) if super_segment_index == SuperSegmentIndex::from(2)
+                    && last_super_segment_index == SuperSegmentIndex::ZERO
+            );
+        }
+        assert!(
+            block_on(database.persist_super_segments(&[super_segment_1, super_segment_2])).unwrap()
+        );
+
+        let database = reopen(database, &storage_backend);
+        assert_eq!(
+            database.last_super_segment_header(),
+            Some(super_segment_header(2))
+        );
+        assert_eq!(
+            database.shard_max_local_segment_index(ShardIndex::BEACON_CHAIN),
+            Some(LocalSegmentIndex::ONE)
+        );
+    }
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "Reopening is safe code, too slow under Miri")]
+fn super_segments_written_by_a_dropped_future_are_written_again() {
+    // A read lock keeps super segment `1` from being added after its writes are submitted
+    let storage_backend = MemoryStorageBackend::new();
+    let database = open_database(&storage_backend);
+    block_on(database.persist_super_segments(&[super_segment(0, &[])])).unwrap();
+    let super_segment_1 = super_segment(1, &[(ShardIndex::BEACON_CHAIN, 0)]);
+    {
+        let _state = database.inner.state.read_blocking();
+        assert!(
+            database
+                .persist_super_segments(slice::from_ref(&super_segment_1))
+                .now_or_never()
+                .is_none()
+        );
+    }
+    assert_eq!(
+        database.last_super_segment_header(),
+        Some(super_segment_header(0))
+    );
+    assert!(block_on(database.persist_super_segments(&[super_segment_1])).unwrap());
+    let super_segment_2 = super_segment(2, &[(ShardIndex::BEACON_CHAIN, 1)]);
+    assert!(block_on(database.persist_super_segments(&[super_segment_2])).unwrap());
+
+    let database = reopen(database, &storage_backend);
+    assert_eq!(
+        database.last_super_segment_header(),
+        Some(super_segment_header(2))
+    );
+    assert_eq!(
+        database.shard_max_local_segment_index(ShardIndex::BEACON_CHAIN),
+        Some(LocalSegmentIndex::ONE)
+    );
+}
+
+/// Poll persisting of a block built by [`beacon_chain_block()`] once and drop it while it waits
+fn drop_persist_block(database: &Database, number: u64, parent_root: BlockRoot) -> BlockRoot {
+    let block = beacon_chain_block(number, parent_root, 0);
+    let block_root = *block.header.root();
+    let block_details = BlockDetails {
+        mmr_with_block: Arc::new(BlockMerkleMountainRange::new()),
+        system_contract_states: [].into_iter().collect(),
+    };
+    assert!(
+        database
+            .persist_block(block, block_details)
+            .now_or_never()
+            .is_none()
+    );
+
+    block_root
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "Fork logic is safe code, too slow under Miri")]
+fn block_written_again_after_a_dropped_write_is_replayed_once() {
+    // With the only write buffer entry occupied by the write of `c6`, which is held back, the
+    // write of `c7` is dropped. Then the write of `c7` is submitted and the write of `c8` is
+    // dropped, so `c7` is written again with the next new best block.
+    let storage_backend = MemoryStorageBackend::new();
+    let database =
+        open_database_with_options(buffered_database_options(&storage_backend, 1)).unwrap();
+    let mut chain = vec![database.best_root()];
+    chain.extend(persist_chain(&database, chain[0], 1..=8, 0));
+    storage_backend.hold_writes();
+    chain.push(persist_block(&database, 9, chain[8], 0).unwrap());
+    chain.push(drop_persist_block(&database, 10, chain[9]));
+    storage_backend.release_writes();
+    storage_backend.hold_writes();
+    chain.push(drop_persist_block(&database, 11, chain[10]));
+    storage_backend.release_writes();
+    chain.extend(persist_chain(&database, chain[11], 12..=16, 0));
+
+    let database = reopen(database, &storage_backend);
+    assert_consistent(&database, highest_persisted_number(&database, 16));
+    assert_best_chain(&database, &chain[..=13]);
 }
 
 #[test]

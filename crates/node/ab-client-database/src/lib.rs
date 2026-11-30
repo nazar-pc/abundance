@@ -20,16 +20,21 @@
 //! Page groups of each kind form an append-only log of storage items. A storage item that doesn't
 //! fit into the rest of the latest page group of its kind starts a new page group and is written
 //! together with its header. A storage item occupies whole pages and starts with a prefix that
-//! tells whether it was written completely. Every storage item, page group headers included, takes
-//! the next sequence number of its page group kind, so sequence numbers order page groups and the
-//! storage items in them.
+//! tells whether it was written completely and links it to the previous storage item of its kind,
+//! which for a page group header is the last storage item of the previous page group. So the log
+//! can only be followed in the order it was written. Every storage item, page group headers
+//! included, also takes the next sequence number of its kind, so page groups can be put in order
+//! before the storage items in them are read.
 //!
 //! [`ClientDatabase::open()`] reads the headers of all page groups. Page groups whose header is
 //! missing or belongs to another database, like an earlier formatting of the same storage, are
-//! free, since storage items left over from earlier use must never be accepted as current. Then it
-//! reads all storage items in the order they were written, permanent ones first, and reconstructs
-//! the state in memory by replaying them. The block lifecycle in [`ClientDatabaseOptions`]
-//! describes which blocks are kept in memory and when they are written to disk.
+//! free. Then it follows the log of each kind from its first page group, permanent ones first, and
+//! reconstructs the state in memory by replaying storage items. Once the storage items of a page
+//! group are read, the log continues in the page group whose header has the next sequence number
+//! and links to the last storage item that was read. Other page groups are free too and get a new
+//! header once they are reused, and writing continues at the end of the log. The block lifecycle
+//! in [`ClientDatabaseOptions`] describes which blocks are kept in memory and when they are written
+//! to disk.
 //!
 //! ## Design constraints
 //!
@@ -41,16 +46,23 @@
 //! are kept in memory with their details, and a new fork is only supposed to start being imported
 //! if it is going to become the new best block, which limits how many forks are in memory.
 //!
-//! The blockchain is replicated by every node, after a crash the node re-syncs whatever didn't
-//! make it to disk. So writes don't need hard durability: nothing waits for data to reach the disk
+//! The blockchain is replicated by every node, after a crash the node re-syncs whatever didn't make
+//! it to disk. So writes don't need hard durability: nothing waits for data to reach the disk
 //! (there is no `fsync`), and nothing should add latency for it. Writes that are in flight complete
 //! in any order, so after a crash any of them may be missing while later ones are present. The
-//! first storage item that is broken (incomplete, corrupted or not continuing the sequence) is
-//! where the log ends, which is not an error. Pruning and confirmation are not recorded either,
-//! [`ClientDatabase::open()`] prunes and confirms blocks again as it replays them, and the best
-//! block after opening doesn't have to be the best block before shutdown. The same data may also
-//! end up written more than once (for example, when page groups are compacted or recycled), which
-//! [`ClientDatabase::open()`] handles by replaying it once.
+//! first storage item that is broken (incomplete, corrupted, out of sequence or not linked to the
+//! previous one) is where the log ends, which is not an error. Storage items left over from before,
+//! like the ones after the end of the log or in a reused page group, never continue the log, so
+//! nothing has to be erased to keep them out. That holds even when the storage item in front of
+//! them is written again the same way, like a block imported again, since every storage item has a
+//! random value chosen when the database was opened or formatted. A storage item that continues the
+//! log, but can't be decoded is an error though, since checksums leave nothing but a bug as the
+//! cause, like a change of the format without a change of the database version. Pruning and
+//! confirmation are not recorded either, [`ClientDatabase::open()`] prunes and confirms blocks
+//! again as it replays them, and the best block after opening doesn't have to be the best block
+//! before shutdown. The same data may also end up written more than once (for example, when a
+//! future that wrote it is dropped before the state in memory is updated, or when page groups are
+//! compacted or recycled), which [`ClientDatabase::open()`] handles by replaying it once.
 //!
 //! Storage backend read and write errors are fatal by design: if the storage backend fails, the
 //! node is broken and can't make progress anyway, so it is expected to stop. Nothing tries to
@@ -111,7 +123,7 @@ use std::hash::{BuildHasherDefault, Hasher};
 use std::num::{NonZeroU32, NonZeroUsize};
 use std::ops::Deref;
 use std::{io, mem};
-use tracing::error;
+use tracing::{debug, error};
 use triomphe::Arc;
 
 /// Unique identifier for a database
@@ -325,6 +337,40 @@ pub enum PageGroupSizeError {
     },
 }
 
+/// Why a storage item is not valid, see [`ClientDatabaseError::InvalidStorageItem`]
+#[derive(Debug, thiserror::Error)]
+pub enum InvalidStorageItemError {
+    /// Failed to decode block header
+    #[error("Failed to decode block header")]
+    BlockHeaderDecoding,
+    /// Failed to decode block body
+    #[error("Failed to decode block body")]
+    BlockBodyDecoding,
+    /// Block above the best block must be only one block higher than the best block
+    #[error(
+        "Block {block_number} above the best block must be only one block higher than the best \
+        block {best_number}"
+    )]
+    BlockNumberAboveBestBlock {
+        /// Number of the block in the storage item
+        block_number: BlockNumber,
+        /// Number of the best block
+        best_number: BlockNumber,
+    },
+    /// Segment headers can't be added
+    #[error("Segment headers can't be added: {error}")]
+    SegmentHeaders {
+        /// Low-level error
+        error: PersistSegmentHeadersError,
+    },
+    /// Super segment headers can't be added
+    #[error("Super segment headers can't be added: {error}")]
+    SuperSegmentHeaders {
+        /// Low-level error
+        error: PersistSuperSegmentsError,
+    },
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum ClientDatabaseError {
     /// Invalid block confirmation depth, it must be at least 2.
@@ -357,36 +403,43 @@ pub enum ClientDatabaseError {
         /// Low-level error
         error: PageGroupSizeError,
     },
-    /// Unexpected sequence number
-    #[error(
-        "Unexpected sequence number {actual} at page offset {page_offset} (expected \
-        {expected})"
-    )]
-    UnexpectedSequenceNumber {
-        /// Sequence number in the database
-        actual: u64,
-        /// Expected sequence number
-        expected: u64,
-        /// Page offset where storage item is found
-        page_offset: u32,
-    },
     /// Storage item was read successfully, but its contents are not valid
-    #[error("Invalid {storage_item} storage item at page offset {page_offset}")]
+    #[error("Invalid {storage_item} storage item at page offset {page_offset}: {error}")]
     InvalidStorageItem {
         /// Name of the storage item
         storage_item: &'static str,
         /// Page offset where storage item is found
         page_offset: u32,
+        /// Why the storage item is not valid
+        error: InvalidStorageItemError,
     },
-    /// Failed to adjust ancestor block forks
-    #[error("Failed to adjust ancestor block forks")]
-    FailedToAdjustAncestorBlockForks,
+    /// Failed to decode storage item that continues the log, like after a change of the format
+    /// without a change of the database version
+    #[error("Failed to decode storage item {sequence_number} at page offset {page_offset}")]
+    FailedToDecodeStorageItem {
+        /// Sequence number of the storage item
+        sequence_number: u64,
+        /// Page offset where storage item is found
+        page_offset: u32,
+    },
+    /// Failed to adjust ancestor block forks, because not all ancestors of the block were found
+    #[error("Failed to adjust ancestor block forks, ancestors of block {block_number} not found")]
+    FailedToAdjustAncestorBlockForks {
+        /// Number of the block whose ancestors were not found
+        block_number: BlockNumber,
+    },
     /// Database is not formatted yet
     #[error("Database is not formatted yet")]
     Unformatted,
     /// Non-permanent first page group
     #[error("Non-permanent first page group")]
     NonPermanentFirstPageGroup,
+    /// Failed to generate the random value that storage items written after opening carry
+    #[error("Failed to generate session value: {error}")]
+    FailedToGenerateSessionValue {
+        /// Low-level error
+        error: SysError,
+    },
 }
 
 /// Error for [`ClientDatabase::format()`]
@@ -406,6 +459,12 @@ pub enum ClientDatabaseFormatError {
     FailedToGenerateDatabaseId {
         /// Low-level error
         #[from]
+        error: SysError,
+    },
+    /// Failed to generate the random value that the first page group header carries
+    #[error("Failed to generate session value: {error}")]
+    FailedToGenerateSessionValue {
+        /// Low-level error
         error: SysError,
     },
     /// Invalid page group size
@@ -764,8 +823,8 @@ where
                         %best_number,
                         ?fork_tip,
                         block_offset,
-                        "Block offset was not present in the database, this is an implementation \
-                        bug #1"
+                        "Fork tip to prune is deeper than stored blocks, this is an implementation \
+                        bug"
                     );
                 }
                 // No forks left to prune
@@ -778,8 +837,8 @@ where
                         %best_number,
                         ?fork_tip,
                         block_offset,
-                        "Block offset was not present in the database, this is an implementation \
-                        bug #2"
+                        "Fork tip to prune is the only block at its block offset, this is an \
+                        implementation bug"
                     );
                 }
 
@@ -799,8 +858,8 @@ where
                         %best_number,
                         ?fork_tip,
                         block_offset,
-                        "Block offset was not present in the database, this is an implementation \
-                        bug #3"
+                        "Fork tip to prune is not among fork blocks at its block offset, this is \
+                        an implementation bug"
                     );
                 }
 
@@ -898,12 +957,14 @@ where
             )]
             match block {
                 ClientDatabaseBlock::InMemory { .. } => {
-                    error!(
+                    // A write failure was already returned and is fatal, a dropped write is written
+                    // again with the next new best block
+                    debug!(
                         %best_number,
                         block_offset,
                         header = ?block.header(),
-                        "Block to be confirmed is still in memory because of an earlier write \
-                        failure"
+                        "Block to be confirmed is still in memory, because an earlier write of it \
+                        failed or was dropped"
                     );
                     block
                 }
@@ -1003,9 +1064,13 @@ impl SegmentHeadersCache {
             .copied()
     }
 
-    /// Returns actually added segments (some might have been skipped)
-    fn add_segment_headers(
-        &mut self,
+    /// Returns segment headers that [`Self::add_segment_headers()`] needs to add, skipping
+    /// segment headers that are already present.
+    ///
+    /// Checks that segment indices of all of them follow the last segment header, without changing
+    /// the cache.
+    fn segment_headers_to_add(
+        &self,
         mut segment_headers: Vec<SegmentHeader>,
     ) -> Result<Vec<SegmentHeader>, PersistSegmentHeadersError> {
         let mut maybe_last_local_segment_index = self.max_local_segment_index();
@@ -1016,8 +1081,6 @@ impl SegmentHeadersCache {
                 .retain(|segment_header| segment_header.index.as_inner() > last_segment_index);
         }
 
-        // Check that segment indices of all input segment headers are consecutive before adding
-        // any of them, such that the cache doesn't get ahead of what is stored on error
         for segment_header in &segment_headers {
             let local_segment_index = segment_header.index.as_inner();
             if let Some(last_local_segment_index) = maybe_last_local_segment_index {
@@ -1036,10 +1099,13 @@ impl SegmentHeadersCache {
             maybe_last_local_segment_index.replace(local_segment_index);
         }
 
-        self.segment_headers_cache
-            .extend_from_slice(&segment_headers);
-
         Ok(segment_headers)
+    }
+
+    /// Add segment headers returned by [`Self::segment_headers_to_add()`], without changes to the
+    /// cache in between
+    fn add_segment_headers(&mut self, segment_headers: Vec<SegmentHeader>) {
+        self.segment_headers_cache.extend(segment_headers);
     }
 }
 
@@ -1105,9 +1171,13 @@ impl SuperSegmentHeadersCache {
             .then_some(super_segment_header)
     }
 
-    /// Returns actually added super segments (some might have been skipped)
-    fn add_super_segment_headers(
-        &mut self,
+    /// Returns super segment headers that [`Self::add_super_segment_headers()`] needs to add,
+    /// skipping super segment headers that are already present.
+    ///
+    /// Checks that super segment indices of all of them follow the last super segment header,
+    /// without changing the cache.
+    fn super_segment_headers_to_add(
+        &self,
         mut super_segment_headers: Vec<SuperSegmentHeader>,
     ) -> Result<Vec<SuperSegmentHeader>, PersistSuperSegmentsError> {
         let mut maybe_last_super_segment_index = self
@@ -1122,9 +1192,6 @@ impl SuperSegmentHeadersCache {
             });
         }
 
-        // Check that super segment indices of all input super segment headers are consecutive
-        // before adding any of them, such that the cache doesn't get ahead of what is stored on
-        // error
         for super_segment_header in &super_segment_headers {
             let super_segment_index = super_segment_header.index.as_inner();
             if let Some(last_super_segment_index) = maybe_last_super_segment_index {
@@ -1143,10 +1210,14 @@ impl SuperSegmentHeadersCache {
             maybe_last_super_segment_index.replace(super_segment_index);
         }
 
-        self.super_segment_headers_cache
-            .extend_from_slice(&super_segment_headers);
-
         Ok(super_segment_headers)
+    }
+
+    /// Add super segment headers returned by [`Self::super_segment_headers_to_add()`], without
+    /// changes to the cache in between
+    fn add_super_segment_headers(&mut self, super_segment_headers: Vec<SuperSegmentHeader>) {
+        self.super_segment_headers_cache
+            .extend(super_segment_headers);
     }
 }
 
@@ -1412,27 +1483,35 @@ where
         // Headers stay in memory for a long time and must not keep the memory of the whole page
         // group alive
         let header = Block::Header::from_buffer(header.into_standalone()).map_err(|_buffer| {
-            error!(%page_offset, "Failed to decode block header from bytes");
-
             ClientDatabaseError::InvalidStorageItem {
                 storage_item: "block",
                 page_offset,
+                error: InvalidStorageItemError::BlockHeaderDecoding,
             }
         })?;
         let body = Block::Body::from_buffer(body).map_err(|_buffer| {
-            error!(%page_offset, "Failed to decode block body from bytes");
-
             ClientDatabaseError::InvalidStorageItem {
                 storage_item: "block",
                 page_offset,
+                error: InvalidStorageItemError::BlockBodyDecoding,
             }
         })?;
 
         let block_root = *header.root();
         let block_number = header.header().prefix.number;
 
-        // TODO: A block that was written more than once must only be replayed once
-        self.state_data.block_roots.insert(block_root, block_number);
+        // A block is written again when a future that wrote it was dropped before it was marked as
+        // persisted, see `ClientDatabase::insert_new_best_block()`. Replaying it again would add
+        // it as its own fork, pruning of which would also remove the original block with its
+        // descendants.
+        if self
+            .state_data
+            .block_roots
+            .insert(block_root, block_number)
+            .is_some()
+        {
+            return Ok(());
+        }
 
         let maybe_best_number = self
             .state_data
@@ -1452,17 +1531,13 @@ where
             } else {
                 // The new best block must follow the previous best block
                 if block_number - best_number != BlockNumber::ONE {
-                    error!(
-                        %page_offset,
-                        %best_number,
-                        %block_number,
-                        "Invalid new best block number, it must be only one block higher than \
-                        the best block"
-                    );
-
                     return Err(ClientDatabaseError::InvalidStorageItem {
                         storage_item: "block",
                         page_offset,
+                        error: InvalidStorageItemError::BlockNumberAboveBestBlock {
+                            block_number,
+                            best_number,
+                        },
                     });
                 }
 
@@ -1529,13 +1604,9 @@ where
                         max_block_offset: fork_pruning_block_offset,
                     },
                 ) {
-                    error!(
-                        %page_offset,
-                        %block_number,
-                        "Failed to find ancestors of the block read from the database"
-                    );
-
-                    return Err(ClientDatabaseError::FailedToAdjustAncestorBlockForks);
+                    return Err(ClientDatabaseError::FailedToAdjustAncestorBlockForks {
+                        block_number,
+                    });
                 }
 
                 self.state_data
@@ -1554,22 +1625,16 @@ where
         storage_item: StorageItemTemporarySlice<SegmentHeader>,
         page_offset: u32,
     ) -> Result<(), ClientDatabaseError> {
-        let num_segment_headers = storage_item.entries.len();
-        self.segment_headers_cache
-            .add_segment_headers(storage_item.entries)
-            .map_err(|error| {
-                error!(
-                    %page_offset,
-                    %num_segment_headers,
-                    %error,
-                    "Failed to add segment headers from storage item"
-                );
-
-                ClientDatabaseError::InvalidStorageItem {
-                    storage_item: "segment headers",
-                    page_offset,
-                }
+        let segment_headers = self
+            .segment_headers_cache
+            .segment_headers_to_add(storage_item.entries)
+            .map_err(|error| ClientDatabaseError::InvalidStorageItem {
+                storage_item: "segment headers",
+                page_offset,
+                error: InvalidStorageItemError::SegmentHeaders { error },
             })?;
+        self.segment_headers_cache
+            .add_segment_headers(segment_headers);
 
         Ok(())
     }
@@ -1579,22 +1644,16 @@ where
         storage_item: StorageItemTemporarySlice<SuperSegmentHeader>,
         page_offset: u32,
     ) -> Result<(), ClientDatabaseError> {
-        let num_super_segment_headers = storage_item.entries.len();
-        self.super_segment_headers_cache
-            .add_super_segment_headers(storage_item.entries)
-            .map_err(|error| {
-                error!(
-                    %page_offset,
-                    %num_super_segment_headers,
-                    %error,
-                    "Failed to add super segment headers from storage item"
-                );
-
-                ClientDatabaseError::InvalidStorageItem {
-                    storage_item: "super segment headers",
-                    page_offset,
-                }
+        let super_segment_headers = self
+            .super_segment_headers_cache
+            .super_segment_headers_to_add(storage_item.entries)
+            .map_err(|error| ClientDatabaseError::InvalidStorageItem {
+                storage_item: "super segment headers",
+                page_offset,
+                error: InvalidStorageItemError::SuperSegmentHeaders { error },
             })?;
+        self.super_segment_headers_cache
+            .add_super_segment_headers(super_segment_headers);
 
         Ok(())
     }
@@ -1972,8 +2031,8 @@ where
             error!(
                 %block_number,
                 %block_offset,
-                "Failed to store block fork, header offset is missing despite being within \
-                acceptable range"
+                "Block offset of the fork block is missing even though its parent is known, this \
+                is an implementation bug"
             );
 
             PersistBlockError::OutsideAcceptableRange
@@ -2020,31 +2079,41 @@ where
         &self,
         segment_headers: Vec<SegmentHeader>,
     ) -> Result<(), PersistSegmentHeadersError> {
-        let mut state = self.inner.state.write().await;
+        // Upgradable read lock allows reads, while preventing segment headers modifications until
+        // segment headers are added below
+        // TODO: This assumes that the second guarantee in
+        //  https://github.com/smol-rs/async-lock/issues/100 is satisfied for upgradable read locks
+        //  too. If not, blocking read locks in other places will cause issues.
+        let state = self.inner.state.upgradable_read().await;
 
-        let added_segment_headers = state
+        let segment_headers = state
             .segment_headers_cache
-            .add_segment_headers(segment_headers)?;
+            .segment_headers_to_add(segment_headers)?;
 
-        if added_segment_headers.is_empty() {
+        if segment_headers.is_empty() {
             return Ok(());
         }
 
-        // Convert write lock into upgradable read lock to allow reads, while preventing segment
-        // headers modifications
-        // TODO: This assumes both guarantees in https://github.com/smol-rs/async-lock/issues/100
-        //  are satisfied. If not, blocking read locks in other places will cause issues.
-        let state = AsyncRwLockWriteGuard::downgrade_to_upgradable(state);
-
-        let mut storage_backend_adapter = state.storage_backend_adapter.write().await;
-
-        storage_backend_adapter
+        state
+            .storage_backend_adapter
+            .write()
+            .await
             .write_storage_item(StorageItemTemporary::SegmentHeaders(
                 StorageItemTemporarySlice {
-                    entries: added_segment_headers,
+                    entries: segment_headers.clone(),
                 },
             ))
             .await?;
+
+        // Segment headers are only added once their write is submitted. If the future is dropped
+        // before that, they are written again on retry rather than skipped as already present, and
+        // segment headers that follow them are rejected rather than written after a missing
+        // segment index. If it is dropped after that, they are written again on retry too, which
+        // `Self::open()` replays once.
+        let mut state = RwLockUpgradableReadGuard::upgrade(state).await;
+        state
+            .segment_headers_cache
+            .add_segment_headers(segment_headers);
 
         Ok(())
     }
@@ -2151,18 +2220,23 @@ where
         &self,
         super_segments: &[SuperSegment],
     ) -> Result<bool, PersistSuperSegmentsError> {
-        let mut state = self.inner.state.write().await;
+        // Upgradable read lock allows reads, while preventing super segment headers and shard max
+        // local segment indices modifications until they are updated below
+        // TODO: This assumes that the second guarantee in
+        //  https://github.com/smol-rs/async-lock/issues/100 is satisfied for upgradable read locks
+        //  too. If not, blocking read locks in other places will cause issues.
+        let state = self.inner.state.upgradable_read().await;
 
-        let added_super_segment_headers = state
+        let super_segment_headers = state
             .super_segment_headers_cache
-            .add_super_segment_headers(
+            .super_segment_headers_to_add(
                 super_segments
                     .iter()
                     .map(|super_segment| super_segment.header)
                     .collect(),
             )?;
 
-        let Some(first_added_super_segment_index) = added_super_segment_headers
+        let Some(first_added_super_segment_index) = super_segment_headers
             .first()
             .map(|super_segment_header| super_segment_header.index.as_inner())
         else {
@@ -2239,38 +2313,47 @@ where
                 .collect::<Vec<_>>();
             storage_item.entries.extend(other_entries);
 
-            state
-                .shard_max_local_segment_indices
-                .add_written_entries(&storage_item.entries);
-
-            Some(storage_item)
+            Some(storage_item.entries)
         };
 
-        // Convert write lock into upgradable read lock to allow reads, while preventing super
-        // segment headers modifications
-        // TODO: This assumes both guarantees in https://github.com/smol-rs/async-lock/issues/100
-        //  are satisfied. If not, blocking read locks in other places will cause issues.
-        let state = AsyncRwLockWriteGuard::downgrade_to_upgradable(state);
+        {
+            let mut storage_backend_adapter = state.storage_backend_adapter.write().await;
 
-        let mut storage_backend_adapter = state.storage_backend_adapter.write().await;
+            // Written before super segment headers, so after a crash in between the map can only
+            // be ahead for a super segment that will be persisted again when its block is imported
+            // again
+            if let Some(entries) = &maybe_shard_max_local_segment_indices {
+                storage_backend_adapter
+                    .write_storage_item(StorageItemTemporary::ShardMaxLocalSegmentIndices(
+                        StorageItemTemporarySlice {
+                            entries: entries.clone(),
+                        },
+                    ))
+                    .await?;
+            }
 
-        // Written before super segment headers, so after a crash in between the map can only be
-        // ahead for a super segment that will be persisted again when its block is imported again
-        if let Some(storage_item) = maybe_shard_max_local_segment_indices {
             storage_backend_adapter
-                .write_storage_item(StorageItemTemporary::ShardMaxLocalSegmentIndices(
-                    storage_item,
+                .write_storage_item(StorageItemTemporary::SuperSegmentHeaders(
+                    StorageItemTemporarySlice {
+                        entries: super_segment_headers.clone(),
+                    },
                 ))
                 .await?;
         }
 
-        storage_backend_adapter
-            .write_storage_item(StorageItemTemporary::SuperSegmentHeaders(
-                StorageItemTemporarySlice {
-                    entries: added_super_segment_headers,
-                },
-            ))
-            .await?;
+        // Super segment headers and shard max local segment indices are only updated once both
+        // writes are submitted, like in `ChainInfoWrite::persist_segment_headers()`. Shard max
+        // local segment indices that were written before a future was dropped are written again on
+        // retry, which `Self::open()` merges.
+        let mut state = RwLockUpgradableReadGuard::upgrade(state).await;
+        if let Some(entries) = &maybe_shard_max_local_segment_indices {
+            state
+                .shard_max_local_segment_indices
+                .add_written_entries(entries);
+        }
+        state
+            .super_segment_headers_cache
+            .add_super_segment_headers(super_segment_headers);
 
         Ok(true)
     }
@@ -2391,7 +2474,7 @@ where
                     max_block_offset: options.fork_pruning_block_offset(),
                 },
             ) {
-                return Err(ClientDatabaseError::FailedToAdjustAncestorBlockForks);
+                return Err(ClientDatabaseError::FailedToAdjustAncestorBlockForks { block_number });
             }
 
             // Store the best block as the first and only fork tip
@@ -2624,7 +2707,9 @@ where
             }
         }
 
-        // Convert blocks to persisted
+        // Convert blocks to persisted. A future dropped before this leaves blocks in memory, which
+        // are written again with the next new best block, including blocks whose write was
+        // submitted already. `Self::open()` replays such blocks once.
         let mut state = RwLockUpgradableReadGuard::upgrade(state).await;
         for persisted_block in persisted_blocks {
             let PersistedBlock {
