@@ -30,6 +30,15 @@ pub(crate) enum FormatDbError {
         /// Low-level error
         error: io::Error,
     },
+    /// Failed to check whether the database is a block device
+    #[error("Failed to check whether the database is a block device: {error}")]
+    CheckBlockDevice {
+        /// Low-level error
+        error: io::Error,
+    },
+    /// Size specified for a block device
+    #[error("`--size` can't be used with a block device, the whole device is used")]
+    SizeOfBlockDevice,
     /// Failed to allocate the database
     #[error("Failed to allocate the database: {error}")]
     AllocateDatabase {
@@ -56,9 +65,10 @@ pub(crate) enum FormatDbError {
 pub(crate) struct FormatDb {
     /// Path to the database/disk
     path: PathBuf,
-    /// Database size to format to (for files).
+    /// Database size to format a file to.
     ///
-    /// For disks (block devices) can be skipped.
+    /// The current size of the file is used when not specified. Not allowed for disks (block
+    /// devices), the whole disk is used.
     #[arg(long)]
     size: Option<ByteSize>,
     /// Force formatting of the existing database
@@ -77,20 +87,25 @@ impl FormatDb {
     async fn run(self) -> Result<(), FormatDbError> {
         let Self { path, size, force } = self;
 
-        let file = DirectIoFile::open(
-            {
-                let mut open_options = OpenOptions::new();
-                open_options
-                    .read(true)
-                    .write(true)
-                    .create(true)
-                    .truncate(false);
+        let open = |create| {
+            let mut open_options = OpenOptions::new();
+            open_options
+                .read(true)
+                .write(true)
+                .create(create)
+                .truncate(false);
 
-                open_options
-            },
-            path,
-        )
-        .map_err(|error| FormatDbError::OpenDatabase { error })?;
+            DirectIoFile::open(open_options, &path)
+        };
+        // Only a missing file is created, disks are opened as they are, which is also the only way
+        // Windows opens them
+        let mut maybe_file = open(false);
+        if let Err(error) = &maybe_file
+            && error.kind() == io::ErrorKind::NotFound
+        {
+            maybe_file = open(true);
+        }
+        let file = maybe_file.map_err(|error| FormatDbError::OpenDatabase { error })?;
         // The lock is advisory on Unix, it keeps other nodes and `format-db` away from the database
         match file.file().try_lock() {
             Ok(()) => {}
@@ -112,6 +127,13 @@ impl FormatDb {
         }
 
         if let Some(size) = size {
+            // A block device has a fixed size, the whole device is used
+            if file
+                .is_block_device()
+                .map_err(|error| FormatDbError::CheckBlockDevice { error })?
+            {
+                return Err(FormatDbError::SizeOfBlockDevice);
+            }
             let size = size.as_u64();
 
             // Allocating the whole file (`set_len` below can create a sparse file, which will cause
