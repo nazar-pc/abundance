@@ -43,9 +43,10 @@ jobs:
         name: Restore cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # 6.1.0
         with:
+          # `CARGO_HOME` is only customized on Windows, see `Set tool and cache paths`
           path: &cache-path |
-            ~/.cargo/registry
-            ~/.cargo/git
+            ${{ env.CARGO_HOME || '~/.cargo' }}/registry
+            ${{ env.CARGO_HOME || '~/.cargo' }}/git
             ${{ env.RUST_GPU_CACHE }}
           key: &cache-key ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('**/Cargo.toml') }}
           restore-keys: |
@@ -132,14 +133,25 @@ jobs:
     needs: cargo-fmt
 
     steps:
-      - &rust-gpu-cache
-        name: Set rust-gpu cache path
+      - &tool-paths-step
+        name: Set tool and cache paths
         shell: bash
         run: |
           if [[ "$RUNNER_OS" == "macOS" ]]; then
             echo "RUST_GPU_CACHE=$HOME/Library/Caches/rust-gpu" >> "$GITHUB_ENV"
           elif [[ "$RUNNER_OS" == "Windows" ]]; then
             echo "RUST_GPU_CACHE=$LOCALAPPDATA/rust-gpu" >> "$GITHUB_ENV"
+            # The system drive `C:` is slow with many small files, so the Rust toolchain, Cargo home and temporary
+            # files are moved next to the workspace, onto the drive with the runner's temporary directory. The rust-gpu
+            # cache and Miri sysroot stay on `C:` since their locations come from known folders, not environment
+            # variables.
+            mkdir -p "$RUNNER_TEMP/tmp"
+            {
+              echo "RUSTUP_HOME=${RUNNER_TEMP}\\rustup"
+              echo "CARGO_HOME=${RUNNER_TEMP}\\cargo"
+              echo "TEMP=${RUNNER_TEMP}\\tmp"
+              echo "TMP=${RUNNER_TEMP}\\tmp"
+            } >> "$GITHUB_ENV"
           else
             echo "RUST_GPU_CACHE=$HOME/.cache/rust-gpu" >> "$GITHUB_ENV"
           fi
@@ -430,7 +442,7 @@ jobs:
     steps: &test-steps
       - *install-nextest-step
 
-      - *rust-gpu-cache
+      - *tool-paths-step
       - *shared-test-steps
       - *target-setup-step
 
@@ -848,7 +860,7 @@ jobs:
         ${{ matrix.platform.target != '' && format('-Zjson-target-spec --target {0}', matrix.platform.target) || '' }}
 
     steps:
-      - *rust-gpu-cache
+      - *tool-paths-step
       - *shared-test-steps
       - *target-setup-step
 
