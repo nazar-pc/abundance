@@ -4,3 +4,4 @@
 # that filter applied (substring match like `cargo test -- filter`), plus one more invocation that runs all remaining
 # tests. Invocations are distributed across parallel workers.
 ab-riscv-interpreter: rv32 rv64 zvexx
+ab-riscv-primitives: instructions::v:: instructions::rv
