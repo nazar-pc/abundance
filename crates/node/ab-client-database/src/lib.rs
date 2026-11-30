@@ -120,7 +120,7 @@ use std::hash::{BuildHasherDefault, Hasher};
 use std::num::{NonZeroU32, NonZeroUsize};
 use std::ops::Deref;
 use std::{io, mem};
-use tracing::error;
+use tracing::{debug, error};
 use triomphe::Arc;
 
 /// Unique identifier for a database
@@ -334,6 +334,40 @@ pub enum PageGroupSizeError {
     },
 }
 
+/// Why a storage item is not valid, see [`ClientDatabaseError::InvalidStorageItem`]
+#[derive(Debug, thiserror::Error)]
+pub enum InvalidStorageItemError {
+    /// Failed to decode block header
+    #[error("Failed to decode block header")]
+    BlockHeaderDecoding,
+    /// Failed to decode block body
+    #[error("Failed to decode block body")]
+    BlockBodyDecoding,
+    /// Block above the best block must be only one block higher than the best block
+    #[error(
+        "Block {block_number} above the best block must be only one block higher than the best \
+        block {best_number}"
+    )]
+    BlockNumberAboveBestBlock {
+        /// Number of the block in the storage item
+        block_number: BlockNumber,
+        /// Number of the best block
+        best_number: BlockNumber,
+    },
+    /// Segment headers can't be added
+    #[error("Segment headers can't be added: {error}")]
+    SegmentHeaders {
+        /// Low-level error
+        error: PersistSegmentHeadersError,
+    },
+    /// Super segment headers can't be added
+    #[error("Super segment headers can't be added: {error}")]
+    SuperSegmentHeaders {
+        /// Low-level error
+        error: PersistSuperSegmentsError,
+    },
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum ClientDatabaseError {
     /// Invalid block confirmation depth, it must be at least 2.
@@ -367,12 +401,14 @@ pub enum ClientDatabaseError {
         error: PageGroupSizeError,
     },
     /// Storage item was read successfully, but its contents are not valid
-    #[error("Invalid {storage_item} storage item at page offset {page_offset}")]
+    #[error("Invalid {storage_item} storage item at page offset {page_offset}: {error}")]
     InvalidStorageItem {
         /// Name of the storage item
         storage_item: &'static str,
         /// Page offset where storage item is found
         page_offset: u32,
+        /// Why the storage item is not valid
+        error: InvalidStorageItemError,
     },
     /// Failed to decode storage item that continues the log, like after a change of the format
     /// without a change of the database version
@@ -383,9 +419,12 @@ pub enum ClientDatabaseError {
         /// Page offset where storage item is found
         page_offset: u32,
     },
-    /// Failed to adjust ancestor block forks
-    #[error("Failed to adjust ancestor block forks")]
-    FailedToAdjustAncestorBlockForks,
+    /// Failed to adjust ancestor block forks, because not all ancestors of the block were found
+    #[error("Failed to adjust ancestor block forks, ancestors of block {block_number} not found")]
+    FailedToAdjustAncestorBlockForks {
+        /// Number of the block whose ancestors were not found
+        block_number: BlockNumber,
+    },
     /// Database is not formatted yet
     #[error("Database is not formatted yet")]
     Unformatted,
@@ -769,8 +808,8 @@ where
                         %best_number,
                         ?fork_tip,
                         block_offset,
-                        "Block offset was not present in the database, this is an implementation \
-                        bug #1"
+                        "Fork tip to prune is deeper than stored blocks, this is an implementation \
+                        bug"
                     );
                 }
                 // No forks left to prune
@@ -783,8 +822,8 @@ where
                         %best_number,
                         ?fork_tip,
                         block_offset,
-                        "Block offset was not present in the database, this is an implementation \
-                        bug #2"
+                        "Fork tip to prune is the only block at its block offset, this is an \
+                        implementation bug"
                     );
                 }
 
@@ -804,8 +843,8 @@ where
                         %best_number,
                         ?fork_tip,
                         block_offset,
-                        "Block offset was not present in the database, this is an implementation \
-                        bug #3"
+                        "Fork tip to prune is not among fork blocks at its block offset, this is \
+                        an implementation bug"
                     );
                 }
 
@@ -903,12 +942,14 @@ where
             )]
             match block {
                 ClientDatabaseBlock::InMemory { .. } => {
-                    error!(
+                    // A write failure was already returned and is fatal, a dropped write is written
+                    // again with the next new best block
+                    debug!(
                         %best_number,
                         block_offset,
                         header = ?block.header(),
-                        "Block to be confirmed is still in memory because of an earlier write \
-                        failure"
+                        "Block to be confirmed is still in memory, because an earlier write of it \
+                        failed or was dropped"
                     );
                     block
                 }
@@ -1417,19 +1458,17 @@ where
         // Headers stay in memory for a long time and must not keep the memory of the whole page
         // group alive
         let header = Block::Header::from_buffer(header.into_standalone()).map_err(|_buffer| {
-            error!(%page_offset, "Failed to decode block header from bytes");
-
             ClientDatabaseError::InvalidStorageItem {
                 storage_item: "block",
                 page_offset,
+                error: InvalidStorageItemError::BlockHeaderDecoding,
             }
         })?;
         let body = Block::Body::from_buffer(body).map_err(|_buffer| {
-            error!(%page_offset, "Failed to decode block body from bytes");
-
             ClientDatabaseError::InvalidStorageItem {
                 storage_item: "block",
                 page_offset,
+                error: InvalidStorageItemError::BlockBodyDecoding,
             }
         })?;
 
@@ -1457,17 +1496,13 @@ where
             } else {
                 // The new best block must follow the previous best block
                 if block_number - best_number != BlockNumber::ONE {
-                    error!(
-                        %page_offset,
-                        %best_number,
-                        %block_number,
-                        "Invalid new best block number, it must be only one block higher than \
-                        the best block"
-                    );
-
                     return Err(ClientDatabaseError::InvalidStorageItem {
                         storage_item: "block",
                         page_offset,
+                        error: InvalidStorageItemError::BlockNumberAboveBestBlock {
+                            block_number,
+                            best_number,
+                        },
                     });
                 }
 
@@ -1534,13 +1569,9 @@ where
                         max_block_offset: fork_pruning_block_offset,
                     },
                 ) {
-                    error!(
-                        %page_offset,
-                        %block_number,
-                        "Failed to find ancestors of the block read from the database"
-                    );
-
-                    return Err(ClientDatabaseError::FailedToAdjustAncestorBlockForks);
+                    return Err(ClientDatabaseError::FailedToAdjustAncestorBlockForks {
+                        block_number,
+                    });
                 }
 
                 self.state_data
@@ -1559,21 +1590,12 @@ where
         storage_item: StorageItemTemporarySlice<SegmentHeader>,
         page_offset: u32,
     ) -> Result<(), ClientDatabaseError> {
-        let num_segment_headers = storage_item.entries.len();
         self.segment_headers_cache
             .add_segment_headers(storage_item.entries)
-            .map_err(|error| {
-                error!(
-                    %page_offset,
-                    %num_segment_headers,
-                    %error,
-                    "Failed to add segment headers from storage item"
-                );
-
-                ClientDatabaseError::InvalidStorageItem {
-                    storage_item: "segment headers",
-                    page_offset,
-                }
+            .map_err(|error| ClientDatabaseError::InvalidStorageItem {
+                storage_item: "segment headers",
+                page_offset,
+                error: InvalidStorageItemError::SegmentHeaders { error },
             })?;
 
         Ok(())
@@ -1584,21 +1606,12 @@ where
         storage_item: StorageItemTemporarySlice<SuperSegmentHeader>,
         page_offset: u32,
     ) -> Result<(), ClientDatabaseError> {
-        let num_super_segment_headers = storage_item.entries.len();
         self.super_segment_headers_cache
             .add_super_segment_headers(storage_item.entries)
-            .map_err(|error| {
-                error!(
-                    %page_offset,
-                    %num_super_segment_headers,
-                    %error,
-                    "Failed to add super segment headers from storage item"
-                );
-
-                ClientDatabaseError::InvalidStorageItem {
-                    storage_item: "super segment headers",
-                    page_offset,
-                }
+            .map_err(|error| ClientDatabaseError::InvalidStorageItem {
+                storage_item: "super segment headers",
+                page_offset,
+                error: InvalidStorageItemError::SuperSegmentHeaders { error },
             })?;
 
         Ok(())
@@ -1977,8 +1990,8 @@ where
             error!(
                 %block_number,
                 %block_offset,
-                "Failed to store block fork, header offset is missing despite being within \
-                acceptable range"
+                "Block offset of the fork block is missing even though its parent is known, this \
+                is an implementation bug"
             );
 
             PersistBlockError::OutsideAcceptableRange
@@ -2396,7 +2409,7 @@ where
                     max_block_offset: options.fork_pruning_block_offset(),
                 },
             ) {
-                return Err(ClientDatabaseError::FailedToAdjustAncestorBlockForks);
+                return Err(ClientDatabaseError::FailedToAdjustAncestorBlockForks { block_number });
             }
 
             // Store the best block as the first and only fork tip
