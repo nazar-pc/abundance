@@ -373,6 +373,14 @@ impl DirectIoFile {
         self.file.set_len(len)
     }
 
+    /// The file direct I/O happens on, for operations this type doesn't wrap, like locking.
+    ///
+    /// Reads and writes through it bypass the alignment handling of this type.
+    #[inline(always)]
+    pub fn file(&self) -> &File {
+        &self.file
+    }
+
     /// Read `len` bytes at `offset` into `buffer`, replacing its contents.
     ///
     /// Whole pages that cover the requested bytes are read into the buffer, which grows if it

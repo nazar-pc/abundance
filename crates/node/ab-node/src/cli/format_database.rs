@@ -6,9 +6,10 @@ use ab_core_primitives::block::owned::OwnedBeaconChainBlock;
 use ab_direct_io_file::DirectIoFile;
 use bytesize::ByteSize;
 use clap::Parser;
-use std::fs::OpenOptions;
+use std::fs::{OpenOptions, TryLockError};
 use std::io;
 use std::path::PathBuf;
+use tracing::warn;
 use triomphe::Arc;
 
 /// Error for [`FormatDb`]
@@ -17,6 +18,15 @@ pub(crate) enum FormatDbError {
     /// Failed to open the database
     #[error("Failed to open the database: {error}")]
     OpenDatabase {
+        /// Low-level error
+        error: io::Error,
+    },
+    /// The database is already in use by another process
+    #[error("The database is already in use by another process")]
+    DatabaseInUse,
+    /// Failed to lock the database
+    #[error("Failed to lock the database: {error}")]
+    LockDatabase {
         /// Low-level error
         error: io::Error,
     },
@@ -81,6 +91,25 @@ impl FormatDb {
             path,
         )
         .map_err(|error| FormatDbError::OpenDatabase { error })?;
+        // The lock is advisory on Unix, it keeps other nodes and `format-db` away from the database
+        match file.file().try_lock() {
+            Ok(()) => {}
+            Err(TryLockError::WouldBlock) => {
+                return Err(FormatDbError::DatabaseInUse);
+            }
+            Err(TryLockError::Error(error)) => {
+                // Some platforms may not support locking block devices
+                if file.is_block_device().unwrap_or_default() {
+                    warn!(
+                        %error,
+                        "Failed to lock the database block device, make sure it is not used by \
+                        another process"
+                    );
+                } else {
+                    return Err(FormatDbError::LockDatabase { error });
+                }
+            }
+        }
 
         if let Some(size) = size {
             let size = size.as_u64();

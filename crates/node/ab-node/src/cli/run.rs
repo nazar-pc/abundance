@@ -38,7 +38,7 @@ use futures::select;
 use futures::task::noop_waker_ref;
 use gdt_cpus::{ThreadPriority, set_thread_priority};
 use std::collections::HashSet;
-use std::fs::OpenOptions;
+use std::fs::{OpenOptions, TryLockError};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::pin::pin;
@@ -98,6 +98,15 @@ pub(crate) enum RunError {
     /// Failed to open the database file
     #[error("Failed to open the database file: {error}")]
     OpenDatabaseFile {
+        /// Low-level error
+        error: io::Error,
+    },
+    /// The database is already in use by another process
+    #[error("The database is already in use by another process")]
+    DatabaseInUse,
+    /// Failed to lock the database file
+    #[error("Failed to lock the database file: {error}")]
+    LockDatabaseFile {
         /// Low-level error
         error: io::Error,
     },
@@ -406,6 +415,25 @@ impl Run {
             &db_path,
         )
         .map_err(|error| RunError::OpenDatabaseFile { error })?;
+        // The lock is advisory on Unix, it keeps other nodes and `format-db` away from the database
+        match file.file().try_lock() {
+            Ok(()) => {}
+            Err(TryLockError::WouldBlock) => {
+                return Err(RunError::DatabaseInUse);
+            }
+            Err(TryLockError::Error(error)) => {
+                // Some platforms may not support locking block devices
+                if file.is_block_device().unwrap_or_default() {
+                    warn!(
+                        %error,
+                        "Failed to lock the database block device, make sure it is not used by \
+                        another process"
+                    );
+                } else {
+                    return Err(RunError::LockDatabaseFile { error });
+                }
+            }
+        }
 
         if maybe_tmp_file.is_some() {
             // TODO: Proper database size calculation here
