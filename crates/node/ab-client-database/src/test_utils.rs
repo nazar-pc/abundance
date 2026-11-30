@@ -1,3 +1,4 @@
+use crate::page_group::permanent::identity::StorageItemPermanentIdentity;
 use crate::storage_backend::{
     ClientDatabaseStorageBackend, OwnedPages, SharedPages, StorageBackendError,
 };
@@ -37,7 +38,7 @@ use futures::channel::oneshot;
 use futures::executor::block_on;
 use std::num::{NonZeroU16, NonZeroU32, NonZeroUsize};
 use std::ops::RangeInclusive;
-use std::sync::Mutex;
+use std::sync::{LazyLock, Mutex};
 use std::{fmt, io};
 use triomphe::Arc;
 
@@ -559,6 +560,16 @@ pub(crate) fn genesis_block_builder() -> GenesisBlockBuilderResult<OwnedBeaconCh
     }
 }
 
+/// Block confirmation depth of [`database_options()`], small enough to keep chains in tests short
+const BLOCK_CONFIRMATION_DEPTH: BlockNumber = BlockNumber::from(5);
+
+/// Identity of databases opened with [`database_options()`]
+pub(crate) static IDENTITY: LazyLock<StorageItemPermanentIdentity> =
+    LazyLock::new(|| StorageItemPermanentIdentity {
+        genesis_root: *genesis_block_builder().block.header.root(),
+        block_confirmation_depth: BLOCK_CONFIRMATION_DEPTH,
+    });
+
 pub(crate) type DatabaseOptions = ClientDatabaseOptions<
     fn() -> GenesisBlockBuilderResult<OwnedBeaconChainBlock>,
     MemoryStorageBackend,
@@ -568,8 +579,7 @@ pub(crate) type DatabaseOptions = ClientDatabaseOptions<
 pub(crate) fn database_options(storage_backend: &MemoryStorageBackend) -> DatabaseOptions {
     ClientDatabaseOptions {
         write_buffer_size: 0,
-        // Small enough to keep chains in tests short
-        block_confirmation_depth: BlockNumber::from(5),
+        block_confirmation_depth: BLOCK_CONFIRMATION_DEPTH,
         soft_confirmation_depth: BlockNumber::from(3),
         max_fork_tips: NonZeroUsize::new(3).unwrap(),
         max_fork_tip_distance: BlockNumber::from(5),

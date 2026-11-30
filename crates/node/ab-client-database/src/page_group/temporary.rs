@@ -88,8 +88,5 @@ impl StorageItem for StorageItemTemporary {
 }
 
 impl UniqueStorageItem for StorageItemTemporary {
-    #[inline(always)]
-    fn page_group_kind() -> PageGroupKind {
-        PageGroupKind::Temporary
-    }
+    const PAGE_GROUP_KIND: PageGroupKind = PageGroupKind::Temporary;
 }

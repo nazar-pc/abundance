@@ -13,9 +13,9 @@
 //! which are the unit of allocation. Each page group starts with a header that identifies the
 //! database and the kind of the page group, the first page group is always permanent. Permanent
 //! page groups are never freed, so data only goes there in amounts that fill whole pages, like
-//! segment headers once there are enough of them. Temporary page groups store blocks and everything
-//! else until it becomes outdated or moves to permanent page groups, and are freed whole once
-//! nothing in them is needed anymore.
+//! segment headers once there are enough of them, or once per database, like its identity.
+//! Temporary page groups store blocks and everything else until it becomes outdated or moves to
+//! permanent page groups, and are freed whole once nothing in them is needed anymore.
 //!
 //! Page groups of each kind form an append-only log of storage items. A storage item that doesn't
 //! fit into the rest of the latest page group of its kind starts a new page group and is written
@@ -25,6 +25,16 @@
 //! can only be followed in the order it was written. Every storage item, page group headers
 //! included, also takes the next sequence number of its kind, so page groups can be put in order
 //! before the storage items in them are read.
+//!
+//! The first storage item after the header of the first page group is the identity of the
+//! database: the root of the genesis block of the chain it stores and the block confirmation depth,
+//! which must stay the same (see [`ClientDatabaseOptions`]). [`ClientDatabase::open()`] writes it
+//! when the database doesn't have one yet, and otherwise refuses to open the database with other
+//! values before anything else is replayed. A database without an identity is empty: all of its
+//! temporary page groups are free, even if temporary storage items written after an identity that
+//! was lost in a crash reached the disk. The log of temporary storage items starts from the
+//! identity (the header of the first temporary page group links to it), so these storage items
+//! don't continue the log once the identity is written again either.
 //!
 //! [`ClientDatabase::open()`] reads the headers of all page groups. Page groups whose header is
 //! missing or belongs to another database, like an earlier formatting of the same storage, are
@@ -84,6 +94,8 @@ mod test_utils;
 #[cfg(test)]
 mod tests;
 
+use crate::page_group::permanent::StorageItemPermanent;
+use crate::page_group::permanent::identity::StorageItemPermanentIdentity;
 use crate::page_group::temporary::StorageItemTemporary;
 use crate::page_group::temporary::block::StorageItemTemporaryBlock;
 use crate::page_group::temporary::shard_max_local_segment_indices::ShardMaxLocalSegmentIndex;
@@ -231,7 +243,8 @@ pub struct ClientDatabaseOptions<GBB, StorageBackend> {
     /// are confirmed at block offset `block_confirmation_depth` (see the block lifecycle in
     /// [`ClientDatabaseOptions`]).
     ///
-    /// Must be at least 2 and the same every time the database is opened.
+    /// Must be at least 2. The database records it when it is opened for the first time and is not
+    /// opened with another value after that.
     pub block_confirmation_depth: BlockNumber,
     /// Soft confirmation depth for blocks.
     ///
@@ -278,6 +291,9 @@ pub struct ClientDatabaseOptions<GBB, StorageBackend> {
     pub max_fork_tip_distance: BlockNumber = BlockNumber::from(5),
     /// Genesis block builder is responsible to create genesis block and corresponding state for
     /// bootstrapping purposes.
+    ///
+    /// It is called every time the database is opened: the root of the genesis block identifies the
+    /// chain the database stores, and the database is not opened with another one.
     pub genesis_block_builder: GBB,
     /// Storage backend to use for storing and retrieving storage items
     pub storage_backend: StorageBackend,
@@ -439,6 +455,32 @@ pub enum ClientDatabaseError {
     FailedToGenerateSessionValue {
         /// Low-level error
         error: SysError,
+    },
+    /// Database stores another chain, whose genesis root is not the root of the genesis block
+    /// built by [`ClientDatabaseOptions::genesis_block_builder`]
+    #[error("Database stores another chain: genesis root {stored}, expected {expected}")]
+    GenesisRootMismatch {
+        /// Root of the genesis block built by [`ClientDatabaseOptions::genesis_block_builder`]
+        expected: BlockRoot,
+        /// Genesis root stored in the database
+        stored: BlockRoot,
+    },
+    /// Database was opened with another block confirmation depth before, see
+    /// [`ClientDatabaseOptions::block_confirmation_depth`]
+    #[error(
+        "Database was opened with block confirmation depth {stored} before, expected {expected}"
+    )]
+    BlockConfirmationDepthMismatch {
+        /// [`ClientDatabaseOptions::block_confirmation_depth`]
+        expected: BlockNumber,
+        /// Block confirmation depth stored in the database
+        stored: BlockNumber,
+    },
+    /// Failed to write the identity of the database when it is opened for the first time
+    #[error("Failed to write identity: {error}")]
+    FailedToWriteIdentity {
+        /// Low-level error
+        error: io::Error,
     },
 }
 
@@ -2375,6 +2417,9 @@ where
     /// [`ClientDatabaseOptions`]). The best block after opening is the last block written at the
     /// highest stored block number. It may be behind or on a different fork than the best block
     /// before shutdown, the node re-syncs from there.
+    ///
+    /// A database that stores another chain or was opened with another block confirmation depth
+    /// before is not opened, see the identity of the database in the crate documentation.
     pub async fn open<GBB>(
         options: ClientDatabaseOptions<GBB, StorageBackend>,
     ) -> Result<Self, ClientDatabaseError>
@@ -2397,6 +2442,16 @@ where
             max_fork_tip_distance,
         )?;
 
+        let GenesisBlockBuilderResult {
+            block: genesis_block,
+            system_contract_states: genesis_system_contract_states,
+        } = genesis_block_builder();
+        let identity = StorageItemPermanentIdentity {
+            genesis_root: *genesis_block.header().header().root(),
+            block_confirmation_depth,
+        };
+        let mut has_identity = false;
+
         let mut replay = Replay {
             options: &options,
             state_data: StateData {
@@ -2414,8 +2469,21 @@ where
         };
 
         let storage_item_handlers = StorageItemHandlers {
-            permanent: |_arg| {
-                // TODO
+            // Permanent storage items are read first, so the identity is checked before anything
+            // else is replayed
+            permanent: |arg| {
+                let StorageItemHandlerArg {
+                    storage_item,
+                    page_offset: _,
+                    num_pages: _,
+                } = arg;
+                match storage_item {
+                    StorageItemPermanent::Identity(stored_identity) => {
+                        identity.check_stored(&stored_identity)?;
+                        has_identity = true;
+                    }
+                }
+
                 Ok(())
             },
             temporary: |arg| {
@@ -2442,9 +2510,16 @@ where
             },
         };
 
-        let storage_backend_adapter =
+        let mut storage_backend_adapter =
             StorageBackendAdapter::open(write_buffer_size, storage_item_handlers, storage_backend)
                 .await?;
+        // A database without an identity is empty and starts with the genesis block below
+        if !has_identity {
+            storage_backend_adapter
+                .write_identity(identity)
+                .await
+                .map_err(|error| ClientDatabaseError::FailedToWriteIdentity { error })?;
+        }
         let Replay {
             options: _,
             mut state_data,
@@ -2483,15 +2558,9 @@ where
                 root: block_root,
             });
         } else {
-            let GenesisBlockBuilderResult {
-                block,
-                system_contract_states,
-            } = genesis_block_builder();
-
             // If the database is empty, initialize everything with the genesis block
-            let header = block.header().header();
-            let block_number = header.prefix.number;
-            let block_root = *header.root();
+            let block_number = genesis_block.header().header().prefix.number;
+            let block_root = identity.genesis_root;
 
             state_data.fork_tips.push_front(ForkTip {
                 number: block_number,
@@ -2499,14 +2568,14 @@ where
             });
             state_data.block_roots.insert(block_root, block_number);
             let beacon_chain_block_details =
-                <dyn Any>::downcast_ref::<OwnedBeaconChainBlock>(&block)
+                <dyn Any>::downcast_ref::<OwnedBeaconChainBlock>(&genesis_block)
                     .map(|block| BeaconChainBlockDetails::from_body(block.body.body()));
             state_data
                 .blocks
                 .push_front(smallvec![ClientDatabaseBlock::InMemory {
-                    block,
+                    block: genesis_block,
                     block_details: BlockDetails {
-                        system_contract_states,
+                        system_contract_states: genesis_system_contract_states,
                         mmr_with_block: Arc::new({
                             let mut mmr = BlockMerkleMountainRange::new();
                             mmr.add_leaf(&block_root);
