@@ -1,3 +1,11 @@
+# 0.2.1
+
+New features:
+
+* Block devices are supported: `DirectIoFile::len()` returns the size of the device and
+  `DirectIoFile::is_block_device()` tells whether the file is one (a disk, volume or partition on Windows)
+* `DirectIoFile::file()` gives access to the file for operations this type doesn't wrap, like locking
+
 # 0.2.0
 
 Breaking changes:

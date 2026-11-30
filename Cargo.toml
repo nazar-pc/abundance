@@ -23,7 +23,7 @@ ab-client-consensus-common = { version = "0.0.1", path = "crates/node/ab-client-
 ab-client-database = { version = "0.0.1", path = "crates/node/ab-client-database" }
 ab-client-informer = { version = "0.0.1", path = "crates/node/ab-client-informer" }
 ab-cli-utils = { version = "0.0.1", path = "crates/shared/ab-cli-utils" }
-ab-direct-io-file = { version = "0.2.0", path = "crates/shared/ab-direct-io-file" }
+ab-direct-io-file = { version = "0.2.1", path = "crates/shared/ab-direct-io-file" }
 ab-client-proof-of-time = { version = "0.0.1", path = "crates/node/ab-client-proof-of-time" }
 ab-contract-file = { version = "0.0.1", path = "crates/contracts/core/ab-contract-file" }
 ab-contracts-common = { version = "0.0.1", path = "crates/contracts/core/ab-contracts-common" }
@@ -144,7 +144,7 @@ ulid = "3.0.0"
 unsigned-varint = "0.8.0"
 void = "1.0.2"
 wgpu = { version = "30.0.2", default-features = false, features = ["metal", "parking_lot", "spirv", "std", "vulkan"] }
-windows = { version = "0.62.2", features = ["Win32_Storage_FileSystem"] }
+windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Ioctl", "Win32_System_Threading"] }
 yoke = { version = "0.8.4", default-features = false }
 zeroize = "1.9.2"
 
