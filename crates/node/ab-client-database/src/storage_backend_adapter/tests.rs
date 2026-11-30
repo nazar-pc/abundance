@@ -499,6 +499,7 @@ fn writes_continue_at_the_end_of_the_log() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "Reopening is safe code, too slow under Miri")]
 fn storage_items_after_a_lost_one_do_not_continue_the_log_once_it_is_written_again() {
     // The write of segment header 1 is lost, while segment header 2 after it and page group 2
     // reach the pages. After reopening, segment header 1 is written again the same way, like a

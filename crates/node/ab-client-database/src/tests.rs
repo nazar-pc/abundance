@@ -2396,6 +2396,7 @@ fn writes_wait_for_a_free_write_buffer_entry() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "Reopening is safe code, too slow under Miri")]
 fn segment_headers_of_a_dropped_write_are_not_added() {
     for retry in [false, true] {
         // The only write buffer entry is occupied by the write of segment header `0`, which is held
@@ -2440,6 +2441,7 @@ fn segment_headers_of_a_dropped_write_are_not_added() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "Reopening is safe code, too slow under Miri")]
 fn segment_headers_written_by_a_dropped_future_are_written_again() {
     // A read lock keeps segment header `0` from being added after its write is submitted
     let storage_backend = MemoryStorageBackend::new();
@@ -2462,6 +2464,7 @@ fn segment_headers_written_by_a_dropped_future_are_written_again() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "Reopening is safe code, too slow under Miri")]
 fn super_segments_of_a_dropped_write_are_not_added() {
     for retry in [false, true] {
         // The only write buffer entry is occupied by the write of shard max local segment indices
@@ -2522,6 +2525,7 @@ fn super_segments_of_a_dropped_write_are_not_added() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "Reopening is safe code, too slow under Miri")]
 fn super_segments_written_by_a_dropped_future_are_written_again() {
     // A read lock keeps super segment `1` from being added after its writes are submitted
     let storage_backend = MemoryStorageBackend::new();
@@ -2575,6 +2579,7 @@ fn drop_persist_block(database: &Database, number: u64, parent_root: BlockRoot) 
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "Fork logic is safe code, too slow under Miri")]
 fn block_written_again_after_a_dropped_write_is_replayed_once() {
     // With the only write buffer entry occupied by the write of `c6`, which is held back, the
     // write of `c7` is dropped. Then the write of `c7` is submitted and the write of `c8` is
