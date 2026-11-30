@@ -1,6 +1,6 @@
 use crate::page_group::permanent::StorageItemPermanent;
+use crate::page_group::slice::StorageItemSlice;
 use crate::page_group::temporary::StorageItemTemporary;
-use crate::page_group::temporary::slice::StorageItemTemporarySlice;
 use crate::storage_backend::{ClientDatabaseStorageBackend, OwnedPages};
 use crate::storage_backend_adapter::page_group_header::StorageItemPageGroupHeader;
 use crate::storage_backend_adapter::storage_item::fields::{FieldsReader, FieldsWriter};
@@ -302,7 +302,7 @@ fn write_segment_headers(
 ) -> WriteLocation {
     block_on(
         storage_backend_adapter.write_storage_item(StorageItemTemporary::SegmentHeaders(
-            StorageItemTemporarySlice {
+            StorageItemSlice {
                 entries: segment_headers,
             },
         )),
@@ -452,11 +452,9 @@ fn write_dropped_while_waiting_for_a_write_buffer_entry_leaves_no_gap() {
     write_segment_headers(&mut storage_backend_adapter, vec![segment_header(0)]);
     assert!(
         storage_backend_adapter
-            .write_storage_item(StorageItemTemporary::SegmentHeaders(
-                StorageItemTemporarySlice {
-                    entries: vec![segment_header(1)],
-                },
-            ))
+            .write_storage_item(StorageItemTemporary::SegmentHeaders(StorageItemSlice {
+                entries: vec![segment_header(1)],
+            }))
             .now_or_never()
             .is_none()
     );
@@ -739,7 +737,7 @@ fn storage_item_that_links_to_the_last_one_out_of_sequence_ends_the_log() {
     write_segment_headers(&mut storage_backend_adapter, vec![segment_header(0)]);
     let container = StorageItemContainer {
         sequence_number: 5,
-        storage_item: StorageItemTemporary::SegmentHeaders(StorageItemTemporarySlice {
+        storage_item: StorageItemTemporary::SegmentHeaders(StorageItemSlice {
             entries: vec![segment_header(1)],
         }),
     };

@@ -96,10 +96,10 @@ mod tests;
 
 use crate::page_group::permanent::StorageItemPermanent;
 use crate::page_group::permanent::identity::StorageItemPermanentIdentity;
+use crate::page_group::slice::StorageItemSlice;
 use crate::page_group::temporary::StorageItemTemporary;
 use crate::page_group::temporary::block::StorageItemTemporaryBlock;
 use crate::page_group::temporary::shard_max_local_segment_indices::ShardMaxLocalSegmentIndex;
-use crate::page_group::temporary::slice::StorageItemTemporarySlice;
 use crate::storage_backend::ClientDatabaseStorageBackend;
 use crate::storage_backend_adapter::{
     StorageBackendAdapter, StorageItemHandlerArg, StorageItemHandlers, WriteLocation,
@@ -1664,7 +1664,7 @@ where
 
     fn add_segment_headers(
         &mut self,
-        storage_item: StorageItemTemporarySlice<SegmentHeader>,
+        storage_item: StorageItemSlice<SegmentHeader>,
         page_offset: u32,
     ) -> Result<(), ClientDatabaseError> {
         let segment_headers = self
@@ -1683,7 +1683,7 @@ where
 
     fn add_super_segment_headers(
         &mut self,
-        storage_item: StorageItemTemporarySlice<SuperSegmentHeader>,
+        storage_item: StorageItemSlice<SuperSegmentHeader>,
         page_offset: u32,
     ) -> Result<(), ClientDatabaseError> {
         let super_segment_headers = self
@@ -1702,7 +1702,7 @@ where
 
     fn add_shard_max_local_segment_indices(
         &mut self,
-        storage_item: StorageItemTemporarySlice<ShardMaxLocalSegmentIndex>,
+        storage_item: StorageItemSlice<ShardMaxLocalSegmentIndex>,
     ) {
         self.shard_max_local_segment_indices
             .add_written_entries(&storage_item.entries);
@@ -2140,11 +2140,9 @@ where
             .storage_backend_adapter
             .write()
             .await
-            .write_storage_item(StorageItemTemporary::SegmentHeaders(
-                StorageItemTemporarySlice {
-                    entries: segment_headers.clone(),
-                },
-            ))
+            .write_storage_item(StorageItemTemporary::SegmentHeaders(StorageItemSlice {
+                entries: segment_headers.clone(),
+            }))
             .await?;
 
         // Segment headers are only added once their write is submitted. If the future is dropped
@@ -2317,7 +2315,7 @@ where
         let maybe_shard_max_local_segment_indices = if changed_entries.is_empty() {
             None
         } else {
-            let mut storage_item = StorageItemTemporarySlice {
+            let mut storage_item = StorageItemSlice {
                 entries: changed_entries
                     .iter()
                     .map(
@@ -2367,7 +2365,7 @@ where
             if let Some(entries) = &maybe_shard_max_local_segment_indices {
                 storage_backend_adapter
                     .write_storage_item(StorageItemTemporary::ShardMaxLocalSegmentIndices(
-                        StorageItemTemporarySlice {
+                        StorageItemSlice {
                             entries: entries.clone(),
                         },
                     ))
@@ -2376,7 +2374,7 @@ where
 
             storage_backend_adapter
                 .write_storage_item(StorageItemTemporary::SuperSegmentHeaders(
-                    StorageItemTemporarySlice {
+                    StorageItemSlice {
                         entries: super_segment_headers.clone(),
                     },
                 ))

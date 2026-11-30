@@ -7,11 +7,11 @@ use ab_io_type::trivial_type::AnyBitPattern;
 
 /// Entries of a type that is valid for any bit pattern ([`AnyBitPattern`]), written as one field
 #[derive(Debug)]
-pub(crate) struct StorageItemTemporarySlice<Entry> {
+pub(crate) struct StorageItemSlice<Entry> {
     pub(crate) entries: Vec<Entry>,
 }
 
-impl<Entry> StorageItemFields for StorageItemTemporarySlice<Entry>
+impl<Entry> StorageItemFields for StorageItemSlice<Entry>
 where
     Entry: AnyBitPattern,
 {
@@ -31,7 +31,7 @@ where
     }
 }
 
-impl<Entry> StorageItemTemporarySlice<Entry> {
+impl<Entry> StorageItemSlice<Entry> {
     /// The number of entries that can be added without increasing the number of pages this storage
     /// item occupies
     pub(crate) fn num_free_entries_in_last_page(&self) -> usize {

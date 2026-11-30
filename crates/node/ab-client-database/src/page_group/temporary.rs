@@ -1,10 +1,9 @@
 pub(crate) mod block;
 pub(crate) mod shard_max_local_segment_indices;
-pub(crate) mod slice;
 
+use crate::page_group::slice::StorageItemSlice;
 use crate::page_group::temporary::block::StorageItemTemporaryBlock;
 use crate::page_group::temporary::shard_max_local_segment_indices::ShardMaxLocalSegmentIndex;
-use crate::page_group::temporary::slice::StorageItemTemporarySlice;
 use crate::storage_backend_adapter::PageGroupKind;
 use crate::storage_backend_adapter::storage_item::fields::{
     FieldsReader, FieldsWriter, StorageItemFields,
@@ -31,9 +30,9 @@ enum StorageItemBlockVariant {
 #[derive(Debug)]
 pub(crate) enum StorageItemTemporary {
     Block(StorageItemTemporaryBlock),
-    SegmentHeaders(StorageItemTemporarySlice<SegmentHeader>),
-    SuperSegmentHeaders(StorageItemTemporarySlice<SuperSegmentHeader>),
-    ShardMaxLocalSegmentIndices(StorageItemTemporarySlice<ShardMaxLocalSegmentIndex>),
+    SegmentHeaders(StorageItemSlice<SegmentHeader>),
+    SuperSegmentHeaders(StorageItemSlice<SuperSegmentHeader>),
+    ShardMaxLocalSegmentIndices(StorageItemSlice<ShardMaxLocalSegmentIndex>),
 }
 
 impl StorageItem for StorageItemTemporary {
@@ -75,13 +74,13 @@ impl StorageItem for StorageItemTemporary {
                 Self::Block(StorageItemTemporaryBlock::read_fields(reader)?)
             }
             StorageItemBlockVariant::SegmentHeaders => {
-                Self::SegmentHeaders(StorageItemTemporarySlice::read_fields(reader)?)
+                Self::SegmentHeaders(StorageItemSlice::read_fields(reader)?)
             }
             StorageItemBlockVariant::SuperSegmentHeaders => {
-                Self::SuperSegmentHeaders(StorageItemTemporarySlice::read_fields(reader)?)
+                Self::SuperSegmentHeaders(StorageItemSlice::read_fields(reader)?)
             }
             StorageItemBlockVariant::ShardMaxLocalSegmentIndices => {
-                Self::ShardMaxLocalSegmentIndices(StorageItemTemporarySlice::read_fields(reader)?)
+                Self::ShardMaxLocalSegmentIndices(StorageItemSlice::read_fields(reader)?)
             }
         })
     }

@@ -1,8 +1,8 @@
 use crate::page_group::permanent::StorageItemPermanent;
 use crate::page_group::permanent::identity::StorageItemPermanentIdentity;
+use crate::page_group::slice::StorageItemSlice;
 use crate::page_group::temporary::StorageItemTemporary;
 use crate::page_group::temporary::shard_max_local_segment_indices::ShardMaxLocalSegmentIndex;
-use crate::page_group::temporary::slice::StorageItemTemporarySlice;
 use crate::storage_backend::{ClientDatabaseStorageBackend, OwnedPages, SharedPages};
 use crate::storage_backend_adapter::storage_item::fields::SINGLE_FIELD_TABLE_SIZE;
 use crate::storage_backend_adapter::storage_item::{StorageItemError, StorageItemPrefix};
@@ -384,7 +384,7 @@ fn shard_max_local_segment_indices_are_merged_on_reopen() {
             .write()
             .await
             .write_storage_item(StorageItemTemporary::ShardMaxLocalSegmentIndices(
-                StorageItemTemporarySlice {
+                StorageItemSlice {
                     entries: vec![ShardMaxLocalSegmentIndex {
                         shard_index: shard_index_1,
                         local_segment_index: Unaligned::from(LocalSegmentIndex::ONE),
@@ -411,7 +411,7 @@ fn shard_max_local_segment_indices_are_merged_on_reopen() {
 /// rest of its last page filled with the least recently written other entries
 #[test]
 fn shard_max_local_segment_indices_writes_cycle_through_all_entries() {
-    let num_entries_per_page = StorageItemTemporarySlice::<ShardMaxLocalSegmentIndex> {
+    let num_entries_per_page = StorageItemSlice::<ShardMaxLocalSegmentIndex> {
         entries: Vec::new(),
     }
     .num_free_entries_in_last_page();
@@ -2992,11 +2992,9 @@ fn persisted_block_read_fails_on_storage_item_that_is_not_block() {
             .storage_backend_adapter
             .write()
             .await
-            .write_storage_item(StorageItemTemporary::SegmentHeaders(
-                StorageItemTemporarySlice {
-                    entries: vec![segment_header(0)],
-                },
-            ))
+            .write_storage_item(StorageItemTemporary::SegmentHeaders(StorageItemSlice {
+                entries: vec![segment_header(0)],
+            }))
             .await
     })
     .unwrap();
