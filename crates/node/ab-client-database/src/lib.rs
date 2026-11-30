@@ -58,8 +58,9 @@
 //! of the format without a change of the database version. Pruning and confirmation are not
 //! recorded either, [`ClientDatabase::open()`] prunes and confirms blocks again as it replays them,
 //! and the best block after opening doesn't have to be the best block before shutdown. The same
-//! data may also end up written more than once (for example, when page groups are compacted or
-//! recycled), which [`ClientDatabase::open()`] handles by replaying it once.
+//! data may also end up written more than once (for example, when a future that wrote it is
+//! dropped before the state in memory is updated, or when page groups are compacted or recycled),
+//! which [`ClientDatabase::open()`] handles by replaying it once.
 //!
 //! Storage backend read and write errors are fatal by design: if the storage backend fails, the
 //! node is broken and can't make progress anyway, so it is expected to stop. Nothing tries to
@@ -1049,9 +1050,13 @@ impl SegmentHeadersCache {
             .copied()
     }
 
-    /// Returns actually added segments (some might have been skipped)
-    fn add_segment_headers(
-        &mut self,
+    /// Returns segment headers that [`Self::add_segment_headers()`] needs to add, skipping
+    /// segment headers that are already present.
+    ///
+    /// Checks that segment indices of all of them follow the last segment header, without changing
+    /// the cache.
+    fn segment_headers_to_add(
+        &self,
         mut segment_headers: Vec<SegmentHeader>,
     ) -> Result<Vec<SegmentHeader>, PersistSegmentHeadersError> {
         let mut maybe_last_local_segment_index = self.max_local_segment_index();
@@ -1062,8 +1067,6 @@ impl SegmentHeadersCache {
                 .retain(|segment_header| segment_header.index.as_inner() > last_segment_index);
         }
 
-        // Check that segment indices of all input segment headers are consecutive before adding
-        // any of them, such that the cache doesn't get ahead of what is stored on error
         for segment_header in &segment_headers {
             let local_segment_index = segment_header.index.as_inner();
             if let Some(last_local_segment_index) = maybe_last_local_segment_index {
@@ -1082,10 +1085,13 @@ impl SegmentHeadersCache {
             maybe_last_local_segment_index.replace(local_segment_index);
         }
 
-        self.segment_headers_cache
-            .extend_from_slice(&segment_headers);
-
         Ok(segment_headers)
+    }
+
+    /// Add segment headers returned by [`Self::segment_headers_to_add()`], without changes to the
+    /// cache in between
+    fn add_segment_headers(&mut self, segment_headers: Vec<SegmentHeader>) {
+        self.segment_headers_cache.extend(segment_headers);
     }
 }
 
@@ -1151,9 +1157,13 @@ impl SuperSegmentHeadersCache {
             .then_some(super_segment_header)
     }
 
-    /// Returns actually added super segments (some might have been skipped)
-    fn add_super_segment_headers(
-        &mut self,
+    /// Returns super segment headers that [`Self::add_super_segment_headers()`] needs to add,
+    /// skipping super segment headers that are already present.
+    ///
+    /// Checks that super segment indices of all of them follow the last super segment header,
+    /// without changing the cache.
+    fn super_segment_headers_to_add(
+        &self,
         mut super_segment_headers: Vec<SuperSegmentHeader>,
     ) -> Result<Vec<SuperSegmentHeader>, PersistSuperSegmentsError> {
         let mut maybe_last_super_segment_index = self
@@ -1168,9 +1178,6 @@ impl SuperSegmentHeadersCache {
             });
         }
 
-        // Check that super segment indices of all input super segment headers are consecutive
-        // before adding any of them, such that the cache doesn't get ahead of what is stored on
-        // error
         for super_segment_header in &super_segment_headers {
             let super_segment_index = super_segment_header.index.as_inner();
             if let Some(last_super_segment_index) = maybe_last_super_segment_index {
@@ -1189,10 +1196,14 @@ impl SuperSegmentHeadersCache {
             maybe_last_super_segment_index.replace(super_segment_index);
         }
 
-        self.super_segment_headers_cache
-            .extend_from_slice(&super_segment_headers);
-
         Ok(super_segment_headers)
+    }
+
+    /// Add super segment headers returned by [`Self::super_segment_headers_to_add()`], without
+    /// changes to the cache in between
+    fn add_super_segment_headers(&mut self, super_segment_headers: Vec<SuperSegmentHeader>) {
+        self.super_segment_headers_cache
+            .extend(super_segment_headers);
     }
 }
 
@@ -1475,8 +1486,18 @@ where
         let block_root = *header.root();
         let block_number = header.header().prefix.number;
 
-        // TODO: A block that was written more than once must only be replayed once
-        self.state_data.block_roots.insert(block_root, block_number);
+        // A block is written again when a future that wrote it was dropped before it was marked as
+        // persisted, see `ClientDatabase::insert_new_best_block()`. Replaying it again would add
+        // it as its own fork, pruning of which would also remove the original block with its
+        // descendants.
+        if self
+            .state_data
+            .block_roots
+            .insert(block_root, block_number)
+            .is_some()
+        {
+            return Ok(());
+        }
 
         let maybe_best_number = self
             .state_data
@@ -1590,13 +1611,16 @@ where
         storage_item: StorageItemTemporarySlice<SegmentHeader>,
         page_offset: u32,
     ) -> Result<(), ClientDatabaseError> {
-        self.segment_headers_cache
-            .add_segment_headers(storage_item.entries)
+        let segment_headers = self
+            .segment_headers_cache
+            .segment_headers_to_add(storage_item.entries)
             .map_err(|error| ClientDatabaseError::InvalidStorageItem {
                 storage_item: "segment headers",
                 page_offset,
                 error: InvalidStorageItemError::SegmentHeaders { error },
             })?;
+        self.segment_headers_cache
+            .add_segment_headers(segment_headers);
 
         Ok(())
     }
@@ -1606,13 +1630,16 @@ where
         storage_item: StorageItemTemporarySlice<SuperSegmentHeader>,
         page_offset: u32,
     ) -> Result<(), ClientDatabaseError> {
-        self.super_segment_headers_cache
-            .add_super_segment_headers(storage_item.entries)
+        let super_segment_headers = self
+            .super_segment_headers_cache
+            .super_segment_headers_to_add(storage_item.entries)
             .map_err(|error| ClientDatabaseError::InvalidStorageItem {
                 storage_item: "super segment headers",
                 page_offset,
                 error: InvalidStorageItemError::SuperSegmentHeaders { error },
             })?;
+        self.super_segment_headers_cache
+            .add_super_segment_headers(super_segment_headers);
 
         Ok(())
     }
@@ -2038,31 +2065,41 @@ where
         &self,
         segment_headers: Vec<SegmentHeader>,
     ) -> Result<(), PersistSegmentHeadersError> {
-        let mut state = self.inner.state.write().await;
+        // Upgradable read lock allows reads, while preventing segment headers modifications until
+        // segment headers are added below
+        // TODO: This assumes that the second guarantee in
+        //  https://github.com/smol-rs/async-lock/issues/100 is satisfied for upgradable read locks
+        //  too. If not, blocking read locks in other places will cause issues.
+        let state = self.inner.state.upgradable_read().await;
 
-        let added_segment_headers = state
+        let segment_headers = state
             .segment_headers_cache
-            .add_segment_headers(segment_headers)?;
+            .segment_headers_to_add(segment_headers)?;
 
-        if added_segment_headers.is_empty() {
+        if segment_headers.is_empty() {
             return Ok(());
         }
 
-        // Convert write lock into upgradable read lock to allow reads, while preventing segment
-        // headers modifications
-        // TODO: This assumes both guarantees in https://github.com/smol-rs/async-lock/issues/100
-        //  are satisfied. If not, blocking read locks in other places will cause issues.
-        let state = AsyncRwLockWriteGuard::downgrade_to_upgradable(state);
-
-        let mut storage_backend_adapter = state.storage_backend_adapter.write().await;
-
-        storage_backend_adapter
+        state
+            .storage_backend_adapter
+            .write()
+            .await
             .write_storage_item(StorageItemTemporary::SegmentHeaders(
                 StorageItemTemporarySlice {
-                    entries: added_segment_headers,
+                    entries: segment_headers.clone(),
                 },
             ))
             .await?;
+
+        // Segment headers are only added once their write is submitted. If the future is dropped
+        // before that, they are written again on retry rather than skipped as already present, and
+        // segment headers that follow them are rejected rather than written after a missing
+        // segment index. If it is dropped after that, they are written again on retry too, which
+        // `Self::open()` replays once.
+        let mut state = RwLockUpgradableReadGuard::upgrade(state).await;
+        state
+            .segment_headers_cache
+            .add_segment_headers(segment_headers);
 
         Ok(())
     }
@@ -2169,18 +2206,23 @@ where
         &self,
         super_segments: &[SuperSegment],
     ) -> Result<bool, PersistSuperSegmentsError> {
-        let mut state = self.inner.state.write().await;
+        // Upgradable read lock allows reads, while preventing super segment headers and shard max
+        // local segment indices modifications until they are updated below
+        // TODO: This assumes that the second guarantee in
+        //  https://github.com/smol-rs/async-lock/issues/100 is satisfied for upgradable read locks
+        //  too. If not, blocking read locks in other places will cause issues.
+        let state = self.inner.state.upgradable_read().await;
 
-        let added_super_segment_headers = state
+        let super_segment_headers = state
             .super_segment_headers_cache
-            .add_super_segment_headers(
+            .super_segment_headers_to_add(
                 super_segments
                     .iter()
                     .map(|super_segment| super_segment.header)
                     .collect(),
             )?;
 
-        let Some(first_added_super_segment_index) = added_super_segment_headers
+        let Some(first_added_super_segment_index) = super_segment_headers
             .first()
             .map(|super_segment_header| super_segment_header.index.as_inner())
         else {
@@ -2257,38 +2299,47 @@ where
                 .collect::<Vec<_>>();
             storage_item.entries.extend(other_entries);
 
-            state
-                .shard_max_local_segment_indices
-                .add_written_entries(&storage_item.entries);
-
-            Some(storage_item)
+            Some(storage_item.entries)
         };
 
-        // Convert write lock into upgradable read lock to allow reads, while preventing super
-        // segment headers modifications
-        // TODO: This assumes both guarantees in https://github.com/smol-rs/async-lock/issues/100
-        //  are satisfied. If not, blocking read locks in other places will cause issues.
-        let state = AsyncRwLockWriteGuard::downgrade_to_upgradable(state);
+        {
+            let mut storage_backend_adapter = state.storage_backend_adapter.write().await;
 
-        let mut storage_backend_adapter = state.storage_backend_adapter.write().await;
+            // Written before super segment headers, so after a crash in between the map can only
+            // be ahead for a super segment that will be persisted again when its block is imported
+            // again
+            if let Some(entries) = &maybe_shard_max_local_segment_indices {
+                storage_backend_adapter
+                    .write_storage_item(StorageItemTemporary::ShardMaxLocalSegmentIndices(
+                        StorageItemTemporarySlice {
+                            entries: entries.clone(),
+                        },
+                    ))
+                    .await?;
+            }
 
-        // Written before super segment headers, so after a crash in between the map can only be
-        // ahead for a super segment that will be persisted again when its block is imported again
-        if let Some(storage_item) = maybe_shard_max_local_segment_indices {
             storage_backend_adapter
-                .write_storage_item(StorageItemTemporary::ShardMaxLocalSegmentIndices(
-                    storage_item,
+                .write_storage_item(StorageItemTemporary::SuperSegmentHeaders(
+                    StorageItemTemporarySlice {
+                        entries: super_segment_headers.clone(),
+                    },
                 ))
                 .await?;
         }
 
-        storage_backend_adapter
-            .write_storage_item(StorageItemTemporary::SuperSegmentHeaders(
-                StorageItemTemporarySlice {
-                    entries: added_super_segment_headers,
-                },
-            ))
-            .await?;
+        // Super segment headers and shard max local segment indices are only updated once both
+        // writes are submitted, like in `ChainInfoWrite::persist_segment_headers()`. Shard max
+        // local segment indices that were written before a future was dropped are written again on
+        // retry, which `Self::open()` merges.
+        let mut state = RwLockUpgradableReadGuard::upgrade(state).await;
+        if let Some(entries) = &maybe_shard_max_local_segment_indices {
+            state
+                .shard_max_local_segment_indices
+                .add_written_entries(entries);
+        }
+        state
+            .super_segment_headers_cache
+            .add_super_segment_headers(super_segment_headers);
 
         Ok(true)
     }
@@ -2642,7 +2693,9 @@ where
             }
         }
 
-        // Convert blocks to persisted
+        // Convert blocks to persisted. A future dropped before this leaves blocks in memory, which
+        // are written again with the next new best block, including blocks whose write was
+        // submitted already. `Self::open()` replays such blocks once.
         let mut state = RwLockUpgradableReadGuard::upgrade(state).await;
         for persisted_block in persisted_blocks {
             let PersistedBlock {

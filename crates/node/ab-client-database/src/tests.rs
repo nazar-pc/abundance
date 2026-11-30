@@ -35,12 +35,13 @@ use ab_core_primitives::segments::{
 use ab_core_primitives::shard::ShardIndex;
 use ab_core_primitives::trees::BlockMerkleMountainRange;
 use ab_io_type::unaligned::Unaligned;
+use futures::FutureExt;
 use futures::executor::block_on;
 use std::collections::BTreeSet;
 use std::num::{NonZeroU32, NonZeroUsize};
 use std::pin::pin;
 use std::task::{Context, Poll, Waker};
-use std::{assert_matches, io, iter};
+use std::{assert_matches, io, iter, slice};
 use triomphe::Arc;
 
 /// Check that blocks up to the highest persisted block number survived reopening the database
@@ -2283,7 +2284,7 @@ fn writes_are_refused_once_storage_is_full() {
     assert_eq!(error.kind(), io::ErrorKind::StorageFull);
     assert_refused_after_write_failure(persist_segment_headers_error(
         &database,
-        vec![segment_header(7)],
+        vec![segment_header(6)],
     ));
 
     let database = reopen(database, &storage_backend);
@@ -2361,7 +2362,7 @@ fn writes_are_refused_after_a_write_failure() {
         );
         assert_refused_after_write_failure(persist_segment_headers_error(
             &database,
-            vec![segment_header(2)],
+            vec![segment_header(1)],
         ));
 
         let database = reopen(database, &storage_backend);
@@ -2394,6 +2395,209 @@ fn writes_wait_for_a_free_write_buffer_entry() {
 
     let database = reopen(database, &storage_backend);
     assert_eq!(database.last_segment_header(), Some(segment_header(1)));
+}
+
+#[test]
+fn segment_headers_of_a_dropped_write_are_not_added() {
+    for retry in [false, true] {
+        // The only write buffer entry is occupied by the write of segment header `0`, which is held
+        // back, while the write of segment header `1` is dropped
+        let storage_backend = MemoryStorageBackend::new();
+        let database =
+            open_database_with_options(buffered_database_options(&storage_backend, 1)).unwrap();
+        storage_backend.hold_writes();
+        block_on(database.persist_segment_headers(vec![segment_header(0)])).unwrap();
+        assert!(
+            database
+                .persist_segment_headers(vec![segment_header(1)])
+                .now_or_never()
+                .is_none()
+        );
+        storage_backend.release_writes();
+        assert_eq!(database.last_segment_header(), Some(segment_header(0)));
+
+        if retry {
+            block_on(database.persist_segment_headers(vec![segment_header(1)])).unwrap();
+        } else {
+            // Segment header `2` would be written after a missing segment index
+            assert_matches!(
+                block_on(database.persist_segment_headers(vec![segment_header(2)])),
+                Err(PersistSegmentHeadersError::MustFollowLastSegmentIndex {
+                    local_segment_index,
+                    last_local_segment_index,
+                }) if local_segment_index == LocalSegmentIndex::from(2)
+                    && last_local_segment_index == LocalSegmentIndex::ZERO
+            );
+        }
+        block_on(database.persist_segment_headers(vec![segment_header(1), segment_header(2)]))
+            .unwrap();
+
+        let database = reopen(database, &storage_backend);
+        assert_eq!(database.last_segment_header(), Some(segment_header(2)));
+        assert_eq!(
+            database.get_segment_header(LocalSegmentIndex::ONE),
+            Some(segment_header(1))
+        );
+    }
+}
+
+#[test]
+fn segment_headers_written_by_a_dropped_future_are_written_again() {
+    // A read lock keeps segment header `0` from being added after its write is submitted
+    let storage_backend = MemoryStorageBackend::new();
+    let database = open_database(&storage_backend);
+    {
+        let _state = database.inner.state.read_blocking();
+        assert!(
+            database
+                .persist_segment_headers(vec![segment_header(0)])
+                .now_or_never()
+                .is_none()
+        );
+    }
+    assert_eq!(database.last_segment_header(), None);
+    block_on(database.persist_segment_headers(vec![segment_header(0)])).unwrap();
+    block_on(database.persist_segment_headers(vec![segment_header(1)])).unwrap();
+
+    let database = reopen(database, &storage_backend);
+    assert_eq!(database.last_segment_header(), Some(segment_header(1)));
+}
+
+#[test]
+fn super_segments_of_a_dropped_write_are_not_added() {
+    for retry in [false, true] {
+        // The only write buffer entry is occupied by the write of shard max local segment indices
+        // of super segment `1`, which is held back, while the write of its header is dropped
+        let storage_backend = MemoryStorageBackend::new();
+        let database =
+            open_database_with_options(buffered_database_options(&storage_backend, 1)).unwrap();
+        block_on(database.persist_super_segments(&[super_segment(0, &[])])).unwrap();
+        storage_backend.hold_writes();
+        let super_segment_1 = super_segment(1, &[(ShardIndex::BEACON_CHAIN, 0)]);
+        assert!(
+            database
+                .persist_super_segments(slice::from_ref(&super_segment_1))
+                .now_or_never()
+                .is_none()
+        );
+        storage_backend.release_writes();
+        assert_eq!(
+            database.last_super_segment_header(),
+            Some(super_segment_header(0))
+        );
+        assert_eq!(
+            database.shard_max_local_segment_index(ShardIndex::BEACON_CHAIN),
+            None
+        );
+
+        let super_segment_2 = super_segment(2, &[(ShardIndex::BEACON_CHAIN, 1)]);
+        if retry {
+            assert!(
+                block_on(database.persist_super_segments(slice::from_ref(&super_segment_1)))
+                    .unwrap()
+            );
+        } else {
+            // Super segment `2` would be written after a missing super segment index
+            assert_matches!(
+                block_on(database.persist_super_segments(slice::from_ref(&super_segment_2))),
+                Err(PersistSuperSegmentsError::MustFollowLastSegmentIndex {
+                    super_segment_index,
+                    last_super_segment_index,
+                }) if super_segment_index == SuperSegmentIndex::from(2)
+                    && last_super_segment_index == SuperSegmentIndex::ZERO
+            );
+        }
+        assert!(
+            block_on(database.persist_super_segments(&[super_segment_1, super_segment_2])).unwrap()
+        );
+
+        let database = reopen(database, &storage_backend);
+        assert_eq!(
+            database.last_super_segment_header(),
+            Some(super_segment_header(2))
+        );
+        assert_eq!(
+            database.shard_max_local_segment_index(ShardIndex::BEACON_CHAIN),
+            Some(LocalSegmentIndex::ONE)
+        );
+    }
+}
+
+#[test]
+fn super_segments_written_by_a_dropped_future_are_written_again() {
+    // A read lock keeps super segment `1` from being added after its writes are submitted
+    let storage_backend = MemoryStorageBackend::new();
+    let database = open_database(&storage_backend);
+    block_on(database.persist_super_segments(&[super_segment(0, &[])])).unwrap();
+    let super_segment_1 = super_segment(1, &[(ShardIndex::BEACON_CHAIN, 0)]);
+    {
+        let _state = database.inner.state.read_blocking();
+        assert!(
+            database
+                .persist_super_segments(slice::from_ref(&super_segment_1))
+                .now_or_never()
+                .is_none()
+        );
+    }
+    assert_eq!(
+        database.last_super_segment_header(),
+        Some(super_segment_header(0))
+    );
+    assert!(block_on(database.persist_super_segments(&[super_segment_1])).unwrap());
+    let super_segment_2 = super_segment(2, &[(ShardIndex::BEACON_CHAIN, 1)]);
+    assert!(block_on(database.persist_super_segments(&[super_segment_2])).unwrap());
+
+    let database = reopen(database, &storage_backend);
+    assert_eq!(
+        database.last_super_segment_header(),
+        Some(super_segment_header(2))
+    );
+    assert_eq!(
+        database.shard_max_local_segment_index(ShardIndex::BEACON_CHAIN),
+        Some(LocalSegmentIndex::ONE)
+    );
+}
+
+/// Poll persisting of a block built by [`beacon_chain_block()`] once and drop it while it waits
+fn drop_persist_block(database: &Database, number: u64, parent_root: BlockRoot) -> BlockRoot {
+    let block = beacon_chain_block(number, parent_root, 0);
+    let block_root = *block.header.root();
+    let block_details = BlockDetails {
+        mmr_with_block: Arc::new(BlockMerkleMountainRange::new()),
+        system_contract_states: [].into_iter().collect(),
+    };
+    assert!(
+        database
+            .persist_block(block, block_details)
+            .now_or_never()
+            .is_none()
+    );
+
+    block_root
+}
+
+#[test]
+fn block_written_again_after_a_dropped_write_is_replayed_once() {
+    // With the only write buffer entry occupied by the write of `c6`, which is held back, the
+    // write of `c7` is dropped. Then the write of `c7` is submitted and the write of `c8` is
+    // dropped, so `c7` is written again with the next new best block.
+    let storage_backend = MemoryStorageBackend::new();
+    let database =
+        open_database_with_options(buffered_database_options(&storage_backend, 1)).unwrap();
+    let mut chain = vec![database.best_root()];
+    chain.extend(persist_chain(&database, chain[0], 1..=8, 0));
+    storage_backend.hold_writes();
+    chain.push(persist_block(&database, 9, chain[8], 0).unwrap());
+    chain.push(drop_persist_block(&database, 10, chain[9]));
+    storage_backend.release_writes();
+    storage_backend.hold_writes();
+    chain.push(drop_persist_block(&database, 11, chain[10]));
+    storage_backend.release_writes();
+    chain.extend(persist_chain(&database, chain[11], 12..=16, 0));
+
+    let database = reopen(database, &storage_backend);
+    assert_consistent(&database, highest_persisted_number(&database, 16));
+    assert_best_chain(&database, &chain[..=13]);
 }
 
 #[test]
