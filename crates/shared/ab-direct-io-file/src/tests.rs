@@ -16,6 +16,7 @@ fn other_operations() {
 
     assert_eq!(file.len().unwrap(), 0);
     assert!(file.is_empty().unwrap());
+    assert!(!file.is_block_device().unwrap());
 
     // TODO: Not supported under Miri
     if !cfg!(all(miri, target_os = "macos")) {

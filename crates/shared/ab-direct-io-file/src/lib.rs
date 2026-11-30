@@ -158,11 +158,194 @@ impl DirectIoFile {
         })
     }
 
-    /// Get file size
+    /// Get file size, which is the size of the whole device for a block device (see
+    /// [`Self::is_block_device()`])
     #[inline]
     pub fn len(&self) -> io::Result<u64> {
-        // TODO: The size of a block device is not in its metadata, which reports 0 there
-        Ok(self.file.metadata()?.len())
+        cfg_select! {
+            unix => {
+                use std::os::unix::fs::FileTypeExt;
+
+                let metadata = self.file.metadata()?;
+                if metadata.file_type().is_block_device() {
+                    self.block_device_len()
+                } else {
+                    Ok(metadata.len())
+                }
+            }
+            windows => {
+                match self.file.metadata() {
+                    Ok(metadata) => Ok(metadata.len()),
+                    // File information is not available for disks, volumes and partitions
+                    Err(_error) => self.block_device_len(),
+                }
+            }
+            _ => {
+                compile_error!("Unsupported platform (consider contributing)")
+            }
+        }
+    }
+
+    /// Returns `Ok(true)` if the file is a block device.
+    ///
+    /// On Windows these are disks, volumes and partitions opened with paths like
+    /// `\\.\PhysicalDrive0` or `\\.\C:`. A block device has a fixed size, it can't be allocated or
+    /// resized.
+    #[inline]
+    pub fn is_block_device(&self) -> io::Result<bool> {
+        cfg_select! {
+            unix => {
+                use std::os::unix::fs::FileTypeExt;
+
+                Ok(self.file.metadata()?.file_type().is_block_device())
+            }
+            windows => {
+                match self.file.metadata() {
+                    Ok(_metadata) => Ok(false),
+                    // File information is not available for disks, volumes and partitions
+                    Err(_error) => self.block_device_len().map(|_len| true),
+                }
+            }
+            _ => {
+                compile_error!("Unsupported platform (consider contributing)")
+            }
+        }
+    }
+
+    /// Get the size of a block device
+    fn block_device_len(&self) -> io::Result<u64> {
+        cfg_select! {
+            target_os = "linux" => {
+                use std::io::{Seek, SeekFrom};
+
+                // The end of a block device is its size. The position in the file doesn't matter,
+                // reads and writes are positional.
+                (&self.file).seek(SeekFrom::End(0))
+            }
+            target_os = "macos" => {
+                use std::os::unix::io::AsRawFd;
+
+                // `_IOR('d', 24, uint32_t)` and `_IOR('d', 25, uint64_t)` from `<sys/disk.h>`
+                const DKIOCGETBLOCKSIZE: libc::c_ulong = 0x4004_6418;
+                const DKIOCGETBLOCKCOUNT: libc::c_ulong = 0x4008_6419;
+
+                let mut block_size = 0_u32;
+                // SAFETY: The file descriptor is open while `self.file` is alive, the request
+                // writes a `u32` into the location of a local `u32`
+                if unsafe {
+                    libc::ioctl(
+                        self.file.as_raw_fd(),
+                        DKIOCGETBLOCKSIZE,
+                        &raw mut block_size,
+                    )
+                } != 0
+                {
+                    return Err(io::Error::last_os_error());
+                }
+                let mut block_count = 0_u64;
+                // SAFETY: The file descriptor is open while `self.file` is alive, the request
+                // writes a `u64` into the location of a local `u64`
+                if unsafe {
+                    libc::ioctl(
+                        self.file.as_raw_fd(),
+                        DKIOCGETBLOCKCOUNT,
+                        &raw mut block_count,
+                    )
+                } != 0
+                {
+                    return Err(io::Error::last_os_error());
+                }
+
+                block_count
+                    .checked_mul(u64::from(block_size))
+                    .ok_or_else(|| {
+                        io::Error::new(
+                            io::ErrorKind::InvalidData,
+                            "Block device size overflows `u64`",
+                        )
+                    })
+            }
+            windows => {
+                use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+                use windows::Win32::Foundation::{ERROR_IO_PENDING, HANDLE, WIN32_ERROR};
+                use windows::Win32::System::IO::{
+                    DeviceIoControl, GetOverlappedResult, OVERLAPPED,
+                };
+                use windows::Win32::System::Ioctl::{
+                    GET_LENGTH_INFORMATION, IOCTL_DISK_GET_LENGTH_INFO,
+                };
+                use windows::Win32::System::Threading::CreateEventW;
+
+                // Checked at compile time, the structure is 8 bytes
+                const LENGTH_INFO_SIZE: u32 = {
+                    assert!(u32::MAX as usize >= size_of::<GET_LENGTH_INFORMATION>());
+                    size_of::<GET_LENGTH_INFORMATION>() as u32
+                };
+
+                // `io::Error::from()` would keep the `HRESULT` instead of the Win32 error code
+                let to_io_error =
+                    |error: windows::core::Error| match WIN32_ERROR::from_error(&error) {
+                        Some(code) => io::Error::from_raw_os_error(code.0.cast_signed()),
+                        None => io::Error::other(error),
+                    };
+
+                let handle = HANDLE(self.file.as_raw_handle());
+
+                // A request through a handle opened for overlapped I/O completes asynchronously,
+                // it is waited for with a dedicated event, such that other requests through the
+                // same handle don't end the wait early
+                // SAFETY: FFI call without pointers that creates a new event
+                let event =
+                    unsafe { CreateEventW(None, true, false, None) }.map_err(to_io_error)?;
+                // SAFETY: The event was just created and is owned by nothing else
+                let _event = unsafe { OwnedHandle::from_raw_handle(event.0) };
+                let mut overlapped = OVERLAPPED {
+                    hEvent: event,
+                    ..OVERLAPPED::default()
+                };
+                let mut length_info = GET_LENGTH_INFORMATION::default();
+                let mut bytes_returned = 0_u32;
+
+                // SAFETY: The file handle and the event are open until the end of this function.
+                // The output buffer is a local `GET_LENGTH_INFORMATION` of the size given, which is
+                // what the request writes. `overlapped` and the output buffer outlive the request:
+                // it either completes before `DeviceIoControl()` returns or is waited for below.
+                let result = unsafe {
+                    DeviceIoControl(
+                        handle,
+                        IOCTL_DISK_GET_LENGTH_INFO,
+                        None,
+                        0,
+                        Some((&raw mut length_info).cast()),
+                        LENGTH_INFO_SIZE,
+                        Some(&raw mut bytes_returned),
+                        Some(&raw mut overlapped),
+                    )
+                };
+                if let Err(error) = result {
+                    if error.code() != ERROR_IO_PENDING.to_hresult() {
+                        return Err(to_io_error(error));
+                    }
+
+                    // SAFETY: The file handle and the event are open until the end of this
+                    // function, `overlapped` is the one the pending request was started with.
+                    // With `bWait` the function doesn't return until the request has completed.
+                    unsafe {
+                        GetOverlappedResult(
+                            handle,
+                            &raw const overlapped,
+                            &raw mut bytes_returned,
+                            true,
+                        )
+                    }
+                    .map_err(to_io_error)?;
+                }
+
+                u64::try_from(length_info.Length)
+                    .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+            }
+            _ => Err(io::Error::from(io::ErrorKind::Unsupported)),
+        }
     }
 
     /// Returns `Ok(true)` if the file is empty
