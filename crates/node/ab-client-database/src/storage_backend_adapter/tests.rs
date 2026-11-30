@@ -4,8 +4,8 @@ use crate::storage_backend::{ClientDatabaseStorageBackend, OwnedPages};
 use crate::storage_backend_adapter::page_group_header::StorageItemPageGroupHeader;
 use crate::storage_backend_adapter::storage_item::fields::{FieldsReader, FieldsWriter};
 use crate::storage_backend_adapter::storage_item::{
-    EncodedStorageItem, StorageItem, StorageItemContainer, StorageItemError, StorageItemLink,
-    UniqueStorageItem,
+    EncodedStorageItem, SessionValue, StorageItem, StorageItemContainer, StorageItemError,
+    StorageItemLink, UniqueStorageItem,
 };
 use crate::storage_backend_adapter::{
     PageGroupKind, StorageBackendAdapter, StorageItemHandlerArg, StorageItemHandlers, WriteLocation,
@@ -39,6 +39,7 @@ fn page_group_header_page(
         container.layout().unwrap(),
         None,
         previous_link,
+        SessionValue::random().unwrap(),
         &mut page,
         0,
     )
@@ -498,33 +499,70 @@ fn writes_continue_at_the_end_of_the_log() {
 }
 
 #[test]
-fn stale_page_group_header_that_continues_the_log_like_a_new_one_is_replaced() {
+fn storage_items_after_a_lost_one_do_not_continue_the_log_once_it_is_written_again() {
+    // The write of segment header 1 is lost, while segment header 2 after it and page group 2
+    // reach the pages. After reopening, segment header 1 is written again the same way, like a
+    // block imported again, but with another session value, so segment header 2 links to a
+    // storage item that is not in front of it. The next storage item doesn't fit into the rest of
+    // page group 1 and starts a new page group, whose header links to segment header 1.
+    let storage_backend = storage_backend_with_lost_write(0..5, 1);
+    let (mut storage_backend_adapter, storage_items) =
+        open_storage_backend_adapter(&storage_backend);
+    assert_eq!(storage_items, single_segment_headers(&[(5, 0)]));
+    write_segment_headers(&mut storage_backend_adapter, vec![segment_header(1)]);
+    // Enough segment headers to take two pages
+    let segment_headers = (100..)
+        .map(segment_header)
+        .take(OwnedPages::ALIGN as usize / size_of::<SegmentHeader>() + 1)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        write_segment_headers(&mut storage_backend_adapter, segment_headers.clone()),
+        WriteLocation {
+            page_offset: 9,
+            num_pages: 2,
+        }
+    );
+    drop(storage_backend_adapter);
+
+    let (storage_backend_adapter, storage_items) = open_storage_backend_adapter(&storage_backend);
+    assert_eq!(
+        storage_items,
+        [
+            (5, vec![segment_header(0)]),
+            (6, vec![segment_header(1)]),
+            (9, segment_headers),
+        ]
+    );
+    assert_eq!(storage_backend_adapter.free_page_groups, [12, 16]);
+}
+
+#[test]
+fn page_group_after_a_lost_storage_item_does_not_continue_the_log_once_it_is_written_again() {
     // The write of segment header 2 is lost, while page group 2 with segment headers 3 and 4
-    // reaches the pages. After reopening, segment header 2 is written again exactly as before, so
-    // the header of the next page group has the same sequence number and link as the one of page
-    // group 2, which would then continue the log just like the next page group. Free page groups
-    // are taken in page offset order like before the crash, so the header is written into page
-    // group 2 again, and page group 2 can't continue the log with segment headers 3 and 4.
+    // reaches the pages. After reopening, segment header 2 is written again the same way, but with
+    // another session value, so the header of page group 2 links to a storage item that is not in
+    // front of it, wherever the next page group goes.
     let storage_backend = storage_backend_with_lost_write(0..5, 2);
     let (mut storage_backend_adapter, _storage_items) =
         open_storage_backend_adapter(&storage_backend);
+    // As if page group 3 was allocated before page group 2
+    storage_backend_adapter.free_page_groups.swap(0, 1);
     write_segment_headers(&mut storage_backend_adapter, vec![segment_header(2)]);
     assert_eq!(
         write_segment_headers(&mut storage_backend_adapter, vec![segment_header(100)]),
         WriteLocation {
-            page_offset: 9,
+            page_offset: 13,
             num_pages: 1,
         }
     );
     drop(storage_backend_adapter);
 
-    // Segment header 4 links to segment header 3, which segment header 100 replaced
     let (storage_backend_adapter, storage_items) = open_storage_backend_adapter(&storage_backend);
     assert_eq!(
         storage_items,
-        single_segment_headers(&[(5, 0), (6, 1), (7, 2), (9, 100)])
+        single_segment_headers(&[(5, 0), (6, 1), (7, 2), (13, 100)])
     );
-    assert_eq!(storage_backend_adapter.free_page_groups, [12, 16]);
+    assert_eq!(storage_backend_adapter.free_page_groups, [8, 16]);
 }
 
 #[test]
@@ -664,6 +702,7 @@ fn storage_item_that_links_to_the_last_one_out_of_sequence_ends_the_log() {
         container.layout().unwrap(),
         None,
         storage_backend_adapter.page_groups[PageGroupKind::Temporary].last_link,
+        storage_backend_adapter.session_value,
         &mut page,
         0,
     )

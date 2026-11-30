@@ -8,8 +8,8 @@ use crate::storage_backend::{OwnedPages, SharedPages};
 use crate::storage_backend_adapter::page_group_header::StorageItemPageGroupHeader;
 use crate::storage_backend_adapter::storage_item::fields::{FieldsReader, FieldsWriter};
 use crate::storage_backend_adapter::storage_item::{
-    EncodedStorageItem, StorageItem, StorageItemContainer, StorageItemError, StorageItemLink,
-    StorageItemPrefix,
+    EncodedStorageItem, SessionValue, StorageItem, StorageItemContainer, StorageItemError,
+    StorageItemLink, StorageItemPrefix,
 };
 use crate::storage_backend_adapter::{PageGroupKind, StorageBackendAdapter};
 use crate::test_utils::{
@@ -47,6 +47,7 @@ fn read_of_truncated_storage_item_needs_more_bytes() {
         layout,
         None,
         StorageItemLink::NONE,
+        SessionValue([0; _]),
         &mut pages,
         0,
     )
@@ -66,7 +67,7 @@ fn read_of_truncated_storage_item_needs_more_bytes() {
 }
 
 #[test]
-fn write_zeroes_padding() {
+fn write_zeroes_padding_and_writes_session_value() {
     let container = StorageItemContainer {
         sequence_number: 0,
         storage_item: StorageItemTemporary::SegmentHeaders(StorageItemTemporarySlice {
@@ -78,14 +79,15 @@ fn write_zeroes_padding() {
     let mut page = OwnedPages::from_bytes(&[u8::MAX; OwnedPages::ALIGN as usize]);
     page.truncate(0);
 
+    let session_value = SessionValue([1, 2, 3]);
     container
-        .write_to_pages(layout, StorageItemLink::NONE, &mut page)
+        .write_to_pages(layout, StorageItemLink::NONE, session_value, &mut page)
         .unwrap();
 
     let bytes = page.as_slice();
     assert_eq!(bytes.len(), OwnedPages::ALIGN as usize);
     let (prefix, _storage_item_bytes) = StorageItemPrefix::from_bytes(bytes).unwrap();
-    assert_eq!(prefix.descriptor.padding, [0; _]);
+    assert_eq!(prefix.descriptor.session_value, session_value);
     let padding_after_storage_item =
         &bytes[size_of::<StorageItemPrefix>() + layout.storage_item_size as usize..];
     assert!(!padding_after_storage_item.is_empty());
@@ -110,7 +112,12 @@ fn read_of_corrupted_storage_item_fails() {
     let layout = container.layout().unwrap();
     let mut pages = OwnedPages::EMPTY;
     container
-        .write_to_pages(layout, StorageItemLink::NONE, &mut pages)
+        .write_to_pages(
+            layout,
+            StorageItemLink::NONE,
+            SessionValue([0; _]),
+            &mut pages,
+        )
         .unwrap();
     let bytes = pages.as_slice();
     let read_with_flipped_byte = |offset: usize| {
@@ -124,7 +131,7 @@ fn read_of_corrupted_storage_item_fails() {
         offset_of!(StorageItemPrefix, descriptor.sequence_number),
         offset_of!(StorageItemPrefix, descriptor.storage_item_size),
         offset_of!(StorageItemPrefix, descriptor.variant),
-        offset_of!(StorageItemPrefix, descriptor.padding),
+        offset_of!(StorageItemPrefix, descriptor.session_value),
         offset_of!(StorageItemPrefix, descriptor.storage_item_checksum),
         offset_of!(StorageItemPrefix, descriptor.previous_link),
         offset_of!(StorageItemPrefix, descriptor_checksum),
@@ -154,6 +161,29 @@ fn read_of_corrupted_storage_item_fails() {
     assert_eq!(num_pages, 1);
 }
 
+#[test]
+fn storage_item_written_with_another_session_value_has_another_link() {
+    let container = StorageItemContainer {
+        sequence_number: 1,
+        storage_item: StorageItemTemporary::SegmentHeaders(StorageItemTemporarySlice {
+            entries: vec![segment_header(0)],
+        }),
+    };
+    let layout = container.layout().unwrap();
+    let write = |session_value| {
+        let mut pages = OwnedPages::EMPTY;
+        let link = container
+            .write_to_pages(layout, StorageItemLink::NONE, session_value, &mut pages)
+            .unwrap();
+        let storage_item = EncodedStorageItem::read_from_pages(&pages.into_shared()).unwrap();
+        assert_eq!(storage_item.link, link);
+        link
+    };
+
+    assert_eq!(write(SessionValue([1; _])), write(SessionValue([1; _])));
+    assert_ne!(write(SessionValue([1; _])), write(SessionValue([2; _])));
+}
+
 /// Pages of a storage item that were written at different times, as when the same storage item
 /// is written again at the same location after a restart, and only some of its pages reach the disk
 #[test]
@@ -175,6 +205,7 @@ fn read_of_torn_storage_item_fails() {
             .write_to_pages(
                 container.layout().unwrap(),
                 StorageItemLink::NONE,
+                SessionValue([0; _]),
                 &mut pages,
             )
             .unwrap();
@@ -337,6 +368,7 @@ fn read_of_storage_item_with_unexpected_fields_fails() {
         .write_to_pages(
             container.layout().unwrap(),
             StorageItemLink::NONE,
+            SessionValue([0; _]),
             &mut pages,
         )
         .unwrap();
@@ -357,7 +389,7 @@ fn round_trip(storage_item: StorageItemTemporary) -> (StorageItemTemporary, Shar
     let previous_link = StorageItemLink([1; _]);
     let mut pages = OwnedPages::EMPTY;
     let link = container
-        .write_to_pages(layout, previous_link, &mut pages)
+        .write_to_pages(layout, previous_link, SessionValue([0; _]), &mut pages)
         .unwrap();
     let pages = pages.into_shared();
     assert_eq!(pages.len(), layout.num_pages * OwnedPages::ALIGN);

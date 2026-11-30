@@ -53,14 +53,16 @@
 //! first storage item that is broken (incomplete, corrupted, out of sequence or not linked to the
 //! previous one) is where the log ends, which is not an error. Storage items left over from before,
 //! like the ones after the end of the log or in a reused page group, never continue the log, so
-//! nothing has to be erased to keep them out. A storage item that continues the log, but can't be
-//! decoded is an error though, since checksums leave nothing but a bug as the cause, like a change
-//! of the format without a change of the database version. Pruning and confirmation are not
-//! recorded either, [`ClientDatabase::open()`] prunes and confirms blocks again as it replays them,
-//! and the best block after opening doesn't have to be the best block before shutdown. The same
-//! data may also end up written more than once (for example, when a future that wrote it is
-//! dropped before the state in memory is updated, or when page groups are compacted or recycled),
-//! which [`ClientDatabase::open()`] handles by replaying it once.
+//! nothing has to be erased to keep them out. That holds even when the storage item in front of
+//! them is written again the same way, like a block imported again, since every storage item has a
+//! random value chosen when the database was opened or formatted. A storage item that continues the
+//! log, but can't be decoded is an error though, since checksums leave nothing but a bug as the
+//! cause, like a change of the format without a change of the database version. Pruning and
+//! confirmation are not recorded either, [`ClientDatabase::open()`] prunes and confirms blocks
+//! again as it replays them, and the best block after opening doesn't have to be the best block
+//! before shutdown. The same data may also end up written more than once (for example, when a
+//! future that wrote it is dropped before the state in memory is updated, or when page groups are
+//! compacted or recycled), which [`ClientDatabase::open()`] handles by replaying it once.
 //!
 //! Storage backend read and write errors are fatal by design: if the storage backend fails, the
 //! node is broken and can't make progress anyway, so it is expected to stop. Nothing tries to
@@ -432,6 +434,12 @@ pub enum ClientDatabaseError {
     /// Non-permanent first page group
     #[error("Non-permanent first page group")]
     NonPermanentFirstPageGroup,
+    /// Failed to generate the random value that storage items written after opening carry
+    #[error("Failed to generate session value: {error}")]
+    FailedToGenerateSessionValue {
+        /// Low-level error
+        error: SysError,
+    },
 }
 
 /// Error for [`ClientDatabase::format()`]
@@ -451,6 +459,12 @@ pub enum ClientDatabaseFormatError {
     FailedToGenerateDatabaseId {
         /// Low-level error
         #[from]
+        error: SysError,
+    },
+    /// Failed to generate the random value that the first page group header carries
+    #[error("Failed to generate session value: {error}")]
+    FailedToGenerateSessionValue {
+        /// Low-level error
         error: SysError,
     },
     /// Invalid page group size

@@ -5,7 +5,9 @@
 //!
 //! Storage items of each page group kind form a chain: the prefix of every storage item has a
 //! [`StorageItemLink`] to the previous storage item of its kind, so a storage item is only accepted
-//! in the place where it was written.
+//! in the place where it was written. The prefix also has the [`SessionValue`] of the opening of
+//! the database the storage item was written in, so a storage item written again the same way after
+//! a crash gets a different link.
 
 pub(crate) mod fields;
 #[cfg(test)]
@@ -23,6 +25,8 @@ use ab_blake3::{BLOCK_LEN, single_block_hash};
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_io_type::trivial_type::TrivialType;
 use blake3::hash;
+use rand::TryRng;
+use rand::rngs::{SysError, SysRng};
 use std::fmt;
 
 /// Link to the previous storage item of the same page group kind: the first bytes of its descriptor
@@ -48,6 +52,26 @@ impl StorageItemLink {
     }
 }
 
+/// Random value chosen when the database is opened or formatted, so a storage item written again
+/// after a crash never equals the one it replaces.
+///
+/// The same storage item may be written again in the place of one that was lost in a crash, like a
+/// block that is imported again. Storage items written after the lost one link to it, so with a
+/// different value they don't continue the log after the one written again.
+#[derive(Debug, Copy, Clone, Eq, PartialEq, TrivialType)]
+#[repr(C)]
+pub(super) struct SessionValue([u8; 3]);
+
+impl SessionValue {
+    /// Choose a new random value
+    pub(super) fn random() -> Result<Self, SysError> {
+        let mut value = [0; _];
+        SysRng.try_fill_bytes(&mut value)?;
+
+        Ok(Self(value))
+    }
+}
+
 /// Describes the storage item that follows [`StorageItemPrefix`]
 #[derive(Debug, Copy, Clone, TrivialType)]
 #[repr(C)]
@@ -57,8 +81,8 @@ struct StorageItemDescriptor {
     storage_item_size: u32,
     /// Storage item variant, see [`StorageItem::write_fields()`]
     variant: u8,
-    // Padding for data alignment
-    padding: [u8; 3],
+    /// Session value of the opening of the database the storage item was written in
+    session_value: SessionValue,
     /// Checksum of the storage item
     storage_item_checksum: Blake3Hash,
     /// Link to the storage item before this one
@@ -228,7 +252,8 @@ where
     }
 
     /// Append the storage item with `layout` from [`Self::layout()`] to `buffer` as
-    /// `layout.num_pages` whole pages, linked to the storage item `previous_link` links to.
+    /// `layout.num_pages` whole pages, linked to the storage item `previous_link` links to and
+    /// with `session_value`.
     ///
     /// `buffer` must end at a page boundary. Nothing is reallocated if the capacity of `buffer` is
     /// already sufficient.
@@ -238,6 +263,7 @@ where
         &self,
         layout: StorageItemLayout,
         previous_link: StorageItemLink,
+        session_value: SessionValue,
         buffer: &mut OwnedPages,
     ) -> Result<StorageItemLink, AllocationError> {
         debug_assert!(
@@ -273,7 +299,7 @@ where
             sequence_number: self.sequence_number,
             storage_item_size: layout.storage_item_size,
             variant: layout.variant,
-            padding: [0; _],
+            session_value,
             storage_item_checksum: Blake3Hash::from(hash(storage_item_bytes)),
             previous_link,
         };
@@ -333,7 +359,7 @@ impl EncodedStorageItem {
             sequence_number,
             storage_item_size,
             variant,
-            padding: _,
+            session_value: _,
             storage_item_checksum,
             previous_link,
         } = prefix.descriptor;

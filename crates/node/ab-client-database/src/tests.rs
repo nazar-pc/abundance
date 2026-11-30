@@ -1374,15 +1374,13 @@ fn crash_and_reopen(
     let read_after_reopen = ReadStorageItems::new(&database);
 
     // Segment headers are written at the end of the log, the first block written after them is
-    // lost, so blocks written after it are not read. The segment header differs from the one with
-    // the same index written before the crash, which may still be in the pages after the end of
-    // the log and would let storage items written after it continue the log.
-    let next_segment_header = SegmentHeader {
-        root: SegmentRoot::from([u8::MAX; _]),
-        ..segment_header(database.last_segment_header().map_or(0, |segment_header| {
+    // lost, so blocks written after it are not read. The segment header may be the same as the one
+    // with the same index written before the crash, which may still be in the pages after the end
+    // of the log with storage items after it, and those storage items must not continue the log.
+    let next_segment_header =
+        segment_header(database.last_segment_header().map_or(0, |segment_header| {
             u64::from(segment_header.index.as_inner()) + 1
-        }))
-    };
+        }));
     storage_backend.fail_write(1, Fault::Tear { num_pages: 0 });
     block_on(database.persist_segment_headers(vec![next_segment_header])).unwrap();
     persist_chain(

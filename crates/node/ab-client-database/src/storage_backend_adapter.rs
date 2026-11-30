@@ -9,8 +9,8 @@ use crate::storage_backend::{
     ClientDatabaseStorageBackend, OwnedPages, SharedPages, StorageBackendError,
 };
 use crate::storage_backend_adapter::storage_item::{
-    EncodedStorageItem, StorageItem, StorageItemContainer, StorageItemError, StorageItemLayout,
-    StorageItemLink, UniqueStorageItem,
+    EncodedStorageItem, SessionValue, StorageItem, StorageItemContainer, StorageItemError,
+    StorageItemLayout, StorageItemLink, UniqueStorageItem,
 };
 use crate::{
     ClientDatabaseError, ClientDatabaseFormatError, ClientDatabaseFormatOptions, DatabaseId,
@@ -162,10 +162,11 @@ pub(crate) struct StorageBackendAdapter<StorageBackend> {
     /// Offsets of the first pages that correspond to free page groups.
     ///
     /// Newly freed pages are added to the back, the oldest freed pages are pulled from the front.
-    /// [`Self::open()`] puts them in page offset order, so that allocation after a crash repeats
-    /// the allocation before it: a page group header written again exactly as before a crash goes
-    /// into the same page group as before and replaces the one left there.
+    /// [`Self::open()`] puts them in page offset order, so page groups are reused from the start
+    /// of the storage backend.
     free_page_groups: VecDeque<u32>,
+    /// Session value of storage items written after [`Self::open()`]
+    session_value: SessionValue,
     had_write_failure: bool,
 }
 
@@ -314,6 +315,9 @@ where
 
         free_page_groups.make_contiguous().sort_unstable();
 
+        let session_value = SessionValue::random()
+            .map_err(|error| ClientDatabaseError::FailedToGenerateSessionValue { error })?;
+
         Ok(Self {
             database_id,
             database_version,
@@ -324,6 +328,7 @@ where
                 .collect(),
             page_groups,
             free_page_groups,
+            session_value,
             had_write_failure: false,
         })
     }
@@ -414,6 +419,9 @@ where
             layout,
             None,
             StorageItemLink::NONE,
+            SessionValue::random().map_err(|error| {
+                ClientDatabaseFormatError::FailedToGenerateSessionValue { error }
+            })?,
             &mut buffer,
             0,
         )?;
@@ -766,6 +774,7 @@ where
                 layout,
                 maybe_page_group_header.as_ref(),
                 previous_link,
+                self.session_value,
                 &mut buffer,
                 write_page_offset,
             )?;
@@ -794,6 +803,7 @@ where
             layout,
             maybe_page_group_header.as_ref(),
             previous_link,
+            self.session_value,
             &mut buffer,
             write_page_offset,
         ) {
@@ -890,7 +900,8 @@ where
     /// Write a storage item with `layout` with an optional page group header in front of it into
     /// `buffer`, replacing its contents.
     ///
-    /// The first of them links to the storage item `previous_link` links to.
+    /// The first of them links to the storage item `previous_link` links to, both have
+    /// `session_value`.
     ///
     /// Returns page offset at which an item is written based on `preliminary_page_offset` and the
     /// link to the storage item.
@@ -900,6 +911,7 @@ where
         layout: StorageItemLayout,
         maybe_page_group_header: Option<&StorageItemContainer<StorageItemPageGroupHeader>>,
         previous_link: StorageItemLink,
+        session_value: SessionValue,
         buffer: &mut OwnedPages,
         preliminary_page_offset: u32,
     ) -> io::Result<(u32, StorageItemLink)>
@@ -918,16 +930,21 @@ where
         let (result, page_offset) = if let Some(page_group_header) = maybe_page_group_header {
             let page_group_header_layout = page_group_header.layout().map_err(io::Error::other)?;
             let result = page_group_header
-                .write_to_pages(page_group_header_layout, previous_link, buffer)
+                .write_to_pages(
+                    page_group_header_layout,
+                    previous_link,
+                    session_value,
+                    buffer,
+                )
                 .and_then(|page_group_header_link| {
-                    container.write_to_pages(layout, page_group_header_link, buffer)
+                    container.write_to_pages(layout, page_group_header_link, session_value, buffer)
                 });
 
             // +1 because the page header was written in front of the storage item
             (result, preliminary_page_offset + 1)
         } else {
             (
-                container.write_to_pages(layout, previous_link, buffer),
+                container.write_to_pages(layout, previous_link, session_value, buffer),
                 preliminary_page_offset,
             )
         };
