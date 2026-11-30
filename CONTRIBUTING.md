@@ -303,9 +303,10 @@ More specifically:
   thousands of lines all over the place.
 * Every commit must compile and pass tests on its own, check that after folding changes into earlier commits, not just
   the final state.
-* Crates with a `CHANGELOG.md` get an entry for user-visible changes in the upcoming version. It describes the net
-  effect compared to the last release, not intermediate steps made during development of the upcoming one. A long
-  changelog starts with a short paragraph summarizing the release.
+* Crates with a `CHANGELOG.md` get an entry for user-visible changes in the upcoming version. When the latest version
+  in it is already published, that is a new section, with the version in `Cargo.toml` bumped accordingly. It describes
+  the net effect compared to the last release, not intermediate steps made during development of the upcoming one. A
+  long changelog starts with a short paragraph summarizing the release.
 * For automated changes like a mass rename or a formatting pass, put the command in the commit message, so the reviewer
   can run it and check that it produces the same diff.
 * Push regularly, but not necessarily every commit, since it may occupy CI time.
