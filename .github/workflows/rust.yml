@@ -18,6 +18,9 @@ env:
   CARGO_BUILD_WARNINGS: deny
   # Build smaller artifacts to avoid running out of space in CI and make it a bit faster.
   RUSTFLAGS: -C strip=symbols
+  # Stripping above removes debuginfo only at link time, this avoids generating it in the first place. Unlike
+  # `RUSTFLAGS`, it also applies to builds done by `trybuild`.
+  CARGO_PROFILE_DEV_DEBUG: 0
   # Needed for things like file system access
   MIRIFLAGS: -Zmiri-disable-isolation
   RUST_BACKTRACE: full
