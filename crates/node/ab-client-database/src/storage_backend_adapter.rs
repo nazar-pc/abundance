@@ -4,6 +4,7 @@ pub(crate) mod storage_item;
 mod tests;
 
 use crate::page_group::permanent::StorageItemPermanent;
+use crate::page_group::permanent::identity::StorageItemPermanentIdentity;
 use crate::page_group::temporary::StorageItemTemporary;
 use crate::storage_backend::{
     ClientDatabaseStorageBackend, OwnedPages, SharedPages, StorageBackendError,
@@ -32,7 +33,10 @@ use tracing::{Instrument, debug, info_span};
 #[derive(Debug, Copy, Clone, TrivialType, enum_map::Enum)]
 #[repr(u8)]
 pub(crate) enum PageGroupKind {
-    /// These pages are stored permanently and are never removed
+    /// These pages are stored permanently and are never removed.
+    ///
+    /// The first storage item after the header of the first page group is the identity of the
+    /// database, which the log of temporary storage items starts from.
     Permanent = 0,
     /// These pages are temporary and are freed over time as blocks become buried deeper in
     /// blockchain history
@@ -275,10 +279,9 @@ where
             });
         }
 
-        // TODO: Once page groups are freed, the log of each kind starts with the oldest page group
-        //  that is left, whose page group header links to a freed page group, and where the log
-        //  starts has to be recorded rather than assumed to be the first page group header ever
-        //  written
+        // TODO: Once temporary page groups are freed, their log starts with the oldest page group
+        //  that is left, whose page group header links to a freed page group rather than to the
+        //  identity, and where the log starts has to be recorded
         let mut page_groups = enum_map! {
             _ => PageGroups {
                 next_sequence_number: 0,
@@ -288,6 +291,7 @@ where
         };
 
         // Read all permanent storage groups
+        let mut maybe_identity_link = None;
         buffer = StorageBackendAdapter::read_page_groups::<StorageItemPermanent, _>(
             &mut page_groups[PageGroupKind::Permanent],
             mem::take(&mut scanned_page_groups[PageGroupKind::Permanent]),
@@ -295,23 +299,45 @@ where
             &storage_backend,
             &mut free_page_groups,
             buffer,
-            &mut storage_item_handlers.permanent,
+            |arg, link| {
+                match arg.storage_item {
+                    StorageItemPermanent::Identity(_) => {
+                        maybe_identity_link.replace(link);
+                    }
+                }
+
+                (storage_item_handlers.permanent)(arg)
+            },
         )
         .instrument(info_span!("", page_group_kind = ?PageGroupKind::Permanent))
         .await?;
 
-        // Read all temporary storage groups
-        let _: OwnedPages = StorageBackendAdapter::read_page_groups(
-            &mut page_groups[PageGroupKind::Temporary],
-            mem::take(&mut scanned_page_groups[PageGroupKind::Temporary]),
-            page_group_size,
-            &storage_backend,
-            &mut free_page_groups,
-            buffer,
-            &mut storage_item_handlers.temporary,
-        )
-        .instrument(info_span!("", page_group_kind = ?PageGroupKind::Temporary))
-        .await?;
+        if let Some(identity_link) = maybe_identity_link {
+            // The log of temporary storage items starts from the identity, they are only written
+            // after it. So the ones written after an identity that was lost don't continue the
+            // log once it is written again.
+            page_groups[PageGroupKind::Temporary].last_link = identity_link;
+
+            // Read all temporary storage groups
+            let _: OwnedPages = StorageBackendAdapter::read_page_groups(
+                &mut page_groups[PageGroupKind::Temporary],
+                mem::take(&mut scanned_page_groups[PageGroupKind::Temporary]),
+                page_group_size,
+                &storage_backend,
+                &mut free_page_groups,
+                buffer,
+                |arg, _link| (storage_item_handlers.temporary)(arg),
+            )
+            .instrument(info_span!("", page_group_kind = ?PageGroupKind::Temporary))
+            .await?;
+        } else {
+            // A database without an identity is empty, whatever temporary page groups it has
+            free_page_groups.extend(
+                scanned_page_groups[PageGroupKind::Temporary]
+                    .iter()
+                    .map(|scanned_page_group| scanned_page_group.page_group.first_page_offset),
+            );
+        }
 
         free_page_groups.make_contiguous().sort_unstable();
 
@@ -467,7 +493,7 @@ where
 
     /// Follow the log of a page group kind that starts in `target_page_groups` through
     /// `scanned_page_groups`, which are sorted by first sequence number, and call the storage item
-    /// handler for every storage item except page group headers.
+    /// handler for every storage item except page group headers, with the link to it.
     ///
     /// The log ends at the first storage item that is broken, doesn't have the next sequence number
     /// or doesn't link to the last storage item, unless that is the end of a page group and the
@@ -487,7 +513,7 @@ where
     ) -> Result<OwnedPages, ClientDatabaseError>
     where
         SI: StorageItem,
-        SIH: FnMut(StorageItemHandlerArg<SI>) -> Result<(), ClientDatabaseError>,
+        SIH: FnMut(StorageItemHandlerArg<SI>, StorageItemLink) -> Result<(), ClientDatabaseError>,
     {
         for scanned_page_group in scanned_page_groups {
             if !(scanned_page_group.page_group.first_sequence_number
@@ -565,11 +591,14 @@ where
                     }
                 })?;
 
-                storage_item_handler(StorageItemHandlerArg {
-                    storage_item: container.storage_item,
-                    page_offset,
-                    num_pages,
-                })?;
+                storage_item_handler(
+                    StorageItemHandlerArg {
+                        storage_item: container.storage_item,
+                        page_offset,
+                        num_pages,
+                    },
+                    link,
+                )?;
 
                 target_page_groups.next_sequence_number += 1;
                 target_page_groups.last_link = link;
@@ -642,6 +671,20 @@ where
         Ok(container.storage_item)
     }
 
+    /// Write `identity` of the database that doesn't have one yet, which the log of temporary
+    /// storage items starts from, so it must be written before them
+    pub(super) async fn write_identity(
+        &mut self,
+        identity: StorageItemPermanentIdentity,
+    ) -> io::Result<()> {
+        self.write_storage_item(StorageItemPermanent::Identity(identity))
+            .await?;
+        self.page_groups[PageGroupKind::Temporary].last_link =
+            self.page_groups[PageGroupKind::Permanent].last_link;
+
+        Ok(())
+    }
+
     pub(super) async fn write_storage_item<SI>(
         &mut self,
         storage_item: SI,
@@ -672,7 +715,7 @@ where
     where
         SI: UniqueStorageItem,
     {
-        let page_group_kind = SI::page_group_kind();
+        let page_group_kind = SI::PAGE_GROUP_KIND;
         let target_page_groups = &self.page_groups[page_group_kind];
 
         let sequence_number = target_page_groups.next_sequence_number;

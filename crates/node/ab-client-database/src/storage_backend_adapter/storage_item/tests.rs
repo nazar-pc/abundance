@@ -288,8 +288,8 @@ fn read_of_unknown_storage_item_variant_fails() {
                 if unknown_variant == variant
         );
     }
-    // There are no permanent storage items yet
-    for variant in [0, u8::MAX] {
+    // Permanent storage items have variant 0
+    for variant in [1, u8::MAX] {
         let mut reader = FieldsReader::new(&storage_item).unwrap();
         assert_matches!(
             StorageItemPermanent::read_fields(variant, &mut reader),

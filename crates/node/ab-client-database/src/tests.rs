@@ -1,3 +1,5 @@
+use crate::page_group::permanent::StorageItemPermanent;
+use crate::page_group::permanent::identity::StorageItemPermanentIdentity;
 use crate::page_group::temporary::StorageItemTemporary;
 use crate::page_group::temporary::shard_max_local_segment_indices::ShardMaxLocalSegmentIndex;
 use crate::page_group::temporary::slice::StorageItemTemporarySlice;
@@ -8,7 +10,7 @@ use crate::storage_backend_adapter::{
     StorageBackendAdapter, StorageItemHandlerArg, StorageItemHandlers, WriteLocation,
 };
 use crate::test_utils::{
-    Database, DatabaseOptions, Fault, HugeStorageBackend, IntermediateShardBlockSegments,
+    Database, DatabaseOptions, Fault, HugeStorageBackend, IDENTITY, IntermediateShardBlockSegments,
     MemoryStorageBackend, PAGE_GROUP_SIZE, beacon_chain_block,
     beacon_chain_block_with_shard_segments, block_confirmation_depth, database_options,
     genesis_block_builder, highest_persisted_number, open_database, open_database_with_options,
@@ -17,7 +19,7 @@ use crate::test_utils::{
 };
 use crate::{
     ClientDatabase, ClientDatabaseBlock, ClientDatabaseError, ClientDatabaseFormatError,
-    ClientDatabaseFormatOptions, FullBlock, PageGroupSizeError,
+    ClientDatabaseFormatOptions, FullBlock, GenesisBlockBuilderResult, PageGroupSizeError,
 };
 use ab_aligned_buffer::SharedAlignedBuffer;
 use ab_client_api::{
@@ -1996,6 +1998,106 @@ fn format_rejects_invalid_page_group_size() {
 
     // The previously formatted database is left intact
     open_database(&storage_backend);
+}
+
+/// Identities read from permanent storage items of the database on `storage_backend` with their
+/// page offsets
+fn read_identities(
+    storage_backend: &MemoryStorageBackend,
+) -> Vec<(u32, StorageItemPermanentIdentity)> {
+    let mut identities = Vec::new();
+    block_on(StorageBackendAdapter::open(
+        0,
+        StorageItemHandlers {
+            permanent: |arg: StorageItemHandlerArg<StorageItemPermanent>| {
+                let StorageItemPermanent::Identity(identity) = arg.storage_item;
+                identities.push((arg.page_offset, identity));
+                Ok(())
+            },
+            temporary: |_arg| Ok(()),
+        },
+        storage_backend.clone(),
+    ))
+    .unwrap();
+
+    identities
+}
+
+#[test]
+fn identity_is_written_when_the_database_is_opened_for_the_first_time() {
+    let page_group_size = NonZeroU32::new(4).unwrap();
+    let storage_backend =
+        MemoryStorageBackend::with_size(2 * page_group_size.get(), page_group_size);
+    let database = open_database(&storage_backend);
+    // Follows the page group header of the first page group
+    assert_eq!(read_identities(&storage_backend), [(1, *IDENTITY)]);
+
+    reopen(database, &storage_backend);
+    assert_eq!(read_identities(&storage_backend), [(1, *IDENTITY)]);
+}
+
+#[test]
+fn open_rejects_another_genesis_root_or_block_confirmation_depth() {
+    let page_group_size = NonZeroU32::new(4).unwrap();
+    let storage_backend =
+        MemoryStorageBackend::with_size(2 * page_group_size.get(), page_group_size);
+    drop(open_database(&storage_backend));
+
+    // Genesis block of another chain
+    let result = open_database_with_options(DatabaseOptions {
+        genesis_block_builder: || GenesisBlockBuilderResult {
+            block: beacon_chain_block(0, BlockRoot::default(), 1),
+            system_contract_states: [].into_iter().collect(),
+        },
+        ..database_options(&storage_backend)
+    });
+    let other_genesis_root = *beacon_chain_block(0, BlockRoot::default(), 1).header.root();
+    assert_matches!(
+        result.err(),
+        Some(ClientDatabaseError::GenesisRootMismatch { expected, stored })
+            if expected == other_genesis_root && stored == IDENTITY.genesis_root
+    );
+
+    let result = open_database_with_options(DatabaseOptions {
+        block_confirmation_depth: BlockNumber::from(6),
+        ..database_options(&storage_backend)
+    });
+    assert_matches!(
+        result.err(),
+        Some(ClientDatabaseError::BlockConfirmationDepthMismatch { expected, stored })
+            if expected == BlockNumber::from(6) && stored == BlockNumber::from(5)
+    );
+
+    // Rejected openings leave the database intact
+    open_database(&storage_backend);
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "Reopening is safe code, too slow under Miri")]
+fn database_whose_identity_was_lost_is_empty() {
+    // The write of the identity is lost, while blocks written after it reach the pages, as if the
+    // process was killed while the writes were in flight
+    let page_group_size = NonZeroU32::new(4).unwrap();
+    let storage_backend =
+        MemoryStorageBackend::with_size(4 * page_group_size.get(), page_group_size);
+    storage_backend.fail_write(0, Fault::Tear { num_pages: 0 });
+    let database = open_database(&storage_backend);
+    let genesis_root = database.best_root();
+    let lost_chain = persist_chain(&database, genesis_root, 1..=5, 0);
+    assert_eq!(highest_persisted_number(&database, 5), 2);
+
+    // A database without an identity is empty
+    let database = reopen(database, &storage_backend);
+    assert_eq!(database.best_root(), genesis_root);
+    assert!(database.header(&lost_chain[0]).is_none());
+
+    // The identity is written again in place of the lost one, and blocks written after it continue
+    // the log, while the ones written after the lost identity don't
+    let chain = persist_chain(&database, genesis_root, 1..=5, 1);
+    let database = reopen(database, &storage_backend);
+    assert_eq!(database.best_root(), chain[1]);
+    assert!(database.header(&lost_chain[0]).is_none());
+    assert_eq!(read_identities(&storage_backend), [(1, *IDENTITY)]);
 }
 
 #[test]

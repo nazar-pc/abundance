@@ -1,3 +1,4 @@
+use crate::page_group::permanent::StorageItemPermanent;
 use crate::page_group::temporary::StorageItemTemporary;
 use crate::page_group::temporary::slice::StorageItemTemporarySlice;
 use crate::storage_backend::{ClientDatabaseStorageBackend, OwnedPages};
@@ -11,8 +12,8 @@ use crate::storage_backend_adapter::{
     PageGroupKind, StorageBackendAdapter, StorageItemHandlerArg, StorageItemHandlers, WriteLocation,
 };
 use crate::test_utils::{
-    Fault, HugeStorageBackend, MemoryStorageBackend, database_options, genesis_block_builder,
-    open_database, open_database_with_options, segment_header,
+    Fault, HugeStorageBackend, IDENTITY, MemoryStorageBackend, database_options,
+    genesis_block_builder, open_database, open_database_with_options, segment_header,
 };
 use crate::{
     ClientDatabase, ClientDatabaseError, ClientDatabaseFormatOptions, ClientDatabaseOptions,
@@ -245,19 +246,27 @@ fn page_groups_with_foreign_headers_are_free() {
     }
 }
 
-/// Open a storage backend adapter on `storage_backend`, returns it together with the page offsets
-/// and segment headers of storage items in the order they were read in
-fn open_storage_backend_adapter(
+/// Open a storage backend adapter with `write_buffer_size` write buffer entries on
+/// `storage_backend` and write [`IDENTITY`] if it doesn't have an identity yet, like
+/// [`ClientDatabase::open()`] does. Returns it together with the page offsets and segment headers
+/// of temporary storage items in the order they were read in.
+fn open_storage_backend_adapter_with_write_buffer_size(
     storage_backend: &MemoryStorageBackend,
+    write_buffer_size: usize,
 ) -> (
     StorageBackendAdapter<MemoryStorageBackend>,
     Vec<(u32, Vec<SegmentHeader>)>,
 ) {
+    let mut has_identity = false;
     let mut storage_items = Vec::new();
-    let storage_backend_adapter = block_on(StorageBackendAdapter::open(
-        0,
+    let mut storage_backend_adapter = block_on(StorageBackendAdapter::open(
+        write_buffer_size,
         StorageItemHandlers {
-            permanent: |_arg| Ok(()),
+            permanent: |arg: StorageItemHandlerArg<StorageItemPermanent>| {
+                let StorageItemPermanent::Identity(_identity) = arg.storage_item;
+                has_identity = true;
+                Ok(())
+            },
             temporary: |arg: StorageItemHandlerArg<StorageItemTemporary>| {
                 let StorageItemTemporary::SegmentHeaders(storage_item) = arg.storage_item else {
                     panic!("Only segment headers are written");
@@ -269,8 +278,21 @@ fn open_storage_backend_adapter(
         storage_backend.clone(),
     ))
     .unwrap();
+    if !has_identity {
+        block_on(storage_backend_adapter.write_identity(*IDENTITY)).unwrap();
+    }
 
     (storage_backend_adapter, storage_items)
+}
+
+/// [`open_storage_backend_adapter_with_write_buffer_size()`] without write buffer entries
+fn open_storage_backend_adapter(
+    storage_backend: &MemoryStorageBackend,
+) -> (
+    StorageBackendAdapter<MemoryStorageBackend>,
+    Vec<(u32, Vec<SegmentHeader>)>,
+) {
+    open_storage_backend_adapter_with_write_buffer_size(storage_backend, 0)
 }
 
 /// Write a storage item with `segment_headers` and return its write location
@@ -300,7 +322,7 @@ impl StorageItem for UnknownPermanentStorageItem {
     where
         Writer: FieldsWriter,
     {
-        Ok(0)
+        Ok(u8::MAX)
     }
 
     fn read_fields(_variant: u8, _reader: &mut FieldsReader<'_>) -> Result<Self, StorageItemError> {
@@ -309,9 +331,7 @@ impl StorageItem for UnknownPermanentStorageItem {
 }
 
 impl UniqueStorageItem for UnknownPermanentStorageItem {
-    fn page_group_kind() -> PageGroupKind {
-        PageGroupKind::Permanent
-    }
+    const PAGE_GROUP_KIND: PageGroupKind = PageGroupKind::Permanent;
 }
 
 #[test]
@@ -321,11 +341,11 @@ fn storage_item_that_continues_the_log_but_cannot_be_decoded_is_an_error() {
         MemoryStorageBackend::with_size(2 * page_group_size.get(), page_group_size);
     let (mut storage_backend_adapter, _storage_items) =
         open_storage_backend_adapter(&storage_backend);
-    // Follows the page group header of the first page group
+    // Follows the identity
     assert_eq!(
         block_on(storage_backend_adapter.write_storage_item(UnknownPermanentStorageItem)).unwrap(),
         WriteLocation {
-            page_offset: 1,
+            page_offset: 2,
             num_pages: 1,
         }
     );
@@ -334,8 +354,8 @@ fn storage_item_that_continues_the_log_but_cannot_be_decoded_is_an_error() {
     assert_matches!(
         open_database_with_options(database_options(&storage_backend)),
         Err(ClientDatabaseError::FailedToDecodeStorageItem {
-            sequence_number: 1,
-            page_offset: 1,
+            sequence_number: 2,
+            page_offset: 2,
         })
     );
 }
@@ -401,15 +421,8 @@ fn log_ends_at_write_lost_while_later_writes_are_in_flight() {
     let storage_backend =
         MemoryStorageBackend::with_size(5 * page_group_size.get(), page_group_size);
     // More write buffer entries than writes, so no write has to finish before the next one
-    let mut storage_backend_adapter = block_on(StorageBackendAdapter::open(
-        16,
-        StorageItemHandlers {
-            permanent: |_arg| Ok(()),
-            temporary: |_arg| Ok(()),
-        },
-        storage_backend.clone(),
-    ))
-    .unwrap();
+    let (mut storage_backend_adapter, _storage_items) =
+        open_storage_backend_adapter_with_write_buffer_size(&storage_backend, 16);
     storage_backend.hold_writes();
     storage_backend.fail_write(2, Fault::Tear { num_pages: 0 });
     for local_segment_index in 0..5 {
@@ -433,15 +446,8 @@ fn write_dropped_while_waiting_for_a_write_buffer_entry_leaves_no_gap() {
     let page_group_size = NonZeroU32::new(4).unwrap();
     let storage_backend =
         MemoryStorageBackend::with_size(2 * page_group_size.get(), page_group_size);
-    let mut storage_backend_adapter = block_on(StorageBackendAdapter::open(
-        1,
-        StorageItemHandlers {
-            permanent: |_arg| Ok(()),
-            temporary: |_arg| Ok(()),
-        },
-        storage_backend.clone(),
-    ))
-    .unwrap();
+    let (mut storage_backend_adapter, _storage_items) =
+        open_storage_backend_adapter_with_write_buffer_size(&storage_backend, 1);
     storage_backend.hold_writes();
     write_segment_headers(&mut storage_backend_adapter, vec![segment_header(0)]);
     assert!(
@@ -471,6 +477,47 @@ fn log_starts_with_the_first_page_group() {
     let (storage_backend_adapter, storage_items) = open_storage_backend_adapter(&storage_backend);
     assert_eq!(storage_items, []);
     assert_eq!(storage_backend_adapter.free_page_groups, [4, 8, 12, 16]);
+}
+
+#[test]
+fn temporary_storage_items_written_without_an_identity_are_not_accepted() {
+    // Segment header 0 is written while the database has no identity, so the header of page group
+    // 1 doesn't link to an identity. The database is opened without an identity after that, so it
+    // is empty. As if page group 2 was allocated before page group 1, segment header 100 starts
+    // page group 2 once the identity is written, with the same sequence number as page group 1,
+    // but only page group 2 links to the identity.
+    let page_group_size = NonZeroU32::new(4).unwrap();
+    let storage_backend =
+        MemoryStorageBackend::with_size(3 * page_group_size.get(), page_group_size);
+    let mut storage_backend_adapter = block_on(StorageBackendAdapter::open(
+        0,
+        StorageItemHandlers {
+            permanent: |_arg| Ok(()),
+            temporary: |_arg| Ok(()),
+        },
+        storage_backend.clone(),
+    ))
+    .unwrap();
+    write_segment_headers(&mut storage_backend_adapter, vec![segment_header(0)]);
+    drop(storage_backend_adapter);
+
+    let (mut storage_backend_adapter, storage_items) =
+        open_storage_backend_adapter(&storage_backend);
+    assert_eq!(storage_items, []);
+    assert_eq!(storage_backend_adapter.free_page_groups, [4, 8]);
+    storage_backend_adapter.free_page_groups.swap(0, 1);
+    assert_eq!(
+        write_segment_headers(&mut storage_backend_adapter, vec![segment_header(100)]),
+        WriteLocation {
+            page_offset: 9,
+            num_pages: 1,
+        }
+    );
+    drop(storage_backend_adapter);
+
+    let (storage_backend_adapter, storage_items) = open_storage_backend_adapter(&storage_backend);
+    assert_eq!(storage_items, single_segment_headers(&[(9, 100)]));
+    assert_eq!(storage_backend_adapter.free_page_groups, [4]);
 }
 
 #[test]
@@ -568,11 +615,11 @@ fn page_group_after_a_lost_storage_item_does_not_continue_the_log_once_it_is_wri
 
 #[test]
 fn page_groups_are_read_in_order_of_sequence_numbers_not_page_offsets() {
-    // The write of the first permanent storage item is lost, while the ones after it reach the
-    // pages, so the permanent page group in page group 1 is free after reopening and the next
-    // temporary page group takes it (`H` is the page group header):
+    // The write of the permanent storage item after the identity is lost, while the ones after it
+    // reach the pages, so the permanent page group in page group 1 is free after reopening and the
+    // next temporary page group takes it (`H` is the page group header):
     //
-    // page group 0: H, lost write, permanent storage item, permanent storage item
+    // page group 0: H, identity, lost write, permanent storage item
     // page group 1: H, segment header 3
     // page group 2: H, segment header 0, segment header 1, segment header 2
     let page_group_size = NonZeroU32::new(4).unwrap();
@@ -582,7 +629,7 @@ fn page_groups_are_read_in_order_of_sequence_numbers_not_page_offsets() {
         open_storage_backend_adapter(&storage_backend);
     storage_backend.fail_write(0, Fault::Tear { num_pages: 0 });
     // The last one starts a permanent page group in page group 1
-    for _ in 0..4 {
+    for _ in 0..3 {
         block_on(storage_backend_adapter.write_storage_item(UnknownPermanentStorageItem)).unwrap();
     }
     for local_segment_index in 0..3 {
@@ -660,8 +707,7 @@ fn storage_items_left_in_reused_page_group_are_not_accepted() {
 
 #[test]
 fn storage_items_from_before_forced_formatting_are_not_accepted() {
-    // The storage item after the page group header of the first page group would be an error if
-    // it was read
+    // The storage item after the identity would be an error if it was read
     let page_group_size = NonZeroU32::new(4).unwrap();
     let storage_backend =
         MemoryStorageBackend::with_size(2 * page_group_size.get(), page_group_size);

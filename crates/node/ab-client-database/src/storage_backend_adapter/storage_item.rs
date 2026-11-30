@@ -206,10 +206,13 @@ pub(crate) trait StorageItem: fmt::Debug + Send + Sync + Sized + 'static {
     fn read_fields(variant: u8, reader: &mut FieldsReader<'_>) -> Result<Self, StorageItemError>;
 }
 
-/// Storage item that maps to a unique page group kind
+/// Storage item that is only stored in page groups of one kind.
+///
+/// Page group headers are storage items too, but they are at the start of page groups of every
+/// kind, so they don't implement this trait and can't be written or read as other storage items.
 pub(crate) trait UniqueStorageItem: StorageItem {
-    /// Unique page group for this storage item
-    fn page_group_kind() -> PageGroupKind;
+    /// Kind of page groups this storage item is stored in
+    const PAGE_GROUP_KIND: PageGroupKind;
 }
 
 #[derive(Debug)]
