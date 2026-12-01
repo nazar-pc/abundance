@@ -167,6 +167,10 @@ where
             .filter_map(|audit_results| {
                 let sector_index = audit_results.sector_index;
 
+                if audit_results.solution_candidates.is_empty() {
+                    return None;
+                }
+
                 let sector_solutions = audit_results
                     .solution_candidates
                     .into_solutions(erasure_coding, |seed: &PosSeed| {
@@ -185,10 +189,6 @@ where
                         return None;
                     }
                 };
-
-                if sector_solutions.len() == 0 {
-                    return None;
-                }
 
                 Some((sector_index, sector_solutions))
             })
@@ -322,9 +322,6 @@ where
             let _proving_guard = global_mutex.lock().await;
 
             'solutions_processing: for (sector_index, mut sector_solutions) in sectors_solutions {
-                if sector_solutions.is_empty() {
-                    continue;
-                }
                 let mut start = Instant::now();
                 while let Some(maybe_solution) = thread_pool.install(|| {
                     let _span_guard = span.enter();

@@ -26,13 +26,18 @@ use futures::FutureExt;
 use std::collections::VecDeque;
 use std::io;
 use thiserror::Error;
+use tracing::trace;
 use transparent_wrapper::TransparentWrapper;
 
 /// Solutions that can be proven if necessary.
 ///
-/// Solutions are generated on demand during iteration.
-pub trait ProvableSolutions: ExactSizeIterator {
-    /// Best solution distance found, `None` in case there are no solutions
+/// Solutions are generated on demand during iteration. Chunks encoded with a placeholder proof (see
+/// [`PosProofs::PLACEHOLDER_PROOF`]) can't be proven and are skipped, so there may be fewer
+/// solutions than winning chunks.
+pub trait ProvableSolutions: Iterator {
+    /// Best solution distance among winning chunks, `None` in case there are none.
+    ///
+    /// This is known before proving, so the corresponding chunk may turn out to be skipped.
     fn best_solution_distance(&self) -> Option<SolutionDistance>;
 }
 
@@ -225,17 +230,8 @@ where
     sector_contents_map: SectorContentsMap,
     sector: ReadAt<Sector, !>,
     winning_chunks: VecDeque<WinningChunk>,
-    count: usize,
     best_solution_distance: Option<SolutionDistance>,
     table_generator: PosProofGenerator,
-}
-
-impl<'a, PosProofGenerator, Sector> ExactSizeIterator
-    for SolutionsIterator<'a, PosProofGenerator, Sector>
-where
-    Sector: ReadAtSync + 'a,
-    PosProofGenerator: (FnMut(&PosSeed) -> Box<PosProofs>) + 'a,
-{
 }
 
 impl<'a, PosProofGenerator, Sector> Iterator for SolutionsIterator<'a, PosProofGenerator, Sector>
@@ -246,16 +242,26 @@ where
     type Item = MaybeSolution;
 
     fn next(&mut self) -> Option<Self::Item> {
-        let WinningChunk {
-            piece_offset,
-            solution_distance: _,
-        } = self.winning_chunks.pop_front()?;
+        let (piece_offset, pos_proofs) = loop {
+            let WinningChunk {
+                piece_offset,
+                solution_distance: _,
+            } = self.winning_chunks.pop_front()?;
 
-        self.count -= 1;
+            // Derive PoSpace proofs
+            let pos_proofs =
+                (self.table_generator)(&self.sector_id.derive_evaluation_seed(piece_offset));
 
-        // Derive PoSpace proofs
-        let pos_proofs =
-            (self.table_generator)(&self.sector_id.derive_evaluation_seed(piece_offset));
+            if pos_proofs
+                .for_s_bucket(self.s_bucket)
+                .is_some_and(|proof| *proof == PosProofs::PLACEHOLDER_PROOF)
+            {
+                trace!(%piece_offset, s_bucket = %self.s_bucket, "Skipping placeholder proof");
+                continue;
+            }
+
+            break (piece_offset, pos_proofs);
+        };
 
         let maybe_solution = try {
             let sector_record_chunks_fut = read_sector_record_chunks(
@@ -347,10 +353,6 @@ where
             Err(error) => Some(Err(error)),
         }
     }
-
-    fn size_hint(&self) -> (usize, Option<usize>) {
-        (self.count, Some(self.count))
-    }
 }
 
 impl<'a, PosProofGenerator, Sector> ProvableSolutions
@@ -437,8 +439,6 @@ where
 
         let s_bucket_offsets = sector_metadata.s_bucket_offsets();
 
-        let count = winning_chunks.len();
-
         Ok(Self {
             public_key_hash,
             sector_id,
@@ -452,7 +452,6 @@ where
             sector_contents_map,
             sector: ReadAt::from_sync(sector),
             winning_chunks,
-            count,
             best_solution_distance,
             table_generator,
         })
