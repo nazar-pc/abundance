@@ -11,11 +11,12 @@ use crate::shader::types::{Metadata, Position, PositionR};
 use crate::shader::{compute_f1, find_proofs, select_shader_features_limits};
 use ab_chacha8::{ChaCha8Block, ChaCha8State, block_to_bytes};
 use ab_core_primitives::pieces::{PieceOffset, Record};
-use ab_core_primitives::pos::PosSeed;
+use ab_core_primitives::pos::{PosProof, PosSeed};
 use ab_core_primitives::sectors::SectorId;
 use ab_erasure_coding::ErasureCoding;
 use ab_farmer_components::plotting::RecordsEncoder;
-use ab_farmer_components::sector::SectorContentsMap;
+use ab_farmer_components::sector::{FoundProofs, SectorContentsMap};
+use ab_proof_of_space::PosProofs;
 use async_lock::Mutex as AsyncMutex;
 use futures::stream::FuturesOrdered;
 use futures::{StreamExt, TryStreamExt};
@@ -305,35 +306,13 @@ impl RecordsEncoder for GpuRecordsEncoder {
                     };
                     let proofs = proofs.proofs;
 
-                    *record_chunks_used = proofs.found_proofs;
-
-                    // TODO: Record encoding on the GPU
-                    let mut num_found_proofs = 0_usize;
-                    for (s_buckets, found_proofs) in (0..Record::NUM_S_BUCKETS)
-                        .array_chunks::<{ u8::BITS as usize }>()
-                        .zip(record_chunks_used)
-                    {
-                        for (proof_offset, s_bucket) in s_buckets.into_iter().enumerate() {
-                            if num_found_proofs == Record::NUM_CHUNKS {
-                                // Enough proofs collected, clear the rest of the bits
-                                *found_proofs &=
-                                    u8::MAX.unbounded_shr(u8::BITS - proof_offset as u32);
-                                break;
-                            }
-                            if (*found_proofs & (1 << proof_offset)) != 0 {
-                                let record_chunk = if s_bucket < Record::NUM_CHUNKS {
-                                    record[s_bucket]
-                                } else {
-                                    parity_record_chunks[s_bucket - Record::NUM_CHUNKS]
-                                };
-
-                                record[num_found_proofs] = (Simd::from(record_chunk)
-                                    ^ Simd::from(*proofs.proofs[s_bucket].hash()))
-                                .to_array();
-                                num_found_proofs += 1;
-                            }
-                        }
-                    }
+                    encode_record(
+                        record,
+                        parity_record_chunks,
+                        &proofs.found_proofs,
+                        &proofs.proofs,
+                        record_chunks_used,
+                    );
 
                     None
                 })
@@ -344,6 +323,62 @@ impl RecordsEncoder for GpuRecordsEncoder {
         }
 
         Ok(sector_contents_map)
+    }
+}
+
+/// Encode record chunks with proofs created on the GPU and store which s-buckets were used.
+///
+/// The GPU creates proofs for all s-buckets that have them, the first [`Record::NUM_CHUNKS`] are
+/// used. Very rarely there are fewer, then the first s-buckets without a proof are used with
+/// [`PosProofs::PLACEHOLDER_PROOF`] instead, the same way as on CPU.
+// TODO: Record encoding on the GPU
+fn encode_record(
+    record: &mut Record,
+    parity_record_chunks: &Record,
+    found_proofs: &FoundProofs,
+    proofs: &[PosProof; NUM_S_BUCKETS],
+    record_chunks_used: &mut FoundProofs,
+) {
+    let num_found_proofs = found_proofs
+        .iter()
+        .map(|&found_proofs| found_proofs.count_ones() as usize)
+        .sum::<usize>();
+    let mut num_placeholder_proofs = Record::NUM_CHUNKS.saturating_sub(num_found_proofs);
+
+    *record_chunks_used = *found_proofs;
+
+    let mut num_used_proofs = 0_usize;
+    for (s_buckets, record_chunks_used) in (0..Record::NUM_S_BUCKETS)
+        .array_chunks::<{ u8::BITS as usize }>()
+        .zip(record_chunks_used)
+    {
+        for (proof_offset, s_bucket) in s_buckets.into_iter().enumerate() {
+            if num_used_proofs == Record::NUM_CHUNKS {
+                // Enough proofs collected, clear the rest of the bits
+                *record_chunks_used &= u8::MAX.unbounded_shr(u8::BITS - proof_offset as u32);
+                break;
+            }
+
+            let proof_hash = if (*record_chunks_used & (1 << proof_offset)) != 0 {
+                proofs[s_bucket].hash()
+            } else if let Some(remaining) = num_placeholder_proofs.checked_sub(1) {
+                num_placeholder_proofs = remaining;
+                *record_chunks_used |= 1 << proof_offset;
+                PosProof::from(PosProofs::PLACEHOLDER_PROOF).hash()
+            } else {
+                continue;
+            };
+
+            let record_chunk = if s_bucket < Record::NUM_CHUNKS {
+                record[s_bucket]
+            } else {
+                parity_record_chunks[s_bucket - Record::NUM_CHUNKS]
+            };
+
+            record[num_used_proofs] =
+                (Simd::from(record_chunk) ^ Simd::from(*proof_hash)).to_array();
+            num_used_proofs += 1;
+        }
     }
 }
 
