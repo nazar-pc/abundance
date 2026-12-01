@@ -6,6 +6,11 @@ New features:
   `DirectIoFile::is_block_device()` tells whether the file is one (a disk, volume or partition on Windows)
 * `DirectIoFile::file()` gives access to the file for operations this type doesn't wrap, like locking
 
+Fixes:
+
+* `DirectIoFile::allocate()` didn't extend the file when enough space was already allocated for it, like after
+  truncation
+
 # 0.2.0
 
 Breaking changes:

@@ -29,6 +29,13 @@ fn other_operations() {
     assert_eq!(file.len().unwrap(), 50);
     assert!(!file.is_empty().unwrap());
 
+    // TODO: Not supported under Miri
+    if !cfg!(all(miri, target_os = "macos")) {
+        // Space that is still allocated after truncation doesn't prevent the file from growing
+        file.allocate(100).unwrap();
+        assert_eq!(file.len().unwrap(), 100);
+    }
+
     file.set_len(150).unwrap();
     assert_eq!(file.len().unwrap(), 150);
 }
