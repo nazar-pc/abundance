@@ -354,12 +354,21 @@ impl DirectIoFile {
         Ok(self.len()? == 0)
     }
 
-    /// Make sure the file has a specified number of bytes allocated on the disk.
+    /// Make sure the file has a specified number of bytes allocated on the disk and its size is at
+    /// least `len`.
     ///
     /// Later writes within `len` will not fail due to lack of disk space.
-    #[inline(always)]
+    #[inline]
     pub fn allocate(&self, len: u64) -> io::Result<()> {
-        fs4::FileExt::allocate(&self.file, len)
+        fs4::FileExt::allocate(&self.file, len)?;
+
+        // TODO: Remove once `fs4` extends the file when enough space is already allocated:
+        //  https://github.com/al8n/fs4/pull/52
+        if self.file.metadata()?.len() < len {
+            self.file.set_len(len)?;
+        }
+
+        Ok(())
     }
 
     /// Truncates or extends the underlying file, updating the size of this file to become `len`.
