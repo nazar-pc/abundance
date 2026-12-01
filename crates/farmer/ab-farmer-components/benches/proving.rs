@@ -1,5 +1,3 @@
-#![feature(exact_size_is_empty)]
-
 use ab_aligned_buffer::OwnedAlignedBuffer;
 use ab_archiving::archiver::Archiver;
 use ab_core_primitives::ed25519::Ed25519PublicKey;
@@ -191,14 +189,7 @@ pub fn criterion_benchmark(c: &mut Criterion) {
             }
         };
 
-        if !solution_candidates
-            .clone()
-            .into_solutions(erasure_coding, |seed: &PosSeed| {
-                table_generator.create_proofs_parallel(seed)
-            })
-            .unwrap()
-            .is_empty()
-        {
+        if !solution_candidates.is_empty() {
             break (global_challenge, solution_candidates);
         }
     };

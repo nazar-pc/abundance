@@ -1,10 +1,4 @@
-#![feature(
-    const_block_items,
-    exact_size_is_empty,
-    future_join,
-    iter_collect_into,
-    try_blocks
-)]
+#![feature(const_block_items, future_join, iter_collect_into, try_blocks)]
 #![cfg_attr(
     test,
     expect(
