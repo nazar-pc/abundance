@@ -18,7 +18,7 @@
         portable_simd
     )
 )]
-#![feature(generic_const_items, mut_restriction, step_trait)]
+#![feature(const_block_items, generic_const_items, mut_restriction, step_trait)]
 #![expect(incomplete_features, reason = "generic_const_*")]
 #![cfg_attr(
     all(test, not(target_arch = "spirv")),
@@ -48,6 +48,6 @@ pub use wgpu::{Backend, DeviceType};
 
 // TODO: Remove gate after https://github.com/Rust-GPU/rust-gpu/pull/249
 #[cfg(not(target_arch = "spirv"))]
-const _: () = {
+const {
     assert!(PosProof::K >= 15 && PosProof::K <= 24);
-};
+}

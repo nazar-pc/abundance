@@ -25,9 +25,9 @@ pub const WORKGROUP_SIZE: u32 = 256;
 const TABLE_NUMBER: u8 = 7;
 const PARENT_TABLE_NUMBER: u8 = 6;
 
-const _: () = {
+const {
     assert!(crate::shader::find_matches_in_buckets::WORKGROUP_SIZE == WORKGROUP_SIZE);
-};
+}
 
 const PROOFS_BUCKET_SIZE_UPPER_BOUND_SECURITY_BITS: u8 = 128;
 /// Upper-bound estimation of the number of matched elements per s-bucket
