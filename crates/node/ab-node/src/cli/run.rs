@@ -32,6 +32,7 @@ use ab_proof_of_space::chia::ChiaTable;
 use bytesize::ByteSize;
 use clap::{Parser, ValueEnum};
 use core_affinity::CoreId;
+use fs4::FileExt;
 use futures::channel::mpsc;
 use futures::prelude::*;
 use futures::select;
@@ -441,7 +442,8 @@ impl Run {
 
             // Allocating the whole file (`set_len` below can create a sparse file, which will cause
             // writes to fail later)
-            file.allocate(size)
+            file.file()
+                .allocate(size)
                 .map_err(|error| RunError::AllocateDatabase { error })?;
 
             // Truncating the file (if necessary)

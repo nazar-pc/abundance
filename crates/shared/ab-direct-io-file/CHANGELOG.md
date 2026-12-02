@@ -1,15 +1,15 @@
-# 0.2.1
+# 0.3.0
+
+Breaking changes:
+
+* Removed `DirectIoFile::allocate()`, use `DirectIoFile::file()` with a crate like `fs4` instead
 
 New features:
 
 * Block devices are supported: `DirectIoFile::len()` returns the size of the device and
   `DirectIoFile::is_block_device()` tells whether the file is one (a disk, volume or partition on Windows)
-* `DirectIoFile::file()` gives access to the file for operations this type doesn't wrap, like locking
-
-Fixes:
-
-* `DirectIoFile::allocate()` didn't extend the file when enough space was already allocated for it, like after
-  truncation
+* `DirectIoFile::file()` gives access to the file for operations this type doesn't wrap, like locking or allocation of
+  disk space
 
 # 0.2.0
 

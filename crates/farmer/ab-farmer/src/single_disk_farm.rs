@@ -60,6 +60,7 @@ use async_lock::{Mutex as AsyncMutex, RwLock as AsyncRwLock};
 use async_trait::async_trait;
 use bytesize::ByteSize;
 use event_listener_primitives::{Bag, HandlerId};
+use fs4::FileExt as _;
 use futures::channel::{mpsc, oneshot};
 use futures::stream::FuturesUnordered;
 use futures::{FutureExt, StreamExt, select};
@@ -1471,6 +1472,7 @@ impl SingleDiskFarm {
             };
 
             metadata_file
+                .file()
                 .allocate(expected_metadata_size)
                 .map_err(SingleDiskFarmError::CantPreallocateMetadataFile)?;
             metadata_file.write_at(metadata_header.encode_page(), 0)?;
@@ -1495,6 +1497,7 @@ impl SingleDiskFarm {
                 // Allocating the whole file (`set_len` below can create a sparse file, which will
                 // cause writes to fail later)
                 metadata_file
+                    .file()
                     .allocate(expected_metadata_size)
                     .map_err(SingleDiskFarmError::CantPreallocateMetadataFile)?;
                 // Truncating file (if necessary)
@@ -1562,6 +1565,7 @@ impl SingleDiskFarm {
             // Allocating the whole file (`set_len` below can create a sparse file, which will cause
             // writes to fail later)
             plot_file
+                .file()
                 .allocate(allocated_space_distribution.plot_file_size)
                 .map_err(SingleDiskFarmError::CantPreallocatePlotFile)?;
             // Truncating file (if necessary)

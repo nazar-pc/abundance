@@ -367,10 +367,9 @@ dependencies = [
 
 [[package]]
 name = "ab-direct-io-file"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "ab-aligned-buffer",
- "fs4",
  "libc",
  "parking_lot 0.13.0",
  "tempfile",
@@ -663,6 +662,7 @@ dependencies = [
  "bytesize",
  "clap",
  "core_affinity",
+ "fs4",
  "futures",
  "gdt-cpus",
  "mimalloc",

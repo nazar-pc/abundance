@@ -6,6 +6,7 @@ use ab_core_primitives::block::owned::OwnedBeaconChainBlock;
 use ab_direct_io_file::DirectIoFile;
 use bytesize::ByteSize;
 use clap::Parser;
+use fs4::FileExt;
 use std::fs::{OpenOptions, TryLockError};
 use std::io;
 use std::path::PathBuf;
@@ -138,7 +139,8 @@ impl FormatDb {
 
             // Allocating the whole file (`set_len` below can create a sparse file, which will cause
             // writes to fail later)
-            file.allocate(size)
+            file.file()
+                .allocate(size)
                 .map_err(|error| FormatDbError::AllocateDatabase { error })?;
 
             // Truncating the file (if necessary)

@@ -18,26 +18,12 @@ fn other_operations() {
     assert!(file.is_empty().unwrap());
     assert!(!file.is_block_device().unwrap());
 
-    // TODO: Not supported under Miri
-    if !cfg!(all(miri, target_os = "macos")) {
-        file.allocate(100).unwrap();
-        assert_eq!(file.len().unwrap(), 100);
-        assert!(!file.is_empty().unwrap());
-    }
+    file.set_len(150).unwrap();
+    assert_eq!(file.len().unwrap(), 150);
+    assert!(!file.is_empty().unwrap());
 
     file.set_len(50).unwrap();
     assert_eq!(file.len().unwrap(), 50);
-    assert!(!file.is_empty().unwrap());
-
-    // TODO: Not supported under Miri
-    if !cfg!(all(miri, target_os = "macos")) {
-        // Space that is still allocated after truncation doesn't prevent the file from growing
-        file.allocate(100).unwrap();
-        assert_eq!(file.len().unwrap(), 100);
-    }
-
-    file.set_len(150).unwrap();
-    assert_eq!(file.len().unwrap(), 150);
 }
 
 /// File with `len` bytes, where every byte is derived from its offset, opened for direct I/O

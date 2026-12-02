@@ -14,6 +14,7 @@ use crate::{cache_element, farm};
 use ab_core_primitives::pieces::{Piece, PieceIndex};
 use ab_direct_io_file::{DirectIoFile, IoBufError, OwnedPages};
 use async_trait::async_trait;
+use fs4::FileExt;
 use futures::channel::mpsc;
 use futures::{SinkExt, Stream, StreamExt, stream};
 use parking_lot::Mutex;
@@ -286,7 +287,8 @@ impl DiskPieceCache {
             if file.len()? != expected_size {
                 // Allocating the whole file (`set_len` below can create a sparse file, which will
                 // cause writes to fail later)
-                file.allocate(expected_size)
+                file.file()
+                    .allocate(expected_size)
                     .map_err(DiskPieceCacheError::CantPreallocateCacheFile)?;
                 // Truncating file (if necessary)
                 file.set_len(expected_size)?;

@@ -7,6 +7,7 @@ use ab_direct_io_file::{DirectIoFile, OwnedPages};
 use ab_farmer_components::sector::{SectorMetadata, SectorMetadataChecksummed};
 use ab_networking::libp2p::kad::RecordKey;
 use ab_networking::utils::multihash::ToMultihash;
+use fs4::FileExt;
 use rand::prelude::*;
 use std::assert_matches;
 use std::fs::OpenOptions;
@@ -36,11 +37,12 @@ async fn basic() {
     let file = DirectIoFile::open(open_options, tempdir.path().join("plot.bin")).unwrap();
 
     // Align plot file size for disk sector size
-    file.allocate(
-        (u64::from(FAKE_SECTOR_SIZE) * u64::from(TARGET_SECTOR_COUNT))
-            .next_multiple_of(u64::from(OwnedPages::ALIGN)),
-    )
-    .unwrap();
+    file.file()
+        .allocate(
+            (u64::from(FAKE_SECTOR_SIZE) * u64::from(TARGET_SECTOR_COUNT))
+                .next_multiple_of(u64::from(OwnedPages::ALIGN)),
+        )
+        .unwrap();
 
     let file = Arc::new(file);
 
