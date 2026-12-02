@@ -50,15 +50,14 @@ const impl TryFrom<u8> for StorageItemTemporaryVariant {
     }
 }
 
-/// Storage items of temporary page groups.
-///
-/// They are freed with their page group once they are outdated, segment headers are only stored
-/// here until there are enough of them for permanent page groups.
+/// Storage items of temporary page groups, which are freed once outdated
 #[derive(Debug)]
 pub(crate) enum StorageItemTemporary {
     PageGroupHeader(StorageItemPageGroupHeader),
     Block(StorageItemTemporaryBlock),
+    /// Segment headers that don't fill a page yet
     SegmentHeaders(StorageItemSlice<SegmentHeader>),
+    /// Super segment headers that don't fill a page yet
     SuperSegmentHeaders(StorageItemSlice<SuperSegmentHeader>),
     ShardMaxLocalSegmentIndices(StorageItemSlice<ShardMaxLocalSegmentIndex>),
     Commit(StorageItemTemporaryCommit),

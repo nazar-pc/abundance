@@ -107,8 +107,8 @@ struct HeldWrite {
 #[derive(Clone)]
 pub(crate) struct MemoryStorageBackend {
     bytes: Arc<Mutex<Vec<u8>>>,
-    /// Number of pages of each write so far, see [`Self::write_num_pages()`]
-    write_num_pages: Arc<Mutex<Vec<u32>>>,
+    /// Page offset and number of pages of each write so far, see [`Self::writes()`]
+    writes: Arc<Mutex<Vec<(u32, u32)>>>,
     /// Number of writes that still reach the pages, `None` means unlimited
     remaining_writes: Arc<Mutex<Option<usize>>>,
     /// Writes that neither reached the pages nor finished yet, `None` means writes are not held
@@ -175,10 +175,10 @@ impl ClientDatabaseStorageBackend for MemoryStorageBackend {
     ) -> oneshot::Receiver<(Result<(), StorageBackendError>, SharedPages)> {
         let (sender, receiver) = oneshot::channel();
         assert!(buffer.len().is_multiple_of(SharedPages::ALIGN));
-        self.write_num_pages
+        self.writes
             .lock()
             .unwrap()
-            .push(buffer.len() / SharedPages::ALIGN);
+            .push((offset, buffer.len() / SharedPages::ALIGN));
 
         let num_pages = match self.write_fault.take() {
             Some(Fault::Error) => {
@@ -227,7 +227,7 @@ impl MemoryStorageBackend {
                 0;
                 (num_pages * OwnedPages::ALIGN) as usize
             ])),
-            write_num_pages: Arc::default(),
+            writes: Arc::default(),
             remaining_writes: Arc::default(),
             held_writes: Arc::default(),
             read_fault: ScheduledFault::default(),
@@ -246,10 +246,10 @@ impl MemoryStorageBackend {
         storage_backend
     }
 
-    /// Number of pages of each write so far, including the ones that failed and the one of
-    /// formatting
-    pub(crate) fn write_num_pages(&self) -> Vec<u32> {
-        self.write_num_pages.lock().unwrap().clone()
+    /// Page offset and number of pages of each write so far, including the ones that failed and
+    /// the one of formatting
+    pub(crate) fn writes(&self) -> Vec<(u32, u32)> {
+        self.writes.lock().unwrap().clone()
     }
 
     /// Fail the read after `num_reads` more reads with `fault`, other reads succeed

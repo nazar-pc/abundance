@@ -475,11 +475,10 @@ where
         log_end.last_link,
     );
     if page_group_kind == PageGroupKind::Permanent {
-        block_on(
-            storage_backend_adapter.write_entry(StorageItemTemporary::Commit(
-                StorageItemTemporaryCommit { link },
-            )),
-        )
+        block_on(storage_backend_adapter.write_entry(
+            StorageItemTemporary::Commit(StorageItemTemporaryCommit { link }),
+            || {},
+        ))
         .unwrap();
     }
 
@@ -1186,14 +1185,14 @@ fn writes_are_refused_once_there_is_no_free_page_group() {
             vec![segment_header(local_segment_index)],
         );
     }
-    let num_writes = storage_backend.write_num_pages().len();
+    let num_writes = storage_backend.writes().len();
     let result = block_on(storage_backend_adapter.write_storage_item(
         StorageItemTemporary::SegmentHeaders(StorageItemSlice {
             entries: vec![segment_header(3)],
         }),
     ));
     assert_eq!(result.unwrap_err().kind(), io::ErrorKind::StorageFull);
-    assert_eq!(storage_backend.write_num_pages().len(), num_writes);
+    assert_eq!(storage_backend.writes().len(), num_writes);
     drop(storage_backend_adapter);
 
     let (_storage_backend_adapter, storage_items) = open_storage_backend_adapter(&storage_backend);

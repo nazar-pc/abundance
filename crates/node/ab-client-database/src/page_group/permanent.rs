@@ -3,6 +3,7 @@ pub(crate) mod chain_parameters;
 use crate::page_group::next_page_group::StorageItemNextPageGroup;
 use crate::page_group::page_group_header::StorageItemPageGroupHeader;
 use crate::page_group::permanent::chain_parameters::StorageItemPermanentChainParameters;
+use crate::page_group::slice::StorageItemSlice;
 use crate::storage_backend_adapter::PageGroupKind;
 use crate::storage_backend_adapter::storage_item::fields::{
     FieldsReader, FieldsWriter, StorageItemFields,
@@ -10,12 +11,15 @@ use crate::storage_backend_adapter::storage_item::fields::{
 use crate::storage_backend_adapter::storage_item::{
     StorageItem, StorageItemError, UniqueStorageItem,
 };
+use ab_core_primitives::segments::{SegmentHeader, SuperSegmentHeader};
 
 #[derive(Debug, Copy, Clone)]
 #[repr(u8)]
 pub(super) enum StorageItemPermanentVariant {
     PageGroupHeader = 0,
     ChainParameters = 1,
+    SegmentHeaders = 2,
+    SuperSegmentHeaders = 3,
     NextPageGroup = u8::MAX,
 }
 
@@ -27,6 +31,8 @@ const impl TryFrom<u8> for StorageItemPermanentVariant {
         Ok(match variant {
             0 => Self::PageGroupHeader,
             1 => Self::ChainParameters,
+            2 => Self::SegmentHeaders,
+            3 => Self::SuperSegmentHeaders,
             u8::MAX => Self::NextPageGroup,
             _ => return Err(StorageItemError::UnknownStorageItemVariant(variant)),
         })
@@ -39,6 +45,10 @@ pub(crate) enum StorageItemPermanent {
     PageGroupHeader(StorageItemPageGroupHeader),
     /// Chain parameters, the first storage item after the header of the first page group
     ChainParameters(StorageItemPermanentChainParameters),
+    /// A page of segment headers
+    SegmentHeaders(StorageItemSlice<SegmentHeader>),
+    /// A page of super segment headers
+    SuperSegmentHeaders(StorageItemSlice<SuperSegmentHeader>),
     NextPageGroup(StorageItemNextPageGroup),
 }
 
@@ -56,6 +66,14 @@ impl StorageItem for StorageItemPermanent {
             Self::ChainParameters(chain_parameters) => {
                 chain_parameters.write_fields(writer)?;
                 StorageItemPermanentVariant::ChainParameters
+            }
+            Self::SegmentHeaders(segment_headers) => {
+                segment_headers.write_fields(writer)?;
+                StorageItemPermanentVariant::SegmentHeaders
+            }
+            Self::SuperSegmentHeaders(super_segment_headers) => {
+                super_segment_headers.write_fields(writer)?;
+                StorageItemPermanentVariant::SuperSegmentHeaders
             }
             Self::NextPageGroup(next_page_group) => {
                 next_page_group.write_fields(writer)?;
@@ -76,6 +94,12 @@ impl StorageItem for StorageItemPermanent {
             }
             StorageItemPermanentVariant::ChainParameters => {
                 Self::ChainParameters(StorageItemPermanentChainParameters::read_fields(reader)?)
+            }
+            StorageItemPermanentVariant::SegmentHeaders => {
+                Self::SegmentHeaders(StorageItemSlice::read_fields(reader)?)
+            }
+            StorageItemPermanentVariant::SuperSegmentHeaders => {
+                Self::SuperSegmentHeaders(StorageItemSlice::read_fields(reader)?)
             }
             StorageItemPermanentVariant::NextPageGroup => {
                 Self::NextPageGroup(StorageItemNextPageGroup::read_fields(reader)?)
