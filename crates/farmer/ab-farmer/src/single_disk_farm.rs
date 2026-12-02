@@ -235,7 +235,7 @@ impl SingleDiskFarmInfo {
             .truncate(false)
             .open(directory.join(Self::FILE_NAME))?;
         if lock {
-            fs4::FileExt::try_lock(&file)?;
+            file.try_lock()?;
         }
         file.set_len(0)?;
         file.write_all(&serde_json::to_vec(self).expect("Info serialization never fails; qed"))?;
@@ -247,7 +247,7 @@ impl SingleDiskFarmInfo {
     /// edits by cooperating processes is done
     pub fn try_lock(directory: &Path) -> io::Result<SingleDiskFarmInfoLock> {
         let file = File::open(directory.join(Self::FILE_NAME))?;
-        fs4::FileExt::try_lock(&file)?;
+        file.try_lock()?;
 
         Ok(SingleDiskFarmInfoLock { _file: file })
     }
