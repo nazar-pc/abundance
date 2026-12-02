@@ -34,6 +34,7 @@ ab-proof-of-space = { workspace = true }
 bytesize = { workspace = true }
 clap = { workspace = true }
 core_affinity = { workspace = true }
+fs4 = { workspace = true }
 futures = { workspace = true, features = ["alloc"] }
 gdt-cpus = { workspace = true }
 mimalloc = { workspace = true }

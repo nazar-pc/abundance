@@ -6,7 +6,7 @@ categories = ["filesystem"]
 repository = "https://github.com/nazar-pc/abundance"
 homepage = "https://github.com/nazar-pc/abundance/tree/main/crates/shared/ab-direct-io-file"
 license = "0BSD"
-version = "0.2.1"
+version = "0.3.0"
 authors = ["Nazar Mokrynskyi <nazar@mokrynskyi.com>"]
 edition = "2024"
 include = [
@@ -20,7 +20,6 @@ all-features = true
 
 [dependencies]
 ab-aligned-buffer = { workspace = true }
-fs4 = { workspace = true }
 parking_lot = { workspace = true }
 thiserror = { workspace = true }
 

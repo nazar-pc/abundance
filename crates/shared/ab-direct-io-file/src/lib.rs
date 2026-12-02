@@ -354,35 +354,19 @@ impl DirectIoFile {
         Ok(self.len()? == 0)
     }
 
-    /// Make sure the file has a specified number of bytes allocated on the disk and its size is at
-    /// least `len`.
-    ///
-    /// Later writes within `len` will not fail due to lack of disk space.
-    #[inline]
-    pub fn allocate(&self, len: u64) -> io::Result<()> {
-        fs4::FileExt::allocate(&self.file, len)?;
-
-        // TODO: Remove once `fs4` extends the file when enough space is already allocated:
-        //  https://github.com/al8n/fs4/pull/52
-        if self.file.metadata()?.len() < len {
-            self.file.set_len(len)?;
-        }
-
-        Ok(())
-    }
-
     /// Truncates or extends the underlying file, updating the size of this file to become `len`.
     ///
-    /// Note if `len` is larger than the previous file size, it will result in a sparse file. If
-    /// you'd like to pre-allocate space on disk, use [`Self::allocate()`], which may be followed by
-    /// this method to truncate the file if the new file size is smaller than the previous
-    /// ([`Self::allocate()`] doesn't truncate the file).
+    /// Note if `len` is larger than the previous file size, it will result in a sparse file. To
+    /// allocate space on disk, use a crate like `fs4` with [`Self::file()`], which may be followed
+    /// by this method to truncate the file if the new file size is smaller than the previous
+    /// (allocation doesn't truncate the file).
     #[inline(always)]
     pub fn set_len(&self, len: u64) -> io::Result<()> {
         self.file.set_len(len)
     }
 
-    /// The file direct I/O happens on, for operations this type doesn't wrap, like locking.
+    /// The file direct I/O happens on, for operations this type doesn't wrap, like locking or
+    /// allocation of disk space.
     ///
     /// Reads and writes through it bypass the alignment handling of this type.
     #[inline(always)]
