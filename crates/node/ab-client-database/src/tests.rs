@@ -1375,16 +1375,16 @@ fn crash_and_reopen(
     assert_consistent(&database, best_number);
     let read_after_reopen = ReadStorageItems::new(&database);
 
-    // Segment headers are written at the end of the log, the first block written after them is
-    // lost, so blocks written after it are not read. The segment header may be the same as the one
+    // Segment headers are written at the end of the log, the first write after them is lost, so
+    // blocks written after it are not read. The segment header may be the same as the one
     // with the same index written before the crash, which may still be in the pages after the end
     // of the log with storage items after it, and those storage items must not continue the log.
     let next_segment_header =
         segment_header(database.last_segment_header().map_or(0, |segment_header| {
             u64::from(segment_header.index.as_inner()) + 1
         }));
-    storage_backend.fail_write(1, Fault::Tear { num_pages: 0 });
     block_on(database.persist_segment_headers(vec![next_segment_header])).unwrap();
+    storage_backend.fail_write(0, Fault::Tear { num_pages: 0 });
     persist_chain(
         &database,
         database.best_root(),
@@ -1945,12 +1945,12 @@ fn format_rejects_invalid_page_group_size() {
         block_on(Database::format(
             &storage_backend,
             ClientDatabaseFormatOptions {
-                page_group_size: NonZeroU32::MIN,
+                page_group_size: NonZeroU32::new(2).unwrap(),
                 force: true,
             },
         )),
         Err(ClientDatabaseFormatError::InvalidPageGroupSize {
-            error: PageGroupSizeError::TooSmall { page_group_size: 1 }
+            error: PageGroupSizeError::TooSmall { page_group_size: 2 }
         })
     );
 
@@ -2010,7 +2010,10 @@ fn read_chain_parameters(
         0,
         StorageItemHandlers {
             permanent: |arg: StorageItemHandlerArg<StorageItemPermanent>| {
-                let StorageItemPermanent::ChainParameters(chain_parameters) = arg.storage_item;
+                let StorageItemPermanent::ChainParameters(chain_parameters) = arg.storage_item
+                else {
+                    panic!("Unexpected storage item: {:?}", arg.storage_item);
+                };
                 all_chain_parameters.push((arg.page_offset, chain_parameters));
                 Ok(())
             },
@@ -2301,16 +2304,17 @@ fn assert_refused_after_write_failure(error: io::Error) {
 
 #[test]
 fn storage_items_of_all_kinds_survive_reopen_across_page_groups() {
-    // Storage items in page groups of 4 pages, `H` is the page group header, `-` is an unused page:
+    // Storage items in page groups of 5 pages, `H` is the page group header, `P` is the chain
+    // parameters, `N` is the next page group entry, `-` is an unused page:
     //
-    // page group 0: H (permanent), -, -, -
-    // page group 1: H, segment headers, shard max local segment indices, super segment headers
-    // page group 2: H, genesis, c1, c2
-    // page group 3: H, segment headers (2 pages), - (the next storage item doesn't fit)
-    // page group 4: H, segment headers (3 pages, the largest storage item)
-    // page group 5: H, c3, shard max local segment indices, super segment headers
-    // page group 6: H, segment headers (written after reopening), -, -
-    let page_group_size = NonZeroU32::new(4).unwrap();
+    // page group 0: H (permanent), P, -, -, -
+    // page group 1: H, segment headers, shard max local segment indices, super segment headers, N
+    // page group 2: H, genesis, c1, c2, N
+    // page group 3: H, segment headers (2 pages), N (the next storage item doesn't fit), -
+    // page group 4: H, segment headers (3 pages, the largest storage item), N
+    // page group 5: H, c3, shard max local segment indices, super segment headers, N
+    // page group 6: H, segment headers (written after reopening), -, -, -
+    let page_group_size = NonZeroU32::new(5).unwrap();
     let storage_backend =
         MemoryStorageBackend::with_size(7 * page_group_size.get(), page_group_size);
     let database = open_database(&storage_backend);
@@ -2343,7 +2347,7 @@ fn storage_items_of_all_kinds_survive_reopen_across_page_groups() {
         .iter()
         .map(|block_root| persisted_write_location(&database, block_root).page_offset)
         .collect::<Vec<_>>();
-    assert_eq!(page_offsets, [9, 10, 11, 21]);
+    assert_eq!(page_offsets, [11, 12, 13, 26]);
     assert_eq!(database.last_segment_header(), Some(segment_header(192)));
     for local_segment_index in 0..=192 {
         assert_eq!(
@@ -2379,26 +2383,26 @@ fn storage_items_of_all_kinds_survive_reopen_across_page_groups() {
 
 #[test]
 fn writes_are_refused_once_storage_is_full() {
-    // Two temporary page groups of 4 pages hold six storage items of one page
+    // Two temporary page groups of 4 pages hold four storage items of one page
     let page_group_size = NonZeroU32::new(4).unwrap();
     let storage_backend =
         MemoryStorageBackend::with_size(3 * page_group_size.get(), page_group_size);
     let database = open_database(&storage_backend);
-    for local_segment_index in 0..=5 {
+    for local_segment_index in 0..=3 {
         block_on(database.persist_segment_headers(vec![segment_header(local_segment_index)]))
             .unwrap();
     }
 
-    let error = persist_segment_headers_error(&database, vec![segment_header(6)]);
+    let error = persist_segment_headers_error(&database, vec![segment_header(4)]);
     assert_eq!(error.kind(), io::ErrorKind::StorageFull);
     assert_refused_after_write_failure(persist_segment_headers_error(
         &database,
-        vec![segment_header(6)],
+        vec![segment_header(4)],
     ));
 
     let database = reopen(database, &storage_backend);
-    assert_eq!(database.last_segment_header(), Some(segment_header(5)));
-    for local_segment_index in 0..=5 {
+    assert_eq!(database.last_segment_header(), Some(segment_header(3)));
+    for local_segment_index in 0..=3 {
         assert_eq!(
             database.get_segment_header(LocalSegmentIndex::from(local_segment_index)),
             Some(segment_header(local_segment_index))
@@ -2407,11 +2411,25 @@ fn writes_are_refused_once_storage_is_full() {
 }
 
 #[test]
+fn single_page_group_has_no_space_for_temporary_storage_items() {
+    // The only page group is the first permanent one, which holds the chain parameters
+    let page_group_size = NonZeroU32::new(4).unwrap();
+    let storage_backend = MemoryStorageBackend::with_size(page_group_size.get(), page_group_size);
+    let database = open_database(&storage_backend);
+
+    let error = persist_segment_headers_error(&database, vec![segment_header(0)]);
+    assert_eq!(error.kind(), io::ErrorKind::StorageFull);
+
+    let database = reopen(database, &storage_backend);
+    assert_eq!(database.last_segment_header(), None);
+}
+
+#[test]
 fn storage_item_must_fit_into_page_group_with_page_group_header() {
-    // With page groups of 4 pages, the largest storage item takes 3 pages, segment headers are a
-    // single field
+    // With page groups of 4 pages, the largest storage item takes 2 pages next to the page group
+    // header and the next page group entry, segment headers are a single field
     let max_num_segment_headers = u64::try_from(
-        (3 * OwnedPages::ALIGN as usize - size_of::<StorageItemPrefix>() - SINGLE_FIELD_TABLE_SIZE)
+        (2 * OwnedPages::ALIGN as usize - size_of::<StorageItemPrefix>() - SINGLE_FIELD_TABLE_SIZE)
             / size_of::<SegmentHeader>(),
     )
     .unwrap();
@@ -2442,7 +2460,7 @@ fn storage_item_must_fit_into_page_group_with_page_group_header() {
     assert_eq!(error.kind(), io::ErrorKind::QuotaExceeded);
     assert_eq!(
         error.to_string(),
-        "Storage item is too large: 4 pages, max supported is 3 pages"
+        "Storage item is too large: 3 pages, max supported is 2 pages"
     );
 }
 

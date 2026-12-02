@@ -10,42 +10,32 @@
 //! [`OwnedPages::ALIGN`]: crate::storage_backend::OwnedPages::ALIGN
 //!
 //! Pages are grouped into page groups of [`ClientDatabaseFormatOptions::page_group_size`] pages,
-//! which are the unit of allocation. Each page group starts with a header that identifies the
-//! database and the kind of the page group, the first page group is always permanent. Permanent
-//! page groups are never freed, so data only goes there in amounts that fill whole pages, like
-//! segment headers once there are enough of them, or once per database, like its chain parameters.
+//! which are the unit of allocation. A page group is either permanent or temporary. Permanent page
+//! groups are never freed, so data only goes there in amounts that fill whole pages, like segment
+//! headers once there are enough of them, or once per database, like its chain parameters.
 //! Temporary page groups store blocks and everything else until it becomes outdated or moves to
-//! permanent page groups, and are freed whole once nothing in them is needed anymore.
+//! permanent page groups, and are freed whole once nothing in them is needed anymore. The database
+//! starts with one permanent and one temporary page group.
 //!
-//! Page groups of each kind form an append-only log of storage items. A storage item that doesn't
-//! fit into the rest of the latest page group of its kind starts a new page group and is written
-//! together with its header. A storage item occupies whole pages and starts with a prefix that
-//! tells whether it was written completely and links it to the previous storage item of its kind,
-//! which for a page group header is the last storage item of the previous page group. So the log
-//! can only be followed in the order it was written. Every storage item, page group headers
-//! included, also takes the next sequence number of its kind, so page groups can be put in order
-//! before the storage items in them are read.
+//! Page groups of each kind form an append-only log, starting with the first page group of that
+//! kind. A page group holds storage items, each occupying whole pages: a header first, then storage
+//! items in the order they were written. The last page is left for a "next page group" storage
+//! item, which names the page group the log continues in. Every storage item holds its sequence
+//! number and a link to the previous storage item of the log, so the log can only be read in the
+//! order it was written.
 //!
-//! The first storage item after the header of the first page group holds the chain parameters of
-//! the database: the root of the genesis block of the chain it stores and the block confirmation
-//! depth, which must stay the same (see [`ClientDatabaseOptions`]). [`ClientDatabase::open()`]
-//! writes them when the database doesn't have them yet, and otherwise refuses to open the database
-//! with other values before anything else is replayed. A database without chain parameters is
-//! empty: all of its temporary page groups are free, even if temporary storage items written after
-//! chain parameters that were lost in a crash reached the disk. The log of temporary storage items
-//! starts from the chain parameters (the header of the first temporary page group links to them),
-//! so these storage items don't continue the log once the chain parameters are written again
-//! either.
+//! The first permanent storage item after the header holds the chain parameters of the database:
+//! the root of the genesis block of the chain it stores and the block confirmation depth, which
+//! must stay the same (see [`ClientDatabaseOptions`]). [`ClientDatabase::open()`] writes them when
+//! the database doesn't have them yet, and otherwise refuses to open the database with other values
+//! before anything else is replayed. The header of the first temporary page group links to the
+//! chain parameters, so a database without chain parameters is empty.
 //!
-//! [`ClientDatabase::open()`] reads the headers of all page groups. Page groups whose header is
-//! missing or belongs to another database, like an earlier formatting of the same storage, are
-//! free. Then it follows the log of each kind from its first page group, permanent ones first, and
-//! reconstructs the state in memory by replaying storage items. Once the storage items of a page
-//! group are read, the log continues in the page group whose header has the next sequence number
-//! and links to the last storage item that was read. Other page groups are free too and get a new
-//! header once they are reused, and writing continues at the end of the log. The block lifecycle
-//! in [`ClientDatabaseOptions`] describes which blocks are kept in memory and when they are written
-//! to disk.
+//! [`ClientDatabase::open()`] reads both logs, permanent first, one page group at a time, and
+//! reconstructs the state in memory by replaying storage items. Page groups on neither log are
+//! free. Writing continues after the last storage item of each log, overwriting whatever is left
+//! there. The block lifecycle in [`ClientDatabaseOptions`] describes which blocks are kept in
+//! memory and when they are written to disk.
 //!
 //! ## Design constraints
 //!
@@ -68,13 +58,14 @@
 //! nothing has to be erased to keep them out. That holds even when the storage item in front of
 //! them is written again the same way, like a block imported again, since every storage item has a
 //! random value chosen when the database was opened or formatted. A storage item that continues the
-//! log, but can't be decoded is an error though, since checksums leave nothing but a bug as the
-//! cause, like a change of the format without a change of the database version. Pruning and
-//! confirmation are not recorded either, [`ClientDatabase::open()`] prunes and confirms blocks
-//! again as it replays them, and the best block after opening doesn't have to be the best block
-//! before shutdown. The same data may also end up written more than once (for example, when a
-//! future that wrote it is dropped before the state in memory is updated, or when page groups are
-//! compacted or recycled), which [`ClientDatabase::open()`] handles by replaying it once.
+//! log, but can't be decoded or is not valid where it is, is an error though, since checksums leave
+//! nothing but a bug as the cause, like a change of the format without a change of the database
+//! version. Pruning and confirmation are not recorded either, [`ClientDatabase::open()`] prunes and
+//! confirms blocks again as it replays them, and the best block after opening doesn't have to be
+//! the best block before shutdown. The same data may also end up written more than once (for
+//! example, when a future that wrote it is dropped before the state in memory is updated, or when
+//! page groups are compacted or recycled), which [`ClientDatabase::open()`] handles by replaying it
+//! once.
 //!
 //! Storage backend read and write errors are fatal by design: if the storage backend fails, the
 //! node is broken and can't make progress anyway, so it is expected to stop. Nothing tries to
@@ -82,6 +73,7 @@
 //! failed), and there is no need to add recovery logic.
 
 #![feature(
+    const_block_items,
     const_convert,
     const_trait_impl,
     default_field_values,
@@ -308,11 +300,12 @@ pub struct ClientDatabaseFormatOptions {
     ///
     /// [`OwnedPages::ALIGN`]: crate::storage_backend::OwnedPages::ALIGN
     ///
-    /// A storage item must fit into a single page group together with the page group header, so
-    /// this bounds the size of the largest storage item, like a block. A larger number also wastes
-    /// a smaller share of each page group at its end, where the next storage item doesn't fit. A
-    /// smaller number reclaims storage in smaller steps, since page groups are freed whole, and
-    /// makes [`ClientDatabase::open()`] use less RAM, since it reads a whole page group at once.
+    /// A storage item must fit into a single page group together with the page group header and a
+    /// next page group entry, so this bounds the size of the largest storage item, like a block. A
+    /// larger number also wastes a smaller share of each page group at its end, where the next
+    /// storage item doesn't fit. A smaller number reclaims storage in smaller steps, since page
+    /// groups are freed whole, and makes [`ClientDatabase::open()`] use less RAM, since it reads a
+    /// whole page group at once.
     ///
     /// The recommended size is 256 MiB unless a tiny database is used for testing purposes, where
     /// a smaller value might work too.
@@ -326,8 +319,8 @@ pub struct ClientDatabaseFormatOptions {
 /// Invalid page group size, see [`ClientDatabaseFormatOptions::page_group_size`]
 #[derive(Debug, thiserror::Error)]
 pub enum PageGroupSizeError {
-    /// Page group size is too small, must be at least two pages
-    #[error("Page group size is too small ({page_group_size}), must be at least two pages")]
+    /// Page group size is too small, must be at least three pages
+    #[error("Page group size is too small ({page_group_size}), must be at least three pages")]
     TooSmall {
         /// Page group size in pages
         page_group_size: u32,
@@ -431,14 +424,20 @@ pub enum ClientDatabaseError {
         /// Why the storage item is not valid
         error: InvalidStorageItemError,
     },
-    /// Failed to decode storage item that continues the log, like after a change of the format
-    /// without a change of the database version
-    #[error("Failed to decode storage item {sequence_number} at page offset {page_offset}")]
-    FailedToDecodeStorageItem {
+    /// Storage item continues the log, but can't be decoded or is not valid where it is, like after
+    /// a change of the format without a change of the database version
+    #[error("Invalid log entry {sequence_number} at page offset {page_offset}")]
+    InvalidLogEntry {
         /// Sequence number of the storage item
         sequence_number: u64,
-        /// Page offset where storage item is found
+        /// Page offset where the storage item is found
         page_offset: u32,
+    },
+    /// Page group is in the logs more than once
+    #[error("Page group {page_group_index} is in the logs more than once")]
+    PageGroupUsedMoreThanOnce {
+        /// Index of the page group
+        page_group_index: u32,
     },
     /// Failed to adjust ancestor block forks, because not all ancestors of the block were found
     #[error("Failed to adjust ancestor block forks, ancestors of block {block_number} not found")]
@@ -2478,6 +2477,12 @@ where
                     num_pages: _,
                 } = arg;
                 match storage_item {
+                    StorageItemPermanent::PageGroupHeader(_)
+                    | StorageItemPermanent::NextPageGroup(_) => {
+                        unreachable!(
+                            "Logs handle page group headers and next page group entries; qed"
+                        )
+                    }
                     StorageItemPermanent::ChainParameters(stored_chain_parameters) => {
                         chain_parameters.check_stored(&stored_chain_parameters)?;
                         has_chain_parameters = true;
@@ -2493,6 +2498,12 @@ where
                     num_pages,
                 } = arg;
                 match storage_item {
+                    StorageItemTemporary::PageGroupHeader(_)
+                    | StorageItemTemporary::NextPageGroup(_) => {
+                        unreachable!(
+                            "Logs handle page group headers and next page group entries; qed"
+                        )
+                    }
                     StorageItemTemporary::Block(storage_item) => {
                         replay.add_block(storage_item, page_offset, num_pages)
                     }

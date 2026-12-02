@@ -280,7 +280,9 @@ impl MemoryStorageBackend {
         self.held_writes.lock().unwrap().get_or_insert_default();
     }
 
-    /// Let held writes reach the pages in the order they were submitted in and stop holding writes
+    /// Let held writes reach the pages in the order they were submitted in and stop holding writes.
+    ///
+    /// Writes of futures that were dropped reach the pages too, nothing receives their result.
     pub(crate) fn release_writes(&self) {
         let held_writes = self.held_writes.lock().unwrap().take().unwrap_or_default();
         for HeldWrite {
@@ -290,9 +292,7 @@ impl MemoryStorageBackend {
             sender,
         } in held_writes
         {
-            sender
-                .send(self.write_now(buffer, offset, num_pages))
-                .unwrap();
+            drop(sender.send(self.write_now(buffer, offset, num_pages)));
         }
     }
 
