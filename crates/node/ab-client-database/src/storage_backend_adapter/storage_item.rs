@@ -31,17 +31,13 @@ use rand::TryRng;
 use rand::rngs::{SysError, SysRng};
 use std::fmt;
 
-/// Link to the previous storage item of the same page group kind: the first bytes of its descriptor
-/// checksum.
-///
-/// A storage item left over from before, like after a crash or in a reused page group, never
-/// continues the log.
+/// Link to a storage item: the first bytes of its descriptor checksum
 #[derive(Debug, Copy, Clone, Eq, PartialEq, TrivialType)]
 #[repr(C)]
-pub(super) struct StorageItemLink([u8; 16]);
+pub(crate) struct StorageItemLink([u8; 16]);
 
 impl StorageItemLink {
-    /// Link of the page group header of the first page group, which has no storage item before it
+    /// Link of the header of the first page group of each log, which has no storage item before it
     pub(super) const NONE: Self = Self([0; _]);
 
     /// Link to the storage item with `descriptor_checksum`
@@ -224,6 +220,9 @@ pub(crate) trait UniqueStorageItem: StorageItem {
 
     /// Next page group entry if this storage item is one
     fn as_next_page_group(&self) -> Option<&StorageItemNextPageGroup>;
+
+    /// Whether this storage item is a commit
+    fn is_commit(&self) -> bool;
 }
 
 /// What is known about a storage item before it is written

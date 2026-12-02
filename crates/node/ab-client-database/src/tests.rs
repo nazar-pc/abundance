@@ -6,9 +6,7 @@ use crate::page_group::temporary::shard_max_local_segment_indices::ShardMaxLocal
 use crate::storage_backend::{ClientDatabaseStorageBackend, OwnedPages, SharedPages};
 use crate::storage_backend_adapter::storage_item::fields::SINGLE_FIELD_TABLE_SIZE;
 use crate::storage_backend_adapter::storage_item::{StorageItemError, StorageItemPrefix};
-use crate::storage_backend_adapter::{
-    StorageBackendAdapter, StorageItemHandlerArg, StorageItemHandlers, WriteLocation,
-};
+use crate::storage_backend_adapter::{ReplayedStorageItem, StorageBackendAdapter, WriteLocation};
 use crate::test_utils::{
     CHAIN_PARAMETERS, Database, DatabaseOptions, Fault, HugeStorageBackend,
     IntermediateShardBlockSegments, MemoryStorageBackend, PAGE_GROUP_SIZE, beacon_chain_block,
@@ -459,16 +457,14 @@ fn shard_max_local_segment_indices_writes_cycle_through_all_entries() {
     let mut storage_items = Vec::new();
     block_on(StorageBackendAdapter::open(
         0,
-        StorageItemHandlers {
-            permanent: |_arg| Ok(()),
-            temporary: |arg: StorageItemHandlerArg<StorageItemTemporary>| {
-                if let StorageItemTemporary::ShardMaxLocalSegmentIndices(storage_item) =
+        |storage_item| {
+            if let ReplayedStorageItem::Temporary(arg) = storage_item
+                && let StorageItemTemporary::ShardMaxLocalSegmentIndices(storage_item) =
                     arg.storage_item
-                {
-                    storage_items.push((storage_item.entries, arg.num_pages));
-                }
-                Ok(())
-            },
+            {
+                storage_items.push((storage_item.entries, arg.num_pages));
+            }
+            Ok(())
         },
         storage_backend,
     ))
@@ -1347,12 +1343,12 @@ fn crash_and_reopen(
     let page_group_size = NonZeroU32::new(4).unwrap();
     let storage_backend =
         MemoryStorageBackend::with_size(16 * page_group_size.get(), page_group_size);
-    let database = open_database(&storage_backend);
     let num_writes_before = storage_backend.write_num_pages().len();
     if let Some((write_index, fault)) = fault {
         storage_backend.fail_write(write_index, fault);
     }
     storage_backend.limit_writes(num_writes);
+    let database = open_database(&storage_backend);
     let mut chain = vec![database.best_root()];
     chain.extend(persist_chain(&database, chain[0], 1..=7, 0));
     block_on(database.persist_segment_headers(vec![segment_header(0)])).unwrap();
@@ -2008,16 +2004,15 @@ fn read_chain_parameters(
     let mut all_chain_parameters = Vec::new();
     block_on(StorageBackendAdapter::open(
         0,
-        StorageItemHandlers {
-            permanent: |arg: StorageItemHandlerArg<StorageItemPermanent>| {
+        |storage_item| {
+            if let ReplayedStorageItem::Permanent(arg) = storage_item {
                 let StorageItemPermanent::ChainParameters(chain_parameters) = arg.storage_item
                 else {
                     panic!("Unexpected storage item: {:?}", arg.storage_item);
                 };
                 all_chain_parameters.push((arg.page_offset, chain_parameters));
-                Ok(())
-            },
-            temporary: |_arg| Ok(()),
+            }
+            Ok(())
         },
         storage_backend.clone(),
     ))
@@ -2109,6 +2104,66 @@ fn database_whose_chain_parameters_were_lost_is_empty() {
     assert_eq!(
         read_chain_parameters(&storage_backend),
         [(1, *CHAIN_PARAMETERS)]
+    );
+}
+
+#[test]
+fn opening_does_not_write_the_header_of_the_first_page_group() {
+    // Only formatting writes the header that identifies the database. The chain parameters go right
+    // after it, also when they are written again because their commit was lost.
+    let page_group_size = NonZeroU32::new(4).unwrap();
+    let storage_backend =
+        MemoryStorageBackend::with_size(2 * page_group_size.get(), page_group_size);
+    let read_first_page = || {
+        let (result, page) = block_on(storage_backend.read(OwnedPages::EMPTY, 1, 0)).unwrap();
+        result.unwrap();
+        page.as_slice().to_vec()
+    };
+    let first_page = read_first_page();
+
+    storage_backend.fail_write(1, Fault::Tear { num_pages: 0 });
+    drop(open_database(&storage_backend));
+    assert_eq!(read_chain_parameters(&storage_backend), []);
+    drop(open_database(&storage_backend));
+    assert_eq!(
+        read_chain_parameters(&storage_backend),
+        [(1, *CHAIN_PARAMETERS)]
+    );
+    assert_eq!(read_first_page(), first_page);
+}
+
+#[test]
+fn chain_parameters_left_from_an_opening_whose_commit_was_lost_are_not_committed() {
+    // The commit of chain parameters `A` is lost, so the database is empty and can be opened with
+    // another block confirmation depth, which writes chain parameters `B` in place of `A`. The
+    // write of `B` is lost, while their commit reaches the pages. The commit takes `A`, which are
+    // not the chain parameters it links to, so the database is still empty and opens with the new
+    // block confirmation depth.
+    let page_group_size = NonZeroU32::new(4).unwrap();
+    let storage_backend =
+        MemoryStorageBackend::with_size(2 * page_group_size.get(), page_group_size);
+    let new_database_options = || DatabaseOptions {
+        block_confirmation_depth: BlockNumber::from(6),
+        ..database_options(&storage_backend)
+    };
+    storage_backend.fail_write(1, Fault::Tear { num_pages: 0 });
+    drop(open_database(&storage_backend));
+    assert_eq!(read_chain_parameters(&storage_backend), []);
+
+    storage_backend.fail_write(0, Fault::Tear { num_pages: 0 });
+    drop(open_database_with_options(new_database_options()).unwrap());
+    assert_eq!(read_chain_parameters(&storage_backend), []);
+
+    drop(open_database_with_options(new_database_options()).unwrap());
+    assert_eq!(
+        read_chain_parameters(&storage_backend),
+        [(
+            1,
+            StorageItemPermanentChainParameters {
+                block_confirmation_depth: BlockNumber::from(6),
+                ..*CHAIN_PARAMETERS
+            }
+        )]
     );
 }
 
@@ -2308,9 +2363,9 @@ fn storage_items_of_all_kinds_survive_reopen_across_page_groups() {
     // parameters, `N` is the next page group entry, `-` is an unused page:
     //
     // page group 0: H (permanent), P, -, -, -
-    // page group 1: H, segment headers, shard max local segment indices, super segment headers, N
-    // page group 2: H, genesis, c1, c2, N
-    // page group 3: H, segment headers (2 pages), N (the next storage item doesn't fit), -
+    // page group 1: H, commit of P, segment headers, shard max local segment indices, N
+    // page group 2: H, super segment headers, genesis, c1, N
+    // page group 3: H, c2, segment headers (2 pages), N
     // page group 4: H, segment headers (3 pages, the largest storage item), N
     // page group 5: H, c3, shard max local segment indices, super segment headers, N
     // page group 6: H, segment headers (written after reopening), -, -, -
@@ -2347,7 +2402,7 @@ fn storage_items_of_all_kinds_survive_reopen_across_page_groups() {
         .iter()
         .map(|block_root| persisted_write_location(&database, block_root).page_offset)
         .collect::<Vec<_>>();
-    assert_eq!(page_offsets, [11, 12, 13, 26]);
+    assert_eq!(page_offsets, [12, 13, 16, 26]);
     assert_eq!(database.last_segment_header(), Some(segment_header(192)));
     for local_segment_index in 0..=192 {
         assert_eq!(
@@ -2383,26 +2438,27 @@ fn storage_items_of_all_kinds_survive_reopen_across_page_groups() {
 
 #[test]
 fn writes_are_refused_once_storage_is_full() {
-    // Two temporary page groups of 4 pages hold four storage items of one page
+    // Two temporary page groups of 4 pages hold the commit of the chain parameters and three
+    // storage items of one page
     let page_group_size = NonZeroU32::new(4).unwrap();
     let storage_backend =
         MemoryStorageBackend::with_size(3 * page_group_size.get(), page_group_size);
     let database = open_database(&storage_backend);
-    for local_segment_index in 0..=3 {
+    for local_segment_index in 0..=2 {
         block_on(database.persist_segment_headers(vec![segment_header(local_segment_index)]))
             .unwrap();
     }
 
-    let error = persist_segment_headers_error(&database, vec![segment_header(4)]);
+    let error = persist_segment_headers_error(&database, vec![segment_header(3)]);
     assert_eq!(error.kind(), io::ErrorKind::StorageFull);
     assert_refused_after_write_failure(persist_segment_headers_error(
         &database,
-        vec![segment_header(4)],
+        vec![segment_header(3)],
     ));
 
     let database = reopen(database, &storage_backend);
-    assert_eq!(database.last_segment_header(), Some(segment_header(3)));
-    for local_segment_index in 0..=3 {
+    assert_eq!(database.last_segment_header(), Some(segment_header(2)));
+    for local_segment_index in 0..=2 {
         assert_eq!(
             database.get_segment_header(LocalSegmentIndex::from(local_segment_index)),
             Some(segment_header(local_segment_index))
@@ -2411,17 +2467,19 @@ fn writes_are_refused_once_storage_is_full() {
 }
 
 #[test]
-fn single_page_group_has_no_space_for_temporary_storage_items() {
-    // The only page group is the first permanent one, which holds the chain parameters
+fn single_page_group_has_no_space_for_the_commit_of_the_chain_parameters() {
+    // The only page group is the first permanent one, so the chain parameters are written, but
+    // their commit is not
     let page_group_size = NonZeroU32::new(4).unwrap();
     let storage_backend = MemoryStorageBackend::with_size(page_group_size.get(), page_group_size);
-    let database = open_database(&storage_backend);
 
-    let error = persist_segment_headers_error(&database, vec![segment_header(0)]);
-    assert_eq!(error.kind(), io::ErrorKind::StorageFull);
-
-    let database = reopen(database, &storage_backend);
-    assert_eq!(database.last_segment_header(), None);
+    let result = open_database_with_options(database_options(&storage_backend));
+    assert_matches!(
+        result.err(),
+        Some(ClientDatabaseError::FailedToWriteChainParameters { error })
+            if error.kind() == io::ErrorKind::StorageFull
+    );
+    assert_eq!(read_chain_parameters(&storage_backend), []);
 }
 
 #[test]
@@ -2433,10 +2491,12 @@ fn storage_item_must_fit_into_page_group_with_page_group_header() {
             / size_of::<SegmentHeader>(),
     )
     .unwrap();
+    // The commit of the chain parameters is in page group 1, so the storage item goes into page
+    // group 2
     let new_database = || {
         let page_group_size = NonZeroU32::new(4).unwrap();
         let storage_backend =
-            MemoryStorageBackend::with_size(2 * page_group_size.get(), page_group_size);
+            MemoryStorageBackend::with_size(3 * page_group_size.get(), page_group_size);
         let database = open_database(&storage_backend);
         (storage_backend, database)
     };

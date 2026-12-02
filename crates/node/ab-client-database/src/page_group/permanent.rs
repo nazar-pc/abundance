@@ -114,4 +114,9 @@ impl UniqueStorageItem for StorageItemPermanent {
             None
         }
     }
+
+    #[inline(always)]
+    fn is_commit(&self) -> bool {
+        false
+    }
 }

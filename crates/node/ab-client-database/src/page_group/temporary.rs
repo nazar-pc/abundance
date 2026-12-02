@@ -1,10 +1,12 @@
 pub(crate) mod block;
+pub(crate) mod commit;
 pub(crate) mod shard_max_local_segment_indices;
 
 use crate::page_group::next_page_group::StorageItemNextPageGroup;
 use crate::page_group::page_group_header::StorageItemPageGroupHeader;
 use crate::page_group::slice::StorageItemSlice;
 use crate::page_group::temporary::block::StorageItemTemporaryBlock;
+use crate::page_group::temporary::commit::StorageItemTemporaryCommit;
 use crate::page_group::temporary::shard_max_local_segment_indices::ShardMaxLocalSegmentIndex;
 use crate::storage_backend_adapter::PageGroupKind;
 use crate::storage_backend_adapter::storage_item::fields::{
@@ -23,6 +25,7 @@ pub(super) enum StorageItemTemporaryVariant {
     SegmentHeaders = 2,
     SuperSegmentHeaders = 3,
     ShardMaxLocalSegmentIndices = 4,
+    Commit = u8::MAX - 1,
     NextPageGroup = u8::MAX,
 }
 
@@ -31,12 +34,16 @@ const impl TryFrom<u8> for StorageItemTemporaryVariant {
 
     #[inline(always)]
     fn try_from(variant: u8) -> Result<Self, Self::Error> {
+        // An expression like `u8::MAX - 1` is not a pattern
+        const COMMIT: u8 = StorageItemTemporaryVariant::Commit as u8;
+
         Ok(match variant {
             0 => Self::PageGroupHeader,
             1 => Self::Block,
             2 => Self::SegmentHeaders,
             3 => Self::SuperSegmentHeaders,
             4 => Self::ShardMaxLocalSegmentIndices,
+            COMMIT => Self::Commit,
             u8::MAX => Self::NextPageGroup,
             _ => return Err(StorageItemError::UnknownStorageItemVariant(variant)),
         })
@@ -54,6 +61,7 @@ pub(crate) enum StorageItemTemporary {
     SegmentHeaders(StorageItemSlice<SegmentHeader>),
     SuperSegmentHeaders(StorageItemSlice<SuperSegmentHeader>),
     ShardMaxLocalSegmentIndices(StorageItemSlice<ShardMaxLocalSegmentIndex>),
+    Commit(StorageItemTemporaryCommit),
     NextPageGroup(StorageItemNextPageGroup),
 }
 
@@ -84,6 +92,10 @@ impl StorageItem for StorageItemTemporary {
                 shard_max_local_segment_indices.write_fields(writer)?;
                 StorageItemTemporaryVariant::ShardMaxLocalSegmentIndices
             }
+            Self::Commit(commit) => {
+                commit.write_fields(writer)?;
+                StorageItemTemporaryVariant::Commit
+            }
             Self::NextPageGroup(next_page_group) => {
                 next_page_group.write_fields(writer)?;
                 StorageItemTemporaryVariant::NextPageGroup
@@ -112,6 +124,9 @@ impl StorageItem for StorageItemTemporary {
             }
             StorageItemTemporaryVariant::ShardMaxLocalSegmentIndices => {
                 Self::ShardMaxLocalSegmentIndices(StorageItemSlice::read_fields(reader)?)
+            }
+            StorageItemTemporaryVariant::Commit => {
+                Self::Commit(StorageItemTemporaryCommit::read_fields(reader)?)
             }
             StorageItemTemporaryVariant::NextPageGroup => {
                 Self::NextPageGroup(StorageItemNextPageGroup::read_fields(reader)?)
@@ -149,5 +164,10 @@ impl UniqueStorageItem for StorageItemTemporary {
         } else {
             None
         }
+    }
+
+    #[inline(always)]
+    fn is_commit(&self) -> bool {
+        matches!(self, Self::Commit(_))
     }
 }

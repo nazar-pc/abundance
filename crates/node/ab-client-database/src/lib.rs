@@ -24,18 +24,22 @@
 //! number and a link to the previous storage item of the log, so the log can only be read in the
 //! order it was written.
 //!
+//! Right after each permanent storage item, a commit entry that links to it is written to the
+//! temporary log, which effectively determines the end of the permanent log. This allows replaying
+//! both in the original write order without extra complexity.
+//!
 //! The first permanent storage item after the header holds the chain parameters of the database:
 //! the root of the genesis block of the chain it stores and the block confirmation depth, which
 //! must stay the same (see [`ClientDatabaseOptions`]). [`ClientDatabase::open()`] writes them when
-//! the database doesn't have them yet, and otherwise refuses to open the database with other values
-//! before anything else is replayed. The header of the first temporary page group links to the
-//! chain parameters, so a database without chain parameters is empty.
+//! the database doesn't have them, and otherwise refuses to open the database with other values
+//! before anything else is replayed.
 //!
-//! [`ClientDatabase::open()`] reads both logs, permanent first, one page group at a time, and
-//! reconstructs the state in memory by replaying storage items. Page groups on neither log are
-//! free. Writing continues after the last storage item of each log, overwriting whatever is left
-//! there. The block lifecycle in [`ClientDatabaseOptions`] describes which blocks are kept in
-//! memory and when they are written to disk.
+//! [`ClientDatabase::open()`] reads both logs, one page group of each at a time, and reconstructs
+//! the state in memory by replaying storage items. Page groups on neither log are free. Writing
+//! continues after the last storage item of the temporary log and the last committed permanent
+//! storage item, overwriting whatever is left there. The block lifecycle in
+//! [`ClientDatabaseOptions`] describes which blocks are kept in memory and when they are written to
+//! disk.
 //!
 //! ## Design constraints
 //!
@@ -96,7 +100,7 @@ use crate::page_group::temporary::block::StorageItemTemporaryBlock;
 use crate::page_group::temporary::shard_max_local_segment_indices::ShardMaxLocalSegmentIndex;
 use crate::storage_backend::ClientDatabaseStorageBackend;
 use crate::storage_backend_adapter::{
-    StorageBackendAdapter, StorageItemHandlerArg, StorageItemHandlers, WriteLocation,
+    ReplayedStorageItem, StorageBackendAdapter, StorageItemHandlerArg, WriteLocation,
 };
 use ab_client_api::{
     BeaconChainInfo, BeaconChainInfoWrite, BlockDetails, ChainInfo, ChainInfoWrite,
@@ -439,6 +443,14 @@ pub enum ClientDatabaseError {
         /// Index of the page group
         page_group_index: u32,
     },
+    /// Temporary storage item is in front of the chain parameters of the database
+    #[error(
+        "Temporary storage item at page offset {page_offset} is in front of the chain parameters"
+    )]
+    TemporaryStorageItemBeforeChainParameters {
+        /// Page offset where the storage item is found
+        page_offset: u32,
+    },
     /// Failed to adjust ancestor block forks, because not all ancestors of the block were found
     #[error("Failed to adjust ancestor block forks, ancestors of block {block_number} not found")]
     FailedToAdjustAncestorBlockForks {
@@ -477,7 +489,7 @@ pub enum ClientDatabaseError {
         /// Block confirmation depth stored in the database
         stored: BlockNumber,
     },
-    /// Failed to write the chain parameters of the database when it is opened for the first time
+    /// Failed to write the chain parameters of the database that doesn't have them
     #[error("Failed to write chain parameters: {error}")]
     FailedToWriteChainParameters {
         /// Low-level error
@@ -1738,7 +1750,8 @@ where
     fn drop(&mut self) {
         // TODO: Persist things that were not persisted yet to reduce the data loss on shutdown.
         //  Blocks must be written in the same order as in `Self::insert_new_best_block()`,
-        //  `Self::open()` relies on it.
+        //  `Self::open()` relies on it. A commit left pending by a dropped future has to be
+        //  written too.
     }
 }
 
@@ -2467,15 +2480,12 @@ where
             shard_max_local_segment_indices: ShardMaxLocalSegmentIndices::default(),
         };
 
-        let storage_item_handlers = StorageItemHandlers {
-            // Permanent storage items are read first, so the chain parameters are checked before
-            // anything else is replayed
-            permanent: |arg| {
-                let StorageItemHandlerArg {
-                    storage_item,
-                    page_offset: _,
-                    num_pages: _,
-                } = arg;
+        let storage_item_handler = |storage_item| match storage_item {
+            ReplayedStorageItem::Permanent(StorageItemHandlerArg {
+                storage_item,
+                page_offset: _,
+                num_pages: _,
+            }) => {
                 match storage_item {
                     StorageItemPermanent::PageGroupHeader(_)
                     | StorageItemPermanent::NextPageGroup(_) => {
@@ -2490,19 +2500,31 @@ where
                 }
 
                 Ok(())
-            },
-            temporary: |arg| {
-                let StorageItemHandlerArg {
-                    storage_item,
-                    page_offset,
-                    num_pages,
-                } = arg;
+            }
+            ReplayedStorageItem::Temporary(StorageItemHandlerArg {
+                storage_item,
+                page_offset,
+                num_pages,
+            }) => {
+                // The chain parameters are committed first, so they are checked before anything
+                // else is replayed
+                if !has_chain_parameters {
+                    return Err(
+                        ClientDatabaseError::TemporaryStorageItemBeforeChainParameters {
+                            page_offset,
+                        },
+                    );
+                }
+
                 match storage_item {
                     StorageItemTemporary::PageGroupHeader(_)
                     | StorageItemTemporary::NextPageGroup(_) => {
                         unreachable!(
                             "Logs handle page group headers and next page group entries; qed"
                         )
+                    }
+                    StorageItemTemporary::Commit(_) => {
+                        unreachable!("Storage backend adapter handles commits; qed")
                     }
                     StorageItemTemporary::Block(storage_item) => {
                         replay.add_block(storage_item, page_offset, num_pages)
@@ -2518,16 +2540,16 @@ where
                         Ok(())
                     }
                 }
-            },
+            }
         };
 
         let mut storage_backend_adapter =
-            StorageBackendAdapter::open(write_buffer_size, storage_item_handlers, storage_backend)
+            StorageBackendAdapter::open(write_buffer_size, storage_item_handler, storage_backend)
                 .await?;
         // A database without chain parameters is empty and starts with the genesis block below
         if !has_chain_parameters {
             storage_backend_adapter
-                .write_chain_parameters(chain_parameters)
+                .write_storage_item(StorageItemPermanent::ChainParameters(chain_parameters))
                 .await
                 .map_err(|error| ClientDatabaseError::FailedToWriteChainParameters { error })?;
         }

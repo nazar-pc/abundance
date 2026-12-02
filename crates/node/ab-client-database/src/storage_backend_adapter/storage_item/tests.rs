@@ -277,8 +277,8 @@ fn shard_max_local_segment_indices_free_entries_fill_last_page() {
 fn read_of_unknown_storage_item_variant_fails() {
     let storage_item = storage_item_with_fields(&[]);
 
-    // Temporary storage items have variants 0 to 4 and `u8::MAX`
-    for variant in [5, u8::MAX - 1] {
+    // Temporary storage items have variants 0 to 4, `u8::MAX - 1` and `u8::MAX`
+    for variant in [5, u8::MAX - 2] {
         let mut reader = FieldsReader::new(&storage_item).unwrap();
         assert_matches!(
             StorageItemTemporary::read_fields(variant, &mut reader),

@@ -85,6 +85,9 @@ pub(super) struct LogStream<'a, StorageBackend, SI> {
     num_page_groups: u32,
     /// Where the log continues after the last accepted storage item
     log_end: LogEnd,
+    /// [`Self::log_end`] before the last call of [`Self::next()`], see
+    /// [`Self::end_before_last_entry()`]
+    log_end_before_last_entry: LogEnd,
     /// Pages of the page group of [`LogEnd::page_group_index`], `None` once the log ended
     maybe_pages: Option<SharedPages>,
     /// Indices of page groups of the log
@@ -122,8 +125,7 @@ where
             return Err(ClientDatabaseError::NonPermanentFirstPageGroup);
         }
 
-        let mut log_stream =
-            Self::new_unread(storage_backend, database_parameters, StorageItemLink::NONE);
+        let mut log_stream = Self::new_unread(storage_backend, database_parameters);
         log_stream.log_end.next_sequence_number = 1;
         log_stream.log_end.last_link = link;
         log_stream.log_end.inner_next_page_offset = num_pages;
@@ -146,22 +148,16 @@ impl<'a, StorageBackend> LogStream<'a, StorageBackend, StorageItemTemporary>
 where
     StorageBackend: ClientDatabaseStorageBackend,
 {
-    /// Read the first temporary page group of the database of `permanent_log_stream`, whose header
-    /// links to the chain parameters at `maybe_chain_parameters_link`. The log is empty without
-    /// chain parameters.
+    /// Read the first temporary page group of the database of `permanent_log_stream`
     pub(super) async fn new(
         permanent_log_stream: &LogStream<'a, StorageBackend, StorageItemPermanent>,
-        maybe_chain_parameters_link: Option<StorageItemLink>,
     ) -> Result<Self, ClientDatabaseError> {
         let mut log_stream = Self::new_unread(
             permanent_log_stream.storage_backend,
             permanent_log_stream.database_parameters,
-            maybe_chain_parameters_link.unwrap_or(StorageItemLink::NONE),
         );
         // A storage backend with a single page group doesn't have the first temporary page group
-        if maybe_chain_parameters_link.is_some()
-            && log_stream.log_end.page_group_index < log_stream.num_page_groups
-        {
+        if log_stream.log_end.page_group_index < log_stream.num_page_groups {
             log_stream.maybe_pages = log_stream.read_page_group(OwnedPages::EMPTY).await?;
         }
 
@@ -174,25 +170,26 @@ where
     StorageBackend: ClientDatabaseStorageBackend,
     SI: UniqueStorageItem,
 {
-    /// Create a stream of the log that starts in the first page group of its kind with a header
-    /// that links to `previous_link`, without reading anything yet
+    /// Create a stream of the log that starts in the first page group of its kind, without reading
+    /// anything yet
     fn new_unread(
         storage_backend: &'a StorageBackend,
         database_parameters: DatabaseParameters,
-        previous_link: StorageItemLink,
     ) -> Self {
         let page_group_index = SI::PAGE_GROUP_KIND.first_page_group_index();
+        let log_end = LogEnd {
+            next_sequence_number: 0,
+            last_link: StorageItemLink::NONE,
+            page_group_index,
+            inner_next_page_offset: 0,
+        };
 
         Self {
             storage_backend,
             database_parameters,
             num_page_groups: storage_backend.num_pages() / database_parameters.page_group_size,
-            log_end: LogEnd {
-                next_sequence_number: 0,
-                last_link: previous_link,
-                page_group_index,
-                inner_next_page_offset: 0,
-            },
+            log_end,
+            log_end_before_last_entry: log_end,
             maybe_pages: None,
             page_group_indices: vec![page_group_index],
             storage_item: PhantomData,
@@ -209,11 +206,25 @@ where
         (self.log_end, self.page_group_indices)
     }
 
+    /// End the log where it ended before the last call of [`Self::next()`]
+    pub(super) fn end_before_last_entry(&mut self) {
+        self.log_end = self.log_end_before_last_entry;
+        let num_log_page_groups = self
+            .page_group_indices
+            .iter()
+            .rposition(|&page_group_index| page_group_index == self.log_end.page_group_index)
+            .expect("Page group of the log end is one of the page groups of the log; qed")
+            + 1;
+        self.page_group_indices.truncate(num_log_page_groups);
+        self.maybe_pages = None;
+    }
+
     /// Read the next storage item and return it with the link to it, `None` once the log ends
     pub(super) async fn next(
         &mut self,
     ) -> Result<Option<(StorageItemHandlerArg<SI>, StorageItemLink)>, ClientDatabaseError> {
         let page_group_size = self.database_parameters.page_group_size;
+        self.log_end_before_last_entry = self.log_end;
 
         loop {
             let Some(pages) = self.maybe_pages.take() else {

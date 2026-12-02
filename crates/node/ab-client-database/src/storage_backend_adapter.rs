@@ -6,8 +6,8 @@ mod tests;
 use crate::page_group::next_page_group::StorageItemNextPageGroup;
 use crate::page_group::page_group_header::{DatabaseParameters, StorageItemPageGroupHeader};
 use crate::page_group::permanent::StorageItemPermanent;
-use crate::page_group::permanent::chain_parameters::StorageItemPermanentChainParameters;
 use crate::page_group::temporary::StorageItemTemporary;
+use crate::page_group::temporary::commit::StorageItemTemporaryCommit;
 use crate::storage_backend::{
     ClientDatabaseStorageBackend, OwnedPages, SharedPages, StorageBackendError,
 };
@@ -90,17 +90,11 @@ pub(crate) struct StorageItemHandlerArg<SI> {
     pub(crate) num_pages: u32,
 }
 
-/// Storage item handlers are called on every storage item, storage items are read in the same order
-/// they are defined in this data structure.
-///
-/// Within each kind, storage items are read in the order of the log, which is the order they were
-/// written in.
+/// Permanent or temporary storage item replayed by [`StorageBackendAdapter::open()`]
 #[derive(Debug)]
-pub(crate) struct StorageItemHandlers<P, T> {
-    /// Handler for storage items in permanent storage groups
-    pub(crate) permanent: P,
-    /// Handler for storage items in temporary storage groups
-    pub(crate) temporary: T,
+pub(crate) enum ReplayedStorageItem {
+    Permanent(StorageItemHandlerArg<StorageItemPermanent>),
+    Temporary(StorageItemHandlerArg<StorageItemTemporary>),
 }
 
 #[derive(Debug)]
@@ -117,6 +111,8 @@ pub(crate) struct StorageBackendAdapter<StorageBackend> {
     /// the front. [`Self::open()`] puts them in index order, so page groups are reused from the
     /// start of the storage backend.
     free_page_groups: VecDeque<u32>,
+    /// Link to the permanent storage item whose commit is not submitted yet
+    pending_commit: Option<StorageItemLink>,
     /// Session value of storage items written after [`Self::open()`]
     session_value: SessionValue,
     had_write_failure: bool,
@@ -172,43 +168,50 @@ impl<StorageBackend> StorageBackendAdapter<StorageBackend>
 where
     StorageBackend: ClientDatabaseStorageBackend,
 {
-    /// Follow the log of each kind from its first page group, permanent first, and call the
-    /// storage item handler for every storage item in it.
+    /// Follow both logs from their first page groups and call the storage item handler for every
+    /// storage item in the order they were written in.
     ///
-    /// Page groups that are on neither log are free.
-    pub(crate) async fn open<SIHP, SIHT>(
+    /// Every commit takes the next storage item of the permanent log, which must be the one it
+    /// links to, otherwise both logs end in front of them. Page groups on neither log are free.
+    pub(crate) async fn open<StorageItemHandler>(
         write_buffer_size: usize,
-        mut storage_item_handlers: StorageItemHandlers<SIHP, SIHT>,
+        mut storage_item_handler: StorageItemHandler,
         storage_backend: StorageBackend,
     ) -> Result<Self, ClientDatabaseError>
     where
-        SIHP: FnMut(StorageItemHandlerArg<StorageItemPermanent>) -> Result<(), ClientDatabaseError>,
-        SIHT: FnMut(StorageItemHandlerArg<StorageItemTemporary>) -> Result<(), ClientDatabaseError>,
+        StorageItemHandler: FnMut(ReplayedStorageItem) -> Result<(), ClientDatabaseError>,
     {
         let mut permanent_log_stream =
             LogStream::<_, StorageItemPermanent>::new(&storage_backend).await?;
-        let maybe_chain_parameters_link = match permanent_log_stream.next().await? {
-            Some((arg, chain_parameters_link)) => {
-                (storage_item_handlers.permanent)(arg)?;
-                Some(chain_parameters_link)
-            }
-            None => None,
-        };
-        while let Some((arg, _link)) = permanent_log_stream.next().await? {
-            (storage_item_handlers.permanent)(arg)?;
-        }
-
         // TODO: Once temporary page groups are freed, the temporary log no longer starts in its
         //  first page group. Where it starts has to be recorded, since freed page groups keep
-        //  valid headers. A freed page group can only be reused after a flush of the writes that
-        //  freed it, nothing waits for writes to reach the disk otherwise.
-        let mut temporary_log_stream = LogStream::<_, StorageItemTemporary>::new(
-            &permanent_log_stream,
-            maybe_chain_parameters_link,
-        )
-        .await?;
+        //  valid headers. The header of a temporary page group needs the link to the last
+        //  committed permanent storage item, which the writer has to track for that, so permanent
+        //  storage items whose commits were freed are still replayed. A freed page group can only
+        //  be reused after a flush of the writes that freed it, nothing waits for writes to reach
+        //  the disk otherwise.
+        let mut temporary_log_stream =
+            LogStream::<_, StorageItemTemporary>::new(&permanent_log_stream).await?;
         while let Some((arg, _link)) = temporary_log_stream.next().await? {
-            (storage_item_handlers.temporary)(arg)?;
+            let StorageItemTemporary::Commit(StorageItemTemporaryCommit { link }) =
+                arg.storage_item
+            else {
+                storage_item_handler(ReplayedStorageItem::Temporary(arg))?;
+                continue;
+            };
+
+            if let Some((permanent_arg, permanent_link)) = permanent_log_stream.next().await?
+                && permanent_link == link
+            {
+                storage_item_handler(ReplayedStorageItem::Permanent(permanent_arg))?;
+                continue;
+            }
+
+            // The commit doesn't link to the next permanent storage item, like when that one was
+            // lost in a crash while its commit reached the disk
+            permanent_log_stream.end_before_last_entry();
+            temporary_log_stream.end_before_last_entry();
+            break;
         }
 
         let database_parameters = permanent_log_stream.database_parameters();
@@ -241,6 +244,7 @@ where
                 PageGroupKind::Temporary => temporary_log_end,
             },
             free_page_groups,
+            pending_commit: None,
             session_value,
             had_write_failure: false,
         })
@@ -363,20 +367,6 @@ where
         Ok(container.storage_item)
     }
 
-    /// Write `chain_parameters` of the database that doesn't have them yet, the temporary log
-    /// starts from them
-    pub(super) async fn write_chain_parameters(
-        &mut self,
-        chain_parameters: StorageItemPermanentChainParameters,
-    ) -> io::Result<()> {
-        self.write_storage_item(StorageItemPermanent::ChainParameters(chain_parameters))
-            .await?;
-        self.log_ends[PageGroupKind::Temporary].last_link =
-            self.log_ends[PageGroupKind::Permanent].last_link;
-
-        Ok(())
-    }
-
     pub(super) async fn write_storage_item<SI>(
         &mut self,
         storage_item: SI,
@@ -386,8 +376,10 @@ where
     {
         debug_assert!(
             storage_item.as_page_group_header().is_none()
-                && storage_item.as_next_page_group().is_none(),
-            "Page group headers and next page group entries are written by the adapter itself"
+                && storage_item.as_next_page_group().is_none()
+                && !storage_item.is_commit(),
+            "Page group headers, next page group entries and commits are written by the adapter \
+            itself"
         );
 
         if self.had_write_failure {
@@ -404,11 +396,38 @@ where
             })
     }
 
+    /// Write `storage_item` at the end of the log of its page group kind, followed by its commit if
+    /// it is permanent.
+    ///
+    /// A commit left pending by a dropped future is written first.
+    async fn write_storage_item_inner<SI>(&mut self, storage_item: SI) -> io::Result<WriteLocation>
+    where
+        SI: UniqueStorageItem,
+    {
+        self.write_pending_commit().await?;
+        let write_location = self.write_entry(storage_item).await?;
+        self.write_pending_commit().await?;
+
+        Ok(write_location)
+    }
+
+    /// Write the commit of [`Self::pending_commit`], if there is one
+    async fn write_pending_commit(&mut self) -> io::Result<()> {
+        if let Some(link) = self.pending_commit {
+            self.write_entry(StorageItemTemporary::Commit(StorageItemTemporaryCommit {
+                link,
+            }))
+            .await?;
+        }
+
+        Ok(())
+    }
+
     /// Write `storage_item` at the end of the log of its page group kind.
     ///
     /// If it doesn't fit into the rest of the active page group, a next page group entry is written
     /// first, and the storage item goes into the next page group with its header in front.
-    async fn write_storage_item_inner<SI>(&mut self, storage_item: SI) -> io::Result<WriteLocation>
+    async fn write_entry<SI>(&mut self, storage_item: SI) -> io::Result<WriteLocation>
     where
         SI: UniqueStorageItem,
     {
@@ -521,22 +540,40 @@ where
                 num_pages + u32::from(maybe_page_group_header.is_some());
         }
 
-        // In case buffering is disabled, allocate a buffer on demand and wait for write to
-        // finish
-        let Some(mut buffer) = maybe_buffer else {
-            let mut buffer = OwnedPages::EMPTY;
+        let is_buffered = maybe_buffer.is_some();
+        let mut buffer = maybe_buffer.unwrap_or(OwnedPages::EMPTY);
+        let (page_offset, link) = match Self::write_pages_to_buffer(
+            &container,
+            layout,
+            maybe_page_group_header.as_ref(),
+            previous_link,
+            self.session_value,
+            &mut buffer,
+            write_page_offset,
+        ) {
+            Ok(result) => result,
+            Err(error) => {
+                if is_buffered {
+                    self.write_buffer.push_back(WriteBufferEntry::Free(buffer));
+                }
+                return Err(error);
+            }
+        };
+        self.log_ends[page_group_kind].last_link = link;
+        if container.storage_item.is_commit() {
+            self.pending_commit = None;
+        } else if page_group_kind == PageGroupKind::Permanent
+            && container.storage_item.as_next_page_group().is_none()
+        {
+            self.pending_commit = Some(link);
+        }
+        let location = WriteLocation {
+            page_offset,
+            num_pages,
+        };
 
-            let (page_offset, link) = Self::write_pages_to_buffer(
-                &container,
-                layout,
-                maybe_page_group_header.as_ref(),
-                previous_link,
-                self.session_value,
-                &mut buffer,
-                write_page_offset,
-            )?;
-            self.log_ends[page_group_kind].last_link = link;
-
+        // In case buffering is disabled, wait for write to finish
+        if !is_buffered {
             let (result, _buffer) = self
                 .storage_backend
                 .write(buffer.into_shared(), write_page_offset)
@@ -549,33 +586,9 @@ where
                 })?;
             result?;
 
-            return Ok(WriteLocation {
-                page_offset,
-                num_pages,
-            });
-        };
+            return Ok(location);
+        }
 
-        let (page_offset, link) = match Self::write_pages_to_buffer(
-            &container,
-            layout,
-            maybe_page_group_header.as_ref(),
-            previous_link,
-            self.session_value,
-            &mut buffer,
-            write_page_offset,
-        ) {
-            Ok(result) => result,
-            Err(error) => {
-                self.write_buffer.push_back(WriteBufferEntry::Free(buffer));
-                return Err(error);
-            }
-        };
-        self.log_ends[page_group_kind].last_link = link;
-
-        let location = WriteLocation {
-            page_offset,
-            num_pages,
-        };
         let buffer = buffer.into_shared();
         let item_pages = if maybe_page_group_header.is_some() {
             buffer
