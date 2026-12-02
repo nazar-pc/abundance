@@ -440,14 +440,9 @@ impl Run {
             // TODO: Proper database size calculation here
             let size = ByteSize::gib(1).as_u64();
 
-            // Allocating the whole file (`set_len` below can create a sparse file, which will cause
-            // writes to fail later)
+            // The temporary file is empty, so allocation extends it to the full size
             file.file()
                 .allocate(size)
-                .map_err(|error| RunError::AllocateDatabase { error })?;
-
-            // Truncating the file (if necessary)
-            file.set_len(size)
                 .map_err(|error| RunError::AllocateDatabase { error })?;
         }
 
