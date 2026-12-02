@@ -1,4 +1,4 @@
-use crate::page_group::permanent::identity::StorageItemPermanentIdentity;
+use crate::page_group::permanent::chain_parameters::StorageItemPermanentChainParameters;
 use crate::storage_backend::{
     ClientDatabaseStorageBackend, OwnedPages, SharedPages, StorageBackendError,
 };
@@ -563,9 +563,9 @@ pub(crate) fn genesis_block_builder() -> GenesisBlockBuilderResult<OwnedBeaconCh
 /// Block confirmation depth of [`database_options()`], small enough to keep chains in tests short
 const BLOCK_CONFIRMATION_DEPTH: BlockNumber = BlockNumber::from(5);
 
-/// Identity of databases opened with [`database_options()`]
-pub(crate) static IDENTITY: LazyLock<StorageItemPermanentIdentity> =
-    LazyLock::new(|| StorageItemPermanentIdentity {
+/// Chain parameters of databases opened with [`database_options()`]
+pub(crate) static CHAIN_PARAMETERS: LazyLock<StorageItemPermanentChainParameters> =
+    LazyLock::new(|| StorageItemPermanentChainParameters {
         genesis_root: *genesis_block_builder().block.header.root(),
         block_confirmation_depth: BLOCK_CONFIRMATION_DEPTH,
     });

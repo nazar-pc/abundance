@@ -1,5 +1,5 @@
 use crate::page_group::permanent::StorageItemPermanent;
-use crate::page_group::permanent::identity::StorageItemPermanentIdentity;
+use crate::page_group::permanent::chain_parameters::StorageItemPermanentChainParameters;
 use crate::page_group::slice::StorageItemSlice;
 use crate::page_group::temporary::StorageItemTemporary;
 use crate::page_group::temporary::shard_max_local_segment_indices::ShardMaxLocalSegmentIndex;
@@ -10,8 +10,8 @@ use crate::storage_backend_adapter::{
     StorageBackendAdapter, StorageItemHandlerArg, StorageItemHandlers, WriteLocation,
 };
 use crate::test_utils::{
-    Database, DatabaseOptions, Fault, HugeStorageBackend, IDENTITY, IntermediateShardBlockSegments,
-    MemoryStorageBackend, PAGE_GROUP_SIZE, beacon_chain_block,
+    CHAIN_PARAMETERS, Database, DatabaseOptions, Fault, HugeStorageBackend,
+    IntermediateShardBlockSegments, MemoryStorageBackend, PAGE_GROUP_SIZE, beacon_chain_block,
     beacon_chain_block_with_shard_segments, block_confirmation_depth, database_options,
     genesis_block_builder, highest_persisted_number, open_database, open_database_with_options,
     persist_beacon_chain_block, persist_block, persist_chain, reopen, segment_header,
@@ -2000,18 +2000,18 @@ fn format_rejects_invalid_page_group_size() {
     open_database(&storage_backend);
 }
 
-/// Identities read from permanent storage items of the database on `storage_backend` with their
-/// page offsets
-fn read_identities(
+/// Chain parameters read from permanent storage items of the database on `storage_backend` with
+/// their page offsets
+fn read_chain_parameters(
     storage_backend: &MemoryStorageBackend,
-) -> Vec<(u32, StorageItemPermanentIdentity)> {
-    let mut identities = Vec::new();
+) -> Vec<(u32, StorageItemPermanentChainParameters)> {
+    let mut all_chain_parameters = Vec::new();
     block_on(StorageBackendAdapter::open(
         0,
         StorageItemHandlers {
             permanent: |arg: StorageItemHandlerArg<StorageItemPermanent>| {
-                let StorageItemPermanent::Identity(identity) = arg.storage_item;
-                identities.push((arg.page_offset, identity));
+                let StorageItemPermanent::ChainParameters(chain_parameters) = arg.storage_item;
+                all_chain_parameters.push((arg.page_offset, chain_parameters));
                 Ok(())
             },
             temporary: |_arg| Ok(()),
@@ -2020,20 +2020,26 @@ fn read_identities(
     ))
     .unwrap();
 
-    identities
+    all_chain_parameters
 }
 
 #[test]
-fn identity_is_written_when_the_database_is_opened_for_the_first_time() {
+fn chain_parameters_are_written_when_the_database_is_opened_for_the_first_time() {
     let page_group_size = NonZeroU32::new(4).unwrap();
     let storage_backend =
         MemoryStorageBackend::with_size(2 * page_group_size.get(), page_group_size);
     let database = open_database(&storage_backend);
     // Follows the page group header of the first page group
-    assert_eq!(read_identities(&storage_backend), [(1, *IDENTITY)]);
+    assert_eq!(
+        read_chain_parameters(&storage_backend),
+        [(1, *CHAIN_PARAMETERS)]
+    );
 
     reopen(database, &storage_backend);
-    assert_eq!(read_identities(&storage_backend), [(1, *IDENTITY)]);
+    assert_eq!(
+        read_chain_parameters(&storage_backend),
+        [(1, *CHAIN_PARAMETERS)]
+    );
 }
 
 #[test]
@@ -2055,7 +2061,7 @@ fn open_rejects_another_genesis_root_or_block_confirmation_depth() {
     assert_matches!(
         result.err(),
         Some(ClientDatabaseError::GenesisRootMismatch { expected, stored })
-            if expected == other_genesis_root && stored == IDENTITY.genesis_root
+            if expected == other_genesis_root && stored == CHAIN_PARAMETERS.genesis_root
     );
 
     let result = open_database_with_options(DatabaseOptions {
@@ -2074,9 +2080,9 @@ fn open_rejects_another_genesis_root_or_block_confirmation_depth() {
 
 #[test]
 #[cfg_attr(miri, ignore = "Reopening is safe code, too slow under Miri")]
-fn database_whose_identity_was_lost_is_empty() {
-    // The write of the identity is lost, while blocks written after it reach the pages, as if the
-    // process was killed while the writes were in flight
+fn database_whose_chain_parameters_were_lost_is_empty() {
+    // The write of the chain parameters is lost, while blocks written after them reach the pages,
+    // as if the process was killed while the writes were in flight
     let page_group_size = NonZeroU32::new(4).unwrap();
     let storage_backend =
         MemoryStorageBackend::with_size(4 * page_group_size.get(), page_group_size);
@@ -2086,18 +2092,21 @@ fn database_whose_identity_was_lost_is_empty() {
     let lost_chain = persist_chain(&database, genesis_root, 1..=5, 0);
     assert_eq!(highest_persisted_number(&database, 5), 2);
 
-    // A database without an identity is empty
+    // A database without chain parameters is empty
     let database = reopen(database, &storage_backend);
     assert_eq!(database.best_root(), genesis_root);
     assert!(database.header(&lost_chain[0]).is_none());
 
-    // The identity is written again in place of the lost one, and blocks written after it continue
-    // the log, while the ones written after the lost identity don't
+    // The chain parameters are written again in place of the lost ones, and blocks written after
+    // them continue the log, while the ones written after the lost chain parameters don't
     let chain = persist_chain(&database, genesis_root, 1..=5, 1);
     let database = reopen(database, &storage_backend);
     assert_eq!(database.best_root(), chain[1]);
     assert!(database.header(&lost_chain[0]).is_none());
-    assert_eq!(read_identities(&storage_backend), [(1, *IDENTITY)]);
+    assert_eq!(
+        read_chain_parameters(&storage_backend),
+        [(1, *CHAIN_PARAMETERS)]
+    );
 }
 
 #[test]

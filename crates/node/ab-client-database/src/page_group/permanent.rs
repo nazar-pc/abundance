@@ -1,6 +1,6 @@
-pub(crate) mod identity;
+pub(crate) mod chain_parameters;
 
-use crate::page_group::permanent::identity::StorageItemPermanentIdentity;
+use crate::page_group::permanent::chain_parameters::StorageItemPermanentChainParameters;
 use crate::storage_backend_adapter::PageGroupKind;
 use crate::storage_backend_adapter::storage_item::fields::{
     FieldsReader, FieldsWriter, StorageItemFields,
@@ -13,14 +13,14 @@ use ab_io_type::trivial_type::TrivialType;
 #[derive(Debug, Copy, Clone, TrivialType)]
 #[repr(u8)]
 enum StorageItemPermanentVariant {
-    Identity = 0,
+    ChainParameters = 0,
 }
 
 /// Storage items of permanent page groups, which are never freed
 #[derive(Debug)]
 pub(crate) enum StorageItemPermanent {
-    /// Identity of the database, the first storage item after the header of the first page group
-    Identity(StorageItemPermanentIdentity),
+    /// Chain parameters, the first storage item after the header of the first page group
+    ChainParameters(StorageItemPermanentChainParameters),
 }
 
 impl StorageItem for StorageItemPermanent {
@@ -30,9 +30,9 @@ impl StorageItem for StorageItemPermanent {
         Writer: FieldsWriter,
     {
         let variant = match self {
-            Self::Identity(identity) => {
-                identity.write_fields(writer)?;
-                StorageItemPermanentVariant::Identity
+            Self::ChainParameters(chain_parameters) => {
+                chain_parameters.write_fields(writer)?;
+                StorageItemPermanentVariant::ChainParameters
             }
         };
 
@@ -46,8 +46,8 @@ impl StorageItem for StorageItemPermanent {
             .ok_or(StorageItemError::UnknownStorageItemVariant(variant))?;
 
         Ok(match variant {
-            StorageItemPermanentVariant::Identity => {
-                Self::Identity(StorageItemPermanentIdentity::read_fields(reader)?)
+            StorageItemPermanentVariant::ChainParameters => {
+                Self::ChainParameters(StorageItemPermanentChainParameters::read_fields(reader)?)
             }
         })
     }

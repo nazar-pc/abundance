@@ -13,7 +13,7 @@
 //! which are the unit of allocation. Each page group starts with a header that identifies the
 //! database and the kind of the page group, the first page group is always permanent. Permanent
 //! page groups are never freed, so data only goes there in amounts that fill whole pages, like
-//! segment headers once there are enough of them, or once per database, like its identity.
+//! segment headers once there are enough of them, or once per database, like its chain parameters.
 //! Temporary page groups store blocks and everything else until it becomes outdated or moves to
 //! permanent page groups, and are freed whole once nothing in them is needed anymore.
 //!
@@ -26,15 +26,16 @@
 //! included, also takes the next sequence number of its kind, so page groups can be put in order
 //! before the storage items in them are read.
 //!
-//! The first storage item after the header of the first page group is the identity of the
-//! database: the root of the genesis block of the chain it stores and the block confirmation depth,
-//! which must stay the same (see [`ClientDatabaseOptions`]). [`ClientDatabase::open()`] writes it
-//! when the database doesn't have one yet, and otherwise refuses to open the database with other
-//! values before anything else is replayed. A database without an identity is empty: all of its
-//! temporary page groups are free, even if temporary storage items written after an identity that
-//! was lost in a crash reached the disk. The log of temporary storage items starts from the
-//! identity (the header of the first temporary page group links to it), so these storage items
-//! don't continue the log once the identity is written again either.
+//! The first storage item after the header of the first page group holds the chain parameters of
+//! the database: the root of the genesis block of the chain it stores and the block confirmation
+//! depth, which must stay the same (see [`ClientDatabaseOptions`]). [`ClientDatabase::open()`]
+//! writes them when the database doesn't have them yet, and otherwise refuses to open the database
+//! with other values before anything else is replayed. A database without chain parameters is
+//! empty: all of its temporary page groups are free, even if temporary storage items written after
+//! chain parameters that were lost in a crash reached the disk. The log of temporary storage items
+//! starts from the chain parameters (the header of the first temporary page group links to them),
+//! so these storage items don't continue the log once the chain parameters are written again
+//! either.
 //!
 //! [`ClientDatabase::open()`] reads the headers of all page groups. Page groups whose header is
 //! missing or belongs to another database, like an earlier formatting of the same storage, are
@@ -49,7 +50,8 @@
 //! ## Design constraints
 //!
 //! Disk usage is fixed by the size of the storage backend, so the space the database needs has an
-//! upper bound that follows from chain parameters, and storage is reused one page group at a time.
+//! upper bound that follows from protocol parameters, and storage is reused one page group at a
+//! time.
 //!
 //! RAM usage has an upper bound too, which matters as much as disk usage, since a node participates
 //! in several shards, each with its own database instance on the same storage. Only recent blocks
@@ -95,7 +97,7 @@ mod test_utils;
 mod tests;
 
 use crate::page_group::permanent::StorageItemPermanent;
-use crate::page_group::permanent::identity::StorageItemPermanentIdentity;
+use crate::page_group::permanent::chain_parameters::StorageItemPermanentChainParameters;
 use crate::page_group::slice::StorageItemSlice;
 use crate::page_group::temporary::StorageItemTemporary;
 use crate::page_group::temporary::block::StorageItemTemporaryBlock;
@@ -476,9 +478,9 @@ pub enum ClientDatabaseError {
         /// Block confirmation depth stored in the database
         stored: BlockNumber,
     },
-    /// Failed to write the identity of the database when it is opened for the first time
-    #[error("Failed to write identity: {error}")]
-    FailedToWriteIdentity {
+    /// Failed to write the chain parameters of the database when it is opened for the first time
+    #[error("Failed to write chain parameters: {error}")]
+    FailedToWriteChainParameters {
         /// Low-level error
         error: io::Error,
     },
@@ -2417,7 +2419,7 @@ where
     /// before shutdown, the node re-syncs from there.
     ///
     /// A database that stores another chain or was opened with another block confirmation depth
-    /// before is not opened, see the identity of the database in the crate documentation.
+    /// before is not opened, see the chain parameters of the database in the crate documentation.
     pub async fn open<GBB>(
         options: ClientDatabaseOptions<GBB, StorageBackend>,
     ) -> Result<Self, ClientDatabaseError>
@@ -2444,11 +2446,11 @@ where
             block: genesis_block,
             system_contract_states: genesis_system_contract_states,
         } = genesis_block_builder();
-        let identity = StorageItemPermanentIdentity {
+        let chain_parameters = StorageItemPermanentChainParameters {
             genesis_root: *genesis_block.header().header().root(),
             block_confirmation_depth,
         };
-        let mut has_identity = false;
+        let mut has_chain_parameters = false;
 
         let mut replay = Replay {
             options: &options,
@@ -2467,8 +2469,8 @@ where
         };
 
         let storage_item_handlers = StorageItemHandlers {
-            // Permanent storage items are read first, so the identity is checked before anything
-            // else is replayed
+            // Permanent storage items are read first, so the chain parameters are checked before
+            // anything else is replayed
             permanent: |arg| {
                 let StorageItemHandlerArg {
                     storage_item,
@@ -2476,9 +2478,9 @@ where
                     num_pages: _,
                 } = arg;
                 match storage_item {
-                    StorageItemPermanent::Identity(stored_identity) => {
-                        identity.check_stored(&stored_identity)?;
-                        has_identity = true;
+                    StorageItemPermanent::ChainParameters(stored_chain_parameters) => {
+                        chain_parameters.check_stored(&stored_chain_parameters)?;
+                        has_chain_parameters = true;
                     }
                 }
 
@@ -2511,12 +2513,12 @@ where
         let mut storage_backend_adapter =
             StorageBackendAdapter::open(write_buffer_size, storage_item_handlers, storage_backend)
                 .await?;
-        // A database without an identity is empty and starts with the genesis block below
-        if !has_identity {
+        // A database without chain parameters is empty and starts with the genesis block below
+        if !has_chain_parameters {
             storage_backend_adapter
-                .write_identity(identity)
+                .write_chain_parameters(chain_parameters)
                 .await
-                .map_err(|error| ClientDatabaseError::FailedToWriteIdentity { error })?;
+                .map_err(|error| ClientDatabaseError::FailedToWriteChainParameters { error })?;
         }
         let Replay {
             options: _,
@@ -2558,7 +2560,7 @@ where
         } else {
             // If the database is empty, initialize everything with the genesis block
             let block_number = genesis_block.header().header().prefix.number;
-            let block_root = identity.genesis_root;
+            let block_root = chain_parameters.genesis_root;
 
             state_data.fork_tips.push_front(ForkTip {
                 number: block_number,

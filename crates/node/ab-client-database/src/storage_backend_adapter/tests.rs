@@ -12,7 +12,7 @@ use crate::storage_backend_adapter::{
     PageGroupKind, StorageBackendAdapter, StorageItemHandlerArg, StorageItemHandlers, WriteLocation,
 };
 use crate::test_utils::{
-    Fault, HugeStorageBackend, IDENTITY, MemoryStorageBackend, database_options,
+    CHAIN_PARAMETERS, Fault, HugeStorageBackend, MemoryStorageBackend, database_options,
     genesis_block_builder, open_database, open_database_with_options, segment_header,
 };
 use crate::{
@@ -247,7 +247,7 @@ fn page_groups_with_foreign_headers_are_free() {
 }
 
 /// Open a storage backend adapter with `write_buffer_size` write buffer entries on
-/// `storage_backend` and write [`IDENTITY`] if it doesn't have an identity yet, like
+/// `storage_backend` and write [`CHAIN_PARAMETERS`] if it doesn't have chain parameters yet, like
 /// [`ClientDatabase::open()`] does. Returns it together with the page offsets and segment headers
 /// of temporary storage items in the order they were read in.
 fn open_storage_backend_adapter_with_write_buffer_size(
@@ -257,14 +257,14 @@ fn open_storage_backend_adapter_with_write_buffer_size(
     StorageBackendAdapter<MemoryStorageBackend>,
     Vec<(u32, Vec<SegmentHeader>)>,
 ) {
-    let mut has_identity = false;
+    let mut has_chain_parameters = false;
     let mut storage_items = Vec::new();
     let mut storage_backend_adapter = block_on(StorageBackendAdapter::open(
         write_buffer_size,
         StorageItemHandlers {
             permanent: |arg: StorageItemHandlerArg<StorageItemPermanent>| {
-                let StorageItemPermanent::Identity(_identity) = arg.storage_item;
-                has_identity = true;
+                let StorageItemPermanent::ChainParameters(_chain_parameters) = arg.storage_item;
+                has_chain_parameters = true;
                 Ok(())
             },
             temporary: |arg: StorageItemHandlerArg<StorageItemTemporary>| {
@@ -278,8 +278,8 @@ fn open_storage_backend_adapter_with_write_buffer_size(
         storage_backend.clone(),
     ))
     .unwrap();
-    if !has_identity {
-        block_on(storage_backend_adapter.write_identity(*IDENTITY)).unwrap();
+    if !has_chain_parameters {
+        block_on(storage_backend_adapter.write_chain_parameters(*CHAIN_PARAMETERS)).unwrap();
     }
 
     (storage_backend_adapter, storage_items)
@@ -341,7 +341,7 @@ fn storage_item_that_continues_the_log_but_cannot_be_decoded_is_an_error() {
         MemoryStorageBackend::with_size(2 * page_group_size.get(), page_group_size);
     let (mut storage_backend_adapter, _storage_items) =
         open_storage_backend_adapter(&storage_backend);
-    // Follows the identity
+    // Follows the chain parameters
     assert_eq!(
         block_on(storage_backend_adapter.write_storage_item(UnknownPermanentStorageItem)).unwrap(),
         WriteLocation {
@@ -478,12 +478,12 @@ fn log_starts_with_the_first_page_group() {
 }
 
 #[test]
-fn temporary_storage_items_written_without_an_identity_are_not_accepted() {
-    // Segment header 0 is written while the database has no identity, so the header of page group
-    // 1 doesn't link to an identity. The database is opened without an identity after that, so it
-    // is empty. As if page group 2 was allocated before page group 1, segment header 100 starts
-    // page group 2 once the identity is written, with the same sequence number as page group 1,
-    // but only page group 2 links to the identity.
+fn temporary_storage_items_written_without_chain_parameters_are_not_accepted() {
+    // Segment header 0 is written while the database has no chain parameters, so the header of page
+    // group 1 doesn't link to chain parameters. The database is opened without chain parameters
+    // after that, so it is empty. As if page group 2 was allocated before page group 1, segment
+    // header 100 starts page group 2 once the chain parameters are written, with the same sequence
+    // number as page group 1, but only page group 2 links to the chain parameters.
     let page_group_size = NonZeroU32::new(4).unwrap();
     let storage_backend =
         MemoryStorageBackend::with_size(3 * page_group_size.get(), page_group_size);
@@ -613,11 +613,11 @@ fn page_group_after_a_lost_storage_item_does_not_continue_the_log_once_it_is_wri
 
 #[test]
 fn page_groups_are_read_in_order_of_sequence_numbers_not_page_offsets() {
-    // The write of the permanent storage item after the identity is lost, while the ones after it
-    // reach the pages, so the permanent page group in page group 1 is free after reopening and the
-    // next temporary page group takes it (`H` is the page group header):
+    // The write of the permanent storage item after the chain parameters is lost, while the ones
+    // after it reach the pages, so the permanent page group in page group 1 is free after reopening
+    // and the next temporary page group takes it (`H` is the page group header):
     //
-    // page group 0: H, identity, lost write, permanent storage item
+    // page group 0: H, chain parameters, lost write, permanent storage item
     // page group 1: H, segment header 3
     // page group 2: H, segment header 0, segment header 1, segment header 2
     let page_group_size = NonZeroU32::new(4).unwrap();
@@ -705,7 +705,7 @@ fn storage_items_left_in_reused_page_group_are_not_accepted() {
 
 #[test]
 fn storage_items_from_before_forced_formatting_are_not_accepted() {
-    // The storage item after the identity would be an error if it was read
+    // The storage item after the chain parameters would be an error if it was read
     let page_group_size = NonZeroU32::new(4).unwrap();
     let storage_backend =
         MemoryStorageBackend::with_size(2 * page_group_size.get(), page_group_size);
