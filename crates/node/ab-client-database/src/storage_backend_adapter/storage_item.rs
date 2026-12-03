@@ -13,6 +13,8 @@ pub(crate) mod fields;
 #[cfg(test)]
 mod tests;
 
+use crate::page_group::next_page_group::StorageItemNextPageGroup;
+use crate::page_group::page_group_header::StorageItemPageGroupHeader;
 use crate::storage_backend::{OwnedPages, SharedPages};
 use crate::storage_backend_adapter::PageGroupKind;
 use crate::storage_backend_adapter::storage_item::fields::{
@@ -29,17 +31,13 @@ use rand::TryRng;
 use rand::rngs::{SysError, SysRng};
 use std::fmt;
 
-/// Link to the previous storage item of the same page group kind: the first bytes of its descriptor
-/// checksum.
-///
-/// A storage item left over from before, like after a crash or in a reused page group, never
-/// continues the log.
+/// Link to a storage item: the first bytes of its descriptor checksum
 #[derive(Debug, Copy, Clone, Eq, PartialEq, TrivialType)]
 #[repr(C)]
-pub(super) struct StorageItemLink([u8; 16]);
+pub(crate) struct StorageItemLink([u8; 16]);
 
 impl StorageItemLink {
-    /// Link of the page group header of the first page group, which has no storage item before it
+    /// Link of the header of the first page group of each log, which has no storage item before it
     pub(super) const NONE: Self = Self([0; _]);
 
     /// Link to the storage item with `descriptor_checksum`
@@ -206,23 +204,28 @@ pub(crate) trait StorageItem: fmt::Debug + Send + Sync + Sized + 'static {
     fn read_fields(variant: u8, reader: &mut FieldsReader<'_>) -> Result<Self, StorageItemError>;
 }
 
-/// Storage item that is only stored in page groups of one kind.
-///
-/// Page group headers are storage items too, but they are at the start of page groups of every
-/// kind, so they don't implement this trait and can't be written or read as other storage items.
+/// Storage items of page groups of one kind
 pub(crate) trait UniqueStorageItem: StorageItem {
     /// Kind of page groups this storage item is stored in
     const PAGE_GROUP_KIND: PageGroupKind;
+
+    /// Page group header as a storage item of this kind
+    fn from_page_group_header(page_group_header: StorageItemPageGroupHeader) -> Self;
+
+    /// Next page group entry as a storage item of this kind
+    fn from_next_page_group(next_page_group: StorageItemNextPageGroup) -> Self;
+
+    /// Page group header if this storage item is one
+    fn as_page_group_header(&self) -> Option<&StorageItemPageGroupHeader>;
+
+    /// Next page group entry if this storage item is one
+    fn as_next_page_group(&self) -> Option<&StorageItemNextPageGroup>;
+
+    /// Whether this storage item is a commit
+    fn is_commit(&self) -> bool;
 }
 
-#[derive(Debug)]
-pub(super) struct StorageItemContainer<SI> {
-    pub(super) sequence_number: u64,
-    pub(super) storage_item: SI,
-}
-
-/// What is known about a storage item before it is written, see
-/// [`StorageItemContainer::layout()`]
+/// What is known about a storage item before it is written
 #[derive(Debug, Copy, Clone)]
 pub(super) struct StorageItemLayout {
     variant: u8,
@@ -232,29 +235,40 @@ pub(super) struct StorageItemLayout {
     pub(super) num_pages: u32,
 }
 
-impl<SI> StorageItemContainer<SI>
-where
-    SI: StorageItem,
-{
-    /// Count fields of the storage item and the pages necessary to write it
-    pub(super) fn layout(&self) -> Result<StorageItemLayout, StorageItemError> {
+impl StorageItemLayout {
+    /// Count fields of `storage_item` and the pages necessary to write it
+    pub(super) fn new<SI>(storage_item: &SI) -> Result<Self, StorageItemError>
+    where
+        SI: StorageItem,
+    {
         let mut writer = CountingFieldsWriter::default();
-        let variant = self.storage_item.write_fields(&mut writer)?;
+        let variant = storage_item.write_fields(&mut writer)?;
         let storage_item_size = writer.storage_item_size()?;
 
         let num_bytes = storage_item_size
             .checked_add(StorageItemPrefix::SIZE)
             .ok_or(StorageItemError::StorageItemTooLarge)?;
 
-        Ok(StorageItemLayout {
+        Ok(Self {
             variant,
             num_fields: writer.num_fields(),
             storage_item_size,
             num_pages: num_bytes.div_ceil(OwnedPages::ALIGN),
         })
     }
+}
 
-    /// Append the storage item with `layout` from [`Self::layout()`] to `buffer` as
+#[derive(Debug)]
+pub(super) struct StorageItemContainer<SI> {
+    pub(super) sequence_number: u64,
+    pub(super) storage_item: SI,
+}
+
+impl<SI> StorageItemContainer<SI>
+where
+    SI: StorageItem,
+{
+    /// Append the storage item with `layout` from [`StorageItemLayout::new()`] to `buffer` as
     /// `layout.num_pages` whole pages, linked to the storage item `previous_link` links to and
     /// with `session_value`.
     ///

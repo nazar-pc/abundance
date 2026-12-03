@@ -10,46 +10,46 @@
 //! [`OwnedPages::ALIGN`]: crate::storage_backend::OwnedPages::ALIGN
 //!
 //! Pages are grouped into page groups of [`ClientDatabaseFormatOptions::page_group_size`] pages,
-//! which are the unit of allocation. Each page group starts with a header that identifies the
-//! database and the kind of the page group, the first page group is always permanent. Permanent
-//! page groups are never freed, so data only goes there in amounts that fill whole pages, like
-//! segment headers once there are enough of them, or once per database, like its identity.
+//! which are the unit of allocation. A page group is either permanent or temporary. Permanent page
+//! groups are never freed, so data only goes there in amounts that fill whole pages, like segment
+//! headers once there are enough of them, or once per database, like its chain parameters.
 //! Temporary page groups store blocks and everything else until it becomes outdated or moves to
-//! permanent page groups, and are freed whole once nothing in them is needed anymore.
+//! permanent page groups, and are freed whole once nothing in them is needed anymore. The database
+//! starts with one permanent and one temporary page group.
 //!
-//! Page groups of each kind form an append-only log of storage items. A storage item that doesn't
-//! fit into the rest of the latest page group of its kind starts a new page group and is written
-//! together with its header. A storage item occupies whole pages and starts with a prefix that
-//! tells whether it was written completely and links it to the previous storage item of its kind,
-//! which for a page group header is the last storage item of the previous page group. So the log
-//! can only be followed in the order it was written. Every storage item, page group headers
-//! included, also takes the next sequence number of its kind, so page groups can be put in order
-//! before the storage items in them are read.
+//! Page groups of each kind form an append-only log, starting with the first page group of that
+//! kind. A page group holds storage items, each occupying whole pages: a header first, then storage
+//! items in the order they were written. The last page is left for a "next page group" storage
+//! item, which names the page group the log continues in. Every storage item holds its sequence
+//! number and a link to the previous storage item of the log, so the log can only be read in the
+//! order it was written.
 //!
-//! The first storage item after the header of the first page group is the identity of the
-//! database: the root of the genesis block of the chain it stores and the block confirmation depth,
-//! which must stay the same (see [`ClientDatabaseOptions`]). [`ClientDatabase::open()`] writes it
-//! when the database doesn't have one yet, and otherwise refuses to open the database with other
-//! values before anything else is replayed. A database without an identity is empty: all of its
-//! temporary page groups are free, even if temporary storage items written after an identity that
-//! was lost in a crash reached the disk. The log of temporary storage items starts from the
-//! identity (the header of the first temporary page group links to it), so these storage items
-//! don't continue the log once the identity is written again either.
+//! Right after each permanent storage item, a commit entry that links to it is written to the
+//! temporary log, which effectively determines the end of the permanent log. This allows replaying
+//! both in the original write order without extra complexity.
 //!
-//! [`ClientDatabase::open()`] reads the headers of all page groups. Page groups whose header is
-//! missing or belongs to another database, like an earlier formatting of the same storage, are
-//! free. Then it follows the log of each kind from its first page group, permanent ones first, and
-//! reconstructs the state in memory by replaying storage items. Once the storage items of a page
-//! group are read, the log continues in the page group whose header has the next sequence number
-//! and links to the last storage item that was read. Other page groups are free too and get a new
-//! header once they are reused, and writing continues at the end of the log. The block lifecycle
-//! in [`ClientDatabaseOptions`] describes which blocks are kept in memory and when they are written
-//! to disk.
+//! The first permanent storage item after the header holds the chain parameters of the database:
+//! the root of the genesis block of the chain it stores and the block confirmation depth, which
+//! must stay the same (see [`ClientDatabaseOptions`]). [`ClientDatabase::open()`] writes them when
+//! the database doesn't have them, and otherwise refuses to open the database with other values
+//! before anything else is replayed.
+//!
+//! Segment headers and super segment headers are all kept in memory. Each page they fill is written
+//! to permanent page groups once, and the headers after the last page go to a temporary storage
+//! item.
+//!
+//! [`ClientDatabase::open()`] reads both logs, one page group of each at a time, and reconstructs
+//! the state in memory by replaying storage items. Page groups on neither log are free. Writing
+//! continues after the last storage item of the temporary log and the last committed permanent
+//! storage item, overwriting whatever is left there. The block lifecycle in
+//! [`ClientDatabaseOptions`] describes which blocks are kept in memory and when they are written to
+//! disk.
 //!
 //! ## Design constraints
 //!
 //! Disk usage is fixed by the size of the storage backend, so the space the database needs has an
-//! upper bound that follows from chain parameters, and storage is reused one page group at a time.
+//! upper bound that follows from protocol parameters, and storage is reused one page group at a
+//! time.
 //!
 //! RAM usage has an upper bound too, which matters as much as disk usage, since a node participates
 //! in several shards, each with its own database instance on the same storage. Only recent blocks
@@ -66,13 +66,14 @@
 //! nothing has to be erased to keep them out. That holds even when the storage item in front of
 //! them is written again the same way, like a block imported again, since every storage item has a
 //! random value chosen when the database was opened or formatted. A storage item that continues the
-//! log, but can't be decoded is an error though, since checksums leave nothing but a bug as the
-//! cause, like a change of the format without a change of the database version. Pruning and
-//! confirmation are not recorded either, [`ClientDatabase::open()`] prunes and confirms blocks
-//! again as it replays them, and the best block after opening doesn't have to be the best block
-//! before shutdown. The same data may also end up written more than once (for example, when a
-//! future that wrote it is dropped before the state in memory is updated, or when page groups are
-//! compacted or recycled), which [`ClientDatabase::open()`] handles by replaying it once.
+//! log, but can't be decoded or is not valid where it is, is an error though, since checksums leave
+//! nothing but a bug as the cause, like a change of the format without a change of the database
+//! version. Pruning and confirmation are not recorded either, [`ClientDatabase::open()`] prunes and
+//! confirms blocks again as it replays them, and the best block after opening doesn't have to be
+//! the best block before shutdown. The same data may also end up written more than once (for
+//! example, when a future that wrote it is dropped before the state in memory is updated, or when
+//! page groups are compacted or recycled), which [`ClientDatabase::open()`] handles by replaying it
+//! once.
 //!
 //! Storage backend read and write errors are fatal by design: if the storage backend fails, the
 //! node is broken and can't make progress anyway, so it is expected to stop. Nothing tries to
@@ -80,6 +81,7 @@
 //! failed), and there is no need to add recovery logic.
 
 #![feature(
+    const_block_items,
     const_convert,
     const_trait_impl,
     default_field_values,
@@ -95,14 +97,14 @@ mod test_utils;
 mod tests;
 
 use crate::page_group::permanent::StorageItemPermanent;
-use crate::page_group::permanent::identity::StorageItemPermanentIdentity;
+use crate::page_group::permanent::chain_parameters::StorageItemPermanentChainParameters;
+use crate::page_group::slice::StorageItemSlice;
 use crate::page_group::temporary::StorageItemTemporary;
 use crate::page_group::temporary::block::StorageItemTemporaryBlock;
 use crate::page_group::temporary::shard_max_local_segment_indices::ShardMaxLocalSegmentIndex;
-use crate::page_group::temporary::slice::StorageItemTemporarySlice;
 use crate::storage_backend::ClientDatabaseStorageBackend;
 use crate::storage_backend_adapter::{
-    StorageBackendAdapter, StorageItemHandlerArg, StorageItemHandlers, WriteLocation,
+    PageGroupKind, ReplayedStorageItem, StorageBackendAdapter, StorageItemHandlerArg, WriteLocation,
 };
 use ab_client_api::{
     BeaconChainInfo, BeaconChainInfoWrite, BlockDetails, ChainInfo, ChainInfoWrite,
@@ -121,7 +123,7 @@ use ab_core_primitives::segments::{
 };
 use ab_core_primitives::shard::{RealShardKind, ShardIndex};
 use ab_core_primitives::trees::BlockMerkleMountainRange;
-use ab_io_type::trivial_type::TrivialType;
+use ab_io_type::trivial_type::{AnyBitPattern, TrivialType};
 use ab_io_type::unaligned::Unaligned;
 use async_lock::{
     RwLock as AsyncRwLock, RwLockUpgradableReadGuard, RwLockWriteGuard as AsyncRwLockWriteGuard,
@@ -134,7 +136,7 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::hash::{BuildHasherDefault, Hasher};
 use std::num::{NonZeroU32, NonZeroUsize};
 use std::ops::Deref;
-use std::{io, mem};
+use std::{io, iter, mem};
 use tracing::{debug, error};
 use triomphe::Arc;
 
@@ -306,11 +308,12 @@ pub struct ClientDatabaseFormatOptions {
     ///
     /// [`OwnedPages::ALIGN`]: crate::storage_backend::OwnedPages::ALIGN
     ///
-    /// A storage item must fit into a single page group together with the page group header, so
-    /// this bounds the size of the largest storage item, like a block. A larger number also wastes
-    /// a smaller share of each page group at its end, where the next storage item doesn't fit. A
-    /// smaller number reclaims storage in smaller steps, since page groups are freed whole, and
-    /// makes [`ClientDatabase::open()`] use less RAM, since it reads a whole page group at once.
+    /// A storage item must fit into a single page group together with the page group header and a
+    /// next page group entry, so this bounds the size of the largest storage item, like a block. A
+    /// larger number also wastes a smaller share of each page group at its end, where the next
+    /// storage item doesn't fit. A smaller number reclaims storage in smaller steps, since page
+    /// groups are freed whole, and makes [`ClientDatabase::open()`] use less RAM, since it reads a
+    /// whole page group at once.
     ///
     /// The recommended size is 256 MiB unless a tiny database is used for testing purposes, where
     /// a smaller value might work too.
@@ -324,8 +327,8 @@ pub struct ClientDatabaseFormatOptions {
 /// Invalid page group size, see [`ClientDatabaseFormatOptions::page_group_size`]
 #[derive(Debug, thiserror::Error)]
 pub enum PageGroupSizeError {
-    /// Page group size is too small, must be at least two pages
-    #[error("Page group size is too small ({page_group_size}), must be at least two pages")]
+    /// Page group size is too small, must be at least three pages
+    #[error("Page group size is too small ({page_group_size}), must be at least three pages")]
     TooSmall {
         /// Page group size in pages
         page_group_size: u32,
@@ -385,6 +388,25 @@ pub enum InvalidStorageItemError {
         /// Low-level error
         error: PersistSuperSegmentsError,
     },
+    /// Page of headers is not full
+    #[error("Page of {num_headers} headers must hold {num_headers_per_page} headers")]
+    HeaderPage {
+        /// The number of headers in the page
+        num_headers: usize,
+        /// The number of headers that fit into a page
+        num_headers_per_page: usize,
+    },
+    /// Headers of a storage item don't start right after the headers in pages
+    #[error(
+        "Headers starting at header {first_header_position} must start right after \
+        {num_headers_in_pages} headers in pages"
+    )]
+    HeadersAfterPages {
+        /// Position of the first header among headers of its kind
+        first_header_position: u64,
+        /// The number of headers in pages
+        num_headers_in_pages: usize,
+    },
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -429,13 +451,27 @@ pub enum ClientDatabaseError {
         /// Why the storage item is not valid
         error: InvalidStorageItemError,
     },
-    /// Failed to decode storage item that continues the log, like after a change of the format
-    /// without a change of the database version
-    #[error("Failed to decode storage item {sequence_number} at page offset {page_offset}")]
-    FailedToDecodeStorageItem {
+    /// Storage item continues the log, but can't be decoded or is not valid where it is, like after
+    /// a change of the format without a change of the database version
+    #[error("Invalid log entry {sequence_number} at page offset {page_offset}")]
+    InvalidLogEntry {
         /// Sequence number of the storage item
         sequence_number: u64,
-        /// Page offset where storage item is found
+        /// Page offset where the storage item is found
+        page_offset: u32,
+    },
+    /// Page group is in the logs more than once
+    #[error("Page group {page_group_index} is in the logs more than once")]
+    PageGroupUsedMoreThanOnce {
+        /// Index of the page group
+        page_group_index: u32,
+    },
+    /// Temporary storage item is in front of the chain parameters of the database
+    #[error(
+        "Temporary storage item at page offset {page_offset} is in front of the chain parameters"
+    )]
+    TemporaryStorageItemBeforeChainParameters {
+        /// Page offset where the storage item is found
         page_offset: u32,
     },
     /// Failed to adjust ancestor block forks, because not all ancestors of the block were found
@@ -476,9 +512,9 @@ pub enum ClientDatabaseError {
         /// Block confirmation depth stored in the database
         stored: BlockNumber,
     },
-    /// Failed to write the identity of the database when it is opened for the first time
-    #[error("Failed to write identity: {error}")]
-    FailedToWriteIdentity {
+    /// Failed to write the chain parameters of the database that doesn't have them
+    #[error("Failed to write chain parameters: {error}")]
+    FailedToWriteChainParameters {
         /// Low-level error
         error: io::Error,
     },
@@ -1263,6 +1299,161 @@ impl SuperSegmentHeadersCache {
     }
 }
 
+/// Segment header or super segment header, which are written in pages of permanent page groups
+trait PagedHeader: AnyBitPattern {
+    /// Position among headers of this kind, from the first one
+    fn position(&self) -> u64;
+
+    /// Permanent storage item with a page of `headers`
+    fn permanent_storage_item(headers: StorageItemSlice<Self>) -> StorageItemPermanent;
+
+    /// Temporary storage item with `headers` after the last page
+    fn temporary_storage_item(headers: StorageItemSlice<Self>) -> StorageItemTemporary;
+}
+
+impl PagedHeader for SegmentHeader {
+    #[inline(always)]
+    fn position(&self) -> u64 {
+        u64::from(self.index.as_inner())
+    }
+
+    #[inline(always)]
+    fn permanent_storage_item(headers: StorageItemSlice<Self>) -> StorageItemPermanent {
+        StorageItemPermanent::SegmentHeaders(headers)
+    }
+
+    #[inline(always)]
+    fn temporary_storage_item(headers: StorageItemSlice<Self>) -> StorageItemTemporary {
+        StorageItemTemporary::SegmentHeaders(headers)
+    }
+}
+
+impl PagedHeader for SuperSegmentHeader {
+    #[inline(always)]
+    fn position(&self) -> u64 {
+        u64::from(self.index.as_inner())
+    }
+
+    #[inline(always)]
+    fn permanent_storage_item(headers: StorageItemSlice<Self>) -> StorageItemPermanent {
+        StorageItemPermanent::SuperSegmentHeaders(headers)
+    }
+
+    #[inline(always)]
+    fn temporary_storage_item(headers: StorageItemSlice<Self>) -> StorageItemTemporary {
+        StorageItemTemporary::SuperSegmentHeaders(headers)
+    }
+}
+
+/// Pages of headers of one kind in permanent page groups
+#[derive(Debug, Default)]
+struct HeaderPages {
+    /// The number of headers in pages, from the first header
+    num_headers: usize,
+}
+
+impl HeaderPages {
+    /// Check `headers` of a replayed storage item of `page_group_kind`, which must start right
+    /// after the headers in pages. A permanent storage item must be a full page, its headers are in
+    /// pages afterwards.
+    fn check_read<Header>(
+        &mut self,
+        headers: &[Header],
+        page_group_kind: PageGroupKind,
+    ) -> Result<(), InvalidStorageItemError>
+    where
+        Header: PagedHeader,
+    {
+        let num_headers_per_page = StorageItemSlice::<Header>::NUM_ENTRIES_PER_PAGE;
+        if page_group_kind == PageGroupKind::Permanent && headers.len() != num_headers_per_page {
+            return Err(InvalidStorageItemError::HeaderPage {
+                num_headers: headers.len(),
+                num_headers_per_page,
+            });
+        }
+        if let Some(first_header) = headers.first()
+            && u64::try_from(self.num_headers) != Ok(first_header.position())
+        {
+            return Err(InvalidStorageItemError::HeadersAfterPages {
+                first_header_position: first_header.position(),
+                num_headers_in_pages: self.num_headers,
+            });
+        }
+        if page_group_kind == PageGroupKind::Permanent {
+            self.num_headers += num_headers_per_page;
+        }
+
+        Ok(())
+    }
+
+    /// Persist `new_headers` that follow `headers`: write every page they fill to permanent page
+    /// groups, then the rest, if there is any, to temporary page groups.
+    ///
+    /// The number of headers in pages grows as soon as the write of a page is submitted, so a retry
+    /// after this future is dropped doesn't write the page again, only its commit if that is still
+    /// pending.
+    async fn write<Header, StorageBackend>(
+        &mut self,
+        storage_backend_adapter: &mut StorageBackendAdapter<StorageBackend>,
+        headers: &[Header],
+        new_headers: &[Header],
+    ) -> io::Result<()>
+    where
+        Header: PagedHeader,
+        StorageBackend: ClientDatabaseStorageBackend,
+    {
+        // A commit left pending by a dropped future is written even if nothing else is
+        storage_backend_adapter.write_pending_commit().await?;
+
+        let num_headers_per_page = StorageItemSlice::<Header>::NUM_ENTRIES_PER_PAGE;
+        let mut headers_after_pages = headers
+            .iter()
+            .chain(new_headers)
+            .copied()
+            .skip(self.num_headers);
+        let chunks = iter::from_fn(|| {
+            let chunk = headers_after_pages
+                .by_ref()
+                .take(num_headers_per_page)
+                .collect::<Vec<_>>();
+            (!chunk.is_empty()).then_some(chunk)
+        });
+
+        for entries in chunks {
+            // Only the last chunk can be shorter than a page
+            if entries.len() < num_headers_per_page {
+                storage_backend_adapter
+                    .write_storage_item(Header::temporary_storage_item(StorageItemSlice {
+                        entries,
+                    }))
+                    .await?;
+                continue;
+            }
+
+            let num_headers = &mut self.num_headers;
+            storage_backend_adapter
+                .write_storage_item_on_submitted(
+                    Header::permanent_storage_item(StorageItemSlice { entries }),
+                    || {
+                        *num_headers += num_headers_per_page;
+                    },
+                )
+                .await?;
+        }
+
+        Ok(())
+    }
+}
+
+/// Storage backend adapter and the state that changes when writes are submitted rather than after
+/// them
+#[derive(Debug)]
+struct Writer<StorageBackend> {
+    storage_backend_adapter: StorageBackendAdapter<StorageBackend>,
+    segment_header_pages: HeaderPages,
+    super_segment_header_pages: HeaderPages,
+}
+
 // TODO: These are consensus state that belongs to beacon chain state, which a snap-syncing node
 //  will download and verify against the state root of a block. Beacon chain state doesn't exist
 //  yet, so for now such a node has no verifiable way to get them.
@@ -1314,7 +1505,7 @@ where
     segment_headers_cache: SegmentHeadersCache,
     super_segment_headers_cache: SuperSegmentHeadersCache,
     shard_max_local_segment_indices: ShardMaxLocalSegmentIndices,
-    storage_backend_adapter: AsyncRwLock<StorageBackendAdapter<StorageBackend>>,
+    writer: AsyncRwLock<Writer<StorageBackend>>,
 }
 
 impl<Block, StorageBackend> State<Block, StorageBackend>
@@ -1501,7 +1692,9 @@ where
     options: &'a ClientDatabaseInnerOptions,
     state_data: StateData<Block>,
     segment_headers_cache: SegmentHeadersCache,
+    segment_header_pages: HeaderPages,
     super_segment_headers_cache: SuperSegmentHeadersCache,
+    super_segment_header_pages: HeaderPages,
     shard_max_local_segment_indices: ShardMaxLocalSegmentIndices,
 }
 
@@ -1662,11 +1855,21 @@ where
         Ok(())
     }
 
+    /// Add segment headers of a storage item of `page_group_kind`, skipping the ones that are
+    /// already present
     fn add_segment_headers(
         &mut self,
-        storage_item: StorageItemTemporarySlice<SegmentHeader>,
+        storage_item: StorageItemSlice<SegmentHeader>,
         page_offset: u32,
+        page_group_kind: PageGroupKind,
     ) -> Result<(), ClientDatabaseError> {
+        self.segment_header_pages
+            .check_read(&storage_item.entries, page_group_kind)
+            .map_err(|error| ClientDatabaseError::InvalidStorageItem {
+                storage_item: "segment headers",
+                page_offset,
+                error,
+            })?;
         let segment_headers = self
             .segment_headers_cache
             .segment_headers_to_add(storage_item.entries)
@@ -1681,11 +1884,21 @@ where
         Ok(())
     }
 
+    /// Add super segment headers of a storage item of `page_group_kind`, skipping the ones that are
+    /// already present
     fn add_super_segment_headers(
         &mut self,
-        storage_item: StorageItemTemporarySlice<SuperSegmentHeader>,
+        storage_item: StorageItemSlice<SuperSegmentHeader>,
         page_offset: u32,
+        page_group_kind: PageGroupKind,
     ) -> Result<(), ClientDatabaseError> {
+        self.super_segment_header_pages
+            .check_read(&storage_item.entries, page_group_kind)
+            .map_err(|error| ClientDatabaseError::InvalidStorageItem {
+                storage_item: "super segment headers",
+                page_offset,
+                error,
+            })?;
         let super_segment_headers = self
             .super_segment_headers_cache
             .super_segment_headers_to_add(storage_item.entries)
@@ -1702,7 +1915,7 @@ where
 
     fn add_shard_max_local_segment_indices(
         &mut self,
-        storage_item: StorageItemTemporarySlice<ShardMaxLocalSegmentIndex>,
+        storage_item: StorageItemSlice<ShardMaxLocalSegmentIndex>,
     ) {
         self.shard_max_local_segment_indices
             .add_written_entries(&storage_item.entries);
@@ -1737,7 +1950,8 @@ where
     fn drop(&mut self) {
         // TODO: Persist things that were not persisted yet to reduce the data loss on shutdown.
         //  Blocks must be written in the same order as in `Self::insert_new_best_block()`,
-        //  `Self::open()` relies on it.
+        //  `Self::open()` relies on it. A commit left pending by a dropped future has to be
+        //  written too.
     }
 }
 
@@ -1872,9 +2086,10 @@ where
                         header,
                         write_location,
                     } => {
-                        let storage_backend_adapter = state.storage_backend_adapter.read().await;
+                        let writer = state.writer.read().await;
 
-                        let storage_item = storage_backend_adapter
+                        let storage_item = writer
+                            .storage_backend_adapter
                             .read_storage_item::<StorageItemTemporary>(write_location)
                             .await?;
 
@@ -2136,22 +2351,24 @@ where
             return Ok(());
         }
 
-        state
-            .storage_backend_adapter
-            .write()
-            .await
-            .write_storage_item(StorageItemTemporary::SegmentHeaders(
-                StorageItemTemporarySlice {
-                    entries: segment_headers.clone(),
-                },
-            ))
-            .await?;
+        {
+            let mut writer = state.writer.write().await;
+            let writer = &mut *writer;
+            writer
+                .segment_header_pages
+                .write(
+                    &mut writer.storage_backend_adapter,
+                    &state.segment_headers_cache.segment_headers_cache,
+                    &segment_headers,
+                )
+                .await?;
+        }
 
-        // Segment headers are only added once their write is submitted. If the future is dropped
+        // Segment headers are only added once their writes are submitted. If the future is dropped
         // before that, they are written again on retry rather than skipped as already present, and
         // segment headers that follow them are rejected rather than written after a missing
-        // segment index. If it is dropped after that, they are written again on retry too, which
-        // `Self::open()` replays once.
+        // segment index. On retry, pages whose writes were submitted are not written again, but the
+        // temporary storage item is, which `Self::open()` replays once.
         let mut state = RwLockUpgradableReadGuard::upgrade(state).await;
         state
             .segment_headers_cache
@@ -2317,7 +2534,7 @@ where
         let maybe_shard_max_local_segment_indices = if changed_entries.is_empty() {
             None
         } else {
-            let mut storage_item = StorageItemTemporarySlice {
+            let mut storage_item = StorageItemSlice {
                 entries: changed_entries
                     .iter()
                     .map(
@@ -2359,31 +2576,42 @@ where
         };
 
         {
-            let mut storage_backend_adapter = state.storage_backend_adapter.write().await;
+            let mut writer = state.writer.write().await;
+            let writer = &mut *writer;
 
             // Written before super segment headers, so after a crash in between the map can only
             // be ahead for a super segment that will be persisted again when its block is imported
-            // again
+            // again. Pages of super segment headers are committed in the temporary log after this
+            // storage item, so they are not replayed without it.
+            // TODO: Every storage item takes at least a page, so combining small storage items
+            //  like this one and the one with super segment headers into a single write would
+            //  reduce write amplification, either as a storage item with more contents or as
+            //  storage items nested in a single one, which could also hold next page group entries
+            //  and commits
             if let Some(entries) = &maybe_shard_max_local_segment_indices {
-                storage_backend_adapter
+                writer
+                    .storage_backend_adapter
                     .write_storage_item(StorageItemTemporary::ShardMaxLocalSegmentIndices(
-                        StorageItemTemporarySlice {
+                        StorageItemSlice {
                             entries: entries.clone(),
                         },
                     ))
                     .await?;
             }
 
-            storage_backend_adapter
-                .write_storage_item(StorageItemTemporary::SuperSegmentHeaders(
-                    StorageItemTemporarySlice {
-                        entries: super_segment_headers.clone(),
-                    },
-                ))
+            writer
+                .super_segment_header_pages
+                .write(
+                    &mut writer.storage_backend_adapter,
+                    &state
+                        .super_segment_headers_cache
+                        .super_segment_headers_cache,
+                    &super_segment_headers,
+                )
                 .await?;
         }
 
-        // Super segment headers and shard max local segment indices are only updated once both
+        // Super segment headers and shard max local segment indices are only updated once all
         // writes are submitted, like in `ChainInfoWrite::persist_segment_headers()`. Shard max
         // local segment indices that were written before a future was dropped are written again on
         // retry, which `Self::open()` merges.
@@ -2419,7 +2647,7 @@ where
     /// before shutdown, the node re-syncs from there.
     ///
     /// A database that stores another chain or was opened with another block confirmation depth
-    /// before is not opened, see the identity of the database in the crate documentation.
+    /// before is not opened, see the chain parameters of the database in the crate documentation.
     pub async fn open<GBB>(
         options: ClientDatabaseOptions<GBB, StorageBackend>,
     ) -> Result<Self, ClientDatabaseError>
@@ -2446,11 +2674,11 @@ where
             block: genesis_block,
             system_contract_states: genesis_system_contract_states,
         } = genesis_block_builder();
-        let identity = StorageItemPermanentIdentity {
+        let chain_parameters = StorageItemPermanentChainParameters {
             genesis_root: *genesis_block.header().header().root(),
             block_confirmation_depth,
         };
-        let mut has_identity = false;
+        let mut has_chain_parameters = false;
 
         let mut replay = Replay {
             options: &options,
@@ -2462,69 +2690,96 @@ where
             segment_headers_cache: SegmentHeadersCache {
                 segment_headers_cache: Vec::new(),
             },
+            segment_header_pages: HeaderPages::default(),
             super_segment_headers_cache: SuperSegmentHeadersCache {
                 super_segment_headers_cache: Vec::new(),
             },
+            super_segment_header_pages: HeaderPages::default(),
             shard_max_local_segment_indices: ShardMaxLocalSegmentIndices::default(),
         };
 
-        let storage_item_handlers = StorageItemHandlers {
-            // Permanent storage items are read first, so the identity is checked before anything
-            // else is replayed
-            permanent: |arg| {
-                let StorageItemHandlerArg {
-                    storage_item,
-                    page_offset: _,
-                    num_pages: _,
-                } = arg;
-                match storage_item {
-                    StorageItemPermanent::Identity(stored_identity) => {
-                        identity.check_stored(&stored_identity)?;
-                        has_identity = true;
-                    }
+        let storage_item_handler = |storage_item| match storage_item {
+            ReplayedStorageItem::Permanent(StorageItemHandlerArg {
+                storage_item,
+                page_offset,
+                num_pages: _,
+            }) => match storage_item {
+                StorageItemPermanent::PageGroupHeader(_)
+                | StorageItemPermanent::NextPageGroup(_) => {
+                    unreachable!("Logs handle page group headers and next page group entries; qed")
+                }
+                StorageItemPermanent::ChainParameters(stored_chain_parameters) => {
+                    chain_parameters.check_stored(&stored_chain_parameters)?;
+                    has_chain_parameters = true;
+                    Ok(())
+                }
+                StorageItemPermanent::SegmentHeaders(storage_item) => {
+                    replay.add_segment_headers(storage_item, page_offset, PageGroupKind::Permanent)
+                }
+                StorageItemPermanent::SuperSegmentHeaders(storage_item) => replay
+                    .add_super_segment_headers(storage_item, page_offset, PageGroupKind::Permanent),
+            },
+            ReplayedStorageItem::Temporary(StorageItemHandlerArg {
+                storage_item,
+                page_offset,
+                num_pages,
+            }) => {
+                // The chain parameters are committed first, so they are checked before anything
+                // else is replayed
+                if !has_chain_parameters {
+                    return Err(
+                        ClientDatabaseError::TemporaryStorageItemBeforeChainParameters {
+                            page_offset,
+                        },
+                    );
                 }
 
-                Ok(())
-            },
-            temporary: |arg| {
-                let StorageItemHandlerArg {
-                    storage_item,
-                    page_offset,
-                    num_pages,
-                } = arg;
                 match storage_item {
+                    StorageItemTemporary::PageGroupHeader(_)
+                    | StorageItemTemporary::NextPageGroup(_) => {
+                        unreachable!(
+                            "Logs handle page group headers and next page group entries; qed"
+                        )
+                    }
+                    StorageItemTemporary::Commit(_) => {
+                        unreachable!("Storage backend adapter handles commits; qed")
+                    }
                     StorageItemTemporary::Block(storage_item) => {
                         replay.add_block(storage_item, page_offset, num_pages)
                     }
-                    StorageItemTemporary::SegmentHeaders(storage_item) => {
-                        replay.add_segment_headers(storage_item, page_offset)
-                    }
-                    StorageItemTemporary::SuperSegmentHeaders(storage_item) => {
-                        replay.add_super_segment_headers(storage_item, page_offset)
-                    }
+                    StorageItemTemporary::SegmentHeaders(storage_item) => replay
+                        .add_segment_headers(storage_item, page_offset, PageGroupKind::Temporary),
+                    StorageItemTemporary::SuperSegmentHeaders(storage_item) => replay
+                        .add_super_segment_headers(
+                            storage_item,
+                            page_offset,
+                            PageGroupKind::Temporary,
+                        ),
                     StorageItemTemporary::ShardMaxLocalSegmentIndices(storage_item) => {
                         replay.add_shard_max_local_segment_indices(storage_item);
                         Ok(())
                     }
                 }
-            },
+            }
         };
 
         let mut storage_backend_adapter =
-            StorageBackendAdapter::open(write_buffer_size, storage_item_handlers, storage_backend)
+            StorageBackendAdapter::open(write_buffer_size, storage_item_handler, storage_backend)
                 .await?;
-        // A database without an identity is empty and starts with the genesis block below
-        if !has_identity {
+        // A database without chain parameters is empty and starts with the genesis block below
+        if !has_chain_parameters {
             storage_backend_adapter
-                .write_identity(identity)
+                .write_storage_item(StorageItemPermanent::ChainParameters(chain_parameters))
                 .await
-                .map_err(|error| ClientDatabaseError::FailedToWriteIdentity { error })?;
+                .map_err(|error| ClientDatabaseError::FailedToWriteChainParameters { error })?;
         }
         let Replay {
             options: _,
             mut state_data,
             segment_headers_cache,
+            segment_header_pages,
             super_segment_headers_cache,
+            super_segment_header_pages,
             shard_max_local_segment_indices,
         } = replay;
 
@@ -2560,7 +2815,7 @@ where
         } else {
             // If the database is empty, initialize everything with the genesis block
             let block_number = genesis_block.header().header().prefix.number;
-            let block_root = identity.genesis_root;
+            let block_root = chain_parameters.genesis_root;
 
             state_data.fork_tips.push_front(ForkTip {
                 number: block_number,
@@ -2591,7 +2846,11 @@ where
             segment_headers_cache,
             super_segment_headers_cache,
             shard_max_local_segment_indices,
-            storage_backend_adapter: AsyncRwLock::new(storage_backend_adapter),
+            writer: AsyncRwLock::new(Writer {
+                storage_backend_adapter,
+                segment_header_pages,
+                super_segment_header_pages,
+            }),
         };
 
         let inner = Inner {
@@ -2749,7 +3008,7 @@ where
         // `Self::open()` relies on this order.
         let mut persisted_blocks = Vec::with_capacity(blocks_to_persist.len());
         {
-            let mut storage_backend_adapter = state.storage_backend_adapter.write().await;
+            let mut writer = state.writer.write().await;
 
             for block_to_persist in blocks_to_persist.into_iter().rev() {
                 let BlockToPersist {
@@ -2759,7 +3018,8 @@ where
                     block_details,
                 } = block_to_persist;
 
-                let write_location = storage_backend_adapter
+                let write_location = writer
+                    .storage_backend_adapter
                     .write_storage_item(StorageItemTemporary::Block(StorageItemTemporaryBlock {
                         header: block.header().buffer().clone(),
                         body: block.body().buffer().clone(),
@@ -2825,7 +3085,9 @@ where
         //  currently confirms such a fork and needs to drop it instead. Add a test for this
         //  together with freeing, it also pins the bound of
         //  `AncestorBlockForksWalk::UpToBlockOffset`: an unbounded walk fails to find the
-        //  canonical ancestor at such a block number.
+        //  canonical ancestor at such a block number. Freeing must also carry forward what
+        //  permanent page groups don't hold, like headers after the last page and the highest
+        //  local segment indices of shards.
 
         Ok(())
     }

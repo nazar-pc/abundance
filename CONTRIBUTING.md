@@ -158,7 +158,8 @@ enforces those instead.
   Aliases that shorten long generic types repeated many times, which is common in tests, are fine. The same applies to
   helper functions, closures and constants used in a single place, inline them.
 * Explicit code is often easier to read than reuse: don't extract a helper taking closures just to share a few lines,
-  and don't hide expensive work behind something that looks like a cheap accessor.
+  and don't hide expensive work behind something that looks like a cheap accessor. Errors are constructed where they
+  are returned, not in a closure or variable shared by several returns.
 * A function belongs to the type whose data it works on.
 * Prefer `if let` chains over match arm guards.
 * Use explicit generics over `impl Trait` in argument position.
@@ -181,6 +182,9 @@ enforces those instead.
   Documentation is updated in the same commit as the code it describes. Where the code doesn't do what is intended
   yet, documentation still describes the intent and a `TODO` marks the code that has to change. Write it as plain
   prose, the way you would explain it to a colleague.
+* Say what things are and do, directly and once ("Each page group at minimum has a header and a next page group
+  entry"), rather than describing them through their consequences or how other code uses them ("Pages of every page
+  group that storage items can't use: ..."). Add the reason only where it isn't obvious.
 * Dependencies in `Cargo.toml` are kept sorted, adding one out of order introduces entropy and irritates maintainers.
 * Every file ends with exactly one newline, and no line ends with whitespace, in code, Markdown, configs, and everything
   else. Configure your editor to do it automatically.
@@ -198,6 +202,7 @@ enforces those instead.
   and conversions implemented deliberately rather than inherited from the underlying type.
 * Configuration known at compile time is checked at compile time: with a trait bound where possible, with a `const`
   assertion otherwise, rather than with a `Result` or `Option` that every caller has to handle at runtime.
+* Assertions outside of functions use `const {}` blocks (nightly `const_block_items`) rather than `const _: () = {};`.
 * Fallible constructors return `Option` or `Result` instead of asserting internally, the caller then decides whether it
   is an error or an `.expect()` with a proof. In a constant, the latter turns into a compilation error.
 * Fields that can be read freely, but must only be set by the type itself to uphold its invariants, are

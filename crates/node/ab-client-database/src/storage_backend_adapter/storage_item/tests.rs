@@ -1,15 +1,17 @@
 use crate::DatabaseId;
+use crate::page_group::page_group_header::StorageItemPageGroupHeader;
 use crate::page_group::permanent::StorageItemPermanent;
+use crate::page_group::slice::StorageItemSlice;
 use crate::page_group::temporary::StorageItemTemporary;
 use crate::page_group::temporary::block::StorageItemTemporaryBlock;
 use crate::page_group::temporary::shard_max_local_segment_indices::ShardMaxLocalSegmentIndex;
-use crate::page_group::temporary::slice::StorageItemTemporarySlice;
 use crate::storage_backend::{OwnedPages, SharedPages};
-use crate::storage_backend_adapter::page_group_header::StorageItemPageGroupHeader;
-use crate::storage_backend_adapter::storage_item::fields::{FieldsReader, FieldsWriter};
+use crate::storage_backend_adapter::storage_item::fields::{
+    FieldsReader, FieldsWriter, StorageItemFields,
+};
 use crate::storage_backend_adapter::storage_item::{
     EncodedStorageItem, SessionValue, StorageItem, StorageItemContainer, StorageItemError,
-    StorageItemLink, StorageItemPrefix,
+    StorageItemLayout, StorageItemLink, StorageItemPrefix,
 };
 use crate::storage_backend_adapter::{PageGroupKind, StorageBackendAdapter};
 use crate::test_utils::{
@@ -33,14 +35,14 @@ fn read_of_truncated_storage_item_needs_more_bytes() {
     let num_segment_headers = OwnedPages::ALIGN as usize / size_of::<SegmentHeader>() + 1;
     let container = StorageItemContainer {
         sequence_number: 0,
-        storage_item: StorageItemTemporary::SegmentHeaders(StorageItemTemporarySlice {
+        storage_item: StorageItemTemporary::SegmentHeaders(StorageItemSlice {
             entries: (0..)
                 .map(segment_header)
                 .take(num_segment_headers)
                 .collect(),
         }),
     };
-    let layout = container.layout().unwrap();
+    let layout = StorageItemLayout::new(&container.storage_item).unwrap();
     let mut pages = OwnedPages::EMPTY;
     StorageBackendAdapter::<MemoryStorageBackend>::write_pages_to_buffer(
         &container,
@@ -70,11 +72,11 @@ fn read_of_truncated_storage_item_needs_more_bytes() {
 fn write_zeroes_padding_and_writes_session_value() {
     let container = StorageItemContainer {
         sequence_number: 0,
-        storage_item: StorageItemTemporary::SegmentHeaders(StorageItemTemporarySlice {
+        storage_item: StorageItemTemporary::SegmentHeaders(StorageItemSlice {
             entries: vec![segment_header(0)],
         }),
     };
-    let layout = container.layout().unwrap();
+    let layout = StorageItemLayout::new(&container.storage_item).unwrap();
     // A page with garbage in it, so that bytes that are not written can be detected
     let mut page = OwnedPages::from_bytes(&[u8::MAX; OwnedPages::ALIGN as usize]);
     page.truncate(0);
@@ -105,11 +107,11 @@ fn read_from_bytes(
 fn read_of_corrupted_storage_item_fails() {
     let container = StorageItemContainer {
         sequence_number: 1,
-        storage_item: StorageItemTemporary::SegmentHeaders(StorageItemTemporarySlice {
+        storage_item: StorageItemTemporary::SegmentHeaders(StorageItemSlice {
             entries: vec![segment_header(0)],
         }),
     };
-    let layout = container.layout().unwrap();
+    let layout = StorageItemLayout::new(&container.storage_item).unwrap();
     let mut pages = OwnedPages::EMPTY;
     container
         .write_to_pages(
@@ -165,11 +167,11 @@ fn read_of_corrupted_storage_item_fails() {
 fn storage_item_written_with_another_session_value_has_another_link() {
     let container = StorageItemContainer {
         sequence_number: 1,
-        storage_item: StorageItemTemporary::SegmentHeaders(StorageItemTemporarySlice {
+        storage_item: StorageItemTemporary::SegmentHeaders(StorageItemSlice {
             entries: vec![segment_header(0)],
         }),
     };
-    let layout = container.layout().unwrap();
+    let layout = StorageItemLayout::new(&container.storage_item).unwrap();
     let write = |session_value| {
         let mut pages = OwnedPages::EMPTY;
         let link = container
@@ -193,7 +195,7 @@ fn read_of_torn_storage_item_fails() {
     let write = |first_segment_index| {
         let container = StorageItemContainer {
             sequence_number: 1,
-            storage_item: StorageItemTemporary::SegmentHeaders(StorageItemTemporarySlice {
+            storage_item: StorageItemTemporary::SegmentHeaders(StorageItemSlice {
                 entries: (first_segment_index..)
                     .map(segment_header)
                     .take(num_segment_headers)
@@ -203,7 +205,7 @@ fn read_of_torn_storage_item_fails() {
         let mut pages = OwnedPages::EMPTY;
         container
             .write_to_pages(
-                container.layout().unwrap(),
+                StorageItemLayout::new(&container.storage_item).unwrap(),
                 StorageItemLink::NONE,
                 SessionValue([0; _]),
                 &mut pages,
@@ -231,7 +233,7 @@ fn read_of_torn_storage_item_fails() {
 /// Free entries fill the last page exactly, as the storage backend adapter allocates pages
 #[test]
 fn shard_max_local_segment_indices_free_entries_fill_last_page() {
-    let storage_item = |num_entries| StorageItemTemporarySlice {
+    let storage_item = |num_entries| StorageItemSlice {
         entries: (0..)
             .map(|shard_index| ShardMaxLocalSegmentIndex {
                 shard_index: ShardIndex::new(shard_index).unwrap(),
@@ -241,13 +243,9 @@ fn shard_max_local_segment_indices_free_entries_fill_last_page() {
             .collect(),
     };
     let num_pages = |num_entries| {
-        StorageItemContainer {
-            sequence_number: 0,
-            storage_item: StorageItemTemporary::ShardMaxLocalSegmentIndices(storage_item(
-                num_entries,
-            )),
-        }
-        .layout()
+        StorageItemLayout::new(&StorageItemTemporary::ShardMaxLocalSegmentIndices(
+            storage_item(num_entries),
+        ))
         .unwrap()
         .num_pages
     };
@@ -279,8 +277,8 @@ fn shard_max_local_segment_indices_free_entries_fill_last_page() {
 fn read_of_unknown_storage_item_variant_fails() {
     let storage_item = storage_item_with_fields(&[]);
 
-    // Temporary storage items have variants 0 to 3
-    for variant in [4, u8::MAX] {
+    // Temporary storage items have variants 0 to 4, `u8::MAX - 1` and `u8::MAX`
+    for variant in [5, u8::MAX - 2] {
         let mut reader = FieldsReader::new(&storage_item).unwrap();
         assert_matches!(
             StorageItemTemporary::read_fields(variant, &mut reader),
@@ -288,8 +286,8 @@ fn read_of_unknown_storage_item_variant_fails() {
                 if unknown_variant == variant
         );
     }
-    // Permanent storage items have variant 0
-    for variant in [1, u8::MAX] {
+    // Permanent storage items have variants 0 to 3 and `u8::MAX`
+    for variant in [4, u8::MAX - 1] {
         let mut reader = FieldsReader::new(&storage_item).unwrap();
         assert_matches!(
             StorageItemPermanent::read_fields(variant, &mut reader),
@@ -301,33 +299,23 @@ fn read_of_unknown_storage_item_variant_fails() {
 
 #[test]
 fn read_of_invalid_page_group_header_fails() {
-    let read = |variant, bytes: &[u8]| {
+    let read = |bytes: &[u8]| {
         let storage_item = storage_item_with_fields(&[bytes]);
-        StorageItemPageGroupHeader::read_fields(
-            variant,
-            &mut FieldsReader::new(&storage_item).unwrap(),
-        )
+        StorageItemPageGroupHeader::read_fields(&mut FieldsReader::new(&storage_item).unwrap())
     };
     let size = StorageItemPageGroupHeader::SIZE as usize;
     let mut bytes = vec![0; size];
-    assert_matches!(read(0, &bytes), Ok(_));
+    assert_matches!(read(&bytes), Ok(_));
 
     assert_matches!(
-        read(1, &bytes),
-        Err(StorageItemError::UnknownStorageItemVariant(1))
-    );
-    assert_matches!(
-        read(0, &bytes[..size - 1]),
+        read(&bytes[..size - 1]),
         Err(StorageItemError::InvalidDataLength { data_type: _, expected, actual })
             if expected == size && actual == size - 1
     );
 
     // Page group kinds are 0 and 1
     bytes[offset_of!(StorageItemPageGroupHeader, page_group_kind)] = 2;
-    assert_matches!(
-        read(0, &bytes),
-        Err(StorageItemError::InvalidBufferContents)
-    );
+    assert_matches!(read(&bytes), Err(StorageItemError::InvalidBufferContents));
 }
 
 /// Page group header followed by a field that it doesn't have
@@ -339,7 +327,7 @@ impl StorageItem for PageGroupHeaderWithExtraField {
     where
         Writer: FieldsWriter,
     {
-        let variant = self.0.write_fields(writer)?;
+        let variant = StorageItemPermanent::PageGroupHeader(self.0).write_fields(writer)?;
         writer.write_field(&[])?;
 
         Ok(variant)
@@ -366,7 +354,7 @@ fn read_of_storage_item_with_unexpected_fields_fails() {
     let mut pages = OwnedPages::EMPTY;
     container
         .write_to_pages(
-            container.layout().unwrap(),
+            StorageItemLayout::new(&container.storage_item).unwrap(),
             StorageItemLink::NONE,
             SessionValue([0; _]),
             &mut pages,
@@ -374,7 +362,7 @@ fn read_of_storage_item_with_unexpected_fields_fails() {
         .unwrap();
 
     assert_matches!(
-        StorageItemContainer::<StorageItemPageGroupHeader>::read_from_pages(&pages.into_shared()),
+        StorageItemContainer::<StorageItemPermanent>::read_from_pages(&pages.into_shared()),
         Err(StorageItemError::UnexpectedFields { num_fields: 1 })
     );
 }
@@ -385,7 +373,7 @@ fn round_trip(storage_item: StorageItemTemporary) -> (StorageItemTemporary, Shar
         sequence_number: 1,
         storage_item,
     };
-    let layout = container.layout().unwrap();
+    let layout = StorageItemLayout::new(&container.storage_item).unwrap();
     let previous_link = StorageItemLink([1; _]);
     let mut pages = OwnedPages::EMPTY;
     let link = container
@@ -469,11 +457,10 @@ fn temporary_storage_items_are_read_back() {
 
     for num_headers in [0, 2] {
         let segment_headers = (0..num_headers).map(segment_header).collect::<Vec<_>>();
-        let (storage_item, _pages) = round_trip(StorageItemTemporary::SegmentHeaders(
-            StorageItemTemporarySlice {
+        let (storage_item, _pages) =
+            round_trip(StorageItemTemporary::SegmentHeaders(StorageItemSlice {
                 entries: segment_headers.clone(),
-            },
-        ));
+            }));
         let StorageItemTemporary::SegmentHeaders(read_storage_item) = storage_item else {
             panic!("Unexpected storage item: {storage_item:?}");
         };
@@ -483,7 +470,7 @@ fn temporary_storage_items_are_read_back() {
             .map(super_segment_header)
             .collect::<Vec<_>>();
         let (storage_item, _pages) = round_trip(StorageItemTemporary::SuperSegmentHeaders(
-            StorageItemTemporarySlice {
+            StorageItemSlice {
                 entries: super_segment_headers.clone(),
             },
         ));
@@ -499,7 +486,7 @@ fn temporary_storage_items_are_read_back() {
             })
             .collect::<Vec<_>>();
         let (storage_item, _pages) = round_trip(StorageItemTemporary::ShardMaxLocalSegmentIndices(
-            StorageItemTemporarySlice {
+            StorageItemSlice {
                 entries: shard_max_local_segment_indices.clone(),
             },
         ));

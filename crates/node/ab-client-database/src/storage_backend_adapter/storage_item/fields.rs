@@ -35,12 +35,7 @@ const fn table_size(num_fields: u32) -> Option<u32> {
 
 /// Size of the table in front of a single field, which is the overhead of a storage item that
 /// consists of one field
-pub(crate) const SINGLE_FIELD_TABLE_SIZE: usize = {
-    let Ok(table_size) = usize::try_from(table_size(1).expect("Small number; qed")) else {
-        panic!("Small number fits into `usize`");
-    };
-    table_size
-};
+pub(crate) const SINGLE_FIELD_TABLE_SIZE: u32 = table_size(1).expect("Small number; qed");
 
 /// Writes fields of a storage item, see [`StorageItemFields::write_fields()`]
 pub(crate) trait FieldsWriter {
