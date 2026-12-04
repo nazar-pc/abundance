@@ -268,11 +268,13 @@ fn smt_32_verify() {
             let mut modified_leaves = leaves;
             modified_leaves[offset..][..total_skip_size].fill(ZERO);
 
-            let root = naive_sparse_merkle_tree_root(&modified_leaves);
+            let levels = naive_sparse_merkle_tree_levels(&modified_leaves);
+            let (root_level, levels_below_root) = levels.split_last().unwrap();
+            let root = root_level[0];
 
             // Proofs of both occupied and empty leaves must verify
             for (index, leaf) in modified_leaves.iter().enumerate() {
-                let proof = naive_sparse_merkle_tree_proof(&modified_leaves, index);
+                let proof = naive_sparse_merkle_tree_proof(levels_below_root, index);
                 let proof = <[[u8; OUT_LEN]; BITS as usize]>::try_from(proof).unwrap();
                 assert!(
                     SparseMerkleTree::<BITS>::verify(&root, &proof, index as u128, *leaf),
@@ -458,12 +460,16 @@ where
     }
 }
 
-/// Inefficient, full of allocations, but very simple to understand implementation
-fn naive_sparse_merkle_tree_root(leaves: &[[u8; OUT_LEN]]) -> [u8; OUT_LEN] {
-    let mut level = leaves.to_vec();
+/// Inefficient, full of allocations, but very simple to understand implementation.
+///
+/// Returns all levels of the tree, starting with leaves and ending with the root.
+fn naive_sparse_merkle_tree_levels(leaves: &[[u8; OUT_LEN]]) -> Vec<Vec<[u8; OUT_LEN]>> {
+    let mut levels = vec![leaves.to_vec()];
 
-    while level.len() > 1 {
-        level = level
+    while let Some(level) = levels.last()
+        && level.len() > 1
+    {
+        let next_level = level
             .as_chunks()
             .0
             .iter()
@@ -475,37 +481,23 @@ fn naive_sparse_merkle_tree_root(leaves: &[[u8; OUT_LEN]]) -> [u8; OUT_LEN] {
                 }
             })
             .collect();
+        levels.push(next_level);
     }
 
-    level.into_iter().next().unwrap()
+    levels
 }
 
-/// Inefficient, full of allocations, but very simple to understand implementation
+/// Proof for a leaf at `index` from levels returned by [`naive_sparse_merkle_tree_levels()`]
+/// without the root level
 fn naive_sparse_merkle_tree_proof(
-    leaves: &[[u8; OUT_LEN]],
-    mut index: usize,
+    levels_below_root: &[Vec<[u8; OUT_LEN]>],
+    index: usize,
 ) -> Vec<[u8; OUT_LEN]> {
-    let mut level = leaves.to_vec();
-    let mut proof = Vec::new();
-
-    while level.len() > 1 {
-        proof.push(level[index ^ 1]);
-        index /= 2;
-        level = level
-            .as_chunks()
-            .0
-            .iter()
-            .map(|[left, right]| {
-                if left == &ZERO && right == &ZERO {
-                    ZERO
-                } else {
-                    hash_pair(left, right)
-                }
-            })
-            .collect();
-    }
-
-    proof
+    levels_below_root
+        .iter()
+        .enumerate()
+        .map(|(height, level)| level[(index >> height) ^ 1])
+        .collect()
 }
 
 fn test_32(total_skip_size: usize) {
@@ -527,7 +519,8 @@ fn test_32(total_skip_size: usize) {
         let mut modified_leaves = leaves;
         modified_leaves[offset..][..total_skip_size].fill(ZERO);
 
-        let correct_root = naive_sparse_merkle_tree_root(&modified_leaves);
+        let levels = naive_sparse_merkle_tree_levels(&modified_leaves);
+        let correct_root = levels.last().unwrap()[0];
 
         // Skip one leaf at a time
         assert_eq!(
