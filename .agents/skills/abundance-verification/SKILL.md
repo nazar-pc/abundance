@@ -100,12 +100,13 @@ The `contracts` job additionally builds example and system contracts with `cargo
 `no-panic` builds every crate having that feature, in release mode with LTO and a high inlining threshold so the
 compiler can prove more, on all OSes and `riscv64a23`. Crates are built one by one because building them together
 doesn't prove the same things (see the `TODO` in the job). Use a separate target directory, the flags invalidate the
-regular build cache:
+regular build cache. The explicit host target keeps `RUSTFLAGS` away from build scripts and proc macros, which would
+only take much longer to build with them (CI achieves the same with `host.rustflags`):
 
 ```bash
 CARGO_TARGET_DIR=target/no-panic \
 RUSTFLAGS="-Cllvm-args=--inline-threshold=10000 -C embed-bitcode -C lto -Z dylib-lto -C target-cpu=native" \
-  cargo build --release --all-targets --features no-panic --package ab-foo
+  cargo build --target "$(rustc --print host-tuple)" --release --all-targets --features no-panic --package ab-foo
 ```
 
 Crates that also have an `alloc` feature are built a second time with it, which covers more of their API, so add

@@ -192,6 +192,7 @@ fn extend_and_reopen(
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "Reopening is safe code, too slow under Miri")]
 fn segment_headers_and_blocks_survive_reopen() {
     let storage_backend = MemoryStorageBackend::new();
     let database = open_database(&storage_backend);
@@ -263,6 +264,7 @@ fn reopen_keeps_no_references_to_read_pages() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "Reopening is safe code, too slow under Miri")]
 fn super_segments_and_blocks_survive_reopen() {
     let storage_backend = MemoryStorageBackend::new();
     let database = open_database(&storage_backend);
@@ -414,6 +416,10 @@ fn shard_max_local_segment_indices_are_merged_on_reopen() {
 /// Each storage item of the highest local segment indices of shards holds changed entries, with the
 /// rest of its last page filled with the least recently written other entries
 #[test]
+#[cfg_attr(
+    miri,
+    ignore = "Cycling through shard entries is safe code, too slow under Miri"
+)]
 fn shard_max_local_segment_indices_writes_cycle_through_all_entries() {
     let num_entries_per_page = StorageItemSlice::<ShardMaxLocalSegmentIndex> {
         entries: Vec::new(),
@@ -1077,6 +1083,7 @@ fn shard_segment_roots_are_read_through_ancestry_of_forks() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "Reopening is safe code, too slow under Miri")]
 fn shard_segment_roots_survive_persisting_and_reopen() {
     // genesis - c1 (segments of intermediate and leaf shards) - c2 (no segments) - c3 (segments of
     // an intermediate shard) - c4 .. c6 (`c3` is written at soft confirmation depth, `c1` is
@@ -2888,6 +2895,7 @@ fn assert_refused_after_worker_exited(database: &Database, segment_headers: Vec<
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "Reopening is safe code, too slow under Miri")]
 fn storage_items_of_all_kinds_survive_reopen_across_page_groups() {
     // Storage items in page groups of 5 pages, `H` is the page group header, `P` is the chain
     // parameters, `N` is the next page group entry, `-` is an unused page:
