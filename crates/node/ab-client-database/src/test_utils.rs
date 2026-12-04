@@ -2,7 +2,9 @@ use crate::page_group::permanent::chain_parameters::StorageItemPermanentChainPar
 use crate::storage_backend::{
     ClientDatabaseStorageBackend, OwnedPages, SharedPages, StorageBackendError,
 };
+use crate::storage_backend_adapter::storage_item::UniqueStorageItem;
 use crate::storage_backend_adapter::storage_item::fields::{AppendingFieldsWriter, FieldsWriter};
+use crate::storage_backend_adapter::{StorageBackendAdapter, WriteLocation};
 use crate::{
     ClientDatabase, ClientDatabaseError, ClientDatabaseFormatOptions, ClientDatabaseInnerOptions,
     ClientDatabaseOptions, GenesisBlockBuilderResult,
@@ -619,6 +621,25 @@ pub(crate) fn reopen(database: Database, storage_backend: &MemoryStorageBackend)
         ..database_options(storage_backend)
     })
     .unwrap()
+}
+
+/// Write `storage_item` at the end of its log in the database on `storage_backend`, which must not
+/// be open, and return its location
+pub(crate) fn write_storage_item<SI>(
+    storage_backend: &MemoryStorageBackend,
+    storage_item: SI,
+) -> io::Result<WriteLocation>
+where
+    SI: UniqueStorageItem,
+{
+    let mut storage_backend_adapter = block_on(StorageBackendAdapter::open(
+        0,
+        |_storage_item| Ok(()),
+        storage_backend.clone(),
+    ))
+    .unwrap();
+
+    block_on(storage_backend_adapter.write_storage_item(storage_item))
 }
 
 /// Block confirmation depth of `database`

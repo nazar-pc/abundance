@@ -14,7 +14,7 @@ use crate::test_utils::{
     beacon_chain_block_with_shard_segments, block_confirmation_depth, database_options,
     genesis_block_builder, highest_persisted_number, open_database, open_database_with_options,
     persist_beacon_chain_block, persist_block, persist_chain, reopen, segment_header,
-    super_segment, super_segment_header,
+    super_segment, super_segment_header, write_storage_item,
 };
 use crate::{
     ClientDatabase, ClientDatabaseBlock, ClientDatabaseError, ClientDatabaseFormatError,
@@ -384,28 +384,21 @@ fn shard_max_local_segment_indices_are_merged_on_reopen() {
 
     block_on(database.persist_super_segments(&[super_segment(0, &[(shard_index_1, 5)])])).unwrap();
     block_on(database.persist_super_segments(&[super_segment(1, &[(shard_index_2, 2)])])).unwrap();
+    drop(database);
     // A later storage item that omits a shard and has a lower local segment index of another one
     // changes neither of them
-    block_on(async {
-        let state = database.inner.state.read().await;
-        state
-            .writer
-            .write()
-            .await
-            .storage_backend_adapter
-            .write_storage_item(StorageItemTemporary::ShardMaxLocalSegmentIndices(
-                StorageItemSlice {
-                    entries: vec![ShardMaxLocalSegmentIndex {
-                        shard_index: shard_index_1,
-                        local_segment_index: Unaligned::from(LocalSegmentIndex::ONE),
-                    }],
-                },
-            ))
-            .await
-    })
+    write_storage_item(
+        &storage_backend,
+        StorageItemTemporary::ShardMaxLocalSegmentIndices(StorageItemSlice {
+            entries: vec![ShardMaxLocalSegmentIndex {
+                shard_index: shard_index_1,
+                local_segment_index: Unaligned::from(LocalSegmentIndex::ONE),
+            }],
+        }),
+    )
     .unwrap();
 
-    let database = reopen(database, &storage_backend);
+    let database = open_database(&storage_backend);
 
     assert_eq!(
         database.shard_max_local_segment_index(shard_index_1),
@@ -623,15 +616,37 @@ fn num_segment_headers_in_pages(database: &Database) -> u64 {
     u64::try_from(num_headers).unwrap()
 }
 
-/// The number of super segment headers in pages of `database`
-fn num_super_segment_headers_in_pages(database: &Database) -> u64 {
-    let state = database.inner.state.read_blocking();
-    let num_headers = state
-        .writer
-        .read_blocking()
-        .super_segment_header_pages
-        .num_headers;
-    u64::try_from(num_headers).unwrap()
+/// The number of segment headers and super segment headers in committed pages of the database on
+/// `storage_backend`
+fn num_headers_in_pages(storage_backend: &MemoryStorageBackend) -> (u64, u64) {
+    let mut num_segment_headers = 0;
+    let mut num_super_segment_headers = 0;
+    block_on(StorageBackendAdapter::open(
+        0,
+        |storage_item| {
+            if let ReplayedStorageItem::Permanent(arg) = storage_item {
+                match arg.storage_item {
+                    StorageItemPermanent::SegmentHeaders(storage_item) => {
+                        num_segment_headers += storage_item.entries.len();
+                    }
+                    StorageItemPermanent::SuperSegmentHeaders(storage_item) => {
+                        num_super_segment_headers += storage_item.entries.len();
+                    }
+                    StorageItemPermanent::PageGroupHeader(_)
+                    | StorageItemPermanent::NextPageGroup(_)
+                    | StorageItemPermanent::ChainParameters(_) => {}
+                }
+            }
+            Ok(())
+        },
+        storage_backend.clone(),
+    ))
+    .unwrap();
+
+    (
+        u64::try_from(num_segment_headers).unwrap(),
+        u64::try_from(num_super_segment_headers).unwrap(),
+    )
 }
 
 /// Page offsets and numbers of pages of writes to the first page group, which holds the permanent
@@ -677,12 +692,11 @@ fn headers_that_fill_a_page_are_written_to_permanent_page_groups() {
     ] {
         block_on(database.persist_super_segments(&super_segments(super_segment_indices))).unwrap();
     }
-    assert_eq!(num_segment_headers_in_pages(&database), segment_page_end);
-    assert_eq!(
-        num_super_segment_headers_in_pages(&database),
-        super_segment_page_end
-    );
     drop(database);
+    assert_eq!(
+        num_headers_in_pages(&storage_backend),
+        (segment_page_end, super_segment_page_end)
+    );
 
     // A temporary storage item holds the headers after the last page, none is written when there
     // are none
@@ -729,12 +743,11 @@ fn many_headers_are_written_in_pages_and_the_rest() {
 
     let database = reopen(database, &storage_backend);
     assert_eq!(
-        num_segment_headers_in_pages(&database),
-        3 * NUM_SEGMENT_HEADERS_PER_PAGE
-    );
-    assert_eq!(
-        num_super_segment_headers_in_pages(&database),
-        2 * NUM_SUPER_SEGMENT_HEADERS_PER_PAGE
+        num_headers_in_pages(&storage_backend),
+        (
+            3 * NUM_SEGMENT_HEADERS_PER_PAGE,
+            2 * NUM_SUPER_SEGMENT_HEADERS_PER_PAGE
+        )
     );
     for local_segment_index in 0..num_segment_headers {
         assert_eq!(
@@ -799,7 +812,7 @@ fn page_of_super_segment_headers_is_not_read_without_shard_max_local_segment_ind
         database.last_super_segment_header(),
         Some(super_segment_header(page_end - 2))
     );
-    assert_eq!(num_super_segment_headers_in_pages(&database), 0);
+    assert_eq!(num_headers_in_pages(&storage_backend).1, 0);
     assert_eq!(
         database.shard_max_local_segment_index(ShardIndex::BEACON_CHAIN),
         None
@@ -816,7 +829,7 @@ fn page_of_super_segment_headers_is_not_read_without_shard_max_local_segment_ind
         database.shard_max_local_segment_index(ShardIndex::BEACON_CHAIN),
         Some(LocalSegmentIndex::ZERO)
     );
-    assert_eq!(num_super_segment_headers_in_pages(&database), page_end);
+    assert_eq!(num_headers_in_pages(&storage_backend).1, page_end);
     // Formatting, the chain parameters, then the page twice
     assert_eq!(
         permanent_writes(&storage_backend),
@@ -844,7 +857,7 @@ fn headers_after_a_lost_page_are_not_replayed() {
         database.last_segment_header(),
         Some(segment_header(page_end - 2))
     );
-    assert_eq!(num_segment_headers_in_pages(&database), 0);
+    assert_eq!(num_headers_in_pages(&storage_backend).0, 0);
 
     block_on(database.persist_segment_headers(segment_headers(page_end - 1..page_end + 2)))
         .unwrap();
@@ -853,7 +866,7 @@ fn headers_after_a_lost_page_are_not_replayed() {
         database.last_segment_header(),
         Some(segment_header(page_end + 1))
     );
-    assert_eq!(num_segment_headers_in_pages(&database), page_end);
+    assert_eq!(num_headers_in_pages(&storage_backend).0, page_end);
 }
 
 #[test]
@@ -939,15 +952,8 @@ fn headers_that_do_not_follow_pages_are_rejected() {
             database.persist_super_segments(&super_segments(0..NUM_SUPER_SEGMENT_HEADERS_PER_PAGE)),
         )
         .unwrap();
-        let location = block_on(async {
-            let state = database.inner.state.read().await;
-            let storage_backend_adapter = &mut state.writer.write().await.storage_backend_adapter;
-            storage_backend_adapter
-                .write_storage_item(storage_item)
-                .await
-                .unwrap()
-        });
         drop(database);
+        let location = write_storage_item(&storage_backend, storage_item).unwrap();
 
         let result = open_database_with_options(database_options(&storage_backend));
         let Err(ClientDatabaseError::InvalidStorageItem {
@@ -3002,7 +3008,7 @@ fn storage_items_of_all_kinds_survive_reopen_across_page_groups() {
             num_pages,
         })
     );
-    assert_eq!(num_segment_headers_in_pages(&database), 141);
+    assert_eq!(num_headers_in_pages(&storage_backend).0, 141);
     assert_eq!(database.last_segment_header(), Some(segment_header(141)));
     for local_segment_index in 0..=141 {
         assert_eq!(
@@ -3091,38 +3097,32 @@ fn storage_item_must_fit_into_page_group_with_page_group_header() {
         u64::from((2 * OwnedPages::ALIGN - ENTRIES_OFFSET) / SegmentHeader::SIZE);
     // The commit of the chain parameters is in page group 1, so the storage item goes into page
     // group 2
-    let new_database = || {
+    let new_storage_backend = || {
         let page_group_size = NonZeroU32::new(4).unwrap();
         let storage_backend =
             MemoryStorageBackend::with_size(3 * page_group_size.get(), page_group_size);
-        let database = open_database(&storage_backend);
-        (storage_backend, database)
+        drop(open_database(&storage_backend));
+        storage_backend
     };
-    let write_segment_headers = |database: &Database, num_segment_headers| {
-        block_on(async {
-            let state = database.inner.state.read().await;
-            state
-                .writer
-                .write()
-                .await
-                .storage_backend_adapter
-                .write_storage_item(StorageItemTemporary::SegmentHeaders(StorageItemSlice {
-                    entries: segment_headers(0..num_segment_headers),
-                }))
-                .await
-        })
+    let write_segment_headers = |storage_backend: &MemoryStorageBackend, num_segment_headers| {
+        write_storage_item(
+            storage_backend,
+            StorageItemTemporary::SegmentHeaders(StorageItemSlice {
+                entries: segment_headers(0..num_segment_headers),
+            }),
+        )
     };
 
-    let (storage_backend, database) = new_database();
-    write_segment_headers(&database, max_num_segment_headers).unwrap();
-    let database = reopen(database, &storage_backend);
+    let storage_backend = new_storage_backend();
+    write_segment_headers(&storage_backend, max_num_segment_headers).unwrap();
+    let database = open_database(&storage_backend);
     assert_eq!(
         database.last_segment_header(),
         Some(segment_header(max_num_segment_headers - 1))
     );
 
-    let (_storage_backend, database) = new_database();
-    let error = write_segment_headers(&database, max_num_segment_headers + 1).unwrap_err();
+    let storage_backend = new_storage_backend();
+    let error = write_segment_headers(&storage_backend, max_num_segment_headers + 1).unwrap_err();
     assert_eq!(error.kind(), io::ErrorKind::QuotaExceeded);
     assert_eq!(
         error.to_string(),
@@ -3716,20 +3716,16 @@ fn persisted_block_read_fails_on_failed_backend_read() {
 #[test]
 fn persisted_block_read_fails_on_storage_item_that_is_not_block() {
     // The write location of the block is replaced with that of another storage item
-    let (_storage_backend, database, block_root) = database_with_persisted_block();
-    let storage_item_write_location = block_on(async {
-        let state = database.inner.state.read().await;
-        state
-            .writer
-            .write()
-            .await
-            .storage_backend_adapter
-            .write_storage_item(StorageItemTemporary::SegmentHeaders(StorageItemSlice {
-                entries: vec![segment_header(0)],
-            }))
-            .await
-    })
+    let (storage_backend, database, block_root) = database_with_persisted_block();
+    drop(database);
+    let storage_item_write_location = write_storage_item(
+        &storage_backend,
+        StorageItemTemporary::SegmentHeaders(StorageItemSlice {
+            entries: vec![segment_header(0)],
+        }),
+    )
     .unwrap();
+    let database = open_database(&storage_backend);
     {
         let mut state = database.inner.state.write_blocking();
         let block = state
