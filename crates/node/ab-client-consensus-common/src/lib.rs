@@ -74,6 +74,9 @@ pub struct ConsensusConstants {
     pub slot_probability: (u64, u64),
     /// The slot duration in milliseconds
     pub slot_duration: SlotDuration,
+    // TODO: Count super segments rather than segments, which represents the passage of time more
+    //  correctly, and sample it from the state together with `max_pieces_in_sector`, since larger
+    //  blocks create segments faster and farmers need to be prepared for that
     /// Number of latest archived segments that are considered "recent history"
     pub recent_segments: HistorySize,
     /// Fraction of pieces from the "recent history" (`recent_segments`) in each sector
