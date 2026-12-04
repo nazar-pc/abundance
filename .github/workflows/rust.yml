@@ -891,6 +891,14 @@ jobs:
         env:
           TARGET_CPU_FLAG: ${{ matrix.platform.cpu != '' && format('-C target-cpu={0}', matrix.platform.cpu) || '' }}
         run: |
+          if [[ -z "${{ matrix.platform.target }}" ]]; then
+            # Build scripts and proc macros only need the flags set so far (linker and stripping), the flags below
+            #  would just make them much slower to build. Cross-compilation doesn't apply `RUSTFLAGS` to them in the
+            #  first place.
+            host_rustflags=$(printf '"%s",' ${RUSTFLAGS})
+            host_config="-Ztarget-applies-to-host -Zhost-config --config target-applies-to-host=false"
+            echo "command=${command} ${host_config} --config 'host.rustflags=[${host_rustflags%,}]'" >> $GITHUB_ENV
+          fi
           echo "RUSTFLAGS=${RUSTFLAGS} -Cllvm-args=--inline-threshold=10000 -C embed-bitcode -C lto -Z dylib-lto ${TARGET_CPU_FLAG}" >> $GITHUB_ENV
 
       - name: Ensure no panics in annotated code
