@@ -66,11 +66,14 @@ jobs:
 
       - *cache-restore-step
 
+      # Not used under Miri, where tests run with `cargo miri test` instead, or for targets without OS, where crates
+      #  are only built, see `command` in `cargo-test`
       - &install-nextest-step
         name: Install cargo-nextest
         uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # 2.90.11
         with:
           tool: cargo-nextest
+        if: matrix.platform.miri != true && !contains(matrix.platform.target, '-none')
 
       # Crates that support stable Rust declare `rust-version`, they must compile and pass tests with that version
       - name: cargo nextest run
@@ -164,6 +167,9 @@ jobs:
           - *checkout-step
           - *cache-restore-step
 
+          # The cache is local to the job, so `together` jobs, which build everything with a single Cargo invocation
+          # and target directory, practically never hit it. Miri ignores `RUSTC_WRAPPER`, so it is not used there
+          # either.
           - &install-kache-step
             name: Install kache
             uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029
@@ -174,6 +180,7 @@ jobs:
               github-cache: 'false'
               job-summary: 'false'
               pr-comment: 'false'
+            if: matrix.type != 'together' && matrix.platform.miri != true
 
           - name: Install wild-linker
             uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # 2.90.11
