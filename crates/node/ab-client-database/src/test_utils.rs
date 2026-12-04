@@ -5,6 +5,7 @@ use crate::storage_backend::{
 use crate::storage_backend_adapter::storage_item::UniqueStorageItem;
 use crate::storage_backend_adapter::storage_item::fields::{AppendingFieldsWriter, FieldsWriter};
 use crate::storage_backend_adapter::{StorageBackendAdapter, WriteLocation};
+use crate::worker::ClientDatabaseWorkerError;
 use crate::{
     ClientDatabase, ClientDatabaseError, ClientDatabaseFormatOptions, ClientDatabaseInnerOptions,
     ClientDatabaseOptions, GenesisBlockBuilderResult,
@@ -37,15 +38,56 @@ use ab_core_primitives::shard::{NumShards, ShardIndex};
 use ab_core_primitives::solutions::{Solution, SolutionRange};
 use ab_core_primitives::trees::BlockMerkleMountainRange;
 use futures::channel::oneshot;
-use futures::executor::block_on;
+use futures::executor;
+use std::cell::RefCell;
 use std::num::{NonZeroU16, NonZeroU32, NonZeroUsize};
 use std::ops::RangeInclusive;
+use std::pin::{Pin, pin};
 use std::sync::{LazyLock, Mutex};
-use std::{fmt, io};
+use std::task::{Context, Waker};
+use std::{fmt, future, io};
 use triomphe::Arc;
 
 const NUM_PAGES: u32 = 4096;
 pub(crate) const PAGE_GROUP_SIZE: NonZeroU32 = NonZeroU32::new(256).unwrap();
+
+thread_local! {
+    /// Workers of databases opened on this thread, see [`block_on()`]
+    static WORKERS: RefCell<Vec<Pin<Box<dyn Future<Output = ()>>>>> =
+        const { RefCell::new(Vec::new()) };
+    /// Error of the last worker that failed on this thread, see [`take_worker_error()`]
+    static WORKER_ERROR: RefCell<Option<ClientDatabaseWorkerError>> = const { RefCell::new(None) };
+}
+
+/// Poll workers of databases opened on this thread with `context` and remove the ones that
+/// returned
+fn poll_workers(context: &mut Context<'_>) {
+    WORKERS.with_borrow_mut(|workers| {
+        workers.retain_mut(|worker| worker.as_mut().poll(context).is_pending());
+    });
+}
+
+/// Run `future` to completion on this thread, together with workers of databases opened on it
+pub(crate) fn block_on<Fut>(future: Fut) -> Fut::Output
+where
+    Fut: Future,
+{
+    let mut future = pin!(future);
+    executor::block_on(future::poll_fn(|context| {
+        poll_workers(context);
+        future.as_mut().poll(context)
+    }))
+}
+
+/// Run workers of databases opened on this thread until each of them waits for something
+pub(crate) fn run_workers() {
+    poll_workers(&mut Context::from_waker(Waker::noop()));
+}
+
+/// Take the error of the last worker that failed on this thread
+pub(crate) fn take_worker_error() -> Option<ClientDatabaseWorkerError> {
+    WORKER_ERROR.take()
+}
 
 /// How a read or write scheduled with [`MemoryStorageBackend::fail_read()`] or
 /// [`MemoryStorageBackend::fail_write()`] fails
@@ -284,7 +326,7 @@ impl MemoryStorageBackend {
 
     /// Let held writes reach the pages in the order they were submitted in and stop holding writes.
     ///
-    /// Writes of futures that were dropped reach the pages too, nothing receives their result.
+    /// Writes reach the pages even if nothing receives their results anymore.
     pub(crate) fn release_writes(&self) {
         let held_writes = self.held_writes.lock().unwrap().take().unwrap_or_default();
         for HeldWrite {
@@ -352,7 +394,7 @@ impl MemoryStorageBackend {
 
 /// Storage backend with the max number of pages, only the first page can be read and nothing can be
 /// written
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct HugeStorageBackend {
     /// Contents of the first page
     pub(crate) first_page: SharedPages,
@@ -590,11 +632,21 @@ pub(crate) fn database_options(storage_backend: &MemoryStorageBackend) -> Databa
     }
 }
 
-/// Open the database with `options`
+/// Open the database with `options`, its worker runs together with futures run by [`block_on()`]
+/// and with [`run_workers()`]
 pub(crate) fn open_database_with_options(
     options: DatabaseOptions,
 ) -> Result<Database, ClientDatabaseError> {
-    block_on(Database::open(options))
+    let (database, worker) = block_on(Database::open(options))?;
+    WORKERS.with_borrow_mut(|workers| {
+        workers.push(Box::pin(async move {
+            if let Err(error) = worker.run().await {
+                WORKER_ERROR.set(Some(error));
+            }
+        }));
+    });
+
+    Ok(database)
 }
 
 /// Open the database on `storage_backend` with the test options

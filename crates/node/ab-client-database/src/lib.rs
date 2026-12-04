@@ -45,6 +45,21 @@
 //! [`ClientDatabaseOptions`] describes which blocks are kept in memory and when they are written to
 //! disk.
 //!
+//! ## Worker
+//!
+//! [`ClientDatabase::open()`] returns a [`ClientDatabaseWorker`] together with the database, which
+//! the caller runs. The worker is the only writer, it writes tasks one at a time, in the order they
+//! were sent.
+//!
+//! [`ClientDatabaseWorker`]: worker::ClientDatabaseWorker
+//!
+//! A method that writes updates the state in memory and sends a task to the worker without
+//! awaiting anything in between, so a dropped future either changed nothing or its task is written
+//! completely. A block stays in memory until its write finishes.
+//!
+//! The worker returns once all database handles are dropped and everything sent to it is written,
+//! or once a write failed. After that, methods that write return `Unavailable` errors.
+//!
 //! ## Design constraints
 //!
 //! Disk usage is fixed by the size of the storage backend, so the space the database needs has an
@@ -70,15 +85,15 @@
 //! nothing but a bug as the cause, like a change of the format without a change of the database
 //! version. Pruning and confirmation are not recorded either, [`ClientDatabase::open()`] prunes and
 //! confirms blocks again as it replays them, and the best block after opening doesn't have to be
-//! the best block before shutdown. The same data may also end up written more than once (for
-//! example, when a future that wrote it is dropped before the state in memory is updated, or when
-//! page groups are compacted or recycled), which [`ClientDatabase::open()`] handles by replaying it
-//! once.
+//! the best block before shutdown. Headers after the last page and the highest local segment
+//! indices of shards are written again with later storage items, which [`ClientDatabase::open()`]
+//! handles by replaying them once. A known block is never written again, so a block that continues
+//! the log a second time is an error.
 //!
 //! Storage backend read and write errors are fatal by design: if the storage backend fails, the
 //! node is broken and can't make progress anyway, so it is expected to stop. Nothing tries to
-//! recover from such errors (for example, a write buffer entry stays occupied after its write
-//! failed), and there is no need to add recovery logic.
+//! recover from such errors (for example, the worker returns after a write failed), and there is no
+//! need to add recovery logic.
 
 #![feature(
     const_block_items,
@@ -95,6 +110,7 @@ mod storage_backend_adapter;
 mod test_utils;
 #[cfg(test)]
 mod tests;
+pub mod worker;
 
 use crate::page_group::permanent::StorageItemPermanent;
 use crate::page_group::permanent::chain_parameters::StorageItemPermanentChainParameters;
@@ -106,6 +122,7 @@ use crate::storage_backend::ClientDatabaseStorageBackend;
 use crate::storage_backend_adapter::{
     PageGroupKind, ReplayedStorageItem, StorageBackendAdapter, StorageItemHandlerArg, WriteLocation,
 };
+use crate::worker::{BlockToWrite, ClientDatabaseWorker, Task};
 use ab_client_api::{
     BeaconChainInfo, BeaconChainInfoWrite, BlockDetails, ChainInfo, ChainInfoWrite,
     ContractSlotState, PersistBlockError, PersistSegmentHeadersError, PersistSuperSegmentsError,
@@ -125,9 +142,7 @@ use ab_core_primitives::shard::{RealShardKind, ShardIndex};
 use ab_core_primitives::trees::BlockMerkleMountainRange;
 use ab_io_type::trivial_type::{AnyBitPattern, TrivialType};
 use ab_io_type::unaligned::Unaligned;
-use async_lock::{
-    RwLock as AsyncRwLock, RwLockUpgradableReadGuard, RwLockWriteGuard as AsyncRwLockWriteGuard,
-};
+use async_lock::RwLock as AsyncRwLock;
 use rand::rngs::SysError;
 use replace_with::replace_with_or_abort;
 use smallvec::{SmallVec, smallvec};
@@ -136,8 +151,11 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::hash::{BuildHasherDefault, Hasher};
 use std::num::{NonZeroU32, NonZeroUsize};
 use std::ops::Deref;
-use std::{io, iter, mem};
-use tracing::{debug, error};
+use std::pin::{Pin, pin};
+use std::task::Poll;
+use std::{future, io, mem};
+use tokio::sync::{mpsc, oneshot};
+use tracing::error;
 use triomphe::Arc;
 
 /// Unique identifier for a database
@@ -209,7 +227,8 @@ pub struct GenesisBlockBuilderResult<Block> {
 ///      2  n - 2   accepted   yes       yes         soft-confirmed <- soft_confirmation_depth
 ///      3  n - 3   accepted   yes       yes         soft-confirmed
 ///      4  n - 4   rejected   yes       yes         confirmed once n + 1 is imported
-///      5  n - 5   rejected   yes       no          confirmed <- block_confirmation_depth
+///      5  n - 5   rejected   yes       no          confirmed <- block_confirmation_depth,
+///                                                  once written
 ///    ...
 /// ```
 ///
@@ -225,16 +244,19 @@ pub struct GenesisBlockBuilderResult<Block> {
 /// other blocks at block offset `block_confirmation_depth - 1` are pruned with their descendants,
 /// the block at block offset `block_confirmation_depth` is confirmed, which drops its block details
 /// (MMR and system contract states) from memory, and blocks that reached block offset
-/// `soft_confirmation_depth` are written to disk. Block details of confirmed blocks are only left
+/// `soft_confirmation_depth` are written to disk. A block whose write hasn't finished yet is
+/// confirmed once the worker marks it as persisted. Block details of confirmed blocks are only left
 /// on disk, [`ChainInfo::header_with_details()`] doesn't return them.
 #[derive(Debug, Copy, Clone)]
 #[expect(unevaluated_default_field_value, reason = "Intentional")]
 pub struct ClientDatabaseOptions<GBB, StorageBackend> {
     /// Write buffer size.
     ///
-    /// Larger buffer allows buffering more async writes for improved responsiveness but requires
-    /// more RAM. Zero buffer size means all writes must be completed before returning from the
-    /// operation that triggered it. Non-zero buffer means writes can happen in the background.
+    /// Each write occupies an entry of the write buffer until it finishes, so this bounds the
+    /// number of writes in flight. Larger buffer allows buffering more async writes for improved
+    /// responsiveness but requires more RAM. Zero buffer size means all writes must be completed
+    /// before returning from the operation that triggered it. Non-zero buffer means writes can
+    /// happen in the background.
     ///
     /// The recommended value is 5.
     pub write_buffer_size: usize = 5,
@@ -365,6 +387,12 @@ pub enum InvalidStorageItemError {
     /// Failed to decode block body
     #[error("Failed to decode block body")]
     BlockBodyDecoding,
+    /// Block is already known, a known block is never written again
+    #[error("Block {block_root} is already known")]
+    BlockAlreadyKnown {
+        /// Root of the block in the storage item
+        block_root: BlockRoot,
+    },
     /// Block above the best block must be only one block higher than the best block
     #[error(
         "Block {block_number} above the best block must be only one block higher than the best \
@@ -646,18 +674,26 @@ impl BeaconChainBlockDetails {
 
 /// Client database block contains details about the block state in the database.
 ///
-/// Originally all blocks are stored in memory. Once a block is soft-confirmed (see
-/// [`ClientDatabaseOptions::soft_confirmation_depth`]), it is persisted (likely on disk). Later, at
-/// block offset `block_confirmation_depth` (see the block lifecycle in [`ClientDatabaseOptions`]),
-/// it is marked as confirmed and its [`BlockDetails`] are dropped from memory, they are only left
-/// on disk.
+/// A block starts [`Self::InMemory`]. Once it is soft-confirmed (see
+/// [`ClientDatabaseOptions::soft_confirmation_depth`]), it is sent to the worker and is
+/// [`Self::Writing`] until its write finishes, then it is [`Self::Persisted`]. Later, at block
+/// offset `block_confirmation_depth` (see the block lifecycle in [`ClientDatabaseOptions`]), it is
+/// [`Self::PersistedConfirmed`] and its [`BlockDetails`] are dropped from memory, they are only
+/// left on disk.
 #[derive(Debug)]
 enum ClientDatabaseBlock<Block>
 where
     Block: GenericOwnedBlock,
 {
-    /// Block is stored in memory and wasn't persisted yet
+    /// Block is stored in memory and wasn't sent to the worker
     InMemory {
+        block: Block,
+        block_details: BlockDetails,
+        /// Only present for beacon chain blocks
+        beacon_chain_block_details: Option<BeaconChainBlockDetails>,
+    },
+    /// Block is stored in memory and was sent to the worker, its write didn't finish yet
+    Writing {
         block: Block,
         block_details: BlockDetails,
         /// Only present for beacon chain blocks
@@ -691,7 +727,7 @@ where
             reason = "Do not need other fields"
         )]
         match self {
-            Self::InMemory { block, .. } => block.header(),
+            Self::InMemory { block, .. } | Self::Writing { block, .. } => block.header(),
             Self::Persisted { header, .. } | Self::PersistedConfirmed { header, .. } => header,
         }
     }
@@ -703,7 +739,9 @@ where
             reason = "Do not need other fields"
         )]
         match self {
-            Self::InMemory { block, .. } => FullBlock::InMemory(block),
+            Self::InMemory { block, .. } | Self::Writing { block, .. } => {
+                FullBlock::InMemory(block)
+            }
             Self::Persisted {
                 header,
                 write_location,
@@ -727,9 +765,9 @@ where
             reason = "Do not need other fields"
         )]
         match self {
-            Self::InMemory { block_details, .. } | Self::Persisted { block_details, .. } => {
-                Some(block_details)
-            }
+            Self::InMemory { block_details, .. }
+            | Self::Writing { block_details, .. }
+            | Self::Persisted { block_details, .. } => Some(block_details),
             Self::PersistedConfirmed { .. } => None,
         }
     }
@@ -742,6 +780,10 @@ where
         )]
         match self {
             Self::InMemory {
+                beacon_chain_block_details,
+                ..
+            }
+            | Self::Writing {
                 beacon_chain_block_details,
                 ..
             }
@@ -953,7 +995,7 @@ where
                 break;
             }
 
-            // Blocks that are already persisted
+            // Blocks that are already persisted or being written
             #[expect(
                 clippy::rest_pattern_accessible_field,
                 reason = "Do not care about fields"
@@ -962,9 +1004,10 @@ where
                 ClientDatabaseBlock::InMemory { .. } => {
                     // Prune
                 }
-                ClientDatabaseBlock::Persisted { .. }
+                ClientDatabaseBlock::Writing { .. }
+                | ClientDatabaseBlock::Persisted { .. }
                 | ClientDatabaseBlock::PersistedConfirmed { .. } => {
-                    // Already on disk, keep it in memory for later, but prune the tip
+                    // On disk or about to be, keep it in memory for later, but prune the tip
                     pruned_tip = true;
                     break;
                 }
@@ -1034,16 +1077,8 @@ where
                 reason = "Do not need other fields"
             )]
             match block {
-                ClientDatabaseBlock::InMemory { .. } => {
-                    // A write failure was already returned and is fatal, a dropped write is written
-                    // again with the next new best block
-                    debug!(
-                        %best_number,
-                        block_offset,
-                        header = ?block.header(),
-                        "Block to be confirmed is still in memory, because an earlier write of it \
-                        failed or was dropped"
-                    );
+                ClientDatabaseBlock::InMemory { .. } | ClientDatabaseBlock::Writing { .. } => {
+                    // Not persisted yet, the worker confirms it once its write finishes
                     block
                 }
                 ClientDatabaseBlock::Persisted {
@@ -1182,8 +1217,9 @@ impl SegmentHeadersCache {
 
     /// Add segment headers returned by [`Self::segment_headers_to_add()`], without changes to the
     /// cache in between
-    fn add_segment_headers(&mut self, segment_headers: Vec<SegmentHeader>) {
-        self.segment_headers_cache.extend(segment_headers);
+    fn add_segment_headers(&mut self, segment_headers: &[SegmentHeader]) {
+        self.segment_headers_cache
+            .extend_from_slice(segment_headers);
     }
 }
 
@@ -1293,9 +1329,9 @@ impl SuperSegmentHeadersCache {
 
     /// Add super segment headers returned by [`Self::super_segment_headers_to_add()`], without
     /// changes to the cache in between
-    fn add_super_segment_headers(&mut self, super_segment_headers: Vec<SuperSegmentHeader>) {
+    fn add_super_segment_headers(&mut self, super_segment_headers: &[SuperSegmentHeader]) {
         self.super_segment_headers_cache
-            .extend(super_segment_headers);
+            .extend_from_slice(super_segment_headers);
     }
 }
 
@@ -1345,7 +1381,7 @@ impl PagedHeader for SuperSegmentHeader {
     }
 }
 
-/// Pages of headers of one kind in permanent page groups
+/// Pages of headers of one kind in permanent page groups that [`ClientDatabase::open()`] replayed
 #[derive(Debug, Default)]
 struct HeaderPages {
     /// The number of headers in pages, from the first header
@@ -1385,73 +1421,6 @@ impl HeaderPages {
 
         Ok(())
     }
-
-    /// Persist `new_headers` that follow `headers`: write every page they fill to permanent page
-    /// groups, then the rest, if there is any, to temporary page groups.
-    ///
-    /// The number of headers in pages grows as soon as the write of a page is submitted, so a retry
-    /// after this future is dropped doesn't write the page again, only its commit if that is still
-    /// pending.
-    async fn write<Header, StorageBackend>(
-        &mut self,
-        storage_backend_adapter: &mut StorageBackendAdapter<StorageBackend>,
-        headers: &[Header],
-        new_headers: &[Header],
-    ) -> io::Result<()>
-    where
-        Header: PagedHeader,
-        StorageBackend: ClientDatabaseStorageBackend,
-    {
-        // A commit left pending by a dropped future is written even if nothing else is
-        storage_backend_adapter.write_pending_commit().await?;
-
-        let num_headers_per_page = StorageItemSlice::<Header>::NUM_ENTRIES_PER_PAGE;
-        let mut headers_after_pages = headers
-            .iter()
-            .chain(new_headers)
-            .copied()
-            .skip(self.num_headers);
-        let chunks = iter::from_fn(|| {
-            let chunk = headers_after_pages
-                .by_ref()
-                .take(num_headers_per_page)
-                .collect::<Vec<_>>();
-            (!chunk.is_empty()).then_some(chunk)
-        });
-
-        for entries in chunks {
-            // Only the last chunk can be shorter than a page
-            if entries.len() < num_headers_per_page {
-                storage_backend_adapter
-                    .write_storage_item(Header::temporary_storage_item(StorageItemSlice {
-                        entries,
-                    }))
-                    .await?;
-                continue;
-            }
-
-            let num_headers = &mut self.num_headers;
-            storage_backend_adapter
-                .write_storage_item_on_submitted(
-                    Header::permanent_storage_item(StorageItemSlice { entries }),
-                    || {
-                        *num_headers += num_headers_per_page;
-                    },
-                )
-                .await?;
-        }
-
-        Ok(())
-    }
-}
-
-/// Storage backend adapter and the state that changes when writes are submitted rather than after
-/// them
-#[derive(Debug)]
-struct Writer<StorageBackend> {
-    storage_backend_adapter: StorageBackendAdapter<StorageBackend>,
-    segment_header_pages: HeaderPages,
-    super_segment_header_pages: HeaderPages,
 }
 
 // TODO: These are consensus state that belongs to beacon chain state, which a snap-syncing node
@@ -1468,8 +1437,8 @@ struct ShardMaxLocalSegmentIndices {
 }
 
 impl ShardMaxLocalSegmentIndices {
-    /// Merge entries of a storage item written to the database, making them the most recently
-    /// written
+    /// Merge entries of a storage item that is written to the database, making them the most
+    /// recently written
     fn add_written_entries(&mut self, entries: &[ShardMaxLocalSegmentIndex]) {
         for entry in entries {
             let ShardMaxLocalSegmentIndex {
@@ -1497,7 +1466,7 @@ impl ShardMaxLocalSegmentIndices {
 
 // TODO: Hide implementation details
 #[derive(Debug)]
-struct State<Block, StorageBackend>
+struct State<Block>
 where
     Block: GenericOwnedBlock,
 {
@@ -1505,10 +1474,9 @@ where
     segment_headers_cache: SegmentHeadersCache,
     super_segment_headers_cache: SuperSegmentHeadersCache,
     shard_max_local_segment_indices: ShardMaxLocalSegmentIndices,
-    writer: AsyncRwLock<Writer<StorageBackend>>,
 }
 
-impl<Block, StorageBackend> State<Block, StorageBackend>
+impl<Block> State<Block>
 where
     Block: GenericOwnedBlock,
 {
@@ -1596,24 +1564,62 @@ where
 
         None
     }
-}
 
-#[derive(Debug)]
-struct BlockToPersist<'a, Block>
-where
-    Block: GenericOwnedBlock,
-{
-    block_offset: usize,
-    fork_offset: usize,
-    block: &'a Block,
-    block_details: &'a BlockDetails,
-}
+    /// Mark the block with `block_root` at `block_number` as persisted at `write_location` once its
+    /// write finished. At block offset `block_confirmation_depth` and deeper it is confirmed right
+    /// away, since [`StateData::confirm_canonical_block()`] skipped it while it was in memory.
+    ///
+    /// Does nothing if the block was pruned in the meantime.
+    fn persist_written_block(
+        &mut self,
+        block_root: &BlockRoot,
+        block_number: BlockNumber,
+        write_location: WriteLocation,
+        block_confirmation_depth: BlockNumber,
+    ) {
+        let Some(block_offset) = self.best_tip().number.checked_sub(block_number) else {
+            return;
+        };
+        let is_confirmed = block_offset >= block_confirmation_depth;
+        let Some(block) = usize::try_from(u64::from(block_offset))
+            .ok()
+            .and_then(|block_offset| self.data.blocks.get_mut(block_offset))
+            .and_then(|fork_blocks| {
+                fork_blocks
+                    .iter_mut()
+                    .find(|fork_block| *fork_block.header().root() == *block_root)
+            })
+        else {
+            return;
+        };
 
-#[derive(Debug)]
-struct PersistedBlock {
-    block_offset: usize,
-    fork_offset: usize,
-    write_location: WriteLocation,
+        replace_with_or_abort(block, |block| {
+            let ClientDatabaseBlock::Writing {
+                block,
+                block_details,
+                beacon_chain_block_details,
+            } = block
+            else {
+                return block;
+            };
+            let (header, _body) = block.split();
+
+            if is_confirmed {
+                ClientDatabaseBlock::PersistedConfirmed {
+                    header,
+                    beacon_chain_block_details,
+                    write_location,
+                }
+            } else {
+                ClientDatabaseBlock::Persisted {
+                    header,
+                    block_details,
+                    beacon_chain_block_details,
+                    write_location,
+                }
+            }
+        });
+    }
 }
 
 #[derive(Debug)]
@@ -1679,8 +1685,42 @@ struct Inner<Block, StorageBackend>
 where
     Block: GenericOwnedBlock,
 {
-    state: AsyncRwLock<State<Block, StorageBackend>>,
+    state: Arc<AsyncRwLock<State<Block>>>,
+    /// Storage backend that persisted blocks are read from, the worker writes to its clone
+    storage_backend: StorageBackend,
+    /// Sender of tasks to the worker.
+    ///
+    /// Methods that write reserve a permit before they lock the state and send their task with it
+    /// under the state lock, so tasks are in the channel in the order of state updates.
+    task_sender: mpsc::Sender<Task>,
     options: ClientDatabaseInnerOptions,
+}
+
+impl<Block, StorageBackend> Inner<Block, StorageBackend>
+where
+    Block: GenericOwnedBlock,
+{
+    /// Wait until the worker scheduled all writes of a task, returns `false` if it returned before
+    /// that.
+    ///
+    /// A task sent after the worker returned stays in the channel, so the channel is checked too.
+    async fn task_scheduled(&self, mut scheduled_receiver: oneshot::Receiver<()>) -> bool {
+        let mut closed = pin!(self.task_sender.closed());
+
+        future::poll_fn(|context| {
+            if let Poll::Ready(result) = Pin::new(&mut scheduled_receiver).poll(context) {
+                return Poll::Ready(result.is_ok());
+            }
+            if closed.as_mut().poll(context).is_ready() {
+                // The worker may have sent the notification before returning, polling can still
+                // return pending due to the cooperative scheduling budget of the runtime
+                return Poll::Ready(scheduled_receiver.try_recv().is_ok());
+            }
+
+            Poll::Pending
+        })
+        .await
+    }
 }
 
 /// State that [`ClientDatabase::open()`] reconstructs from storage items, with one method per
@@ -1735,17 +1775,19 @@ where
         let block_root = *header.root();
         let block_number = header.header().prefix.number;
 
-        // A block is written again when a future that wrote it was dropped before it was marked as
-        // persisted, see `ClientDatabase::insert_new_best_block()`. Replaying it again would add
-        // it as its own fork, pruning of which would also remove the original block with its
-        // descendants.
+        // Replaying a block again would add it as its own fork, pruning of which would also remove
+        // the original block with its descendants
         if self
             .state_data
             .block_roots
             .insert(block_root, block_number)
             .is_some()
         {
-            return Ok(());
+            return Err(ClientDatabaseError::InvalidStorageItem {
+                storage_item: "block",
+                page_offset,
+                error: InvalidStorageItemError::BlockAlreadyKnown { block_root },
+            });
         }
 
         let maybe_best_number = self
@@ -1879,7 +1921,7 @@ where
                 error: InvalidStorageItemError::SegmentHeaders { error },
             })?;
         self.segment_headers_cache
-            .add_segment_headers(segment_headers);
+            .add_segment_headers(&segment_headers);
 
         Ok(())
     }
@@ -1908,7 +1950,7 @@ where
                 error: InvalidStorageItemError::SuperSegmentHeaders { error },
             })?;
         self.super_segment_headers_cache
-            .add_super_segment_headers(super_segment_headers);
+            .add_super_segment_headers(&super_segment_headers);
 
         Ok(())
     }
@@ -1939,19 +1981,6 @@ where
         Self {
             inner: self.inner.clone(),
         }
-    }
-}
-
-#[expect(clippy::empty_drop, reason = "Not implemented yet")]
-impl<Block, StorageBackend> Drop for ClientDatabase<Block, StorageBackend>
-where
-    Block: GenericOwnedBlock,
-{
-    fn drop(&mut self) {
-        // TODO: Persist things that were not persisted yet to reduce the data loss on shutdown.
-        //  Blocks must be written in the same order as in `Self::insert_new_best_block()`,
-        //  `Self::open()` relies on it. A commit left pending by a dropped future has to be
-        //  written too.
     }
 }
 
@@ -2057,66 +2086,64 @@ where
 
     #[inline]
     async fn block(&self, block_root: &BlockRoot) -> Result<Block, ReadBlockError> {
-        let state = self.inner.state.read().await;
-        let best_number = state.best_tip().number;
+        let (header, write_location) = {
+            let state = self.inner.state.read().await;
+            let best_number = state.best_tip().number;
 
-        let block_number = *state
-            .data
-            .block_roots
-            .get(block_root)
-            .ok_or(ReadBlockError::UnknownBlockRoot)?;
-        let block_offset = u64::from(
-            best_number
-                .checked_sub(block_number)
-                .expect("Known block roots always have valid block offset; qed"),
-        ) as usize;
-        let block_candidates = state
-            .data
-            .blocks
-            .get(block_offset)
-            .expect("Valid block offsets always have block entries; qed");
+            let block_number = *state
+                .data
+                .block_roots
+                .get(block_root)
+                .ok_or(ReadBlockError::UnknownBlockRoot)?;
+            let block_offset = u64::from(
+                best_number
+                    .checked_sub(block_number)
+                    .expect("Known block roots always have valid block offset; qed"),
+            ) as usize;
+            let block = state
+                .data
+                .blocks
+                .get(block_offset)
+                .expect("Valid block offsets always have block entries; qed")
+                .iter()
+                .find(|block_candidate| &*block_candidate.header().root() == block_root)
+                .expect("Known block root always has block candidate associated with it; qed");
 
-        for block_candidate in block_candidates {
-            let header = block_candidate.header();
-
-            if &*header.root() == block_root {
-                return match block_candidate.full_block() {
-                    FullBlock::InMemory(block) => Ok(block.clone()),
-                    FullBlock::Persisted {
-                        header,
-                        write_location,
-                    } => {
-                        let writer = state.writer.read().await;
-
-                        let storage_item = writer
-                            .storage_backend_adapter
-                            .read_storage_item::<StorageItemTemporary>(write_location)
-                            .await?;
-
-                        let StorageItemTemporary::Block(storage_item_block) = storage_item else {
-                            return Err(ReadBlockError::StorageItemReadError {
-                                error: io::Error::other("Storage item is not a block"),
-                            });
-                        };
-
-                        let StorageItemTemporaryBlock {
-                            header: _,
-                            body,
-                            mmr_with_block: _,
-                            system_contract_states: _,
-                        } = storage_item_block;
-
-                        let body = Block::Body::from_buffer(body)
-                            .map_err(|_buffer| ReadBlockError::FailedToDecode)?;
-
-                        Block::from_parts(header.clone(), body)
-                            .map_err(|_parts| ReadBlockError::FailedToDecode)
-                    }
-                };
+            match block.full_block() {
+                FullBlock::InMemory(block) => {
+                    return Ok(block.clone());
+                }
+                FullBlock::Persisted {
+                    header,
+                    write_location,
+                } => (header.clone(), write_location),
             }
-        }
+        };
 
-        unreachable!("Known block root always has block candidate associated with it; qed")
+        // Blocks are only persisted once their writes finished, so the storage backend has them
+        let storage_item = StorageBackendAdapter::read_storage_item::<StorageItemTemporary>(
+            &self.inner.storage_backend,
+            write_location,
+        )
+        .await?;
+
+        let StorageItemTemporary::Block(storage_item_block) = storage_item else {
+            return Err(ReadBlockError::StorageItemReadError {
+                error: io::Error::other("Storage item is not a block"),
+            });
+        };
+
+        let StorageItemTemporaryBlock {
+            header: _,
+            body,
+            mmr_with_block: _,
+            system_contract_states: _,
+        } = storage_item_block;
+
+        let body =
+            Block::Body::from_buffer(body).map_err(|_buffer| ReadBlockError::FailedToDecode)?;
+
+        Block::from_parts(header, body).map_err(|_parts| ReadBlockError::FailedToDecode)
     }
 
     #[inline]
@@ -2232,6 +2259,12 @@ where
         block: Block,
         block_details: BlockDetails,
     ) -> Result<PersistedBlockInfo, PersistBlockError> {
+        let permit = self
+            .inner
+            .task_sender
+            .reserve()
+            .await
+            .map_err(|_error| PersistBlockError::Unavailable)?;
         let mut state = self.inner.state.write().await;
         let best_number = state.best_tip().number;
 
@@ -2254,7 +2287,21 @@ where
         }
 
         if block_number == best_number + BlockNumber::ONE {
-            Self::insert_new_best_block(state, &self.inner, block, block_details).await?;
+            let blocks =
+                Self::insert_new_best_block(&mut state, &self.inner.options, block, block_details)?;
+
+            if !blocks.is_empty() {
+                let (scheduled_sender, scheduled_receiver) = oneshot::channel();
+                permit.send(Task::Blocks {
+                    blocks,
+                    scheduled_sender,
+                });
+                drop(state);
+
+                if !self.inner.task_scheduled(scheduled_receiver).await {
+                    return Err(PersistBlockError::Unavailable);
+                }
+            }
 
             return Ok(PersistedBlockInfo { is_new_best: true });
         }
@@ -2336,12 +2383,13 @@ where
         &self,
         segment_headers: Vec<SegmentHeader>,
     ) -> Result<(), PersistSegmentHeadersError> {
-        // Upgradable read lock allows reads, while preventing segment headers modifications until
-        // segment headers are added below
-        // TODO: This assumes that the second guarantee in
-        //  https://github.com/smol-rs/async-lock/issues/100 is satisfied for upgradable read locks
-        //  too. If not, blocking read locks in other places will cause issues.
-        let state = self.inner.state.upgradable_read().await;
+        let permit = self
+            .inner
+            .task_sender
+            .reserve()
+            .await
+            .map_err(|_error| PersistSegmentHeadersError::Unavailable)?;
+        let mut state = self.inner.state.write().await;
 
         let segment_headers = state
             .segment_headers_cache
@@ -2351,28 +2399,19 @@ where
             return Ok(());
         }
 
-        {
-            let mut writer = state.writer.write().await;
-            let writer = &mut *writer;
-            writer
-                .segment_header_pages
-                .write(
-                    &mut writer.storage_backend_adapter,
-                    &state.segment_headers_cache.segment_headers_cache,
-                    &segment_headers,
-                )
-                .await?;
-        }
-
-        // Segment headers are only added once their writes are submitted. If the future is dropped
-        // before that, they are written again on retry rather than skipped as already present, and
-        // segment headers that follow them are rejected rather than written after a missing
-        // segment index. On retry, pages whose writes were submitted are not written again, but the
-        // temporary storage item is, which `Self::open()` replays once.
-        let mut state = RwLockUpgradableReadGuard::upgrade(state).await;
         state
             .segment_headers_cache
-            .add_segment_headers(segment_headers);
+            .add_segment_headers(&segment_headers);
+        let (scheduled_sender, scheduled_receiver) = oneshot::channel();
+        permit.send(Task::SegmentHeaders {
+            segment_headers,
+            scheduled_sender,
+        });
+        drop(state);
+
+        if !self.inner.task_scheduled(scheduled_receiver).await {
+            return Err(PersistSegmentHeadersError::Unavailable);
+        }
 
         Ok(())
     }
@@ -2479,12 +2518,13 @@ where
         &self,
         super_segments: &[SuperSegment],
     ) -> Result<bool, PersistSuperSegmentsError> {
-        // Upgradable read lock allows reads, while preventing super segment headers and shard max
-        // local segment indices modifications until they are updated below
-        // TODO: This assumes that the second guarantee in
-        //  https://github.com/smol-rs/async-lock/issues/100 is satisfied for upgradable read locks
-        //  too. If not, blocking read locks in other places will cause issues.
-        let state = self.inner.state.upgradable_read().await;
+        let permit = self
+            .inner
+            .task_sender
+            .reserve()
+            .await
+            .map_err(|_error| PersistSuperSegmentsError::Unavailable)?;
+        let mut state = self.inner.state.write().await;
 
         let super_segment_headers = state
             .super_segment_headers_cache
@@ -2575,47 +2615,6 @@ where
             Some(storage_item.entries)
         };
 
-        {
-            let mut writer = state.writer.write().await;
-            let writer = &mut *writer;
-
-            // Written before super segment headers, so after a crash in between the map can only
-            // be ahead for a super segment that will be persisted again when its block is imported
-            // again. Pages of super segment headers are committed in the temporary log after this
-            // storage item, so they are not replayed without it.
-            // TODO: Every storage item takes at least a page, so combining small storage items
-            //  like this one and the one with super segment headers into a single write would
-            //  reduce write amplification, either as a storage item with more contents or as
-            //  storage items nested in a single one, which could also hold next page group entries
-            //  and commits
-            if let Some(entries) = &maybe_shard_max_local_segment_indices {
-                writer
-                    .storage_backend_adapter
-                    .write_storage_item(StorageItemTemporary::ShardMaxLocalSegmentIndices(
-                        StorageItemSlice {
-                            entries: entries.clone(),
-                        },
-                    ))
-                    .await?;
-            }
-
-            writer
-                .super_segment_header_pages
-                .write(
-                    &mut writer.storage_backend_adapter,
-                    &state
-                        .super_segment_headers_cache
-                        .super_segment_headers_cache,
-                    &super_segment_headers,
-                )
-                .await?;
-        }
-
-        // Super segment headers and shard max local segment indices are only updated once all
-        // writes are submitted, like in `ChainInfoWrite::persist_segment_headers()`. Shard max
-        // local segment indices that were written before a future was dropped are written again on
-        // retry, which `Self::open()` merges.
-        let mut state = RwLockUpgradableReadGuard::upgrade(state).await;
         if let Some(entries) = &maybe_shard_max_local_segment_indices {
             state
                 .shard_max_local_segment_indices
@@ -2623,7 +2622,18 @@ where
         }
         state
             .super_segment_headers_cache
-            .add_super_segment_headers(super_segment_headers);
+            .add_super_segment_headers(&super_segment_headers);
+        let (scheduled_sender, scheduled_receiver) = oneshot::channel();
+        permit.send(Task::SuperSegments {
+            shard_max_local_segment_indices: maybe_shard_max_local_segment_indices,
+            super_segment_headers,
+            scheduled_sender,
+        });
+        drop(state);
+
+        if !self.inner.task_scheduled(scheduled_receiver).await {
+            return Err(PersistSuperSegmentsError::Unavailable);
+        }
 
         Ok(true)
     }
@@ -2648,10 +2658,14 @@ where
     ///
     /// A database that stores another chain or was opened with another block confirmation depth
     /// before is not opened, see the chain parameters of the database in the crate documentation.
+    ///
+    /// Returns the database with its worker, which the caller has to run with
+    /// [`ClientDatabaseWorker::run()`], see the crate documentation.
     pub async fn open<GBB>(
         options: ClientDatabaseOptions<GBB, StorageBackend>,
-    ) -> Result<Self, ClientDatabaseError>
+    ) -> Result<(Self, ClientDatabaseWorker<Block, StorageBackend>), ClientDatabaseError>
     where
+        StorageBackend: Clone,
         GBB: FnOnce() -> GenesisBlockBuilderResult<Block>,
     {
         let ClientDatabaseOptions {
@@ -2763,9 +2777,12 @@ where
             }
         };
 
-        let mut storage_backend_adapter =
-            StorageBackendAdapter::open(write_buffer_size, storage_item_handler, storage_backend)
-                .await?;
+        let mut storage_backend_adapter = StorageBackendAdapter::open(
+            write_buffer_size,
+            storage_item_handler,
+            storage_backend.clone(),
+        )
+        .await?;
         // A database without chain parameters is empty and starts with the genesis block below
         if !has_chain_parameters {
             storage_backend_adapter
@@ -2782,6 +2799,16 @@ where
             super_segment_header_pages,
             shard_max_local_segment_indices,
         } = replay;
+        let segment_headers_after_pages = segment_headers_cache
+            .segment_headers_cache
+            .get(segment_header_pages.num_headers..)
+            .expect("Every header in replayed pages was added to the cache; qed")
+            .to_vec();
+        let super_segment_headers_after_pages = super_segment_headers_cache
+            .super_segment_headers_cache
+            .get(super_segment_header_pages.num_headers..)
+            .expect("Every header in replayed pages was added to the cache; qed")
+            .to_vec();
 
         // NOTE: Confirmation is not stored, a deep reorg right after opening may revert blocks that
         // were confirmed before shutdown, consumers like the archiver then fail loudly, as intended
@@ -2841,26 +2868,36 @@ where
                 }]);
         }
 
-        let state = State {
+        let state = Arc::new(AsyncRwLock::new(State {
             data: state_data,
             segment_headers_cache,
             super_segment_headers_cache,
             shard_max_local_segment_indices,
-            writer: AsyncRwLock::new(Writer {
-                storage_backend_adapter,
-                segment_header_pages,
-                super_segment_header_pages,
-            }),
-        };
+        }));
+        let (task_sender, task_receiver) = mpsc::channel(1);
+
+        let worker = ClientDatabaseWorker::new(
+            Arc::clone(&state),
+            options.block_confirmation_depth,
+            storage_backend_adapter,
+            segment_headers_after_pages,
+            super_segment_headers_after_pages,
+            task_receiver,
+        );
 
         let inner = Inner {
-            state: AsyncRwLock::new(state),
+            state,
+            storage_backend,
+            task_sender,
             options,
         };
 
-        Ok(Self {
-            inner: Arc::new(inner),
-        })
+        Ok((
+            Self {
+                inner: Arc::new(inner),
+            },
+            worker,
+        ))
     }
 
     /// Format a new database
@@ -2896,12 +2933,14 @@ where
             }]);
     }
 
-    async fn insert_new_best_block(
-        mut state: AsyncRwLockWriteGuard<'_, State<Block, StorageBackend>>,
-        inner: &Inner<Block, StorageBackend>,
+    /// Insert `block` as the new best block and return blocks to write, see the block lifecycle in
+    /// [`ClientDatabaseOptions`]
+    fn insert_new_best_block(
+        state: &mut State<Block>,
+        options: &ClientDatabaseInnerOptions,
         block: Block,
         block_details: BlockDetails,
-    ) -> Result<(), PersistBlockError> {
+    ) -> Result<Vec<BlockToWrite>, PersistBlockError> {
         let header = block.header().header();
         let block_number = header.prefix.number;
         let block_root = *header.root();
@@ -2939,12 +2978,10 @@ where
                 .blocks
                 .push_front(smallvec![ClientDatabaseBlock::InMemory {
                     block,
-                    block_details: block_details.clone(),
+                    block_details,
                     beacon_chain_block_details,
                 }]);
         }
-
-        let options = &inner.options;
 
         // The new best block shifted all block offsets by one, other blocks that reached the fork
         // pruning block offset could only become a part of the best chain with a reorg of
@@ -2956,125 +2993,43 @@ where
         state.data.confirm_canonical_block(block_number, options);
         state.data.prune_outdated_fork_tips(block_number, options);
 
-        // Convert write lock into upgradable read lock to allow reads, while preventing concurrent
-        // block modifications
-        // TODO: This assumes both guarantees in https://github.com/smol-rs/async-lock/issues/100
-        //  are satisfied. If not, blocking read locks in other places will cause issues.
-        let state = AsyncRwLockWriteGuard::downgrade_to_upgradable(state);
-
-        let mut blocks_to_persist = Vec::new();
+        let mut blocks_to_write = Vec::new();
         for block_offset in u64::from(options.soft_confirmation_depth) as usize.. {
-            let Some(fork_blocks) = state.data.blocks.get(block_offset) else {
+            let Some(fork_blocks) = state.data.blocks.get_mut(block_offset) else {
                 break;
             };
 
-            let len_before = blocks_to_persist.len();
-            fork_blocks
-                .iter()
-                .enumerate()
-                .filter_map(|(fork_offset, client_database_block)| {
-                    #[expect(
-                        clippy::rest_pattern_accessible_field,
-                        reason = "Do not need other fields"
-                    )]
-                    match client_database_block {
-                        ClientDatabaseBlock::InMemory {
-                            block,
-                            block_details,
-                            beacon_chain_block_details: _,
-                        } => Some(BlockToPersist {
-                            block_offset,
-                            fork_offset,
-                            block,
-                            block_details,
-                        }),
-                        ClientDatabaseBlock::Persisted { .. }
-                        | ClientDatabaseBlock::PersistedConfirmed { .. } => {
-                            // Already persisted
-                            None
-                        }
-                    }
-                })
-                .collect_into(&mut blocks_to_persist);
+            let len_before = blocks_to_write.len();
+            for fork_block in fork_blocks.iter_mut() {
+                replace_with_or_abort(fork_block, |fork_block| {
+                    let ClientDatabaseBlock::InMemory {
+                        block,
+                        block_details,
+                        beacon_chain_block_details,
+                    } = fork_block
+                    else {
+                        return fork_block;
+                    };
 
-            if blocks_to_persist.len() == len_before {
+                    blocks_to_write.push(BlockToWrite::new(&block, &block_details));
+                    ClientDatabaseBlock::Writing {
+                        block,
+                        block_details,
+                        beacon_chain_block_details,
+                    }
+                });
+            }
+
+            if blocks_to_write.len() == len_before {
                 break;
             }
         }
 
-        // Persist blocks from older to newer: the deepest block offset first and within each block
-        // offset the canonical block at fork offset `0` last. The scan above stops at the first
-        // block offset without blocks to persist, so a block is never written before its parent.
-        // `Self::open()` relies on this order.
-        let mut persisted_blocks = Vec::with_capacity(blocks_to_persist.len());
-        {
-            let mut writer = state.writer.write().await;
-
-            for block_to_persist in blocks_to_persist.into_iter().rev() {
-                let BlockToPersist {
-                    block_offset,
-                    fork_offset,
-                    block,
-                    block_details,
-                } = block_to_persist;
-
-                let write_location = writer
-                    .storage_backend_adapter
-                    .write_storage_item(StorageItemTemporary::Block(StorageItemTemporaryBlock {
-                        header: block.header().buffer().clone(),
-                        body: block.body().buffer().clone(),
-                        mmr_with_block: Arc::clone(&block_details.mmr_with_block),
-                        system_contract_states: Arc::clone(&block_details.system_contract_states),
-                    }))
-                    .await?;
-
-                persisted_blocks.push(PersistedBlock {
-                    block_offset,
-                    fork_offset,
-                    write_location,
-                });
-            }
-        }
-
-        // Convert blocks to persisted. A future dropped before this leaves blocks in memory, which
-        // are written again with the next new best block, including blocks whose write was
-        // submitted already. `Self::open()` replays such blocks once.
-        let mut state = RwLockUpgradableReadGuard::upgrade(state).await;
-        for persisted_block in persisted_blocks {
-            let PersistedBlock {
-                block_offset,
-                fork_offset,
-                write_location,
-            } = persisted_block;
-
-            let block = state
-                .data
-                .blocks
-                .get_mut(block_offset)
-                .expect("Still holding the same lock since last check; qed")
-                .get_mut(fork_offset)
-                .expect("Still holding the same lock since last check; qed");
-
-            replace_with_or_abort(block, |block| {
-                if let ClientDatabaseBlock::InMemory {
-                    block,
-                    block_details,
-                    beacon_chain_block_details,
-                } = block
-                {
-                    let (header, _body) = block.split();
-
-                    ClientDatabaseBlock::Persisted {
-                        header,
-                        block_details,
-                        beacon_chain_block_details,
-                        write_location,
-                    }
-                } else {
-                    unreachable!("Still holding the same lock since last check; qed");
-                }
-            });
-        }
+        // Blocks are written from older to newer: the deepest block offset first and within each
+        // block offset the canonical block at fork offset `0` last. The scan above stops at the
+        // first block offset without blocks to write, so a block is never written before its
+        // parent. `Self::open()` relies on this order.
+        blocks_to_write.reverse();
 
         // TODO: Prune blocks that are no longer necessary
         // TODO: Prune unused page groups here or elsewhere? Page groups that contain blocks whose
@@ -3089,6 +3044,6 @@ where
         //  permanent page groups don't hold, like headers after the last page and the highest
         //  local segment indices of shards.
 
-        Ok(())
+        Ok(blocks_to_write)
     }
 }

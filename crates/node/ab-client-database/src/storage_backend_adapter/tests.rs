@@ -25,7 +25,6 @@ use crate::{
 use ab_core_primitives::block::BlockNumber;
 use ab_core_primitives::block::owned::OwnedBeaconChainBlock;
 use ab_core_primitives::segments::SegmentHeader;
-use futures::FutureExt;
 use futures::executor::block_on;
 use std::num::NonZeroU32;
 use std::ops::Range;
@@ -475,10 +474,11 @@ where
         log_end.last_link,
     );
     if page_group_kind == PageGroupKind::Permanent {
-        block_on(storage_backend_adapter.write_entry(
-            StorageItemTemporary::Commit(StorageItemTemporaryCommit { link }),
-            || {},
-        ))
+        block_on(
+            storage_backend_adapter.write_entry(StorageItemTemporary::Commit(
+                StorageItemTemporaryCommit { link },
+            )),
+        )
         .unwrap();
     }
 
@@ -834,86 +834,6 @@ fn log_ends_at_write_lost_while_later_writes_are_in_flight() {
     let (storage_backend_adapter, storage_items) = open_storage_backend_adapter(&storage_backend);
     assert_eq!(storage_items, single_segment_headers(&[(6, 0)]));
     assert_eq!(storage_backend_adapter.free_page_groups, [2, 3, 4]);
-}
-
-#[test]
-fn write_dropped_while_waiting_for_a_write_buffer_entry_leaves_no_gap() {
-    // The only write buffer entry is occupied by the write of segment header 0, which is held
-    // back, while the write of segment header 1 is dropped
-    let page_group_size = NonZeroU32::new(5).unwrap();
-    let storage_backend =
-        MemoryStorageBackend::with_size(2 * page_group_size.get(), page_group_size);
-    let (mut storage_backend_adapter, _storage_items) =
-        open_storage_backend_adapter_with_write_buffer_size(&storage_backend, 1);
-    storage_backend.hold_writes();
-    write_segment_headers(&mut storage_backend_adapter, vec![segment_header(0)]);
-    assert!(
-        storage_backend_adapter
-            .write_storage_item(StorageItemTemporary::SegmentHeaders(StorageItemSlice {
-                entries: vec![segment_header(1)],
-            }))
-            .now_or_never()
-            .is_none()
-    );
-    storage_backend.release_writes();
-    write_segment_headers(&mut storage_backend_adapter, vec![segment_header(2)]);
-    drop(storage_backend_adapter);
-
-    let (_storage_backend_adapter, storage_items) = open_storage_backend_adapter(&storage_backend);
-    assert_eq!(storage_items, single_segment_headers(&[(7, 0), (8, 2)]));
-}
-
-#[test]
-fn write_dropped_after_next_page_group_entry_continues_in_the_next_page_group() {
-    // The next page group entry of page group 1 is submitted, but held back, and the write of
-    // segment header 1 is dropped before it is submitted into page group 2: either while waiting
-    // for the entry to be written without write buffer entries, or while waiting for the only
-    // write buffer entry, which the entry occupies. The next storage item is written into page
-    // group 2 with its header in front.
-    for write_buffer_size in [0, 1] {
-        let page_group_size = NonZeroU32::new(4).unwrap();
-        let storage_backend =
-            MemoryStorageBackend::with_size(5 * page_group_size.get(), page_group_size);
-        let (mut storage_backend_adapter, _storage_items) =
-            open_storage_backend_adapter_with_write_buffer_size(
-                &storage_backend,
-                write_buffer_size,
-            );
-        write_segment_headers(&mut storage_backend_adapter, vec![segment_header(0)]);
-        storage_backend.hold_writes();
-        assert!(
-            storage_backend_adapter
-                .write_storage_item(StorageItemTemporary::SegmentHeaders(StorageItemSlice {
-                    entries: vec![segment_header(1)],
-                }))
-                .now_or_never()
-                .is_none(),
-            "Write buffer size {write_buffer_size}"
-        );
-        storage_backend.release_writes();
-        assert_eq!(
-            write_segment_headers(&mut storage_backend_adapter, vec![segment_header(2)]),
-            WriteLocation {
-                page_offset: 9,
-                num_pages: 1,
-            },
-            "Write buffer size {write_buffer_size}"
-        );
-        drop(storage_backend_adapter);
-
-        let (storage_backend_adapter, storage_items) =
-            open_storage_backend_adapter(&storage_backend);
-        assert_eq!(
-            storage_items,
-            single_segment_headers(&[(6, 0), (9, 2)]),
-            "Write buffer size {write_buffer_size}"
-        );
-        assert_eq!(
-            storage_backend_adapter.free_page_groups,
-            [3, 4],
-            "Write buffer size {write_buffer_size}"
-        );
-    }
 }
 
 #[test]
@@ -1284,68 +1204,6 @@ fn read_logs(
 }
 
 #[test]
-fn write_dropped_after_permanent_next_page_group_entry_leaves_nothing_to_commit() {
-    // The permanent next page group entry in front of chain parameters `B` is submitted, but held
-    // back, and the write of `B` is dropped before it is submitted into page group 2: either while
-    // waiting for the entry to be written without write buffer entries, or while waiting for the
-    // only write buffer entry, which the entry occupies. Nothing is committed after chain
-    // parameters `A`, and the temporary log continues in page group 3, since the permanent log took
-    // page group 2 (`H` is the page group header, `C` is a commit, `N` is the next page group
-    // entry):
-    //
-    // page group 0: H, first chain parameters, A, N
-    // page group 1: H, C (first chain parameters), C (A), N
-    // page group 3: H, segment header 0
-    for write_buffer_size in [0, 1] {
-        let page_group_size = NonZeroU32::new(4).unwrap();
-        let storage_backend =
-            MemoryStorageBackend::with_size(5 * page_group_size.get(), page_group_size);
-        let (mut storage_backend_adapter, _storage_items) =
-            open_storage_backend_adapter_with_write_buffer_size(
-                &storage_backend,
-                write_buffer_size,
-            );
-        write_one_page_storage_item(&mut storage_backend_adapter, PageGroupKind::Permanent);
-        storage_backend.hold_writes();
-        assert!(
-            storage_backend_adapter
-                .write_storage_item(StorageItemPermanent::ChainParameters(*CHAIN_PARAMETERS))
-                .now_or_never()
-                .is_none(),
-            "Write buffer size {write_buffer_size}"
-        );
-        storage_backend.release_writes();
-        assert_eq!(
-            write_segment_headers(&mut storage_backend_adapter, vec![segment_header(0)]),
-            WriteLocation {
-                page_offset: 13,
-                num_pages: 1,
-            },
-            "Write buffer size {write_buffer_size}"
-        );
-        drop(storage_backend_adapter);
-
-        let (storage_backend_adapter, storage_items) =
-            open_storage_backend_adapter(&storage_backend);
-        assert_eq!(
-            storage_items,
-            single_segment_headers(&[(13, 0)]),
-            "Write buffer size {write_buffer_size}"
-        );
-        assert_eq!(
-            storage_backend_adapter.free_page_groups,
-            [2, 4],
-            "Write buffer size {write_buffer_size}"
-        );
-        assert_eq!(
-            permanent_page_offsets(&storage_backend),
-            [1, 2],
-            "Write buffer size {write_buffer_size}"
-        );
-    }
-}
-
-#[test]
 fn every_permanent_storage_item_is_followed_by_its_commit() {
     let page_group_size = NonZeroU32::new(4).unwrap();
     let storage_backend =
@@ -1498,47 +1356,4 @@ fn commit_of_a_permanent_storage_item_in_a_lost_page_group_ends_both_logs() {
     drop(storage_backend_adapter);
 
     assert_eq!(permanent_page_offsets(&storage_backend), [1, 2, 9]);
-}
-
-#[test]
-fn commit_left_pending_by_a_dropped_future_is_written_first() {
-    // The write of chain parameters is held back, and the future that writes them is dropped before
-    // their commit is submitted: either while waiting for the chain parameters to be written
-    // without write buffer entries, or while waiting for the only write buffer entry, which the
-    // chain parameters occupy. The commit is written before segment header 0, which goes into page
-    // group 2.
-    for write_buffer_size in [0, 1] {
-        let page_group_size = NonZeroU32::new(4).unwrap();
-        let storage_backend =
-            MemoryStorageBackend::with_size(5 * page_group_size.get(), page_group_size);
-        let (mut storage_backend_adapter, _storage_items) =
-            open_storage_backend_adapter_with_write_buffer_size(
-                &storage_backend,
-                write_buffer_size,
-            );
-        storage_backend.hold_writes();
-        assert!(
-            storage_backend_adapter
-                .write_storage_item(StorageItemPermanent::ChainParameters(*CHAIN_PARAMETERS))
-                .now_or_never()
-                .is_none(),
-            "Write buffer size {write_buffer_size}"
-        );
-        storage_backend.release_writes();
-        write_segment_headers(&mut storage_backend_adapter, vec![segment_header(0)]);
-        drop(storage_backend_adapter);
-
-        let (_storage_backend_adapter, storage_items) =
-            open_storage_backend_adapter(&storage_backend);
-        assert_eq!(
-            storage_items,
-            single_segment_headers(&[(9, 0)]),
-            "Write buffer size {write_buffer_size}"
-        );
-        assert_eq!(
-            permanent_page_offsets(&storage_backend),
-            [1, 2],
-            "Write buffer size {write_buffer_size}"
-        );
-    }
 }
