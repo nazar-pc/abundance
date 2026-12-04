@@ -171,6 +171,7 @@ fn execution_impl_arguments() {
 // TODO: Not supported on Miri on Windows yet: https://github.com/rust-lang/miri/issues/3482
 #[cfg(not(all(miri, target_os = "windows")))]
 #[test]
+#[cfg_attr(miri, ignore = "Code generation is safe code, too slow under Miri")]
 fn decoding_impl_dead_code_allow() {
     let out_dir = tempfile::tempdir().unwrap();
     let out_dir = out_dir.path();

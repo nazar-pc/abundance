@@ -17,6 +17,7 @@ fn sector_size_is_aligned() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "Encoding is safe code, too slow under Miri")]
 fn sector_metadata_disk_encoding() {
     assert_eq!(
         SectorMetadataChecksummed::disk_size(),
