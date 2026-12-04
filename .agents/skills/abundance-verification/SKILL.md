@@ -137,7 +137,9 @@ The Miri policy, test cost and 32-bit coverage are in the "Testing" section of `
 - When Miri lacks support on a particular OS or architecture, gate narrowly with a `TODO` linking the Miri issue, see
   `crates/farmer/ab-farmer/src/utils/tests.rs` (`cfg(not(all(miri, target_os = "windows")))` and macOS) and
   `crates/execution/ab-riscv-interpreter/src/rv64/zk/zkn/zknd/tests.rs` (aarch64 intrinsics). Where a test needs to
-  drive a future without a runtime, `futures::executor::block_on` is what the client database tests use.
+  drive a future without a runtime, `futures::executor::block_on` is what the client database tests use, wrapped in
+  `block_on()` of its `test_utils` that also runs the database worker on the same thread, which keeps tests
+  deterministic.
 - riscv32 has no 64-bit atomics (`max-atomic-width` is 32), so code and tests that run there use `AtomicU32` or
   `AtomicUsize`.
 - Windows runners have less memory, so large allocations in tests may need to be combined or skipped there.

@@ -97,13 +97,9 @@ pub enum PersistBlockError {
     /// Block is outside the acceptable range
     #[error("Block is outside the acceptable range")]
     OutsideAcceptableRange,
-    /// Storage item write error
-    #[error("Storage item write error")]
-    StorageItemWriteError {
-        /// Low-level error
-        #[from]
-        error: io::Error,
-    },
+    /// Persisting is not possible anymore
+    #[error("Persisting is not possible anymore")]
+    Unavailable,
 }
 
 /// Error for [`ChainInfoWrite::persist_segment_headers()`]
@@ -126,13 +122,9 @@ pub enum PersistSegmentHeadersError {
         /// Segment index that was attempted to be inserted
         local_segment_index: LocalSegmentIndex,
     },
-    /// Storage item write error
-    #[error("Storage item write error")]
-    StorageItemWriteError {
-        /// Low-level error
-        #[from]
-        error: io::Error,
-    },
+    /// Persisting is not possible anymore
+    #[error("Persisting is not possible anymore")]
+    Unavailable,
 }
 
 /// Error for [`BeaconChainInfo::shard_segment_roots()`]
@@ -167,13 +159,9 @@ pub enum PersistSuperSegmentsError {
         /// Super segment index that was attempted to be inserted
         super_segment_index: SuperSegmentIndex,
     },
-    /// Storage item write error
-    #[error("Storage item write error")]
-    StorageItemWriteError {
-        /// Low-level error
-        #[from]
-        error: io::Error,
-    },
+    /// Persisting is not possible anymore
+    #[error("Persisting is not possible anymore")]
+    Unavailable,
 }
 
 // TODO: Split this into different more narrow traits

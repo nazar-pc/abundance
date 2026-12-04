@@ -12,6 +12,7 @@ use ab_client_block_authoring::slot_worker::{SlotWorker, SlotWorkerOptions};
 use ab_client_block_builder::beacon_chain::BeaconChainBlockBuilder;
 use ab_client_block_import::beacon_chain::BeaconChainBlockImport;
 use ab_client_block_verification::beacon_chain::BeaconChainBlockVerification;
+use ab_client_database::worker::ClientDatabaseWorkerError;
 use ab_client_database::{
     ClientDatabase, ClientDatabaseError, ClientDatabaseFormatError, ClientDatabaseFormatOptions,
     ClientDatabaseOptions, GenesisBlockBuilderResult,
@@ -45,7 +46,7 @@ use std::path::PathBuf;
 use std::pin::pin;
 use std::task::{Context, Poll};
 use std::time::Duration;
-use std::{io, thread};
+use std::{io, panic, thread};
 use tokio::runtime::Handle;
 use tracing::{Span, debug, error, info, warn};
 use triomphe::Arc;
@@ -137,6 +138,15 @@ pub(crate) enum RunError {
         #[from]
         error: ClientDatabaseError,
     },
+    /// Client database worker failed
+    #[error("Client database worker failed: {error}")]
+    ClientDatabaseWorker {
+        /// Low-level error
+        error: ClientDatabaseWorkerError,
+    },
+    /// Client database worker exited
+    #[error("Client database worker exited")]
+    ClientDatabaseWorkerExited,
     /// Failed to spawn the timekeeper thread
     #[error("Failed to spawn the timekeeper thread: {error}")]
     SpawnTimekeeperThread {
@@ -463,7 +473,7 @@ impl Run {
         let genesis_block = chain_spec.genesis_block();
         let consensus_constants = *chain_spec.consensus_constants();
 
-        let client_database =
+        let (client_database, client_database_worker) =
             ClientDatabase::<OwnedBeaconChainBlock, _>::open(ClientDatabaseOptions {
                 block_confirmation_depth: consensus_constants.block_confirmation_depth,
                 genesis_block_builder: || GenesisBlockBuilderResult {
@@ -475,6 +485,8 @@ impl Run {
                 ..
             })
             .await?;
+        // TODO: Better thread management, probably move to its own dedicated thread
+        let client_database_worker = tokio::spawn(client_database_worker.run());
 
         info!("✌️ Abundance {}", env!("CARGO_PKG_VERSION"));
         // TODO: Un-comment when there is a chain spec notion
@@ -715,7 +727,27 @@ impl Run {
         tokio::spawn(async move { run_informer(&client_database, INFORMER_INTERVAL).await });
 
         // TODO: This is just a placeholder to keep the node running
-        shutdown_signal_fut.await;
+        select! {
+            () = shutdown_signal_fut.fuse() => {}
+            result = client_database_worker.fuse() => {
+                // Nothing is written to the client database anymore, so the node can't make
+                // progress
+                match result {
+                    Ok(Ok(())) => {
+                        return Err(RunError::ClientDatabaseWorkerExited);
+                    }
+                    Ok(Err(error)) => {
+                        return Err(RunError::ClientDatabaseWorker { error });
+                    }
+                    Err(error) => {
+                        if error.is_panic() {
+                            panic::resume_unwind(error.into_panic());
+                        }
+                        return Err(RunError::ClientDatabaseWorkerExited);
+                    }
+                }
+            }
+        }
 
         // TODO: These should be used
         let _: bool = force_synced;

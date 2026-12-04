@@ -28,8 +28,8 @@ use futures::channel::oneshot;
 use rand::TryRng;
 use rand::rngs::SysRng;
 use std::collections::VecDeque;
-use std::task::Poll;
-use std::{future, io, iter};
+use std::task::{Context, Poll, ready};
+use std::{future, io};
 use tracing::debug;
 
 /// Current database version
@@ -63,24 +63,12 @@ pub(crate) struct WriteLocation {
     pub(crate) num_pages: u32,
 }
 
+/// Write that was submitted to the storage backend and didn't finish yet
 #[derive(Debug)]
-enum WriteBufferEntry {
-    /// Buffer that can be reused for the next write
-    Free(OwnedPages),
-    /// Write was submitted to the storage backend, but its result was not observed yet.
-    ///
-    /// Reads of the storage item are served from memory since the write may not have reached the
-    /// storage backend yet.
-    ///
-    /// An entry stays occupied after its write failed or was aborted, since no further writes are
-    /// allowed and its pages may not be in the storage backend.
-    Occupied {
-        /// Location of the storage item
-        location: WriteLocation,
-        /// Pages of the storage item
-        item_pages: SharedPages,
-        receiver: oneshot::Receiver<(Result<(), StorageBackendError>, SharedPages)>,
-    },
+struct WriteInFlight {
+    /// Location of the storage item
+    location: WriteLocation,
+    receiver: oneshot::Receiver<(Result<(), StorageBackendError>, SharedPages)>,
 }
 
 #[derive(Debug)]
@@ -97,13 +85,16 @@ pub(crate) enum ReplayedStorageItem {
     Temporary(StorageItemHandlerArg<StorageItemTemporary>),
 }
 
+/// Writes storage items to the storage backend and keeps track of where the logs end
 #[derive(Debug)]
 pub(crate) struct StorageBackendAdapter<StorageBackend> {
     database_parameters: DatabaseParameters,
     storage_backend: StorageBackend,
-    /// Entries are reused in the order they were occupied, from front to back, see
-    /// [`Self::take_write_buffer_entry()`]
-    write_buffer: VecDeque<WriteBufferEntry>,
+    write_buffer_size: usize,
+    /// Buffers of free write buffer entries
+    free_write_buffers: Vec<OwnedPages>,
+    /// Writes of occupied write buffer entries
+    writes_in_flight: Vec<WriteInFlight>,
     log_ends: EnumMap<PageGroupKind, LogEnd>,
     /// Indices of free page groups.
     ///
@@ -111,11 +102,8 @@ pub(crate) struct StorageBackendAdapter<StorageBackend> {
     /// the front. [`Self::open()`] puts them in index order, so page groups are reused from the
     /// start of the storage backend.
     free_page_groups: VecDeque<u32>,
-    /// Link to the permanent storage item whose commit is not submitted yet
-    pending_commit: Option<StorageItemLink>,
     /// Session value of storage items written after [`Self::open()`]
     session_value: SessionValue,
-    had_write_failure: bool,
 }
 
 /// Check that a page group of `page_group_size` pages has space for a storage item next to its
@@ -236,17 +224,15 @@ where
         Ok(Self {
             database_parameters,
             storage_backend,
-            write_buffer: iter::repeat_with(|| WriteBufferEntry::Free(OwnedPages::EMPTY))
-                .take(write_buffer_size)
-                .collect(),
+            write_buffer_size,
+            free_write_buffers: vec![OwnedPages::EMPTY; write_buffer_size],
+            writes_in_flight: Vec::with_capacity(write_buffer_size),
             log_ends: enum_map! {
                 PageGroupKind::Permanent => permanent_log_end,
                 PageGroupKind::Temporary => temporary_log_end,
             },
             free_page_groups,
-            pending_commit: None,
             session_value,
-            had_write_failure: false,
         })
     }
 
@@ -316,40 +302,20 @@ where
         Ok(())
     }
 
-    pub(super) async fn read_storage_item<SI>(
-        &self,
+    /// Read the storage item at `write_location` of `storage_backend`
+    pub(crate) async fn read_storage_item<SI>(
+        storage_backend: &StorageBackend,
         write_location: WriteLocation,
     ) -> io::Result<SI>
     where
         SI: UniqueStorageItem,
     {
-        // The write may not have reached the storage backend yet
-        if let Some(item_pages) = self.write_buffer.iter().find_map(|entry| {
-            if let WriteBufferEntry::Occupied {
-                location,
-                item_pages,
-                receiver: _,
-            } = entry
-                && *location == write_location
-            {
-                Some(item_pages)
-            } else {
-                None
-            }
-        }) {
-            let (container, _num_pages) = StorageItemContainer::read_from_pages(item_pages)
-                .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-
-            return Ok(container.storage_item);
-        }
-
         let WriteLocation {
             page_offset,
             num_pages,
         } = write_location;
 
-        let (result, pages) = self
-            .storage_backend
+        let (result, pages) = storage_backend
             .read(OwnedPages::EMPTY, num_pages, page_offset)
             .await
             .map_err(|_cancelled| {
@@ -367,27 +333,14 @@ where
         Ok(container.storage_item)
     }
 
-    pub(super) async fn write_storage_item<SI>(
+    /// Write `storage_item` at the end of the log of its page group kind, followed by its commit if
+    /// it is permanent, and return its location once its writes are submitted
+    pub(crate) async fn write_storage_item<SI>(
         &mut self,
         storage_item: SI,
     ) -> io::Result<WriteLocation>
     where
         SI: UniqueStorageItem,
-    {
-        self.write_storage_item_on_submitted(storage_item, || {})
-            .await
-    }
-
-    /// Like [`Self::write_storage_item()`], but calls `on_submitted` once the write of
-    /// `storage_item` is submitted, even if this future is dropped afterwards
-    pub(super) async fn write_storage_item_on_submitted<SI, OnSubmitted>(
-        &mut self,
-        storage_item: SI,
-        on_submitted: OnSubmitted,
-    ) -> io::Result<WriteLocation>
-    where
-        SI: UniqueStorageItem,
-        OnSubmitted: FnOnce(),
     {
         debug_assert!(
             storage_item.as_page_group_header().is_none()
@@ -397,82 +350,83 @@ where
             itself"
         );
 
-        if self.had_write_failure {
-            return Err(io::Error::new(
-                io::ErrorKind::Interrupted,
-                "Previous write operation failed, writes are not allowed until restart",
-            ));
+        let write_location = self.write_entry(storage_item).await?;
+        if SI::PAGE_GROUP_KIND == PageGroupKind::Permanent {
+            let link = self.log_ends[PageGroupKind::Permanent].last_link;
+            self.write_entry(StorageItemTemporary::Commit(StorageItemTemporaryCommit {
+                link,
+            }))
+            .await?;
         }
-
-        self.write_storage_item_inner(storage_item, on_submitted)
-            .await
-            .inspect_err(|_error| {
-                self.had_write_failure = true;
-            })
-    }
-
-    /// Write the commit left pending by a dropped future, if there is one
-    pub(super) async fn write_pending_commit(&mut self) -> io::Result<()> {
-        if self.had_write_failure {
-            return Err(io::Error::new(
-                io::ErrorKind::Interrupted,
-                "Previous write operation failed, writes are not allowed until restart",
-            ));
-        }
-
-        self.write_pending_commit_inner()
-            .await
-            .inspect_err(|_error| {
-                self.had_write_failure = true;
-            })
-    }
-
-    /// Write `storage_item` at the end of the log of its page group kind, followed by its commit if
-    /// it is permanent.
-    ///
-    /// A commit left pending by a dropped future is written first.
-    async fn write_storage_item_inner<SI, OnSubmitted>(
-        &mut self,
-        storage_item: SI,
-        on_submitted: OnSubmitted,
-    ) -> io::Result<WriteLocation>
-    where
-        SI: UniqueStorageItem,
-        OnSubmitted: FnOnce(),
-    {
-        self.write_pending_commit_inner().await?;
-        let write_location = self.write_entry(storage_item, on_submitted).await?;
-        self.write_pending_commit_inner().await?;
 
         Ok(write_location)
     }
 
-    /// Write the commit of [`Self::pending_commit`], if there is one
-    async fn write_pending_commit_inner(&mut self) -> io::Result<()> {
-        if let Some(link) = self.pending_commit {
-            self.write_entry(
-                StorageItemTemporary::Commit(StorageItemTemporaryCommit { link }),
-                || {},
-            )
-            .await?;
-        }
-
-        Ok(())
+    /// Whether the write of the storage item at `write_location` was submitted and didn't finish
+    /// yet
+    pub(crate) fn is_write_in_flight(&self, write_location: WriteLocation) -> bool {
+        self.writes_in_flight
+            .iter()
+            .any(|write_in_flight| write_in_flight.location == write_location)
     }
 
-    /// Write `storage_item` at the end of the log of its page group kind and call `on_submitted`
-    /// once its write is submitted.
+    /// Free write buffer entries whose writes finished.
+    ///
+    /// Returns `Poll::Ready` once at least one of them was freed and `Poll::Pending` while none of
+    /// the writes in flight finished.
+    pub(crate) fn poll_finished_writes(&mut self, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        let num_free_write_buffers = self.free_write_buffers.len();
+        let mut index = 0;
+        while let Some(write_in_flight) = self.writes_in_flight.get_mut(index) {
+            match write_in_flight.receiver.poll_unpin(cx) {
+                Poll::Ready(Ok((Ok(()), buffer))) => {
+                    self.writes_in_flight.swap_remove(index);
+                    // The buffer is reused unless the storage backend still references it, in
+                    // which case the next write allocates a new one
+                    self.free_write_buffers
+                        .push(buffer.try_into_owned().unwrap_or(OwnedPages::EMPTY));
+                }
+                Poll::Ready(Ok((Err(error), _buffer))) => {
+                    return Poll::Ready(Err(io::Error::from(error)));
+                }
+                Poll::Ready(Err(_cancelled)) => {
+                    return Poll::Ready(Err(io::Error::new(
+                        io::ErrorKind::Interrupted,
+                        "Storage backend write was aborted",
+                    )));
+                }
+                Poll::Pending => {
+                    index += 1;
+                }
+            }
+        }
+
+        if self.free_write_buffers.len() > num_free_write_buffers {
+            Poll::Ready(Ok(()))
+        } else {
+            Poll::Pending
+        }
+    }
+
+    /// Wait for all writes in flight to finish
+    pub(crate) async fn finish_writes(&mut self) -> io::Result<()> {
+        future::poll_fn(|cx| {
+            while !self.writes_in_flight.is_empty() {
+                ready!(self.poll_finished_writes(cx))?;
+            }
+
+            Poll::Ready(Ok(()))
+        })
+        .await
+    }
+
+    /// Write `storage_item` at the end of the log of its page group kind.
     ///
     /// If it doesn't fit into the rest of the active page group, a next page group entry is written
     /// first, and the storage item goes into the next page group with its header in front.
-    async fn write_entry<SI, OnSubmitted>(
-        &mut self,
-        storage_item: SI,
-        on_submitted: OnSubmitted,
-    ) -> io::Result<WriteLocation>
+    async fn write_entry<SI>(&mut self, storage_item: SI) -> io::Result<WriteLocation>
     where
         SI: UniqueStorageItem,
-        OnSubmitted: FnOnce(),
     {
         let page_group_size = self.database_parameters.page_group_size;
         let layout = StorageItemLayout::new(&storage_item)
@@ -503,30 +457,22 @@ where
                 SI::from_next_page_group(StorageItemNextPageGroup { page_group_index });
             let next_page_group_layout =
                 StorageItemLayout::new(&next_page_group).map_err(io::Error::other)?;
-            self.write_log_entry(next_page_group, next_page_group_layout, || {})
+            self.write_log_entry(next_page_group, next_page_group_layout)
                 .await?;
         }
 
-        self.write_log_entry(storage_item, layout, on_submitted)
-            .await
+        self.write_log_entry(storage_item, layout).await
     }
 
     /// Write `storage_item` with `layout` at the end of the log of its page group kind, with a page
-    /// group header in front of it if the active page group is empty, and return its location.
-    /// `on_submitted` is called once it is submitted.
-    ///
-    /// Taking a free write buffer entry is the only await before the write is submitted, and
-    /// nothing that affects the log changes before it, so a dropped future leaves no gap in the
-    /// log.
-    async fn write_log_entry<SI, OnSubmitted>(
+    /// group header in front of it if the active page group is empty, and return its location
+    async fn write_log_entry<SI>(
         &mut self,
         storage_item: SI,
         layout: StorageItemLayout,
-        on_submitted: OnSubmitted,
     ) -> io::Result<WriteLocation>
     where
         SI: UniqueStorageItem,
-        OnSubmitted: FnOnce(),
     {
         let page_group_kind = SI::PAGE_GROUP_KIND;
         let page_group_size = self.database_parameters.page_group_size;
@@ -559,11 +505,22 @@ where
         };
         let num_pages = layout.num_pages;
 
-        // In case buffering is disabled, a buffer is allocated on demand below
-        let maybe_buffer = if self.write_buffer.is_empty() {
+        // Without write buffer entries, a buffer is allocated on demand below
+        let maybe_buffer = if self.write_buffer_size == 0 {
             None
         } else {
-            Some(self.take_write_buffer_entry().await?)
+            // Wait for a free write buffer entry and take its buffer
+            let buffer = future::poll_fn(|cx| {
+                loop {
+                    if let Some(buffer) = self.free_write_buffers.pop() {
+                        return Poll::Ready(Ok::<_, io::Error>(buffer));
+                    }
+                    ready!(self.poll_finished_writes(cx))?;
+                }
+            })
+            .await?;
+
+            Some(buffer)
         };
 
         let log_end = &mut self.log_ends[page_group_kind];
@@ -601,26 +558,18 @@ where
             Ok(result) => result,
             Err(error) => {
                 if is_buffered {
-                    self.write_buffer.push_back(WriteBufferEntry::Free(buffer));
+                    self.free_write_buffers.push(buffer);
                 }
                 return Err(error);
             }
         };
         self.log_ends[page_group_kind].last_link = link;
-        if container.storage_item.is_commit() {
-            self.pending_commit = None;
-        } else if page_group_kind == PageGroupKind::Permanent
-            && container.storage_item.as_next_page_group().is_none()
-        {
-            self.pending_commit = Some(link);
-        }
-        on_submitted();
         let location = WriteLocation {
             page_offset,
             num_pages,
         };
 
-        // In case buffering is disabled, wait for write to finish
+        // Without write buffer entries, wait for the write to finish
         if !is_buffered {
             let (result, _buffer) = self
                 .storage_backend
@@ -637,82 +586,13 @@ where
             return Ok(location);
         }
 
-        let buffer = buffer.into_shared();
-        let item_pages = if maybe_page_group_header.is_some() {
-            buffer
-                .get_slice(SharedPages::ALIGN..)
-                .and_then(|item_pages| item_pages.try_into_start_align().ok())
-                .expect(
-                    "Page group header page is in front of storage item pages, which start at a \
-                    page boundary; qed",
-                )
-        } else {
-            buffer.clone()
-        };
-        let receiver = self.storage_backend.write(buffer, write_page_offset);
-        self.write_buffer.push_back(WriteBufferEntry::Occupied {
-            location,
-            item_pages,
-            receiver,
-        });
+        let receiver = self
+            .storage_backend
+            .write(buffer.into_shared(), write_page_offset);
+        self.writes_in_flight
+            .push(WriteInFlight { location, receiver });
 
         Ok(location)
-    }
-
-    /// Wait for the first write buffer entry that is free or whose write finished, remove it and
-    /// return its buffer.
-    ///
-    /// Entries in front of it are still in flight, so entries are reused in the order they were
-    /// occupied, which bounds how long a finished write keeps its pages in memory.
-    async fn take_write_buffer_entry(&mut self) -> io::Result<OwnedPages> {
-        future::poll_fn(|cx| {
-            for index in 0..self.write_buffer.len() {
-                let written_buffer = match &mut self.write_buffer[index] {
-                    WriteBufferEntry::Free(_buffer) => None,
-                    WriteBufferEntry::Occupied {
-                        location: _,
-                        item_pages: _,
-                        receiver,
-                    } => match receiver.poll_unpin(cx) {
-                        Poll::Ready(Ok((Ok(()), buffer))) => Some(buffer),
-                        // Write failed, the entry stays occupied since its pages may not be in the
-                        // storage backend
-                        Poll::Ready(Ok((Err(error), _buffer))) => {
-                            return Poll::Ready(Err(io::Error::from(error)));
-                        }
-                        Poll::Ready(Err(_cancelled)) => {
-                            return Poll::Ready(Err(io::Error::new(
-                                io::ErrorKind::Interrupted,
-                                "Storage backend write was aborted",
-                            )));
-                        }
-                        Poll::Pending => {
-                            continue;
-                        }
-                    },
-                };
-
-                // The entry is removed before the written buffer is reclaimed, since pages of the
-                // storage item reference it. The buffer is reused unless it is still referenced
-                // elsewhere (like by storage items that were read from it), in which case a new
-                // one will be allocated.
-                let buffer = match self.write_buffer.remove(index) {
-                    Some(WriteBufferEntry::Free(buffer)) => buffer,
-                    Some(WriteBufferEntry::Occupied {
-                        location: _,
-                        item_pages: _,
-                        receiver: _,
-                    })
-                    | None => written_buffer
-                        .and_then(|buffer| buffer.try_into_owned().ok())
-                        .unwrap_or(OwnedPages::EMPTY),
-                };
-                return Poll::Ready(Ok(buffer));
-            }
-
-            Poll::Pending
-        })
-        .await
     }
 
     /// Write a storage item with `layout` with an optional page group header in front of it into

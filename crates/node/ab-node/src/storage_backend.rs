@@ -15,9 +15,8 @@ fn storage_backend_error(error: DirectIoError) -> StorageBackendError {
 }
 
 // TODO: This is a simple wrapper, but it will need to deal with multiple dynamic chains eventually
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct FileStorageBackend {
-    // TODO: Is wrapping with `Arc` actually necessary?
     file: Arc<DirectIoFile>,
     num_pages: u32,
 }

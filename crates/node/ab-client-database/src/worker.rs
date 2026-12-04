@@ -1,0 +1,341 @@
+//! Worker of [`ClientDatabase`], see the crate documentation
+//!
+//! [`ClientDatabase`]: crate::ClientDatabase
+
+use crate::page_group::slice::StorageItemSlice;
+use crate::page_group::temporary::StorageItemTemporary;
+use crate::page_group::temporary::block::StorageItemTemporaryBlock;
+use crate::page_group::temporary::shard_max_local_segment_indices::ShardMaxLocalSegmentIndex;
+use crate::storage_backend::ClientDatabaseStorageBackend;
+use crate::storage_backend_adapter::{StorageBackendAdapter, WriteLocation};
+use crate::{PagedHeader, State};
+use ab_client_api::BlockDetails;
+use ab_core_primitives::block::body::owned::GenericOwnedBlockBody;
+use ab_core_primitives::block::header::owned::GenericOwnedBlockHeader;
+use ab_core_primitives::block::owned::GenericOwnedBlock;
+use ab_core_primitives::block::{BlockNumber, BlockRoot};
+use ab_core_primitives::segments::{SegmentHeader, SuperSegmentHeader};
+use async_lock::RwLock as AsyncRwLock;
+use std::task::Poll;
+use std::{future, io, mem};
+use tokio::sync::{mpsc, oneshot};
+use triomphe::Arc;
+
+/// Block to be written by the worker
+#[derive(Debug)]
+pub(crate) struct BlockToWrite {
+    root: BlockRoot,
+    number: BlockNumber,
+    storage_item: StorageItemTemporaryBlock,
+}
+
+impl BlockToWrite {
+    pub(crate) fn new<Block>(block: &Block, block_details: &BlockDetails) -> Self
+    where
+        Block: GenericOwnedBlock,
+    {
+        let header = block.header();
+
+        Self {
+            root: *header.root(),
+            number: header.header().prefix.number,
+            storage_item: StorageItemTemporaryBlock {
+                header: header.buffer().clone(),
+                body: block.body().buffer().clone(),
+                mmr_with_block: Arc::clone(&block_details.mmr_with_block),
+                system_contract_states: Arc::clone(&block_details.system_contract_states),
+            },
+        }
+    }
+}
+
+/// Storage items of a single database method call, which are written in this order.
+///
+/// `scheduled_sender` is notified once all writes of the task are submitted.
+#[derive(Debug)]
+pub(crate) enum Task {
+    /// Blocks from older to newer
+    Blocks {
+        blocks: Vec<BlockToWrite>,
+        scheduled_sender: oneshot::Sender<()>,
+    },
+    /// Segment headers that follow the ones of earlier tasks
+    SegmentHeaders {
+        segment_headers: Vec<SegmentHeader>,
+        scheduled_sender: oneshot::Sender<()>,
+    },
+    /// Super segment headers that follow the ones of earlier tasks
+    SuperSegments {
+        /// The highest local segment indices of shards that are written in front of super segment
+        /// headers, if they changed
+        shard_max_local_segment_indices: Option<Vec<ShardMaxLocalSegmentIndex>>,
+        super_segment_headers: Vec<SuperSegmentHeader>,
+        scheduled_sender: oneshot::Sender<()>,
+    },
+}
+
+/// Block whose write was submitted, but may not have finished yet
+#[derive(Debug)]
+struct BlockInFlight {
+    root: BlockRoot,
+    number: BlockNumber,
+    write_location: WriteLocation,
+}
+
+/// What the worker waited for between tasks
+enum Event {
+    WritesFinished,
+    Task(Task),
+    ChannelClosed,
+}
+
+/// Error for [`ClientDatabaseWorker::run()`]
+#[derive(Debug, thiserror::Error)]
+pub enum ClientDatabaseWorkerError {
+    /// Storage item write error
+    #[error("Storage item write error: {error}")]
+    StorageItemWriteError {
+        /// Low-level error
+        error: io::Error,
+    },
+}
+
+/// Worker that writes everything [`ClientDatabase`] persists, returned by
+/// [`ClientDatabase::open()`]
+///
+/// [`ClientDatabase`]: crate::ClientDatabase
+/// [`ClientDatabase::open()`]: crate::ClientDatabase::open
+#[derive(Debug)]
+#[must_use = "Nothing is written to the database unless its worker is running"]
+pub struct ClientDatabaseWorker<Block, StorageBackend>
+where
+    Block: GenericOwnedBlock,
+{
+    state: Arc<AsyncRwLock<State<Block>>>,
+    block_confirmation_depth: BlockNumber,
+    storage_backend_adapter: StorageBackendAdapter<StorageBackend>,
+    /// Segment headers after the last page of them in permanent page groups
+    segment_headers_after_pages: Vec<SegmentHeader>,
+    /// Super segment headers after the last page of them in permanent page groups
+    super_segment_headers_after_pages: Vec<SuperSegmentHeader>,
+    task_receiver: mpsc::Receiver<Task>,
+    /// Blocks whose writes were submitted and that are not persisted yet
+    blocks_in_flight: Vec<BlockInFlight>,
+}
+
+impl<Block, StorageBackend> ClientDatabaseWorker<Block, StorageBackend>
+where
+    Block: GenericOwnedBlock,
+    StorageBackend: ClientDatabaseStorageBackend,
+{
+    pub(crate) fn new(
+        state: Arc<AsyncRwLock<State<Block>>>,
+        block_confirmation_depth: BlockNumber,
+        storage_backend_adapter: StorageBackendAdapter<StorageBackend>,
+        segment_headers_after_pages: Vec<SegmentHeader>,
+        super_segment_headers_after_pages: Vec<SuperSegmentHeader>,
+        task_receiver: mpsc::Receiver<Task>,
+    ) -> Self {
+        Self {
+            state,
+            block_confirmation_depth,
+            storage_backend_adapter,
+            segment_headers_after_pages,
+            super_segment_headers_after_pages,
+            task_receiver,
+            blocks_in_flight: Vec::new(),
+        }
+    }
+
+    /// Run the worker until all database handles are dropped and everything sent to it is written,
+    /// or until a write fails
+    pub async fn run(mut self) -> Result<(), ClientDatabaseWorkerError> {
+        self.write_tasks()
+            .await
+            .map_err(|error| ClientDatabaseWorkerError::StorageItemWriteError { error })
+    }
+
+    async fn write_tasks(&mut self) -> io::Result<()> {
+        loop {
+            // Writes that finish between tasks are noticed right away, so blocks are persisted
+            // without waiting for the next task
+            let event = future::poll_fn(|cx| {
+                if let Poll::Ready(result) = self.storage_backend_adapter.poll_finished_writes(cx) {
+                    return Poll::Ready(result.map(|()| Event::WritesFinished));
+                }
+
+                self.task_receiver
+                    .poll_recv(cx)
+                    .map(|maybe_task| Ok(maybe_task.map_or(Event::ChannelClosed, Event::Task)))
+            })
+            .await?;
+
+            match event {
+                Event::WritesFinished => {
+                    self.persist_written_blocks().await;
+                }
+                Event::Task(task) => {
+                    self.write_task(task).await?;
+                }
+                Event::ChannelClosed => {
+                    // TODO: Write blocks that are still in memory and were not sent to the worker
+                    //  yet to reduce the data loss on shutdown, in the same order as in
+                    //  `ClientDatabase::insert_new_best_block()`, `ClientDatabase::open()` relies
+                    //  on it
+                    break;
+                }
+            }
+        }
+
+        self.storage_backend_adapter.finish_writes().await
+    }
+
+    /// Write storage items of `task` and notify its sender once all of them are submitted
+    async fn write_task(&mut self, task: Task) -> io::Result<()> {
+        let scheduled_sender = match task {
+            Task::Blocks {
+                blocks,
+                scheduled_sender,
+            } => {
+                for block in blocks {
+                    let BlockToWrite {
+                        root,
+                        number,
+                        storage_item,
+                    } = block;
+
+                    let write_location = self
+                        .storage_backend_adapter
+                        .write_storage_item(StorageItemTemporary::Block(storage_item))
+                        .await?;
+                    self.blocks_in_flight.push(BlockInFlight {
+                        root,
+                        number,
+                        write_location,
+                    });
+                }
+
+                scheduled_sender
+            }
+            Task::SegmentHeaders {
+                segment_headers,
+                scheduled_sender,
+            } => {
+                write_headers(
+                    &mut self.storage_backend_adapter,
+                    &mut self.segment_headers_after_pages,
+                    segment_headers,
+                )
+                .await?;
+
+                scheduled_sender
+            }
+            Task::SuperSegments {
+                shard_max_local_segment_indices,
+                super_segment_headers,
+                scheduled_sender,
+            } => {
+                // Written before super segment headers, so after a crash in between the map can
+                // only be ahead for a super segment that will be persisted again when its block is
+                // imported again. Pages of super segment headers are committed in the temporary log
+                // after this storage item, so they are not replayed without it.
+                // TODO: Every storage item takes at least a page, so combining small storage items
+                //  like this one and the one with super segment headers into a single write would
+                //  reduce write amplification, either as a storage item with more contents or as
+                //  storage items nested in a single one, which could also hold next page group
+                //  entries and commits
+                if let Some(entries) = shard_max_local_segment_indices {
+                    self.storage_backend_adapter
+                        .write_storage_item(StorageItemTemporary::ShardMaxLocalSegmentIndices(
+                            StorageItemSlice { entries },
+                        ))
+                        .await?;
+                }
+
+                write_headers(
+                    &mut self.storage_backend_adapter,
+                    &mut self.super_segment_headers_after_pages,
+                    super_segment_headers,
+                )
+                .await?;
+
+                scheduled_sender
+            }
+        };
+
+        // Writes of blocks may have finished while the task waited for free write buffer entries,
+        // without write buffer entries all of them did
+        self.persist_written_blocks().await;
+
+        // The sender may have stopped waiting
+        let _: Result<(), ()> = scheduled_sender.send(());
+
+        Ok(())
+    }
+
+    /// Mark blocks whose writes finished as persisted
+    async fn persist_written_blocks(&mut self) {
+        let storage_backend_adapter = &self.storage_backend_adapter;
+        if self.blocks_in_flight.iter().all(|block_in_flight| {
+            storage_backend_adapter.is_write_in_flight(block_in_flight.write_location)
+        }) {
+            return;
+        }
+
+        let mut state = self.state.write().await;
+        self.blocks_in_flight.retain(|block_in_flight| {
+            if storage_backend_adapter.is_write_in_flight(block_in_flight.write_location) {
+                return true;
+            }
+
+            state.persist_written_block(
+                &block_in_flight.root,
+                block_in_flight.number,
+                block_in_flight.write_location,
+                self.block_confirmation_depth,
+            );
+            false
+        });
+    }
+}
+
+/// Write `new_headers` after `headers_after_pages`: every page they fill goes to permanent page
+/// groups, then the rest, if there is any, to temporary page groups and stays in
+/// `headers_after_pages`
+async fn write_headers<Header, StorageBackend>(
+    storage_backend_adapter: &mut StorageBackendAdapter<StorageBackend>,
+    headers_after_pages: &mut Vec<Header>,
+    new_headers: Vec<Header>,
+) -> io::Result<()>
+where
+    Header: PagedHeader,
+    StorageBackend: ClientDatabaseStorageBackend,
+{
+    let mut headers = mem::take(headers_after_pages);
+    headers.extend(new_headers);
+
+    let mut pages = headers.chunks_exact(StorageItemSlice::<Header>::NUM_ENTRIES_PER_PAGE);
+    for page in pages.by_ref() {
+        storage_backend_adapter
+            .write_storage_item(Header::permanent_storage_item(StorageItemSlice {
+                entries: page.to_vec(),
+            }))
+            .await?;
+    }
+
+    let num_headers_in_pages = headers
+        .len()
+        .checked_sub(pages.remainder().len())
+        .expect("Remainder is a part of headers; qed");
+    headers.drain(..num_headers_in_pages);
+    *headers_after_pages = headers;
+    if !headers_after_pages.is_empty() {
+        storage_backend_adapter
+            .write_storage_item(Header::temporary_storage_item(StorageItemSlice {
+                entries: headers_after_pages.clone(),
+            }))
+            .await?;
+    }
+
+    Ok(())
+}
