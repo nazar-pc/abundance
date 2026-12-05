@@ -42,19 +42,6 @@ jobs:
         with:
           persist-credentials: 'false'
 
-      - &cache-restore-step
-        name: Restore cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # 6.1.0
-        with:
-          # `CARGO_HOME` is only customized on Windows, see `Set tool and cache paths`
-          path: &cache-path |
-            ${{ env.CARGO_HOME || '~/.cargo' }}/registry
-            ${{ env.CARGO_HOME || '~/.cargo' }}/git
-            ${{ env.RUST_GPU_CACHE }}
-          key: &cache-key ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('**/Cargo.toml') }}
-          restore-keys: |
-            ${{ runner.os }}-${{ runner.arch }}-cargo-
-
       - name: cargo fmt
         run: cargo fmt --all -- --check
 
@@ -63,8 +50,6 @@ jobs:
 
     steps:
       - *checkout-step
-
-      - *cache-restore-step
 
       # Not used under Miri, where tests run with `cargo miri test` instead, or for targets without OS, where crates
       #  are only built, see `command` in `cargo-test`
@@ -166,7 +151,18 @@ jobs:
       #  once https://github.com/actions/runner/pull/4675 is released. Until then, concurrent steps rewrite the event
       #  payload and `actions/checkout` or `actions/cache` sometimes read it truncated.
       - *checkout-step
-      - *cache-restore-step
+      - &cache-restore-step
+        name: Restore cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # 6.1.0
+        with:
+          # `CARGO_HOME` is only customized on Windows, see `Set tool and cache paths`
+          path: &cache-path |
+            ${{ env.CARGO_HOME || '~/.cargo' }}/registry
+            ${{ env.CARGO_HOME || '~/.cargo' }}/git
+            ${{ env.RUST_GPU_CACHE }}
+          key: &cache-key ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('**/Cargo.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-cargo-
 
       # The cache is local to the job, so `together` jobs, which build everything with a single Cargo invocation
       # and target directory, practically never hit it. Miri ignores `RUSTC_WRAPPER`, so it is not used there
@@ -981,7 +977,6 @@ jobs:
 
     steps:
       - *checkout-step
-      - *cache-restore-step
       - *install-kache-step
 
       - name: Ensure contracts compile for a custom target
