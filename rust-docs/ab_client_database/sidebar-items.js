@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["ClientDatabaseError","ClientDatabaseFormatError","InvalidStorageItemError","PageGroupSizeError"],"mod":["storage_backend","worker"],"struct":["ClientDatabase","ClientDatabaseFormatOptions","ClientDatabaseOptions","DatabaseId","GenesisBlockBuilderResult"]};
