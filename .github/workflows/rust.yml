@@ -30,6 +30,15 @@ env:
   ABUNDANCE_RISCV64_TARGET: &abundance-riscv64-target crates/contracts/core/ab-contracts-tooling/src/riscv64-unknown-none-abundance.json
   # Features that are checked and tested individually in every crate that has them
   INDIVIDUAL_FEATURES: alloc io-type parallel scale-codec serde
+  # These crates include files generated into `OUT_DIR` through `ab-riscv-macros`, kache can't see such uses in their
+  # sources and keeps the absolute path in cache keys otherwise, so workers with different target directories can't
+  # reuse each other's artifacts
+  KACHE_PATH_ONLY_ENV_VARS: >-
+    ab_contract_file:OUT_DIR
+    ab_riscv_act4_runner:OUT_DIR
+    ab_riscv_coremark_runner:OUT_DIR
+    ab_riscv_interpreter:OUT_DIR
+    ab_riscv_primitives:OUT_DIR
 
 jobs:
   cargo-fmt:
