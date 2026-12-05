@@ -30,6 +30,15 @@ env:
   ABUNDANCE_RISCV64_TARGET: &abundance-riscv64-target crates/contracts/core/ab-contracts-tooling/src/riscv64-unknown-none-abundance.json
   # Features that are checked and tested individually in every crate that has them
   INDIVIDUAL_FEATURES: alloc io-type parallel scale-codec serde
+  # These crates include files generated into `OUT_DIR` through `ab-riscv-macros`, kache can't see such uses in their
+  # sources and keeps the absolute path in cache keys otherwise, so workers with different target directories can't
+  # reuse each other's artifacts
+  KACHE_PATH_ONLY_ENV_VARS: >-
+    ab_contract_file:OUT_DIR
+    ab_riscv_act4_runner:OUT_DIR
+    ab_riscv_coremark_runner:OUT_DIR
+    ab_riscv_interpreter:OUT_DIR
+    ab_riscv_primitives:OUT_DIR
 
 jobs:
   cargo-fmt:
@@ -354,12 +363,25 @@ jobs:
               fi
 
               mkdir -p "${{ runner.temp }}/claims"
-              export CARGO_TARGET_DIR="target_${WORKER_ID}"
+              # Outside of the workspace, otherwise kache keys of crates using build script outputs (like `-L native=`
+              # search paths) contain the worker's target directory and other workers can't reuse them. kache matches
+              # such paths literally, so the separator must be native.
+              export CARGO_TARGET_DIR="${{ runner.temp }}${{ runner.os == 'Windows' && '\' || '/' }}target_${WORKER_ID}"
+              # An entry is claimed by creating a file named after its index, which fails with `noclobber` if another
+              # worker already created it.
+              # TODO: Claim with `mkdir` once https://bugs.launchpad.net/ubuntu/+source/rust-coreutils/+bug/2171333 is
+              #  fixed, until then `mkdir` of uutils on Ubuntu exits successfully when another worker creates the same
+              #  directory concurrently
+              set -o noclobber
+              entry=0
               while IFS= read -r message && IFS= read -r command; do
-                hash=$(printf '%s\n%s\n' "$message" "$command" | sha256sum | cut -d' ' -f1)
-                if mkdir "${{ runner.temp }}/claims/${hash}" 2>/dev/null; then
+                entry=$((entry + 1))
+                if true 2>/dev/null > "${{ runner.temp }}/claims/${entry}"; then
                   echo "$message"
-                  eval "$command"
+                  set +o noclobber
+                  # A command reading the queue would shift entry indices
+                  eval "$command" < /dev/null
+                  set -o noclobber
                 fi
               done < "${{ runner.temp }}/queue"
             if: matrix.type == 'individually' || matrix.type == 'features'
