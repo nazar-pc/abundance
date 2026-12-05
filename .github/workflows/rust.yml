@@ -354,7 +354,10 @@ jobs:
               fi
 
               mkdir -p "${{ runner.temp }}/claims"
-              export CARGO_TARGET_DIR="target_${WORKER_ID}"
+              # Outside of the workspace, otherwise kache keys of crates using build script outputs (like `-L native=`
+              # search paths) contain the worker's target directory and other workers can't reuse them. kache matches
+              # such paths literally, so the separator must be native.
+              export CARGO_TARGET_DIR="${{ runner.temp }}${{ runner.os == 'Windows' && '\' || '/' }}target_${WORKER_ID}"
               while IFS= read -r message && IFS= read -r command; do
                 hash=$(printf '%s\n%s\n' "$message" "$command" | sha256sum | cut -d' ' -f1)
                 if mkdir "${{ runner.temp }}/claims/${hash}" 2>/dev/null; then
