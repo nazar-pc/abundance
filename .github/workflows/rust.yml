@@ -162,6 +162,7 @@ jobs:
       - *checkout-step
       - &cache-restore-step
         name: Restore cache
+        id: restore-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # 6.1.0
         with:
           # Parts of Cargo home recommended for caching in CI, sources are extracted from them by Cargo as needed.
@@ -171,9 +172,9 @@ jobs:
             ${{ env.CARGO_HOME || '~/.cargo' }}/registry/cache
             ${{ env.CARGO_HOME || '~/.cargo' }}/git/db
             ${{ env.RUST_GPU_CACHE }}
-          # The most recent cache of this platform is restored by prefix, so the key doesn't depend on repository files
-          # and the restore can run in parallel with checkout, see the `TODO` above
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-
+          # Only an exact match is restored, so the cache doesn't accumulate dependencies that are no longer used. The
+          # key needs `Cargo.lock`, so unlike the steps below, this step can't run in parallel with checkout.
+          key: &cache-key ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('Cargo.lock') }}
 
       # The cache is local to the job, so `together` jobs, which build everything with a single Cargo invocation
       # and target directory, practically never hit it. Miri ignores `RUSTC_WRAPPER`, so it is not used there
@@ -871,9 +872,11 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # 6.1.0
         with:
           path: *cache-path
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('Cargo.lock') }}
+          key: *cache-key
         # Only save on `main` branch and only from one canonical matrix variant per OS
-        if: github.ref == 'refs/heads/main' && matrix.type == 'together' && matrix.platform.target == '' && matrix.platform.miri == false
+        if: >-
+          steps.restore-cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main' &&
+          matrix.type == 'together' && matrix.platform.target == '' && matrix.platform.miri == false
 
   # This is a hack to start slower jobs before the rest, see `cargo-test` job for full definition
   cargo-test-slow:
