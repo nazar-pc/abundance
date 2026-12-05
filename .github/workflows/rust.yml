@@ -396,9 +396,9 @@ jobs:
             { name: linux-x86_64, runner: ubuntu-26.04, target: '', miri: false }
           - &linux-x86_64-test-miri
             { name: linux-x86_64, runner: ubuntu-26.04, target: '', miri: true }
-          # TODO: We would like to test on macOS, but it is too slow and delays the whole CI substantially with limited
-          #  value
-          #- { name: macos-aarch64, runner: macos-26, target: '', miri: false }
+          - { name: macos-aarch64, runner: macos-26, target: '', miri: false }
+          # TODO: We would like to test on macOS under Miri, but it is too slow and delays the whole CI substantially
+          #  with limited value
           #- { name: macos-aarch64, runner: macos-26, target: '', miri: true }
           - { name: windows-aarch64, runner: windows-11-arm, target: '', miri: false }
           - { name: windows-aarch64, runner: windows-11-arm, target: '', miri: true }
@@ -425,6 +425,10 @@ jobs:
           - { platform: *linux-riscv64a23-test-miri, type: guest-feature }
           - { platform: *linux-x86_64-test, type: guest-feature }
           - { platform: *linux-x86_64-test-miri, type: guest-feature }
+        exclude:
+          # TODO: We would like to test features on macOS, but it is too slow and delays the whole CI substantially with
+          #  limited value
+          - platform: { name: macos-aarch64 }
       fail-fast: false
 
     runs-on: ${{ matrix.platform.runner }}
