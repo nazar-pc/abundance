@@ -160,9 +160,9 @@ jobs:
             ${{ env.CARGO_HOME || '~/.cargo' }}/registry
             ${{ env.CARGO_HOME || '~/.cargo' }}/git
             ${{ env.RUST_GPU_CACHE }}
-          key: &cache-key ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('**/Cargo.toml') }}
-          restore-keys: |
-            ${{ runner.os }}-${{ runner.arch }}-cargo-
+          # The most recent cache of this platform is restored by prefix, so the key doesn't depend on repository files
+          # and the restore can run in parallel with checkout, see the `TODO` above
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-
 
       # The cache is local to the job, so `together` jobs, which build everything with a single Cargo invocation
       # and target directory, practically never hit it. Miri ignores `RUSTC_WRAPPER`, so it is not used there
@@ -847,7 +847,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # 6.1.0
         with:
           path: *cache-path
-          key: *cache-key
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('Cargo.lock') }}
         # Only save on `main` branch and only from one canonical matrix variant per OS
         if: github.ref == 'refs/heads/main' && matrix.type == 'together' && matrix.platform.target == '' && matrix.platform.miri == false
 
