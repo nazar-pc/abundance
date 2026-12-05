@@ -143,7 +143,7 @@ trybuild = "1.0.126"
 ulid = "3.0.0"
 unsigned-varint = "0.8.0"
 void = "1.0.2"
-wgpu = { version = "30.0.2", default-features = false, features = ["metal", "parking_lot", "spirv", "std", "vulkan"] }
+wgpu = { version = "31.0.1", default-features = false, features = ["metal", "spirv", "std", "vulkan"] }
 windows = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Ioctl", "Win32_System_Threading"] }
 yoke = { version = "0.8.4", default-features = false }
 zeroize = "1.9.2"
