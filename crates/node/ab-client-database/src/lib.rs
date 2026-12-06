@@ -393,16 +393,13 @@ pub enum InvalidStorageItemError {
         /// Root of the block in the storage item
         block_root: BlockRoot,
     },
-    /// Block above the best block must be only one block higher than the best block
-    #[error(
-        "Block {block_number} above the best block must be only one block higher than the best \
-        block {best_number}"
-    )]
-    BlockNumberAboveBestBlock {
+    /// Block number must be one higher than the number of its parent
+    #[error("Block {block_number} must be one higher than its parent {parent_number}")]
+    BlockNumberDoesNotFollowParent {
         /// Number of the block in the storage item
         block_number: BlockNumber,
-        /// Number of the best block
-        best_number: BlockNumber,
+        /// Number of the parent block
+        parent_number: BlockNumber,
     },
     /// Segment headers can't be added
     #[error("Segment headers can't be added: {error}")]
@@ -1760,15 +1757,11 @@ where
 
         let block_root = *header.root();
         let block_number = header.header().prefix.number;
+        let parent_root = header.header().prefix.parent_root;
 
         // Replaying a block again would add it as its own fork, pruning of which would also remove
         // the original block with its descendants
-        if self
-            .state_data
-            .block_roots
-            .insert(block_root, block_number)
-            .is_some()
-        {
+        if self.state_data.block_roots.contains_key(&block_root) {
             return Err(ClientDatabaseError::InvalidStorageItem {
                 storage_item: "block",
                 page_offset,
@@ -1776,7 +1769,7 @@ where
             });
         }
 
-        let maybe_best_number = self
+        let mut maybe_best_number = self
             .state_data
             .blocks
             .front()
@@ -1788,36 +1781,51 @@ where
                 header.header().prefix.number
             });
 
-        let block_offset = if let Some(best_number) = maybe_best_number {
-            if block_number <= best_number {
-                u64::from(best_number - block_number) as usize
-            } else {
-                // The new best block must follow the previous best block
-                if block_number - best_number != BlockNumber::ONE {
-                    return Err(ClientDatabaseError::InvalidStorageItem {
-                        storage_item: "block",
-                        page_offset,
-                        error: InvalidStorageItemError::BlockNumberAboveBestBlock {
-                            block_number,
-                            best_number,
-                        },
-                    });
-                }
+        // A block other than block 1 replaces block 0, like in `ClientDatabase::persist_block()`
+        // when syncing on top of a fresh database
+        if maybe_best_number == Some(BlockNumber::ZERO) && block_number != BlockNumber::ONE {
+            self.state_data.blocks.clear();
+            self.state_data.block_roots.clear();
+            maybe_best_number = None;
+        }
 
+        let block_offset = if let Some(best_number) = maybe_best_number {
+            // Only descendants of the starting block are kept
+            let Some(&parent_number) = self.state_data.block_roots.get(&parent_root) else {
+                return Ok(());
+            };
+            if block_number != parent_number + BlockNumber::ONE {
+                return Err(ClientDatabaseError::InvalidStorageItem {
+                    storage_item: "block",
+                    page_offset,
+                    error: InvalidStorageItemError::BlockNumberDoesNotFollowParent {
+                        block_number,
+                        parent_number,
+                    },
+                });
+            }
+
+            if let Some(block_offset) = best_number.checked_sub(block_number) {
+                usize::try_from(u64::from(block_offset))
+                    .expect("Smaller than the block offset of the parent in memory; qed")
+            } else {
                 self.state_data.blocks.push_front(SmallVec::new());
                 // Will insert a new block at the front
                 0
             }
         } else {
+            // The starting block
             self.state_data.blocks.push_front(SmallVec::new());
             // Will insert a new block at the front
             0
         };
 
-        let Some(block_forks) = self.state_data.blocks.get_mut(block_offset) else {
-            // Ignore the older block, other blocks at its height were already pruned anyway
-            return Ok(());
-        };
+        let block_forks = self
+            .state_data
+            .blocks
+            .get_mut(block_offset)
+            .expect("Parent is one block offset deeper or it was just added; qed");
+        self.state_data.block_roots.insert(block_root, block_number);
 
         // Contents stay in memory for a long time and must not keep the memory of the whole page
         // group alive
@@ -1851,7 +1859,7 @@ where
             // Deeper block offsets only have a single block, so ancestor walks stop there
             let fork_pruning_block_offset = self.options.fork_pruning_block_offset();
 
-            // Block forks are in the order they were written in rather than in canonical order
+            // Block forks are in the order they were kept in rather than in canonical order
             // here. Any block at a new highest block number descends from the only block that was
             // left at the fork pruning block offset when it was written, so the forks are adjusted
             // towards the block just read first.
@@ -2604,12 +2612,16 @@ where
     ///
     /// NOTE: The database needs to be formatted with [`Self::format()`] before it can be used.
     ///
-    /// Opening replays storage items in the order they were written. Every block read at a new
-    /// highest block number is handled like a new best block: forks are adjusted towards it, other
-    /// blocks at block offset `block_confirmation_depth - 1` are pruned, then the block at block
-    /// offset `block_confirmation_depth` is confirmed (see the block lifecycle in
-    /// [`ClientDatabaseOptions`]). The best block after opening is the last block written at the
-    /// highest stored block number. It may be behind or on a different fork than the best block
+    /// Opening replays storage items in the order they were written. The first block replayed is
+    /// the starting block, only it and its descendants are kept, other blocks are skipped. While
+    /// block 0 is the best block, a block other than block 1 replaces it as the starting block,
+    /// like persisting that block did.
+    ///
+    /// Every block kept at a new highest block number is handled like a new best block: forks are
+    /// adjusted towards it, other blocks at block offset `block_confirmation_depth - 1` are pruned,
+    /// then the block at block offset `block_confirmation_depth` is confirmed (see the block
+    /// lifecycle in [`ClientDatabaseOptions`]). The best block after opening is the last block kept
+    /// at the highest block number. It may be behind or on a different fork than the best block
     /// before shutdown, the node re-syncs from there.
     ///
     /// A database that stores another chain or was opened with another block confirmation depth
@@ -2769,8 +2781,8 @@ where
         // NOTE: Confirmation is not stored, a deep reorg right after opening may revert blocks that
         // were confirmed before shutdown, consumers like the archiver then fail loudly, as intended
         if let Some(best_block) = state_data.blocks.front().and_then(|block_forks| {
-            // The best block is the last block written at the highest block number, block forks
-            // are in the order they were written in
+            // The best block is the last block kept at the highest block number, block forks are
+            // in the order they were kept in
             block_forks.last()
         }) {
             // Type inference is not working here for some reason
@@ -2779,8 +2791,8 @@ where
             let block_number = header.prefix.number;
             let block_root = *header.root();
 
-            // Block forks are in the order they were written in, so all block offsets that may
-            // have forks are adjusted
+            // Block forks are in the order they were kept in, so all block offsets that may have
+            // forks are adjusted
             if !state_data.adjust_ancestor_block_forks(
                 block_root,
                 AncestorBlockForksWalk::UpToBlockOffset {
@@ -2991,14 +3003,11 @@ where
         // TODO: Prune unused page groups here or elsewhere? Page groups that contain blocks whose
         //  block number is within `block_confirmation_depth` of the highest stored block number
         //  must not be freed, `Self::open()` needs them to prune forks and find the canonical
-        //  blocks to confirm. Once older page groups are freed, block numbers below that window
-        //  may only have forks that are not ancestors of the best block left, `Self::open()`
-        //  currently confirms such a fork and needs to drop it instead. Add a test for this
-        //  together with freeing, it also pins the bound of
-        //  `AncestorBlockForksWalk::UpToBlockOffset`: an unbounded walk fails to find the
-        //  canonical ancestor at such a block number. Freeing must also carry forward what
-        //  permanent page groups don't hold, like headers after the last page and the highest
-        //  local segment indices of shards.
+        //  blocks to confirm. Once older page groups are freed, the first block left may be a fork
+        //  block whose parent is not an ancestor of the best block, so `Self::open()` has to start
+        //  from a block on the best chain. Freeing must also carry forward what permanent page
+        //  groups don't hold, like headers after the last page and the highest local segment
+        //  indices of shards.
 
         Ok(blocks_to_write)
     }

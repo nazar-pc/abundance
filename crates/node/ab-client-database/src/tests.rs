@@ -3551,6 +3551,114 @@ fn first_block_on_fresh_database_replaces_genesis_block() {
     persist_block(&database, 104, best_root, 0).unwrap();
 }
 
+/// Write storage items of `blocks` at the end of the temporary log of the database on
+/// `storage_backend`, which must not be open, returns their locations
+fn write_blocks(
+    storage_backend: &MemoryStorageBackend,
+    blocks: &[&OwnedBeaconChainBlock],
+) -> Vec<WriteLocation> {
+    let mut storage_backend_adapter = block_on(StorageBackendAdapter::open(
+        0,
+        |_storage_item| Ok(()),
+        storage_backend.clone(),
+    ))
+    .unwrap();
+
+    blocks
+        .iter()
+        .map(|block| {
+            block_on(
+                storage_backend_adapter.write_storage_item(StorageItemTemporary::Block(
+                    StorageItemTemporaryBlock {
+                        header: block.header.buffer().clone(),
+                        body: block.body.buffer().clone(),
+                        mmr_with_block: Arc::new(BlockMerkleMountainRange::new()),
+                        system_contract_states: [].into_iter().collect(),
+                    },
+                )),
+            )
+            .unwrap()
+        })
+        .collect()
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "Reopening is safe code, too slow under Miri")]
+fn replay_keeps_only_the_starting_block_and_its_descendants() {
+    // genesis - c100 (replaces genesis, unknown parent) - c101 - c102, then blocks with the same
+    // unknown parent as `c100`: `o99` below it, `o100` next to it and `o103` above `c102`
+    let storage_backend = MemoryStorageBackend::new();
+    drop(open_database(&storage_backend));
+    let genesis = genesis_block_builder().block;
+    let c100 = beacon_chain_block(100, BlockRoot::default(), 0);
+    let c101 = beacon_chain_block(101, *c100.header.root(), 0);
+    let c102 = beacon_chain_block(102, *c101.header.root(), 0);
+    let [o99, o100, o103] =
+        [99, 100, 103].map(|number| beacon_chain_block(number, BlockRoot::default(), 1));
+    let chain = [&c100, &c101, &c102].map(|block| *block.header.root());
+    let skipped = [&genesis, &o99, &o100, &o103].map(|block| *block.header.root());
+    write_blocks(
+        &storage_backend,
+        &[&genesis, &c100, &c101, &c102, &o99, &o100, &o103],
+    );
+
+    let database = open_database(&storage_backend);
+
+    assert_eq!(database.best_root(), chain[2]);
+    for block_root in &chain {
+        let block = block_on(database.block(block_root)).unwrap();
+        assert_eq!(*block.header.root(), *block_root);
+    }
+    for block_root in &skipped {
+        assert!(database.header(block_root).is_none());
+        assert_matches!(
+            block_on(database.block(block_root)),
+            Err(ReadBlockError::UnknownBlockRoot)
+        );
+    }
+    assert_matches!(
+        persist_beacon_chain_block(&database, o103),
+        Err(PersistBlockError::MissingParent)
+    );
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "Reopening is safe code, too slow under Miri")]
+fn block_whose_number_does_not_follow_its_parent_is_an_error() {
+    // genesis - c1 - b, where `b` has the number of its parent or is one block too high
+    for number in [1, 3] {
+        let storage_backend = MemoryStorageBackend::new();
+        drop(open_database(&storage_backend));
+        let genesis = genesis_block_builder().block;
+        let c1 = beacon_chain_block(1, *genesis.header.root(), 0);
+        let block = beacon_chain_block(number, *c1.header.root(), 0);
+        let locations = write_blocks(&storage_backend, &[&genesis, &c1, &block]);
+
+        let result = open_database_with_options(database_options(&storage_backend));
+        let Err(ClientDatabaseError::InvalidStorageItem {
+            storage_item,
+            page_offset,
+            error:
+                InvalidStorageItemError::BlockNumberDoesNotFollowParent {
+                    block_number,
+                    parent_number,
+                },
+        }) = result
+        else {
+            panic!("Unexpected result for {number}: {:?}", result.err());
+        };
+        assert_eq!(
+            (storage_item, page_offset, block_number, parent_number),
+            (
+                "block",
+                locations[2].page_offset,
+                BlockNumber::from(number),
+                BlockNumber::ONE
+            )
+        );
+    }
+}
+
 #[test]
 fn ancestor_header_follows_fork_across_several_block_numbers() {
     // genesis -+- c1 .. c4 (best block)
