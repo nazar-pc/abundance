@@ -67,9 +67,11 @@
 //! time.
 //!
 //! RAM usage has an upper bound too, which matters as much as disk usage, since a node participates
-//! in several shards, each with its own database instance on the same storage. Only recent blocks
-//! are kept in memory with their details, and a new fork is only supposed to start being imported
-//! if it is going to become the new best block, which limits how many forks are in memory.
+//! in several shards, each with its own database instance on the same storage. Only blocks that
+//! consensus, the archiver and other nodes still need are kept in memory, the most recent of them
+//! with their details (see the retention horizon in [`ClientDatabaseOptions`]). A new fork is only
+//! supposed to start being imported if it is going to become the new best block, which limits how
+//! many forks are in memory.
 //!
 //! The blockchain is replicated by every node, after a crash the node re-syncs whatever didn't make
 //! it to disk. So writes don't need hard durability: nothing waits for data to reach the disk
@@ -149,7 +151,7 @@ use smallvec::{SmallVec, smallvec};
 use std::any::Any;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::hash::{BuildHasherDefault, Hasher};
-use std::num::{NonZeroU32, NonZeroUsize};
+use std::num::{NonZeroU8, NonZeroU32, NonZeroU64, NonZeroUsize};
 use std::ops::Deref;
 use std::pin::{Pin, pin};
 use std::task::Poll;
@@ -247,6 +249,12 @@ pub struct GenesisBlockBuilderResult<Block> {
 /// `soft_confirmation_depth` are written to disk. A block whose write hasn't finished yet is
 /// confirmed once the worker marks it as persisted. Block details of confirmed blocks are only left
 /// on disk, [`ChainInfo::header_with_details()`] doesn't return them.
+///
+/// Blocks below the retention horizon are dropped from memory and can't be read anymore. The
+/// retention horizon keeps the blocks that consensus looks up and the blocks the archiver needs to
+/// recreate the `retained_segments` segments up to the one it resumes from, also when a crash
+/// leaves the best block of the reopened database lower. Dropping stops at a block that is not
+/// written yet or is still referenced (see [`ChainInfo`]).
 #[derive(Debug, Copy, Clone)]
 #[expect(unevaluated_default_field_value, reason = "Intentional")]
 pub struct ClientDatabaseOptions<GBB, StorageBackend> {
@@ -270,6 +278,37 @@ pub struct ClientDatabaseOptions<GBB, StorageBackend> {
     /// Must be at least 2. The database records it when it is opened for the first time and is not
     /// opened with another value after that.
     pub block_confirmation_depth: BlockNumber,
+    /// Shard confirmation depth, the value of `ConsensusConstants::shard_confirmation_depth`.
+    ///
+    /// The beacon chain looks up segment roots of other shards in its blocks that deep, so blocks
+    /// within that depth are kept.
+    pub shard_confirmation_depth: BlockNumber,
+    /// Solution range retarget interval, the value of `ConsensusConstants::retarget_interval`.
+    ///
+    /// Consensus looks up headers that far back, so blocks within that depth are kept.
+    pub retarget_interval: BlockNumber,
+    /// Entropy injection interval, the value of
+    /// `PotConsensusConstants::entropy_injection_interval`.
+    ///
+    /// Together with `entropy_injection_lookback_depth`, it determines how far back consensus looks
+    /// up headers for entropy, so blocks within that depth are kept.
+    pub entropy_injection_interval: BlockNumber,
+    /// Entropy injection lookback depth, the value of
+    /// `PotConsensusConstants::entropy_injection_lookback_depth`.
+    ///
+    /// See `entropy_injection_interval`.
+    pub entropy_injection_lookback_depth: NonZeroU8,
+    /// Shard rotation interval, the value of `ConsensusConstants::shard_rotation_interval`.
+    ///
+    /// Together with `shard_rotation_delay`, it determines how far back consensus looks up headers
+    /// for shard assignment, so blocks within that depth are kept.
+    pub shard_rotation_interval: BlockNumber,
+    /// Shard rotation delay, the value of `ConsensusConstants::shard_rotation_delay`.
+    ///
+    /// See `shard_rotation_interval`.
+    pub shard_rotation_delay: BlockNumber,
+    /// Number of segments up to the one the archiver resumes from whose blocks are kept
+    pub retained_segments: NonZeroU64,
     /// Soft confirmation depth for blocks.
     ///
     /// Doesn't prevent forking on the consensus level but makes it extremely unlikely.
@@ -673,7 +712,8 @@ impl BeaconChainBlockDetails {
 /// [`Self::Writing`] until its write finishes, then it is [`Self::Persisted`]. Later, at block
 /// offset `block_confirmation_depth` (see the block lifecycle in [`ClientDatabaseOptions`]), it is
 /// [`Self::PersistedConfirmed`] and its [`BlockDetails`] are dropped from memory, they are only
-/// left on disk.
+/// left on disk. Below the retention horizon (see [`ClientDatabaseOptions`]), it is dropped from
+/// memory entirely.
 #[derive(Debug)]
 enum ClientDatabaseBlock<Block>
 where
@@ -821,6 +861,9 @@ where
     /// "fork offset". While fork offset `0` always corresponds to the canonical version of the
     /// blockchain, other offsets are not guaranteed to follow any particular ordering rules.
     blocks: VecDeque<SmallVec<[ClientDatabaseBlock<Block>; 2]>>,
+    /// The last block that [`Self::drop_blocks_below()`] stopped at because it was still
+    /// referenced, only used to log the error once per block
+    referenced_block_below_horizon: Option<BlockRoot>,
 }
 
 impl<Block> StateData<Block>
@@ -1135,6 +1178,61 @@ where
                 .collect();
         }
     }
+
+    /// Drop blocks with block numbers below `retention_horizon`, oldest first.
+    ///
+    /// Stops at a block that is not written yet or is still referenced, reporting the latter as an
+    /// error.
+    ///
+    /// `retention_horizon` must not be above the best block number, so the best block is kept.
+    fn drop_blocks_below(&mut self, retention_horizon: BlockNumber) {
+        while let Some(block_forks) = self.blocks.back() {
+            let Some(oldest_block) = block_forks.first() else {
+                break;
+            };
+            if oldest_block.header().header().prefix.number >= retention_horizon {
+                break;
+            }
+
+            for block in block_forks {
+                #[expect(
+                    clippy::rest_pattern_accessible_field,
+                    reason = "Do not need other fields"
+                )]
+                if matches!(
+                    block,
+                    ClientDatabaseBlock::InMemory { .. } | ClientDatabaseBlock::Writing { .. }
+                ) {
+                    return;
+                }
+
+                let header = block.header();
+                // More than one instance means something somewhere is using this block
+                if header.ref_count() > 1 {
+                    let block_root = *header.root();
+                    if self.referenced_block_below_horizon != Some(block_root) {
+                        error!(
+                            block_number = %header.header().prefix.number,
+                            %block_root,
+                            %retention_horizon,
+                            "Block below the retention horizon is still referenced, this is an \
+                            implementation bug"
+                        );
+                        self.referenced_block_below_horizon = Some(block_root);
+                    }
+                    return;
+                }
+            }
+
+            for block in self
+                .blocks
+                .pop_back()
+                .expect("Checked to be present above; qed")
+            {
+                self.block_roots.remove(&*block.header().root());
+            }
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -1205,6 +1303,39 @@ impl SegmentHeadersCache {
     fn add_segment_headers(&mut self, segment_headers: &[SegmentHeader]) {
         self.segment_headers_cache
             .extend_from_slice(segment_headers);
+    }
+
+    /// The last archived block of the segment `retained_segments` segments before the one the
+    /// archiver resumes from, which is the newest segment whose last archived block is at most
+    /// `max_resume_block_number`. Blocks from the returned one on are enough to recreate the
+    /// `retained_segments` segments up to that one.
+    ///
+    /// Returns block number `0` if there is no such segment, so that everything is kept.
+    fn retained_segments_start(
+        &self,
+        max_resume_block_number: BlockNumber,
+        retained_segments: NonZeroU64,
+    ) -> BlockNumber {
+        // Usually the last segment header or the one before it
+        let Some(resume_segment_position) =
+            self.segment_headers_cache
+                .iter()
+                .rposition(|segment_header| {
+                    segment_header.last_archived_block.number() <= max_resume_block_number
+                })
+        else {
+            return BlockNumber::ZERO;
+        };
+
+        usize::try_from(retained_segments.get())
+            .ok()
+            .and_then(|num_segments_before| {
+                resume_segment_position.checked_sub(num_segments_before)
+            })
+            .and_then(|position| self.segment_headers_cache.get(position))
+            .map_or(BlockNumber::ZERO, |segment_header| {
+                segment_header.last_archived_block.number()
+            })
     }
 }
 
@@ -1615,21 +1746,43 @@ where
 
 #[derive(Debug)]
 struct ClientDatabaseInnerOptions {
+    write_buffer_size: usize,
     block_confirmation_depth: BlockNumber,
+    shard_confirmation_depth: BlockNumber,
+    retarget_interval: BlockNumber,
+    entropy_injection_interval: BlockNumber,
+    entropy_injection_lookback_depth: NonZeroU8,
+    shard_rotation_interval: BlockNumber,
+    shard_rotation_delay: BlockNumber,
+    retained_segments: NonZeroU64,
     soft_confirmation_depth: BlockNumber,
     max_fork_tips: NonZeroUsize,
     max_fork_tip_distance: BlockNumber,
 }
 
 impl ClientDatabaseInnerOptions {
-    /// Create options, checking that `block_confirmation_depth` is at least 2 and
+    /// Create options from `options`, checking that `block_confirmation_depth` is at least 2 and
     /// `soft_confirmation_depth` is smaller than `block_confirmation_depth`
-    fn new(
-        block_confirmation_depth: BlockNumber,
-        soft_confirmation_depth: BlockNumber,
-        max_fork_tips: NonZeroUsize,
-        max_fork_tip_distance: BlockNumber,
+    fn new<GBB, StorageBackend>(
+        options: &ClientDatabaseOptions<GBB, StorageBackend>,
     ) -> Result<Self, ClientDatabaseError> {
+        let ClientDatabaseOptions {
+            write_buffer_size,
+            block_confirmation_depth,
+            shard_confirmation_depth,
+            retarget_interval,
+            entropy_injection_interval,
+            entropy_injection_lookback_depth,
+            shard_rotation_interval,
+            shard_rotation_delay,
+            retained_segments,
+            soft_confirmation_depth,
+            max_fork_tips,
+            max_fork_tip_distance,
+            genesis_block_builder: _,
+            storage_backend: _,
+        } = *options;
+
         if block_confirmation_depth < BlockNumber::from(2) {
             return Err(ClientDatabaseError::InvalidBlockConfirmationDepth);
         }
@@ -1639,7 +1792,15 @@ impl ClientDatabaseInnerOptions {
         }
 
         Ok(Self {
+            write_buffer_size,
             block_confirmation_depth,
+            shard_confirmation_depth,
+            retarget_interval,
+            entropy_injection_interval,
+            entropy_injection_lookback_depth,
+            shard_rotation_interval,
+            shard_rotation_delay,
+            retained_segments,
             soft_confirmation_depth,
             max_fork_tips,
             max_fork_tip_distance,
@@ -1668,6 +1829,68 @@ impl ClientDatabaseInnerOptions {
             .expect("Block confirmation depth is checked to be at least 2 in `Self::new()`; qed");
 
         u64::from(fork_pruning_block_offset) as usize
+    }
+
+    /// The deepest block offset from the best block at which consensus looks up blocks of a shard
+    /// of `shard_kind`, at least `block_confirmation_depth`, where blocks are confirmed:
+    ///
+    /// ```text
+    /// headers:
+    ///     block_confirmation_depth - 2 + max(
+    ///         retarget_interval,
+    ///         entropy_injection_interval * entropy_injection_lookback_depth,
+    ///         shard_rotation_delay + shard_rotation_interval - 1,
+    ///     )
+    /// shard segment roots included in beacon chain blocks:
+    ///     2 * block_confirmation_depth + shard_confirmation_depth - 2
+    /// ```
+    ///
+    /// Only the beacon chain looks up shard segment roots, since it derives super segments from
+    /// them. `block_confirmation_depth - 2` is the deepest block offset where a fork block can be
+    /// imported, and it looks blocks up from its parent.
+    fn lookback_depth(&self, shard_kind: RealShardKind) -> BlockNumber {
+        // Saturating math keeps everything when values are too large, like a retention horizon
+        // that saturates at block number `0`
+        let block_confirmation_depth = u64::from(self.block_confirmation_depth);
+        let fork_parent_block_offset = block_confirmation_depth
+            .checked_sub(2)
+            .expect("Block confirmation depth is checked to be at least 2 in `Self::new()`; qed");
+        let header_lookback_depth = fork_parent_block_offset.saturating_add(
+            u64::from(self.retarget_interval)
+                .max(
+                    u64::from(self.entropy_injection_interval)
+                        .saturating_mul(u64::from(self.entropy_injection_lookback_depth.get())),
+                )
+                .max(
+                    u64::from(self.shard_rotation_delay)
+                        .saturating_add(u64::from(self.shard_rotation_interval))
+                        .saturating_sub(1),
+                ),
+        );
+        let mut lookback_depth = header_lookback_depth.max(block_confirmation_depth);
+
+        if shard_kind == RealShardKind::BeaconChain {
+            let shard_segment_roots_lookback_depth = block_confirmation_depth
+                .saturating_mul(2)
+                .saturating_add(u64::from(self.shard_confirmation_depth))
+                .saturating_sub(2);
+            lookback_depth = lookback_depth.max(shard_segment_roots_lookback_depth);
+        }
+
+        BlockNumber::from(lookback_depth)
+    }
+
+    /// How much lower the best block of a database reopened after a crash can be.
+    ///
+    /// Blocks above block offset `soft_confirmation_depth` are not written yet, at most
+    /// `max(write_buffer_size, 1)` writes are in flight, and every new best block writes at least
+    /// one storage item.
+    fn reopen_slack(&self) -> BlockNumber {
+        let max_writes_in_flight = u64::try_from(self.write_buffer_size.max(1))
+            .expect("`usize` is at most 64 bits on supported platforms; qed");
+
+        self.soft_confirmation_depth
+            .saturating_add(BlockNumber::from(max_writes_in_flight))
     }
 }
 
@@ -2093,7 +2316,8 @@ where
     #[inline]
     async fn block(&self, block_root: &BlockRoot) -> Result<Block, ReadBlockError> {
         // The read lock is released during the disk read, so block import isn't blocked by it, and
-        // the block is looked up again afterwards
+        // the block is looked up again afterwards rather than holding its header, which would keep
+        // it from being dropped below the retention horizon
         let write_location = match self
             .inner
             .state
@@ -2622,9 +2846,10 @@ where
     /// Every block kept at a new highest block number is handled like a new best block: forks are
     /// adjusted towards it, other blocks at block offset `block_confirmation_depth - 1` are pruned,
     /// then the block at block offset `block_confirmation_depth` is confirmed (see the block
-    /// lifecycle in [`ClientDatabaseOptions`]). The best block after opening is the last block kept
-    /// at the highest block number. It may be behind or on a different fork than the best block
-    /// before shutdown, the node re-syncs from there.
+    /// lifecycle in [`ClientDatabaseOptions`]). Blocks below the retention horizon are only dropped
+    /// once the next new best block is imported. The best block after opening is the last block
+    /// kept at the highest block number. It may be behind or on a different fork than the best
+    /// block before shutdown, the node re-syncs from there.
     ///
     /// A database that stores another chain or was opened with another block confirmation depth
     /// before is not opened, see the chain parameters of the database in the crate documentation.
@@ -2638,21 +2863,23 @@ where
         StorageBackend: Clone,
         GBB: FnOnce() -> GenesisBlockBuilderResult<Block>,
     {
+        let inner_options = ClientDatabaseInnerOptions::new(&options)?;
         let ClientDatabaseOptions {
             write_buffer_size,
             block_confirmation_depth,
-            soft_confirmation_depth,
-            max_fork_tips,
-            max_fork_tip_distance,
+            shard_confirmation_depth: _,
+            retarget_interval: _,
+            entropy_injection_interval: _,
+            entropy_injection_lookback_depth: _,
+            shard_rotation_interval: _,
+            shard_rotation_delay: _,
+            retained_segments: _,
+            soft_confirmation_depth: _,
+            max_fork_tips: _,
+            max_fork_tip_distance: _,
             genesis_block_builder,
             storage_backend,
         } = options;
-        let options = ClientDatabaseInnerOptions::new(
-            block_confirmation_depth,
-            soft_confirmation_depth,
-            max_fork_tips,
-            max_fork_tip_distance,
-        )?;
 
         let GenesisBlockBuilderResult {
             block: genesis_block,
@@ -2665,11 +2892,12 @@ where
         let mut has_chain_parameters = false;
 
         let mut replay = Replay {
-            options: &options,
+            options: &inner_options,
             state_data: StateData {
                 fork_tips: VecDeque::new(),
                 block_roots: HashMap::default(),
                 blocks: VecDeque::new(),
+                referenced_block_below_horizon: None,
             },
             segment_headers_cache: SegmentHeadersCache {
                 segment_headers_cache: Vec::new(),
@@ -2798,7 +3026,7 @@ where
             if !state_data.adjust_ancestor_block_forks(
                 block_root,
                 AncestorBlockForksWalk::UpToBlockOffset {
-                    max_block_offset: options.fork_pruning_block_offset(),
+                    max_block_offset: inner_options.fork_pruning_block_offset(),
                 },
             ) {
                 return Err(ClientDatabaseError::FailedToAdjustAncestorBlockForks { block_number });
@@ -2848,7 +3076,7 @@ where
 
         let worker = ClientDatabaseWorker::new(
             Arc::clone(&state),
-            options.block_confirmation_depth,
+            inner_options.block_confirmation_depth,
             storage_backend_adapter,
             segment_headers_after_pages,
             super_segment_headers_after_pages,
@@ -2859,7 +3087,7 @@ where
             state,
             storage_backend,
             task_sender,
-            options,
+            options: inner_options,
         };
 
         Ok((
@@ -2892,6 +3120,7 @@ where
         state.block_roots.clear();
         state.block_roots.insert(block_root, block_number);
         state.blocks.clear();
+        state.referenced_block_below_horizon = None;
         let beacon_chain_block_details = <dyn Any>::downcast_ref::<OwnedBeaconChainBlock>(&block)
             .map(|block| BeaconChainBlockDetails::from_body(block.body.body()));
         state
@@ -2963,6 +3192,22 @@ where
         state.data.confirm_canonical_block(block_number, options);
         state.data.prune_outdated_fork_tips(block_number, options);
 
+        // The retention horizon also holds when a crash leaves the best block of the reopened
+        // database up to `reopen_slack` lower, and the archiver resumes from a confirmed block
+        let reopen_slack = options.reopen_slack();
+        let blocks_horizon = block_number
+            .saturating_sub(options.lookback_depth(Block::Block::SHARD_KIND))
+            .saturating_sub(reopen_slack);
+        let segments_horizon = state.segment_headers_cache.retained_segments_start(
+            block_number
+                .saturating_sub(reopen_slack)
+                .saturating_sub(options.block_confirmation_depth),
+            options.retained_segments,
+        );
+        state
+            .data
+            .drop_blocks_below(blocks_horizon.min(segments_horizon));
+
         let mut blocks_to_write = Vec::new();
         for block_offset in u64::from(options.soft_confirmation_depth) as usize.. {
             let Some(fork_blocks) = state.data.blocks.get_mut(block_offset) else {
@@ -3001,7 +3246,6 @@ where
         // parent. `Self::open()` relies on this order.
         blocks_to_write.reverse();
 
-        // TODO: Prune blocks that are no longer necessary
         // TODO: Prune unused page groups here or elsewhere? Page groups that contain blocks whose
         //  block number is within `block_confirmation_depth` of the highest stored block number
         //  must not be freed, `Self::open()` needs them to prune forks and find the canonical

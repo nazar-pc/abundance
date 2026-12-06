@@ -26,7 +26,7 @@ use ab_core_primitives::block::BlockNumber;
 use ab_core_primitives::block::owned::OwnedBeaconChainBlock;
 use ab_core_primitives::segments::SegmentHeader;
 use futures::executor::block_on;
-use std::num::NonZeroU32;
+use std::num::{NonZeroU8, NonZeroU32, NonZeroU64};
 use std::ops::Range;
 use std::{assert_matches, io};
 
@@ -327,6 +327,13 @@ fn open_rejects_page_group_size_exceeding_buffer_capacity() {
     let result = block_on(ClientDatabase::<OwnedBeaconChainBlock, _>::open(
         ClientDatabaseOptions {
             block_confirmation_depth: BlockNumber::from(5),
+            shard_confirmation_depth: BlockNumber::ONE,
+            retarget_interval: BlockNumber::ONE,
+            entropy_injection_interval: BlockNumber::ONE,
+            entropy_injection_lookback_depth: NonZeroU8::MIN,
+            shard_rotation_interval: BlockNumber::ONE,
+            shard_rotation_delay: BlockNumber::ONE,
+            retained_segments: NonZeroU64::MIN,
             genesis_block_builder,
             storage_backend: HugeStorageBackend {
                 first_page: first_page.into_shared(),

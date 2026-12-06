@@ -40,7 +40,7 @@ use ab_core_primitives::trees::BlockMerkleMountainRange;
 use futures::channel::oneshot;
 use futures::executor;
 use std::cell::RefCell;
-use std::num::{NonZeroU16, NonZeroU32, NonZeroUsize};
+use std::num::{NonZeroU8, NonZeroU16, NonZeroU32, NonZeroU64, NonZeroUsize};
 use std::ops::RangeInclusive;
 use std::pin::{Pin, pin};
 use std::sync::{LazyLock, Mutex};
@@ -676,6 +676,13 @@ pub(crate) fn database_options(storage_backend: &MemoryStorageBackend) -> Databa
     ClientDatabaseOptions {
         write_buffer_size: 0,
         block_confirmation_depth: BLOCK_CONFIRMATION_DEPTH,
+        shard_confirmation_depth: BlockNumber::from(2),
+        retarget_interval: BlockNumber::from(3),
+        entropy_injection_interval: BlockNumber::from(2),
+        entropy_injection_lookback_depth: NonZeroU8::new(2).unwrap(),
+        shard_rotation_interval: BlockNumber::from(2),
+        shard_rotation_delay: BlockNumber::from(2),
+        retained_segments: NonZeroU64::new(2).unwrap(),
         soft_confirmation_depth: BlockNumber::from(3),
         max_fork_tips: NonZeroUsize::new(3).unwrap(),
         max_fork_tip_distance: BlockNumber::from(5),
@@ -706,11 +713,18 @@ pub(crate) fn open_database(storage_backend: &MemoryStorageBackend) -> Database 
     open_database_with_options(database_options(storage_backend)).unwrap()
 }
 
-/// Drop the database and open it again on the same storage backend with the same depths and fork
-/// tip limits
+/// Drop the database and open it again on the same storage backend with the same options
 pub(crate) fn reopen(database: Database, storage_backend: &MemoryStorageBackend) -> Database {
     let ClientDatabaseInnerOptions {
+        write_buffer_size,
         block_confirmation_depth,
+        shard_confirmation_depth,
+        retarget_interval,
+        entropy_injection_interval,
+        entropy_injection_lookback_depth,
+        shard_rotation_interval,
+        shard_rotation_delay,
+        retained_segments,
         soft_confirmation_depth,
         max_fork_tips,
         max_fork_tip_distance,
@@ -718,7 +732,15 @@ pub(crate) fn reopen(database: Database, storage_backend: &MemoryStorageBackend)
     drop(database);
 
     open_database_with_options(DatabaseOptions {
+        write_buffer_size,
         block_confirmation_depth,
+        shard_confirmation_depth,
+        retarget_interval,
+        entropy_injection_interval,
+        entropy_injection_lookback_depth,
+        shard_rotation_interval,
+        shard_rotation_delay,
+        retained_segments,
         soft_confirmation_depth,
         max_fork_tips,
         max_fork_tip_distance,

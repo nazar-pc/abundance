@@ -19,9 +19,9 @@ use crate::test_utils::{
 };
 use crate::worker::ClientDatabaseWorkerError;
 use crate::{
-    ClientDatabase, ClientDatabaseBlock, ClientDatabaseError, ClientDatabaseFormatError,
-    ClientDatabaseFormatOptions, FullBlock, GenesisBlockBuilderResult, InvalidStorageItemError,
-    PageGroupSizeError,
+    BeaconChainBlockDetails, ClientDatabase, ClientDatabaseBlock, ClientDatabaseError,
+    ClientDatabaseFormatError, ClientDatabaseFormatOptions, ClientDatabaseInnerOptions, FullBlock,
+    GenesisBlockBuilderResult, InvalidStorageItemError, PageGroupSizeError,
 };
 use ab_aligned_buffer::SharedAlignedBuffer;
 use ab_client_api::{
@@ -36,12 +36,12 @@ use ab_core_primitives::segments::{
     ArchivedBlockProgress, LastArchivedBlock, LocalSegmentIndex, SegmentHeader, SegmentIndex,
     SegmentRoot, SuperSegment, SuperSegmentHeader, SuperSegmentIndex,
 };
-use ab_core_primitives::shard::ShardIndex;
+use ab_core_primitives::shard::{RealShardKind, ShardIndex};
 use ab_core_primitives::trees::BlockMerkleMountainRange;
 use ab_io_type::trivial_type::TrivialType;
 use ab_io_type::unaligned::Unaligned;
 use futures::FutureExt;
-use std::num::{NonZeroU32, NonZeroUsize};
+use std::num::{NonZeroU8, NonZeroU32, NonZeroU64, NonZeroUsize};
 use std::ops::Range;
 use std::pin::{Pin, pin};
 use std::task::{Context, Poll, Waker};
@@ -2092,6 +2092,267 @@ fn block_details_are_dropped_from_memory_at_block_confirmation_depth() {
 }
 
 #[test]
+fn retention_depth_covers_lookups_of_consensus_and_reopen_slack() {
+    // With `block_confirmation_depth = 5` and `soft_confirmation_depth = 3`, the values of each
+    // case make one term the largest
+    for (
+        (
+            retarget_interval,
+            entropy_injection_interval,
+            entropy_injection_lookback_depth,
+            shard_rotation_interval,
+            shard_rotation_delay,
+            shard_confirmation_depth,
+            write_buffer_size,
+        ),
+        expected_lookback_depths,
+        expected_reopen_slack,
+    ) in [
+        // `block_confirmation_depth` and `2 * 5 + 0 - 2` for shard segment roots
+        ((0, 0, 1, 0, 0, 0, 0), (5, 8), 4),
+        // `5 - 2 + 7` for the retarget interval
+        ((7, 0, 1, 0, 0, 0, 0), (10, 10), 4),
+        // `5 - 2 + 3 * 3` for entropy injection
+        ((0, 3, 3, 0, 0, 0, 0), (12, 12), 4),
+        // `5 - 2 + 6 + 5 - 1` for shard rotation
+        ((0, 0, 1, 5, 6, 0, 0), (13, 13), 4),
+        // `2 * 5 + 9 - 2` for shard segment roots
+        ((0, 0, 1, 0, 0, 9, 0), (5, 17), 4),
+        // `3 + 2` writes in flight
+        ((0, 0, 1, 0, 0, 0, 2), (5, 8), 5),
+    ] {
+        let options = ClientDatabaseInnerOptions {
+            write_buffer_size,
+            block_confirmation_depth: BlockNumber::from(5),
+            shard_confirmation_depth: BlockNumber::from(shard_confirmation_depth),
+            retarget_interval: BlockNumber::from(retarget_interval),
+            entropy_injection_interval: BlockNumber::from(entropy_injection_interval),
+            entropy_injection_lookback_depth: NonZeroU8::new(entropy_injection_lookback_depth)
+                .unwrap(),
+            shard_rotation_interval: BlockNumber::from(shard_rotation_interval),
+            shard_rotation_delay: BlockNumber::from(shard_rotation_delay),
+            retained_segments: NonZeroU64::MIN,
+            soft_confirmation_depth: BlockNumber::from(3),
+            max_fork_tips: NonZeroUsize::MIN,
+            max_fork_tip_distance: BlockNumber::ONE,
+        };
+        let (expected_lookback_depth, expected_beacon_chain_lookback_depth) =
+            expected_lookback_depths;
+
+        assert_eq!(
+            options.lookback_depth(RealShardKind::IntermediateShard),
+            BlockNumber::from(expected_lookback_depth),
+            "{options:?}"
+        );
+        assert_eq!(
+            options.lookback_depth(RealShardKind::BeaconChain),
+            BlockNumber::from(expected_beacon_chain_lookback_depth),
+            "{options:?}"
+        );
+        assert_eq!(
+            options.reopen_slack(),
+            BlockNumber::from(expected_reopen_slack),
+            "{options:?}"
+        );
+    }
+}
+
+/// Block offset of the oldest block retained by [`retention_database()`] when segments don't limit
+/// retention: lookback depth `2 * 2 + 1 - 2` for shard segment roots and reopen slack `1 + 1`. The
+/// archiver resumes from the newest segment whose last archived block is at most `best - 4`, after
+/// reopen slack and block confirmation depth `2`.
+const RETENTION_DEPTH: u64 = 5;
+
+/// Database on `storage_backend` with the smallest depths that retains `retained_segments` segments
+fn retention_database(storage_backend: &MemoryStorageBackend, retained_segments: u64) -> Database {
+    open_database_with_options(DatabaseOptions {
+        block_confirmation_depth: BlockNumber::from(2),
+        shard_confirmation_depth: BlockNumber::ONE,
+        retarget_interval: BlockNumber::ONE,
+        entropy_injection_interval: BlockNumber::ONE,
+        entropy_injection_lookback_depth: NonZeroU8::MIN,
+        shard_rotation_interval: BlockNumber::ONE,
+        shard_rotation_delay: BlockNumber::ONE,
+        retained_segments: NonZeroU64::new(retained_segments).unwrap(),
+        soft_confirmation_depth: BlockNumber::ONE,
+        ..database_options(storage_backend)
+    })
+    .unwrap()
+}
+
+/// Persist segment headers starting with segment `0`, whose last archived blocks are
+/// `last_archived_block_numbers`
+fn persist_segments(database: &Database, last_archived_block_numbers: &[u64]) {
+    let segment_headers = (0..)
+        .zip(last_archived_block_numbers)
+        .map(
+            |(local_segment_index, &last_archived_block_number)| SegmentHeader {
+                last_archived_block: LastArchivedBlock {
+                    number: BlockNumber::from(last_archived_block_number).into(),
+                    archived_progress: ArchivedBlockProgress::new_complete(),
+                },
+                ..segment_header(local_segment_index)
+            },
+        )
+        .collect();
+
+    block_on(database.persist_segment_headers(segment_headers)).unwrap();
+}
+
+/// Check whether the block at `number` of `chain` (which starts with genesis) is retained, and that
+/// all ways to read it agree
+fn assert_retained(database: &Database, chain: &[BlockRoot], number: u64, retained: bool) {
+    let block_root = chain[usize::try_from(number).unwrap()];
+    let block_number = BlockNumber::from(number);
+    let best_root = database.best_root();
+
+    assert_eq!(database.header(&block_root).is_some(), retained, "{number}");
+    assert_eq!(
+        ancestor_root(database, number, &best_root),
+        retained.then_some(block_root),
+        "{number}"
+    );
+    let result = database.shard_segment_roots(block_number, &best_root);
+    if retained {
+        assert!(result.is_ok(), "{number}");
+        assert_eq!(
+            *block_on(database.block(&block_root)).unwrap().header.root(),
+            block_root
+        );
+    } else {
+        assert_matches!(
+            result,
+            Err(ShardSegmentRootsError::BlockMissing { block_number: missing_block_number })
+                if missing_block_number == block_number,
+            "{number}"
+        );
+        assert_matches!(
+            block_on(database.block(&block_root)),
+            Err(ReadBlockError::UnknownBlockRoot),
+            "{number}"
+        );
+    }
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "Retention is safe code, too slow under Miri")]
+fn blocks_below_retention_depth_are_dropped() {
+    // genesis - c1 .. c7, segments whose last archived blocks are `3` are added at `c6`. The
+    // archiver resumes from segment `1` at `c7` and a single segment is retained, which keeps
+    // blocks from `c3` on, so segments don't limit retention there.
+    let storage_backend = MemoryStorageBackend::new();
+    let database = retention_database(&storage_backend, 1);
+    let mut chain = vec![database.best_root()];
+
+    // Nothing is dropped without segment headers
+    chain.extend(persist_chain(&database, chain[0], 1..=6, 0));
+    assert_retained(&database, &chain, 0, true);
+    persist_segments(&database, &[3, 3]);
+
+    chain.push(persist_block(&database, 7, chain[6], 0).unwrap());
+    assert_retained(&database, &chain, 7 - RETENTION_DEPTH - 1, false);
+    assert_retained(&database, &chain, 7 - RETENTION_DEPTH, true);
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "Retention is safe code, too slow under Miri")]
+fn blocks_of_retained_segments_are_kept() {
+    // genesis - c1 .. c9, segments whose last archived blocks are `1`, `2`, `4` and `6` and two
+    // segments are retained. A segment is recreated from the last archived block of the segment
+    // before it.
+    let storage_backend = MemoryStorageBackend::new();
+    let database = retention_database(&storage_backend, 2);
+    persist_segments(&database, &[1, 2, 4, 6]);
+    let mut chain = vec![database.best_root()];
+    chain.extend(persist_chain(&database, chain[0], 1..=7, 0));
+
+    // The archiver resumes from segment `1`, there is no segment two segments before it
+    assert_retained(&database, &chain, 0, true);
+
+    // The archiver resumes from segment `2`, segments `1` and `2` are recreated from the last
+    // archived block of segment `0`
+    chain.push(persist_block(&database, 8, chain[7], 0).unwrap());
+    assert_retained(&database, &chain, 0, false);
+    assert_retained(&database, &chain, 1, true);
+    chain.push(persist_block(&database, 9, chain[8], 0).unwrap());
+    assert_retained(&database, &chain, 1, true);
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "Retention is safe code, too slow under Miri")]
+fn referenced_block_is_retained_until_the_reference_is_dropped() {
+    // genesis - c1 .. c8, `c1` is referenced until `c8` is imported. Segments don't limit
+    // retention, like in `blocks_below_retention_depth_are_dropped()`.
+    let storage_backend = MemoryStorageBackend::new();
+    let database = retention_database(&storage_backend, 1);
+    let mut chain = vec![database.best_root()];
+    chain.extend(persist_chain(&database, chain[0], 1..=6, 0));
+    persist_segments(&database, &[3, 3]);
+    let header = database.header(&chain[1]).unwrap();
+
+    chain.push(persist_block(&database, 7, chain[6], 0).unwrap());
+    assert_retained(&database, &chain, 0, false);
+    assert_retained(&database, &chain, 1, true);
+
+    drop(header);
+    chain.push(persist_block(&database, 8, chain[7], 0).unwrap());
+    assert_retained(&database, &chain, 1, false);
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "Retention is safe code, too slow under Miri")]
+fn blocks_not_written_yet_are_retained() {
+    // genesis - c1 .. c8, `c1` is made a block that is only in memory before `c7` and one that is
+    // being written before `c8`, as if its writes failed or didn't finish. Segments don't limit
+    // retention, like in `blocks_below_retention_depth_are_dropped()`.
+    let storage_backend = MemoryStorageBackend::new();
+    let database = retention_database(&storage_backend, 1);
+    let mut chain = vec![database.best_root()];
+    chain.extend(persist_chain(&database, chain[0], 1..=6, 0));
+    persist_segments(&database, &[3, 3]);
+    let c1 = chain[1];
+    let replace_c1 = |writing: bool| {
+        let block = block_on(database.block(&c1)).unwrap();
+        let mut state = database.inner.state.write_blocking();
+        let c1_block = state
+            .data
+            .blocks
+            .iter_mut()
+            .flatten()
+            .find(|block| *block.header().root() == c1)
+            .unwrap();
+        let block_details = BlockDetails {
+            mmr_with_block: Arc::new(BlockMerkleMountainRange::new()),
+            system_contract_states: [].into_iter().collect(),
+        };
+        let beacon_chain_block_details =
+            Some(BeaconChainBlockDetails::from_body(block.body.body()));
+        *c1_block = if writing {
+            ClientDatabaseBlock::Writing {
+                block,
+                block_details,
+                beacon_chain_block_details,
+            }
+        } else {
+            ClientDatabaseBlock::InMemory {
+                block,
+                block_details,
+                beacon_chain_block_details,
+            }
+        };
+    };
+
+    replace_c1(false);
+    chain.push(persist_block(&database, 7, chain[6], 0).unwrap());
+    assert_retained(&database, &chain, 0, false);
+    assert_retained(&database, &chain, 1, true);
+
+    replace_c1(true);
+    chain.push(persist_block(&database, 8, chain[7], 0).unwrap());
+    assert_retained(&database, &chain, 1, true);
+}
+
+#[test]
 #[cfg_attr(miri, ignore = "Fork logic is safe code, too slow under Miri")]
 fn reopen_prunes_forks_at_fork_pruning_block_offset() {
     // genesis - c1 .. c4 -+- c5 -+- c6 .. c12 (`c10 .. c12` are not persisted)
@@ -2185,6 +2446,13 @@ fn default_max_fork_tip_distance_is_accepted_with_small_block_confirmation_depth
     for block_confirmation_depth in 2..=6 {
         open_database_with_options(DatabaseOptions {
             block_confirmation_depth: BlockNumber::from(block_confirmation_depth),
+            shard_confirmation_depth: BlockNumber::ONE,
+            retarget_interval: BlockNumber::ONE,
+            entropy_injection_interval: BlockNumber::ONE,
+            entropy_injection_lookback_depth: NonZeroU8::MIN,
+            shard_rotation_interval: BlockNumber::ONE,
+            shard_rotation_delay: BlockNumber::ONE,
+            retained_segments: NonZeroU64::MIN,
             soft_confirmation_depth: BlockNumber::ONE,
             genesis_block_builder,
             storage_backend: MemoryStorageBackend::new(),
