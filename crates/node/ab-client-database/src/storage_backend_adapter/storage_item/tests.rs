@@ -230,49 +230,6 @@ fn read_of_torn_storage_item_fails() {
     }
 }
 
-/// Free entries fill the last page exactly, as the storage backend adapter allocates pages
-#[test]
-fn shard_max_local_segment_indices_free_entries_fill_last_page() {
-    let storage_item = |num_entries| StorageItemSlice {
-        entries: (0..)
-            .map(|shard_index| ShardMaxLocalSegmentIndex {
-                shard_index: ShardIndex::new(shard_index).unwrap(),
-                local_segment_index: Unaligned::from(LocalSegmentIndex::ZERO),
-            })
-            .take(num_entries)
-            .collect(),
-    };
-    let num_pages = |num_entries| {
-        StorageItemLayout::new(&StorageItemTemporary::ShardMaxLocalSegmentIndices(
-            storage_item(num_entries),
-        ))
-        .unwrap()
-        .num_pages
-    };
-    let num_entries_per_page = storage_item(0).num_free_entries_in_last_page();
-
-    for num_entries in [
-        0,
-        1,
-        num_entries_per_page - 1,
-        num_entries_per_page,
-        num_entries_per_page + 1,
-        num_entries_per_page * 2 + 1,
-    ] {
-        let num_free_entries = storage_item(num_entries).num_free_entries_in_last_page();
-        assert_eq!(
-            num_pages(num_entries + num_free_entries),
-            num_pages(num_entries),
-            "{num_entries} entries"
-        );
-        assert_eq!(
-            num_pages(num_entries + num_free_entries + 1),
-            num_pages(num_entries) + 1,
-            "{num_entries} entries"
-        );
-    }
-}
-
 #[test]
 fn read_of_unknown_storage_item_variant_fails() {
     let storage_item = storage_item_with_fields(&[]);

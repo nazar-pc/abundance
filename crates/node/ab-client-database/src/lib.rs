@@ -85,10 +85,10 @@
 //! nothing but a bug as the cause, like a change of the format without a change of the database
 //! version. Pruning and confirmation are not recorded either, [`ClientDatabase::open()`] prunes and
 //! confirms blocks again as it replays them, and the best block after opening doesn't have to be
-//! the best block before shutdown. Headers after the last page and the highest local segment
-//! indices of shards are written again with later storage items, which [`ClientDatabase::open()`]
-//! handles by replaying them once. A known block is never written again, so a block that continues
-//! the log a second time is an error.
+//! the best block before shutdown. Headers after the last page are written again with later
+//! storage items, [`ClientDatabase::open()`] replays them once. Only the highest local segment
+//! indices of shards that changed are written, [`ClientDatabase::open()`] merges them. A known
+//! block is never written again, so a block that continues the log a second time is an error.
 //!
 //! Storage backend read and write errors are fatal by design: if the storage backend fails, the
 //! node is broken and can't make progress anyway, so it is expected to stop. Nothing tries to
@@ -147,7 +147,7 @@ use rand::rngs::SysError;
 use replace_with::replace_with_or_abort;
 use smallvec::{SmallVec, smallvec};
 use std::any::Any;
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::hash::{BuildHasherDefault, Hasher};
 use std::num::{NonZeroU32, NonZeroUsize};
 use std::ops::Deref;
@@ -1432,35 +1432,21 @@ impl HeaderPages {
 #[derive(Debug, Default)]
 struct ShardMaxLocalSegmentIndices {
     max_local_segment_indices: BTreeMap<ShardIndex, LocalSegmentIndex>,
-    /// Shards from the least to the most recently written to the database
-    write_order: VecDeque<ShardIndex>,
 }
 
 impl ShardMaxLocalSegmentIndices {
-    /// Merge entries of a storage item that is written to the database, making them the most
-    /// recently written
-    fn add_written_entries(&mut self, entries: &[ShardMaxLocalSegmentIndex]) {
-        for entry in entries {
-            let ShardMaxLocalSegmentIndex {
-                shard_index,
-                local_segment_index,
-            } = *entry;
-            let local_segment_index = local_segment_index.as_inner();
+    /// Merge `entries`, keeping the highest local segment index of each shard
+    fn add_entries<Entries>(&mut self, entries: Entries)
+    where
+        Entries: IntoIterator<Item = (ShardIndex, LocalSegmentIndex)>,
+    {
+        for (shard_index, local_segment_index) in entries {
             let max_local_segment_index = self
                 .max_local_segment_indices
                 .entry(shard_index)
                 .or_insert(local_segment_index);
             *max_local_segment_index = (*max_local_segment_index).max(local_segment_index);
         }
-
-        let written_shard_indices = entries
-            .iter()
-            .map(|entry| entry.shard_index)
-            .collect::<HashSet<_>>();
-        self.write_order
-            .retain(|shard_index| !written_shard_indices.contains(shard_index));
-        self.write_order
-            .extend(entries.iter().map(|entry| entry.shard_index));
     }
 }
 
@@ -1959,8 +1945,12 @@ where
         &mut self,
         storage_item: StorageItemSlice<ShardMaxLocalSegmentIndex>,
     ) {
-        self.shard_max_local_segment_indices
-            .add_written_entries(&storage_item.entries);
+        self.shard_max_local_segment_indices.add_entries(
+            storage_item
+                .entries
+                .iter()
+                .map(|entry| (entry.shard_index, entry.local_segment_index.as_inner())),
+        );
     }
 }
 
@@ -2571,55 +2561,21 @@ where
             }
         }
 
-        let maybe_shard_max_local_segment_indices = if changed_entries.is_empty() {
-            None
-        } else {
-            let mut storage_item = StorageItemSlice {
-                entries: changed_entries
-                    .iter()
-                    .map(
-                        |(&shard_index, &local_segment_index)| ShardMaxLocalSegmentIndex {
-                            shard_index,
-                            local_segment_index: Unaligned::from(local_segment_index),
-                        },
-                    )
-                    .collect(),
-            };
-            // The rest of the last page is filled with the least recently written other entries,
-            // such that every entry is eventually written again and older page groups can be
-            // pruned without losing anything
-            let other_entries = state
-                .shard_max_local_segment_indices
-                .write_order
+        let maybe_shard_max_local_segment_indices = (!changed_entries.is_empty()).then(|| {
+            changed_entries
                 .iter()
-                .filter(|shard_index| !changed_entries.contains_key(shard_index))
-                .take(storage_item.num_free_entries_in_last_page())
-                .map(|&shard_index| {
-                    let max_local_segment_index = state
-                        .shard_max_local_segment_indices
-                        .max_local_segment_indices
-                        .get(&shard_index)
-                        .copied()
-                        .expect(
-                            "Shards are added to the write order together with their entries; qed",
-                        );
-
-                    ShardMaxLocalSegmentIndex {
+                .map(
+                    |(&shard_index, &local_segment_index)| ShardMaxLocalSegmentIndex {
                         shard_index,
-                        local_segment_index: Unaligned::from(max_local_segment_index),
-                    }
-                })
-                .collect::<Vec<_>>();
-            storage_item.entries.extend(other_entries);
+                        local_segment_index: Unaligned::from(local_segment_index),
+                    },
+                )
+                .collect()
+        });
 
-            Some(storage_item.entries)
-        };
-
-        if let Some(entries) = &maybe_shard_max_local_segment_indices {
-            state
-                .shard_max_local_segment_indices
-                .add_written_entries(entries);
-        }
+        state
+            .shard_max_local_segment_indices
+            .add_entries(changed_entries);
         state
             .super_segment_headers_cache
             .add_super_segment_headers(&super_segment_headers);

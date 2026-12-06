@@ -41,7 +41,6 @@ use ab_core_primitives::trees::BlockMerkleMountainRange;
 use ab_io_type::trivial_type::TrivialType;
 use ab_io_type::unaligned::Unaligned;
 use futures::FutureExt;
-use std::collections::BTreeSet;
 use std::num::{NonZeroU32, NonZeroUsize};
 use std::ops::Range;
 use std::pin::{Pin, pin};
@@ -413,54 +412,27 @@ fn shard_max_local_segment_indices_are_merged_on_reopen() {
     );
 }
 
-/// Each storage item of the highest local segment indices of shards holds changed entries, with the
-/// rest of its last page filled with the least recently written other entries
+/// Storage items of the highest local segment indices of shards hold only the entries that changed
 #[test]
-#[cfg_attr(
-    miri,
-    ignore = "Cycling through shard entries is safe code, too slow under Miri"
-)]
-fn shard_max_local_segment_indices_writes_cycle_through_all_entries() {
-    let num_entries_per_page = StorageItemSlice::<ShardMaxLocalSegmentIndex> {
-        entries: Vec::new(),
-    }
-    .num_free_entries_in_last_page();
-    // Shards don't fit into a single page, but those that one storage item doesn't hold fit into
-    // the next one
-    let shard_indices = (0..)
-        .map(|shard_index| ShardIndex::new(shard_index).unwrap())
-        .take(num_entries_per_page * 3 / 2)
-        .collect::<Vec<_>>();
+fn shard_max_local_segment_indices_writes_hold_only_changed_entries() {
+    let shard_index_1 = ShardIndex::new(1).unwrap();
     let storage_backend = MemoryStorageBackend::new();
-    let mut database = open_database(&storage_backend);
+    let database = open_database(&storage_backend);
 
-    block_on(
-        database.persist_super_segments(&[super_segment(
-            0,
-            &shard_indices
-                .iter()
-                .map(|&shard_index| (shard_index, 0))
-                .collect::<Vec<_>>(),
-        )]),
-    )
+    block_on(database.persist_super_segments(&[super_segment(
+        0,
+        &[(ShardIndex::BEACON_CHAIN, 0), (shard_index_1, 0)],
+    )]))
     .unwrap();
-    // Only the beacon chain has new segments after that
-    for super_segment_index in 1..=4 {
-        block_on(database.persist_super_segments(&[super_segment(
-            super_segment_index,
-            &[(ShardIndex::BEACON_CHAIN, super_segment_index)],
-        )]))
-        .unwrap();
-
-        // The order of writes is restored on reopen
-        if super_segment_index == 1 {
-            database = reopen(database, &storage_backend);
-        }
-    }
-    // Nothing is written when no index changes
+    block_on(database.persist_super_segments(&[super_segment(
+        1,
+        &[(ShardIndex::BEACON_CHAIN, 1), (shard_index_1, 0)],
+    )]))
+    .unwrap();
+    // Nothing is written when no index increases
     assert!(
         block_on(
-            database.persist_super_segments(&[super_segment(5, &[(ShardIndex::BEACON_CHAIN, 4)],)])
+            database.persist_super_segments(&[super_segment(2, &[(ShardIndex::BEACON_CHAIN, 0)])])
         )
         .unwrap()
     );
@@ -474,7 +446,18 @@ fn shard_max_local_segment_indices_writes_cycle_through_all_entries() {
                 && let StorageItemTemporary::ShardMaxLocalSegmentIndices(storage_item) =
                     arg.storage_item
             {
-                storage_items.push((storage_item.entries, arg.num_pages));
+                storage_items.push(
+                    storage_item
+                        .entries
+                        .iter()
+                        .map(|entry| {
+                            (
+                                entry.shard_index,
+                                u64::from(entry.local_segment_index.as_inner()),
+                            )
+                        })
+                        .collect::<Vec<_>>(),
+                );
             }
             Ok(())
         },
@@ -482,44 +465,13 @@ fn shard_max_local_segment_indices_writes_cycle_through_all_entries() {
     ))
     .unwrap();
 
-    let [_first_storage_item, storage_items @ ..] = storage_items.as_slice() else {
-        panic!(
-            "Unexpected number of storage items: {}",
-            storage_items.len()
-        );
-    };
-    assert_eq!(storage_items.len(), 4);
-    for ((entries, num_pages), super_segment_index) in storage_items.iter().zip(1..) {
-        assert_eq!(*num_pages, 1);
-        assert_eq!(entries.len(), num_entries_per_page);
-        for entry in entries {
-            let expected_local_segment_index = if entry.shard_index == ShardIndex::BEACON_CHAIN {
-                super_segment_index
-            } else {
-                0
-            };
-            assert_eq!(
-                u64::from(entry.local_segment_index.as_inner()),
-                expected_local_segment_index
-            );
-        }
-    }
-    // Shards that one storage item doesn't hold are the least recently written, the next one holds
-    // them
-    for ((previous_entries, _), (entries, _)) in storage_items.iter().zip(&storage_items[1..]) {
-        // Collected into a set, searching entries for every shard is too slow under Miri
-        let written_shard_indices = previous_entries
-            .iter()
-            .chain(entries)
-            .map(|entry| entry.shard_index)
-            .collect::<BTreeSet<_>>();
-        for shard_index in &shard_indices {
-            assert!(
-                written_shard_indices.contains(shard_index),
-                "Shard {shard_index} is not written"
-            );
-        }
-    }
+    assert_eq!(
+        storage_items,
+        [
+            vec![(ShardIndex::BEACON_CHAIN, 0), (shard_index_1, 0)],
+            vec![(ShardIndex::BEACON_CHAIN, 1)],
+        ]
+    );
 }
 
 /// Segment headers and super segment headers of storage items of each kind, in the order they were

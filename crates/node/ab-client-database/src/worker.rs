@@ -66,8 +66,8 @@ pub(crate) enum Task {
     },
     /// Super segment headers that follow the ones of earlier tasks
     SuperSegments {
-        /// The highest local segment indices of shards that are written in front of super segment
-        /// headers, if they changed
+        /// The highest local segment indices of shards that changed, which are written in front of
+        /// super segment headers
         shard_max_local_segment_indices: Option<Vec<ShardMaxLocalSegmentIndex>>,
         super_segment_headers: Vec<SuperSegmentHeader>,
         scheduled_sender: oneshot::Sender<()>,
