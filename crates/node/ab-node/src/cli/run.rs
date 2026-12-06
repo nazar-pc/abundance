@@ -471,13 +471,14 @@ impl Run {
         }
 
         let genesis_block = chain_spec.genesis_block();
+        let genesis_root = *genesis_block.header.root();
         let consensus_constants = *chain_spec.consensus_constants();
 
         let (client_database, client_database_worker) =
             ClientDatabase::<OwnedBeaconChainBlock, _>::open(ClientDatabaseOptions {
                 block_confirmation_depth: consensus_constants.block_confirmation_depth,
                 genesis_block_builder: || GenesisBlockBuilderResult {
-                    block: genesis_block.clone(),
+                    block: genesis_block,
                     // TODO: Fill correct initial state
                     system_contract_states: Arc::from(Vec::new()),
                 },
@@ -499,7 +500,7 @@ impl Run {
         );
 
         let pot_verifier = PotVerifier::new(
-            PotSeed::from_genesis(&genesis_block.header.root(), pot_external_entropy),
+            PotSeed::from_genesis(&genesis_root, pot_external_entropy),
             POT_VERIFIER_CACHE_SIZE,
         );
 
@@ -648,7 +649,7 @@ impl Run {
 
         let farmer_rpc_worker_fut = FarmerRpcWorker::new(FarmerRpcConfig {
             listen_on: farmer_rpc_listen_on,
-            genesis_block,
+            genesis_root,
             consensus_constants,
             // TODO: Query it from an actual chain
             max_pieces_in_sector: 1000,
