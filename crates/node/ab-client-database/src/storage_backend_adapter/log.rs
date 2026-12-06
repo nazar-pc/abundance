@@ -5,12 +5,13 @@ use crate::page_group::permanent::StorageItemPermanent;
 use crate::page_group::temporary::StorageItemTemporary;
 use crate::storage_backend::{ClientDatabaseStorageBackend, OwnedPages, SharedPages};
 use crate::storage_backend_adapter::storage_item::{
-    EncodedStorageItem, StorageItemContainer, StorageItemLink, UniqueStorageItem,
+    EncodedStorageItem, StorageItem, StorageItemContainer, StorageItemLink, UniqueStorageItem,
 };
 use crate::storage_backend_adapter::{
-    DATABASE_VERSION, PageGroupKind, StorageItemHandlerArg, check_page_group_size, reclaim_buffer,
+    DATABASE_VERSION, PageGroupKind, StorageItemHandlerArg, check_page_group_size,
 };
 use std::marker::PhantomData;
+use std::mem;
 use tracing::debug;
 
 /// End of the log of a page group kind, where the next storage item is written
@@ -69,6 +70,28 @@ pub(super) fn first_page_group_header(
     } else {
         None
     }
+}
+
+/// Storage item of a single page at `page_offset`, `None` if there is no valid one there, reading
+/// into `buffer`
+pub(super) async fn read_storage_item_at<StorageBackend, SI>(
+    storage_backend: &StorageBackend,
+    buffer: &mut OwnedPages,
+    page_offset: u32,
+) -> Result<Option<StorageItemContainer<SI>>, ClientDatabaseError>
+where
+    StorageBackend: ClientDatabaseStorageBackend,
+    SI: StorageItem,
+{
+    let page = read_pages(storage_backend, mem::take(buffer), 1, page_offset)
+        .await?
+        .into_shared();
+    let maybe_container = EncodedStorageItem::read_from_pages(&page)
+        .ok()
+        .and_then(|encoded| encoded.decode().ok());
+    *buffer = page.try_into_owned().unwrap_or_default();
+
+    Ok(maybe_container)
 }
 
 /// Reads the log of a page group kind from its first page group, one page group at a time.
@@ -132,7 +155,7 @@ where
         log_stream.maybe_pages = Some(
             read_pages(
                 storage_backend,
-                reclaim_buffer(first_page),
+                first_page.try_into_owned().unwrap_or_default(),
                 database_parameters.page_group_size,
                 0,
             )
@@ -255,7 +278,9 @@ where
                 self.log_end.page_group_index = page_group_index;
                 self.log_end.inner_next_page_offset = 0;
                 self.page_group_indices.push(page_group_index);
-                self.maybe_pages = self.read_page_group(reclaim_buffer(pages)).await?;
+                self.maybe_pages = self
+                    .read_page_group(pages.try_into_owned().unwrap_or_default())
+                    .await?;
                 continue;
             }
 

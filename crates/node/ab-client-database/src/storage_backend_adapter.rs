@@ -11,7 +11,9 @@ use crate::page_group::temporary::commit::StorageItemTemporaryCommit;
 use crate::storage_backend::{
     ClientDatabaseStorageBackend, OwnedPages, SharedPages, StorageBackendError,
 };
-use crate::storage_backend_adapter::log::{LogEnd, LogStream, first_page_group_header};
+use crate::storage_backend_adapter::log::{
+    LogEnd, LogStream, first_page_group_header, read_storage_item_at,
+};
 use crate::storage_backend_adapter::storage_item::{
     SessionValue, StorageItem, StorageItemContainer, StorageItemLayout, StorageItemLink,
     UniqueStorageItem,
@@ -30,7 +32,6 @@ use rand::rngs::SysRng;
 use std::collections::VecDeque;
 use std::task::{Context, Poll, ready};
 use std::{future, io};
-use tracing::debug;
 
 /// Current database version
 const DATABASE_VERSION: u8 = 0;
@@ -99,8 +100,8 @@ pub(crate) struct StorageBackendAdapter<StorageBackend> {
     /// Indices of free page groups.
     ///
     /// Newly freed page groups are added to the back, the oldest freed page groups are pulled from
-    /// the front. [`Self::open()`] puts them in index order, so page groups are reused from the
-    /// start of the storage backend.
+    /// the front. [`Self::open()`] restores this order from the temporary page group headers of
+    /// free page groups.
     free_page_groups: VecDeque<u32>,
     /// Session value of storage items written after [`Self::open()`]
     session_value: SessionValue,
@@ -138,18 +139,6 @@ fn check_page_group_size(page_group_size: u32, num_pages: u32) -> Result<(), Pag
     }
 
     Ok(())
-}
-
-/// Reclaim the buffer of `pages` for further reads.
-///
-/// Storage items are not supposed to keep references to the pages they were read from beyond
-/// the storage item handler, but if they do, the next read allocates a new buffer.
-fn reclaim_buffer(pages: SharedPages) -> OwnedPages {
-    pages.try_into_owned().unwrap_or_else(|_pages| {
-        debug!("Pages are still referenced, the next read allocates a new buffer");
-
-        OwnedPages::EMPTY
-    })
 }
 
 impl<StorageBackend> StorageBackendAdapter<StorageBackend>
@@ -214,8 +203,39 @@ where
             return Err(ClientDatabaseError::PageGroupUsedMoreThanOnce { page_group_index });
         }
         let num_page_groups = storage_backend.num_pages() / database_parameters.page_group_size;
-        let free_page_groups = (0..num_page_groups)
+        let mut free_page_groups = Vec::new();
+        let mut buffer = OwnedPages::EMPTY;
+        for page_group_index in (0..num_page_groups)
             .filter(|page_group_index| used_page_groups.binary_search(page_group_index).is_err())
+        {
+            let maybe_container = read_storage_item_at::<_, StorageItemTemporary>(
+                &storage_backend,
+                &mut buffer,
+                page_group_index * database_parameters.page_group_size,
+            )
+            .await?;
+            // `None` is in front of any sequence number, so page groups without a temporary page
+            // group header of the database go first. Temporary page group headers at or above the
+            // next sequence number of the temporary log are left over from a log cut off by a
+            // crash, so their page groups go first too.
+            let maybe_sequence_number = maybe_container.and_then(|container| {
+                if let StorageItemTemporary::PageGroupHeader(page_group_header) =
+                    container.storage_item
+                    && page_group_header.database_parameters() == database_parameters
+                    && page_group_header.page_group_kind == PageGroupKind::Temporary
+                    && container.sequence_number < temporary_log_end.next_sequence_number
+                {
+                    Some(container.sequence_number)
+                } else {
+                    None
+                }
+            });
+            free_page_groups.push((maybe_sequence_number, page_group_index));
+        }
+        free_page_groups.sort_unstable();
+        let free_page_groups = free_page_groups
+            .into_iter()
+            .map(|(_maybe_sequence_number, page_group_index)| page_group_index)
             .collect();
 
         let session_value = SessionValue::random()
@@ -260,7 +280,7 @@ where
                 return Err(ClientDatabaseFormatError::AlreadyFormatted);
             }
 
-            buffer = reclaim_buffer(pages);
+            buffer = pages.try_into_owned().unwrap_or_default();
         }
 
         let container = StorageItemContainer {

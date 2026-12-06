@@ -39,11 +39,12 @@
 //! item.
 //!
 //! [`ClientDatabase::open()`] reads both logs, one page group of each at a time, and reconstructs
-//! the state in memory by replaying storage items. Page groups on neither log are free. Writing
-//! continues after the last storage item of the temporary log and the last committed permanent
-//! storage item, overwriting whatever is left there. The block lifecycle in
-//! [`ClientDatabaseOptions`] describes which blocks are kept in memory and when they are written to
-//! disk.
+//! the state in memory by replaying storage items. Page groups on neither log are free, and the
+//! ones freed longest ago are reused first, also after reopening, so freed data stays intact as
+//! long as possible. Writing continues after the last storage item of the temporary log and the
+//! last committed permanent storage item, overwriting whatever is left there. The block lifecycle
+//! in [`ClientDatabaseOptions`] describes which blocks are kept in memory and when they are written
+//! to disk.
 //!
 //! ## Worker
 //!
