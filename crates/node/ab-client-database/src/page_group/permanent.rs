@@ -112,11 +112,6 @@ impl UniqueStorageItem for StorageItemPermanent {
     const PAGE_GROUP_KIND: PageGroupKind = PageGroupKind::Permanent;
 
     #[inline(always)]
-    fn from_page_group_header(page_group_header: StorageItemPageGroupHeader) -> Self {
-        Self::PageGroupHeader(page_group_header)
-    }
-
-    #[inline(always)]
     fn from_next_page_group(next_page_group: StorageItemNextPageGroup) -> Self {
         Self::NextPageGroup(next_page_group)
     }

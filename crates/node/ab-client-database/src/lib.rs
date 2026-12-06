@@ -17,12 +17,11 @@
 //! permanent page groups, and are freed whole once nothing in them is needed anymore. The database
 //! starts with one permanent and one temporary page group.
 //!
-//! Page groups of each kind form an append-only log, starting with the first page group of that
-//! kind. A page group holds storage items, each occupying whole pages: a header first, then storage
-//! items in the order they were written. The last page is left for a "next page group" storage
-//! item, which names the page group the log continues in. Every storage item holds its sequence
-//! number and a link to the previous storage item of the log, so the log can only be read in the
-//! order it was written.
+//! Page groups of each kind form an append-only log. A page group holds storage items, each
+//! occupying whole pages: a page group header first, then storage items in the order they were
+//! written. The last page is left for a "next page group" storage item, which names the page group
+//! the log continues in. Every storage item holds its sequence number and a link to the previous
+//! storage item of the log, so the log can only be read in the order it was written.
 //!
 //! Right after each permanent storage item, a commit entry that links to it is written to the
 //! temporary log, which effectively determines the end of the permanent log. This allows replaying
@@ -38,13 +37,31 @@
 //! to permanent page groups once, and the headers after the last page go to a temporary storage
 //! item.
 //!
-//! [`ClientDatabase::open()`] reads both logs, one page group of each at a time, and reconstructs
-//! the state in memory by replaying storage items. Page groups on neither log are free, and the
-//! ones freed longest ago are reused first, also after reopening, so freed data stays intact as
-//! long as possible. Writing continues after the last storage item of the temporary log and the
-//! last committed permanent storage item, overwriting whatever is left there. The block lifecycle
-//! in [`ClientDatabaseOptions`] describes which blocks are kept in memory and when they are written
-//! to disk.
+//! The block lifecycle in [`ClientDatabaseOptions`] describes which blocks are kept in memory and
+//! when they are written to disk. The oldest block in memory is the base block. It is checked with
+//! every new best block, but the worker is only notified of it once it is persisted and then each
+//! time it moves to another page group, so about once per page group. The new base block takes
+//! effect when the next temporary page group header is written.
+//! Each temporary page group header records the base block and the last committed permanent storage
+//! item at that time. Writing it frees the temporary page groups in front of the page group of the
+//! base block. Some storage items in them are still needed, so the worker writes them again before
+//! it sets the new base block: the highest local segment indices of shards last written in front of
+//! the base block, and the segment headers and super segment headers after the last page. The
+//! latter take less than a page each, so they are simply written again every time.
+//!
+//! The permanent log always starts with the first page group, since permanent page groups are never
+//! freed. The temporary log starts in the page group of the base block recorded in a temporary page
+//! group header, or in the first temporary page group if it records none.
+//! [`ClientDatabase::open()`] reads the first page of every page group and tries temporary page
+//! group headers newest first: it replays from the base block each one records, and accepts the
+//! first one the temporary log reaches. The permanent log is replayed up to the permanent storage
+//! item recorded in the first temporary page group header of the temporary log. Then both logs are
+//! replayed together, one page group of each at a time, and the state in memory is reconstructed
+//! from their storage items. Page groups on neither log are free. Writing continues after the last
+//! storage item of the temporary log and the last committed permanent storage item, overwriting
+//! whatever is left there. The base block recorded in the accepted temporary page group header
+//! counts as the last one the worker was notified of. Replay starts at it, and the storage items
+//! written again when it was set come after it in the log.
 //!
 //! ## Worker
 //!
@@ -93,6 +110,13 @@
 //! indices of shards that changed are written, [`ClientDatabase::open()`] merges them. A known
 //! block is never written again, so a block that continues the log a second time is an error.
 //!
+//! Freeing doesn't wait for writes either. A temporary page group header may reach the disk while
+//! writes in front of it are lost. The temporary log then starts at the base block recorded in an
+//! older temporary page group header, which may need page groups that are free already. So freed
+//! page groups must not be reused soon after being freed, and the ones freed longest ago are reused
+//! first, also after reopening. Still, they stay intact long enough only with plenty of free page
+//! groups, which the size of the storage backend has to account for.
+//!
 //! Storage backend read and write errors are fatal by design: if the storage backend fails, the
 //! node is broken and can't make progress anyway, so it is expected to stop. Nothing tries to
 //! recover from such errors (for example, the worker returns after a write failed), and there is no
@@ -125,7 +149,7 @@ use crate::storage_backend::ClientDatabaseStorageBackend;
 use crate::storage_backend_adapter::{
     PageGroupKind, ReplayedStorageItem, StorageBackendAdapter, StorageItemHandlerArg, WriteLocation,
 };
-use crate::worker::{BlockToWrite, ClientDatabaseWorker, Task};
+use crate::worker::{BlockToWrite, ClientDatabaseWorker, NewBase, Task};
 use ab_client_api::{
     BeaconChainInfo, BeaconChainInfoWrite, BlockDetails, ChainInfo, ChainInfoWrite,
     ContractSlotState, PersistBlockError, PersistSegmentHeadersError, PersistSuperSegmentsError,
@@ -1174,6 +1198,18 @@ where
         }
     }
 
+    /// Confirmed block number, `None` without blocks or if no block is confirmed yet
+    fn confirmed_number(&self, block_confirmation_depth: BlockNumber) -> Option<BlockNumber> {
+        self.blocks
+            .front()?
+            .first()?
+            .header()
+            .header()
+            .prefix
+            .number
+            .checked_sub(block_confirmation_depth)
+    }
+
     /// Drop blocks with block numbers below `retention_horizon`, oldest first.
     ///
     /// Stops at a block that is not written yet or is still referenced, reporting the latter as an
@@ -1534,6 +1570,15 @@ impl HeaderPages {
     }
 }
 
+/// The highest local segment index of a shard
+#[derive(Debug, Copy, Clone)]
+struct MaxLocalSegmentIndex {
+    local_segment_index: LocalSegmentIndex,
+    /// Confirmed block number at the latest write of the entry, `None` if no block was confirmed
+    /// yet, see [`State::new_base()`]
+    maybe_confirmed_number: Option<BlockNumber>,
+}
+
 // TODO: These are consensus state that belongs to beacon chain state, which a snap-syncing node
 //  will download and verify against the state root of a block. Beacon chain state doesn't exist
 //  yet, so for now such a node has no verifiable way to get them.
@@ -1542,22 +1587,55 @@ impl HeaderPages {
 /// The number of shards is bounded and entries only ever increase.
 #[derive(Debug, Default)]
 struct ShardMaxLocalSegmentIndices {
-    max_local_segment_indices: BTreeMap<ShardIndex, LocalSegmentIndex>,
+    max_local_segment_indices: BTreeMap<ShardIndex, MaxLocalSegmentIndex>,
 }
 
 impl ShardMaxLocalSegmentIndices {
-    /// Merge `entries`, keeping the highest local segment index of each shard
-    fn add_entries<Entries>(&mut self, entries: Entries)
-    where
+    /// Merge `entries` written at confirmed block number `maybe_confirmed_number`, keeping the
+    /// highest local segment index of each shard
+    fn add_entries<Entries>(
+        &mut self,
+        entries: Entries,
+        maybe_confirmed_number: Option<BlockNumber>,
+    ) where
         Entries: IntoIterator<Item = (ShardIndex, LocalSegmentIndex)>,
     {
         for (shard_index, local_segment_index) in entries {
             let max_local_segment_index = self
                 .max_local_segment_indices
                 .entry(shard_index)
-                .or_insert(local_segment_index);
-            *max_local_segment_index = (*max_local_segment_index).max(local_segment_index);
+                .or_insert(MaxLocalSegmentIndex {
+                    local_segment_index,
+                    maybe_confirmed_number,
+                });
+            max_local_segment_index.local_segment_index = max_local_segment_index
+                .local_segment_index
+                .max(local_segment_index);
+            max_local_segment_index.maybe_confirmed_number = maybe_confirmed_number;
         }
+    }
+
+    /// Record that entries last written at a confirmed block number below `base_number` are
+    /// written again at confirmed block number `maybe_confirmed_number`, and return them
+    fn record_entries_written_again(
+        &mut self,
+        base_number: BlockNumber,
+        maybe_confirmed_number: Option<BlockNumber>,
+    ) -> Vec<ShardMaxLocalSegmentIndex> {
+        let mut entries = Vec::new();
+        for (&shard_index, max_local_segment_index) in &mut self.max_local_segment_indices {
+            if max_local_segment_index.maybe_confirmed_number < Some(base_number) {
+                max_local_segment_index.maybe_confirmed_number = maybe_confirmed_number;
+                entries.push(ShardMaxLocalSegmentIndex {
+                    shard_index,
+                    local_segment_index: Unaligned::from(
+                        max_local_segment_index.local_segment_index,
+                    ),
+                });
+            }
+        }
+
+        entries
     }
 }
 
@@ -1571,6 +1649,11 @@ where
     segment_headers_cache: SegmentHeadersCache,
     super_segment_headers_cache: SuperSegmentHeadersCache,
     shard_max_local_segment_indices: ShardMaxLocalSegmentIndices,
+    /// The number of pages in a page group
+    page_group_size: u32,
+    /// Page group of the base block last sent to the worker. After opening, the page group of the
+    /// base block recorded in the accepted temporary page group header, `None` if it records none.
+    maybe_base_page_group_index: Option<u32>,
 }
 
 impl<Block> State<Block>
@@ -1680,6 +1763,53 @@ where
         }
 
         None
+    }
+
+    /// Record the oldest block as the base block sent to the worker and return it with the storage
+    /// items to write again before it is set (see the crate documentation).
+    ///
+    /// Called with every new best block, returns `None` while the oldest block is not persisted or
+    /// is in the page group of the last base block (see `maybe_base_page_group_index`).
+    ///
+    /// The highest local segment indices of shards written again record the current confirmed
+    /// block number. A confirmed block was sent to the worker already, and no new block appears at
+    /// its number. So an entry written at a confirmed block number at or above the base block's
+    /// number was written after the base block. Only the other entries are written again.
+    fn new_base(&mut self, block_confirmation_depth: BlockNumber) -> Option<NewBase> {
+        let base_block = self.data.blocks.back()?.first()?;
+        let base_number = base_block.header().header().prefix.number;
+        let FullBlock::Persisted {
+            write_location: base_write_location,
+        } = base_block.full_block()
+        else {
+            return None;
+        };
+        let base_page_group_index = base_write_location.page_offset / self.page_group_size;
+        if self.maybe_base_page_group_index == Some(base_page_group_index) {
+            return None;
+        }
+        self.maybe_base_page_group_index = Some(base_page_group_index);
+
+        let maybe_confirmed_number = self.data.confirmed_number(block_confirmation_depth);
+
+        Some(NewBase {
+            shard_max_local_segment_indices: self
+                .shard_max_local_segment_indices
+                .record_entries_written_again(base_number, maybe_confirmed_number),
+            segment_headers: self
+                .segment_headers_cache
+                .segment_headers_cache
+                .as_chunks::<{ StorageItemSlice::<SegmentHeader>::NUM_ENTRIES_PER_PAGE }>()
+                .1
+                .to_vec(),
+            super_segment_headers: self
+                .super_segment_headers_cache
+                .super_segment_headers_cache
+                .as_chunks::<{ StorageItemSlice::<SuperSegmentHeader>::NUM_ENTRIES_PER_PAGE }>()
+                .1
+                .to_vec(),
+            page_offset: base_write_location.page_offset,
+        })
     }
 
     /// Mark the block with `block_root` at `block_number` as persisted at `write_location` once its
@@ -1947,10 +2077,32 @@ where
     shard_max_local_segment_indices: ShardMaxLocalSegmentIndices,
 }
 
-impl<Block> Replay<'_, Block>
+impl<'a, Block> Replay<'a, Block>
 where
     Block: GenericOwnedBlock,
 {
+    /// Nothing replayed yet
+    fn new(options: &'a ClientDatabaseInnerOptions) -> Self {
+        Self {
+            options,
+            state_data: StateData {
+                fork_tips: VecDeque::new(),
+                block_roots: HashMap::default(),
+                blocks: VecDeque::new(),
+                referenced_block_below_horizon: None,
+            },
+            segment_headers_cache: SegmentHeadersCache {
+                segment_headers_cache: Vec::new(),
+            },
+            segment_header_pages: HeaderPages::default(),
+            super_segment_headers_cache: SuperSegmentHeadersCache {
+                super_segment_headers_cache: Vec::new(),
+            },
+            super_segment_header_pages: HeaderPages::default(),
+            shard_max_local_segment_indices: ShardMaxLocalSegmentIndices::default(),
+        }
+    }
+
     fn add_block(
         &mut self,
         storage_item: StorageItemTemporaryBlock,
@@ -2175,15 +2327,22 @@ where
         Ok(())
     }
 
+    /// Add the highest local segment indices of shards of a storage item. Blocks are written behind
+    /// the best block, so the confirmed block number at the write of the entries was at least the
+    /// best block number replayed so far minus `block_confirmation_depth`.
     fn add_shard_max_local_segment_indices(
         &mut self,
         storage_item: StorageItemSlice<ShardMaxLocalSegmentIndex>,
     ) {
+        let maybe_confirmed_number = self
+            .state_data
+            .confirmed_number(self.options.block_confirmation_depth);
         self.shard_max_local_segment_indices.add_entries(
             storage_item
                 .entries
                 .iter()
                 .map(|entry| (entry.shard_index, entry.local_segment_index.as_inner())),
+            maybe_confirmed_number,
         );
     }
 }
@@ -2506,12 +2665,13 @@ where
         }
 
         if block_number == best_number + BlockNumber::ONE {
-            let blocks =
+            let (maybe_new_base, blocks) =
                 Self::insert_new_best_block(&mut state, &self.inner.options, block, block_details)?;
 
-            if !blocks.is_empty() {
+            if maybe_new_base.is_some() || !blocks.is_empty() {
                 let (scheduled_sender, scheduled_receiver) = oneshot::channel();
                 permit.send(Task::Blocks {
+                    maybe_new_base,
                     blocks,
                     scheduled_sender,
                 });
@@ -2736,7 +2896,7 @@ where
             .shard_max_local_segment_indices
             .max_local_segment_indices
             .get(&shard_index)
-            .copied()
+            .map(|max_local_segment_index| max_local_segment_index.local_segment_index)
     }
 }
 
@@ -2789,8 +2949,8 @@ where
                     .shard_max_local_segment_indices
                     .max_local_segment_indices
                     .get(&shard_index)
-                    .is_none_or(|&max_local_segment_index| {
-                        max_local_segment_index < local_segment_index
+                    .is_none_or(|max_local_segment_index| {
+                        max_local_segment_index.local_segment_index < local_segment_index
                     })
                 {
                     let max_local_segment_index = changed_entries
@@ -2813,9 +2973,12 @@ where
                 .collect()
         });
 
+        let maybe_confirmed_number = state
+            .data
+            .confirmed_number(self.inner.options.block_confirmation_depth);
         state
             .shard_max_local_segment_indices
-            .add_entries(changed_entries);
+            .add_entries(changed_entries, maybe_confirmed_number);
         let num_old_super_segment_headers = state
             .super_segment_headers_cache
             .super_segment_headers_cache
@@ -2859,10 +3022,16 @@ where
     ///
     /// NOTE: The database needs to be formatted with [`Self::format()`] before it can be used.
     ///
-    /// Opening replays storage items in the order they were written. The first block replayed is
-    /// the starting block, only it and its descendants are kept, other blocks are skipped. While
-    /// block 0 is the best block, a block other than block 1 replaces it as the starting block,
-    /// like persisting that block did.
+    /// Opening replays storage items in the order they were written, from where the temporary log
+    /// starts (see the crate documentation). The starting block is the base block recorded in the
+    /// accepted temporary page group header, or the first block replayed if it records none. Only
+    /// the starting block and its descendants are kept, other blocks are skipped. While block 0 is
+    /// the best block, a block other than block 1 replaces it as the starting block, like
+    /// persisting that block did, also when block 0 is the base block.
+    ///
+    /// If the temporary log can't start at any temporary page group header (see the crate
+    /// documentation), the database starts empty with a warning: the chain parameters are written
+    /// again, the permanent log starts over, and the node re-syncs.
     ///
     /// Every block kept at a new highest block number is handled like a new best block: forks are
     /// adjusted towards it, other blocks at block offset `block_confirmation_depth - 1` are pruned,
@@ -2911,27 +3080,14 @@ where
             block_confirmation_depth,
         };
         let mut has_chain_parameters = false;
-
-        let mut replay = Replay {
-            options: &inner_options,
-            state_data: StateData {
-                fork_tips: VecDeque::new(),
-                block_roots: HashMap::default(),
-                blocks: VecDeque::new(),
-                referenced_block_below_horizon: None,
-            },
-            segment_headers_cache: SegmentHeadersCache {
-                segment_headers_cache: Vec::new(),
-            },
-            segment_header_pages: HeaderPages::default(),
-            super_segment_headers_cache: SuperSegmentHeadersCache {
-                super_segment_headers_cache: Vec::new(),
-            },
-            super_segment_header_pages: HeaderPages::default(),
-            shard_max_local_segment_indices: ShardMaxLocalSegmentIndices::default(),
-        };
+        let mut replay = Replay::new(&inner_options);
 
         let storage_item_handler = |storage_item| match storage_item {
+            ReplayedStorageItem::Start => {
+                has_chain_parameters = false;
+                replay = Replay::new(&inner_options);
+                Ok(())
+            }
             ReplayedStorageItem::Permanent(StorageItemHandlerArg {
                 storage_item,
                 page_offset,
@@ -3077,11 +3233,16 @@ where
                 }]);
         }
 
+        let page_group_size = storage_backend_adapter.page_group_size();
         let state = Arc::new(AsyncRwLock::new(State {
             data: state_data,
             segment_headers_cache,
             super_segment_headers_cache,
             shard_max_local_segment_indices,
+            page_group_size,
+            maybe_base_page_group_index: storage_backend_adapter
+                .base_page_offset()
+                .map(|base_page_offset| base_page_offset / page_group_size),
         }));
         let (task_sender, task_receiver) = mpsc::channel(1);
 
@@ -3141,14 +3302,15 @@ where
             }]);
     }
 
-    /// Insert `block` as the new best block and return blocks to write, see the block lifecycle in
-    /// [`ClientDatabaseOptions`]
+    /// Insert `block` as the new best block and return the base block if it moved to another page
+    /// group (see [`State::new_base()`]) and blocks to write (see the block lifecycle in
+    /// [`ClientDatabaseOptions`])
     fn insert_new_best_block(
         state: &mut State<Block>,
         options: &ClientDatabaseInnerOptions,
         block: Block,
         block_details: BlockDetails,
-    ) -> Result<Vec<BlockToWrite>, PersistBlockError> {
+    ) -> Result<(Option<NewBase>, Vec<BlockToWrite>), PersistBlockError> {
         let header = block.header().header();
         let block_number = header.prefix.number;
         let block_root = *header.root();
@@ -3216,6 +3378,7 @@ where
         state
             .data
             .drop_blocks_below(blocks_horizon.min(segments_horizon));
+        let maybe_new_base = state.new_base(options.block_confirmation_depth);
 
         let mut blocks_to_write = Vec::new();
         for block_offset in u64::from(options.soft_confirmation_depth) as usize.. {
@@ -3255,15 +3418,6 @@ where
         // parent. `Self::open()` relies on this order.
         blocks_to_write.reverse();
 
-        // TODO: Prune unused page groups here or elsewhere? Page groups that contain blocks whose
-        //  block number is within `block_confirmation_depth` of the highest stored block number
-        //  must not be freed, `Self::open()` needs them to prune forks and find the canonical
-        //  blocks to confirm. Once older page groups are freed, the first block left may be a fork
-        //  block whose parent is not an ancestor of the best block, so `Self::open()` has to start
-        //  from a block on the best chain. Freeing must also carry forward what permanent page
-        //  groups don't hold, like headers after the last page and the highest local segment
-        //  indices of shards.
-
-        Ok(blocks_to_write)
+        Ok((maybe_new_base, blocks_to_write))
     }
 }

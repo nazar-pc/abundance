@@ -49,13 +49,27 @@ impl BlockToWrite {
     }
 }
 
+/// Base block to set once the storage items that freeing would lose are written again
+#[derive(Debug)]
+pub(crate) struct NewBase {
+    /// The highest local segment indices of shards to write again, may be empty
+    pub(crate) shard_max_local_segment_indices: Vec<ShardMaxLocalSegmentIndex>,
+    /// Segment headers after the last page, may be empty
+    pub(crate) segment_headers: Vec<SegmentHeader>,
+    /// Super segment headers after the last page, may be empty
+    pub(crate) super_segment_headers: Vec<SuperSegmentHeader>,
+    /// Page offset of the base block
+    pub(crate) page_offset: u32,
+}
+
 /// Storage items of a single database method call, which are written in this order.
 ///
 /// `scheduled_sender` is notified once all writes of the task are submitted.
 #[derive(Debug)]
 pub(crate) enum Task {
-    /// Blocks from older to newer
+    /// The new base block with storage items to write again first, then blocks from older to newer
     Blocks {
+        maybe_new_base: Option<NewBase>,
         blocks: Vec<BlockToWrite>,
         scheduled_sender: oneshot::Sender<()>,
     },
@@ -189,9 +203,32 @@ where
     async fn write_task(&mut self, task: Task) -> io::Result<()> {
         let scheduled_sender = match task {
             Task::Blocks {
+                maybe_new_base,
                 blocks,
                 scheduled_sender,
             } => {
+                if let Some(NewBase {
+                    shard_max_local_segment_indices,
+                    segment_headers,
+                    super_segment_headers,
+                    page_offset,
+                }) = maybe_new_base
+                {
+                    if !shard_max_local_segment_indices.is_empty() {
+                        self.storage_backend_adapter
+                            .write_storage_item(StorageItemTemporary::ShardMaxLocalSegmentIndices(
+                                StorageItemSlice {
+                                    entries: shard_max_local_segment_indices,
+                                },
+                            ))
+                            .await?;
+                    }
+                    write_headers(&mut self.storage_backend_adapter, &segment_headers).await?;
+                    write_headers(&mut self.storage_backend_adapter, &super_segment_headers)
+                        .await?;
+                    self.storage_backend_adapter.set_base(page_offset);
+                }
+
                 for block in blocks {
                     let BlockToWrite {
                         root,
