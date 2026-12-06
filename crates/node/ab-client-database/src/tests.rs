@@ -2801,15 +2801,54 @@ fn persisted_write_location(database: &Database, block_root: &BlockRoot) -> Writ
         .flatten()
         .find(|block| *block.header().root() == *block_root)
         .unwrap();
-    let FullBlock::Persisted {
-        header: _,
-        write_location,
-    } = block.full_block()
-    else {
+    let FullBlock::Persisted { write_location } = block.full_block() else {
         panic!("Block {block_root} is not persisted");
     };
 
     write_location
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "Fork logic is safe code, too slow under Miri")]
+fn block_read_takes_the_header_again_after_the_disk_read() {
+    // genesis - c1 - c2 - c3 and fork `f1` of `c1`, which is persisted at `c2` and pruned at `c3`
+    // while it is read
+    let storage_backend = MemoryStorageBackend::new();
+    let database = open_database_with_options(DatabaseOptions {
+        block_confirmation_depth: BlockNumber::from(3),
+        soft_confirmation_depth: BlockNumber::ZERO,
+        ..database_options(&storage_backend)
+    })
+    .unwrap();
+    let genesis_root = database.best_root();
+    let c1 = persist_block(&database, 1, genesis_root, 0).unwrap();
+    let f1 = persist_block(&database, 1, genesis_root, 1).unwrap();
+    let c2 = persist_block(&database, 2, c1, 0).unwrap();
+    storage_backend.hold_reads();
+    let mut context = Context::from_waker(Waker::noop());
+    let mut read = pin!(database.block(&f1));
+    assert!(read.as_mut().poll(&mut context).is_pending());
+
+    // Only the state holds the header during the disk read, and block import continues
+    assert_eq!(
+        database
+            .inner
+            .state
+            .read_blocking()
+            .block(&f1)
+            .unwrap()
+            .header()
+            .ref_count(),
+        1
+    );
+    persist_block(&database, 3, c2, 0).unwrap();
+    assert!(database.header(&f1).is_none());
+    storage_backend.release_reads();
+
+    assert_matches!(
+        read.as_mut().poll(&mut context),
+        Poll::Ready(Err(ReadBlockError::UnknownBlockRoot))
+    );
 }
 
 /// Error of the worker that failed to write `segment_headers`, persisting of which is unavailable

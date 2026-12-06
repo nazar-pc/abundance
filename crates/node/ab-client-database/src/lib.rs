@@ -613,10 +613,7 @@ where
     Block: GenericOwnedBlock,
 {
     InMemory(&'a Block),
-    Persisted {
-        header: &'a Block::Header,
-        write_location: WriteLocation,
-    },
+    Persisted { write_location: WriteLocation },
 }
 
 #[derive(Debug)]
@@ -739,17 +736,8 @@ where
             Self::InMemory { block, .. } | Self::Writing { block, .. } => {
                 FullBlock::InMemory(block)
             }
-            Self::Persisted {
-                header,
-                write_location,
-                ..
-            }
-            | Self::PersistedConfirmed {
-                header,
-                write_location,
-                ..
-            } => FullBlock::Persisted {
-                header,
+            Self::Persisted { write_location, .. }
+            | Self::PersistedConfirmed { write_location, .. } => FullBlock::Persisted {
                 write_location: *write_location,
             },
         }
@@ -1481,6 +1469,26 @@ where
             .expect("The best block is always present; qed")
     }
 
+    /// Block with `block_root`
+    fn block(&self, block_root: &BlockRoot) -> Option<&ClientDatabaseBlock<Block>> {
+        let block_number = *self.data.block_roots.get(block_root)?;
+        let block_offset = self
+            .best_tip()
+            .number
+            .checked_sub(block_number)
+            .expect("Known block roots always have valid block offset; qed");
+
+        let block = usize::try_from(u64::from(block_offset))
+            .ok()
+            .and_then(|block_offset| self.data.blocks.get(block_offset))
+            .expect("Valid block offsets always have block entries; qed")
+            .iter()
+            .find(|block_candidate| *block_candidate.header().root() == *block_root)
+            .expect("Known block root always has block candidate associated with it; qed");
+
+        Some(block)
+    }
+
     /// Block at `ancestor_block_number` on the chain ending at `descendant_block_root`.
     ///
     /// If `ancestor_block_number` is the descendant's own number, the descendant is returned.
@@ -2084,48 +2092,42 @@ where
 
     #[inline]
     async fn block(&self, block_root: &BlockRoot) -> Result<Block, ReadBlockError> {
-        let (header, write_location) = {
-            let state = self.inner.state.read().await;
-            let best_number = state.best_tip().number;
-
-            let block_number = *state
-                .data
-                .block_roots
-                .get(block_root)
-                .ok_or(ReadBlockError::UnknownBlockRoot)?;
-            let block_offset = u64::from(
-                best_number
-                    .checked_sub(block_number)
-                    .expect("Known block roots always have valid block offset; qed"),
-            ) as usize;
-            let block = state
-                .data
-                .blocks
-                .get(block_offset)
-                .expect("Valid block offsets always have block entries; qed")
-                .iter()
-                .find(|block_candidate| &*block_candidate.header().root() == block_root)
-                .expect("Known block root always has block candidate associated with it; qed");
-
-            match block.full_block() {
-                FullBlock::InMemory(block) => {
-                    return Ok(block.clone());
-                }
-                FullBlock::Persisted {
-                    header,
-                    write_location,
-                } => (header.clone(), write_location),
+        // The read lock is released during the disk read, so block import isn't blocked by it, and
+        // the block is looked up again afterwards
+        let write_location = match self
+            .inner
+            .state
+            .read()
+            .await
+            .block(block_root)
+            .ok_or(ReadBlockError::UnknownBlockRoot)?
+            .full_block()
+        {
+            FullBlock::InMemory(block) => {
+                return Ok(block.clone());
             }
+            FullBlock::Persisted { write_location } => write_location,
         };
 
         // Blocks are only persisted once their writes finished, so the storage backend has them
-        let storage_item = StorageBackendAdapter::read_storage_item::<StorageItemTemporary>(
+        let read_result = StorageBackendAdapter::read_storage_item::<StorageItemTemporary>(
             &self.inner.storage_backend,
             write_location,
         )
-        .await?;
+        .await;
 
-        let StorageItemTemporary::Block(storage_item_block) = storage_item else {
+        // The block may have been dropped during the read
+        let header = self
+            .inner
+            .state
+            .read()
+            .await
+            .block(block_root)
+            .ok_or(ReadBlockError::UnknownBlockRoot)?
+            .header()
+            .clone();
+
+        let StorageItemTemporary::Block(storage_item_block) = read_result? else {
             return Err(ReadBlockError::StorageItemReadError {
                 error: io::Error::other("Storage item is not a block"),
             });
