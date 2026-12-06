@@ -6,7 +6,7 @@
 mod tests;
 
 use ab_archiving::archiver::NewArchivedSegment;
-use ab_client_api::{BeaconChainInfo, ChainSyncStatus};
+use ab_client_api::{BeaconChainInfo, ChainSyncStatus, ReadBlockError};
 use ab_client_archiving::recreate::{
     RecreateSegmentError, recreate_genesis_segment, recreate_segment,
 };
@@ -14,8 +14,8 @@ use ab_client_block_authoring::slot_worker::{
     BlockSealNotification, NewSlotInfo, NewSlotNotification,
 };
 use ab_client_consensus_common::ConsensusConstants;
+use ab_core_primitives::block::BlockRoot;
 use ab_core_primitives::block::header::OwnedBlockHeaderSeal;
-use ab_core_primitives::block::owned::OwnedBeaconChainBlock;
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pieces::{Piece, PieceIndex};
 use ab_core_primitives::pot::SlotNumber;
@@ -289,8 +289,8 @@ struct ShardMembershipConnections {
 pub struct FarmerRpcConfig<BCI, CSS> {
     /// IP and port (TCP) on which to listen for farmer RPC requests
     pub listen_on: SocketAddr,
-    /// Genesis beacon chain block
-    pub genesis_block: OwnedBeaconChainBlock,
+    /// Root of the genesis beacon chain block
+    pub genesis_root: BlockRoot,
     /// Consensus constants
     pub consensus_constants: ConsensusConstants,
     /// Max pieces in a sector
@@ -367,7 +367,7 @@ where
         let cached_super_segments = Arc::default();
 
         let rpc = FarmerRpc {
-            genesis_block: config.genesis_block,
+            genesis_root: config.genesis_root,
             solution_response_senders: Arc::clone(&solution_response_senders),
             block_sealing_senders: Arc::clone(&block_sealing_senders),
             dsn_bootstrap_nodes: config.dsn_bootstrap_nodes,
@@ -591,7 +591,7 @@ where
     BCI: BeaconChainInfo,
     CSS: ChainSyncStatus,
 {
-    genesis_block: OwnedBeaconChainBlock,
+    genesis_root: BlockRoot,
     solution_response_senders: Arc<Mutex<LruMap<SlotNumber, mpsc::Sender<Solution>>>>,
     block_sealing_senders: Arc<Mutex<BlockSignatureSenders>>,
     dsn_bootstrap_nodes: Vec<Multiaddr>,
@@ -633,7 +633,7 @@ where
         };
 
         let farmer_app_info = FarmerAppInfo {
-            genesis_root: *self.genesis_block.header.root(),
+            genesis_root: self.genesis_root,
             dsn_bootstrap_nodes: self.dsn_bootstrap_nodes.clone(),
             syncing: self.chain_sync_status.is_syncing(),
             farming_timeout: consensus_constants
@@ -779,10 +779,11 @@ where
             .get_super_segment_header_for_segment_index(segment_index))
     }
 
-    // The segment of the last requested piece is cached. On a cache miss, the genesis segment is
-    // recreated from the genesis block, and other segments from blocks, but only if they belong to
-    // one of the last `CACHED_SUPER_SEGMENTS_CAPACITY` super segments. The cache is cleared once
-    // it has not been used for `CACHED_ARCHIVED_SEGMENT_TIMEOUT`.
+    // The segment of the last requested piece is cached. On a cache miss, the segment is recreated
+    // from blocks, which only works while the database still has them. Segments other than the
+    // genesis segment are only recreated if they belong to one of the last
+    // `CACHED_SUPER_SEGMENTS_CAPACITY` super segments. The cache is cleared once it has not been
+    // used for `CACHED_ARCHIVED_SEGMENT_TIMEOUT`.
     async fn piece(&self, piece_index: PieceIndex) -> Result<Option<Piece>, FarmerRpcApiError> {
         let segment_index = piece_index.segment_index();
         let cached_archived_segment = &mut *self.cached_archived_segment.lock().await;
@@ -800,8 +801,16 @@ where
         }
 
         if segment_index == SegmentIndex::ZERO {
+            let genesis_block = match self.beacon_chain_info.block(&self.genesis_root).await {
+                Ok(genesis_block) => genesis_block,
+                Err(ReadBlockError::UnknownBlockRoot) => {
+                    return Ok(None);
+                }
+                Err(error) => {
+                    return Err(RecreateSegmentError::from(error).into());
+                }
+            };
             let segment = spawn_blocking({
-                let genesis_block = self.genesis_block.clone();
                 let erasure_coding = self.erasure_coding.clone();
 
                 move || recreate_genesis_segment(&genesis_block, erasure_coding)

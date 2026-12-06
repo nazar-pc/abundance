@@ -19,9 +19,9 @@ use crate::test_utils::{
 };
 use crate::worker::ClientDatabaseWorkerError;
 use crate::{
-    ClientDatabase, ClientDatabaseBlock, ClientDatabaseError, ClientDatabaseFormatError,
-    ClientDatabaseFormatOptions, FullBlock, GenesisBlockBuilderResult, InvalidStorageItemError,
-    PageGroupSizeError,
+    BeaconChainBlockDetails, ClientDatabase, ClientDatabaseBlock, ClientDatabaseError,
+    ClientDatabaseFormatError, ClientDatabaseFormatOptions, ClientDatabaseInnerOptions, FullBlock,
+    GenesisBlockBuilderResult, InvalidStorageItemError, PageGroupSizeError,
 };
 use ab_aligned_buffer::SharedAlignedBuffer;
 use ab_client_api::{
@@ -36,13 +36,12 @@ use ab_core_primitives::segments::{
     ArchivedBlockProgress, LastArchivedBlock, LocalSegmentIndex, SegmentHeader, SegmentIndex,
     SegmentRoot, SuperSegment, SuperSegmentHeader, SuperSegmentIndex,
 };
-use ab_core_primitives::shard::ShardIndex;
+use ab_core_primitives::shard::{RealShardKind, ShardIndex};
 use ab_core_primitives::trees::BlockMerkleMountainRange;
 use ab_io_type::trivial_type::TrivialType;
 use ab_io_type::unaligned::Unaligned;
 use futures::FutureExt;
-use std::collections::BTreeSet;
-use std::num::{NonZeroU32, NonZeroUsize};
+use std::num::{NonZeroU8, NonZeroU32, NonZeroU64, NonZeroUsize};
 use std::ops::Range;
 use std::pin::{Pin, pin};
 use std::task::{Context, Poll, Waker};
@@ -413,54 +412,27 @@ fn shard_max_local_segment_indices_are_merged_on_reopen() {
     );
 }
 
-/// Each storage item of the highest local segment indices of shards holds changed entries, with the
-/// rest of its last page filled with the least recently written other entries
+/// Storage items of the highest local segment indices of shards hold only the entries that changed
 #[test]
-#[cfg_attr(
-    miri,
-    ignore = "Cycling through shard entries is safe code, too slow under Miri"
-)]
-fn shard_max_local_segment_indices_writes_cycle_through_all_entries() {
-    let num_entries_per_page = StorageItemSlice::<ShardMaxLocalSegmentIndex> {
-        entries: Vec::new(),
-    }
-    .num_free_entries_in_last_page();
-    // Shards don't fit into a single page, but those that one storage item doesn't hold fit into
-    // the next one
-    let shard_indices = (0..)
-        .map(|shard_index| ShardIndex::new(shard_index).unwrap())
-        .take(num_entries_per_page * 3 / 2)
-        .collect::<Vec<_>>();
+fn shard_max_local_segment_indices_writes_hold_only_changed_entries() {
+    let shard_index_1 = ShardIndex::new(1).unwrap();
     let storage_backend = MemoryStorageBackend::new();
-    let mut database = open_database(&storage_backend);
+    let database = open_database(&storage_backend);
 
-    block_on(
-        database.persist_super_segments(&[super_segment(
-            0,
-            &shard_indices
-                .iter()
-                .map(|&shard_index| (shard_index, 0))
-                .collect::<Vec<_>>(),
-        )]),
-    )
+    block_on(database.persist_super_segments(&[super_segment(
+        0,
+        &[(ShardIndex::BEACON_CHAIN, 0), (shard_index_1, 0)],
+    )]))
     .unwrap();
-    // Only the beacon chain has new segments after that
-    for super_segment_index in 1..=4 {
-        block_on(database.persist_super_segments(&[super_segment(
-            super_segment_index,
-            &[(ShardIndex::BEACON_CHAIN, super_segment_index)],
-        )]))
-        .unwrap();
-
-        // The order of writes is restored on reopen
-        if super_segment_index == 1 {
-            database = reopen(database, &storage_backend);
-        }
-    }
-    // Nothing is written when no index changes
+    block_on(database.persist_super_segments(&[super_segment(
+        1,
+        &[(ShardIndex::BEACON_CHAIN, 1), (shard_index_1, 0)],
+    )]))
+    .unwrap();
+    // Nothing is written when no index increases
     assert!(
         block_on(
-            database.persist_super_segments(&[super_segment(5, &[(ShardIndex::BEACON_CHAIN, 4)],)])
+            database.persist_super_segments(&[super_segment(2, &[(ShardIndex::BEACON_CHAIN, 0)])])
         )
         .unwrap()
     );
@@ -474,7 +446,18 @@ fn shard_max_local_segment_indices_writes_cycle_through_all_entries() {
                 && let StorageItemTemporary::ShardMaxLocalSegmentIndices(storage_item) =
                     arg.storage_item
             {
-                storage_items.push((storage_item.entries, arg.num_pages));
+                storage_items.push(
+                    storage_item
+                        .entries
+                        .iter()
+                        .map(|entry| {
+                            (
+                                entry.shard_index,
+                                u64::from(entry.local_segment_index.as_inner()),
+                            )
+                        })
+                        .collect::<Vec<_>>(),
+                );
             }
             Ok(())
         },
@@ -482,44 +465,13 @@ fn shard_max_local_segment_indices_writes_cycle_through_all_entries() {
     ))
     .unwrap();
 
-    let [_first_storage_item, storage_items @ ..] = storage_items.as_slice() else {
-        panic!(
-            "Unexpected number of storage items: {}",
-            storage_items.len()
-        );
-    };
-    assert_eq!(storage_items.len(), 4);
-    for ((entries, num_pages), super_segment_index) in storage_items.iter().zip(1..) {
-        assert_eq!(*num_pages, 1);
-        assert_eq!(entries.len(), num_entries_per_page);
-        for entry in entries {
-            let expected_local_segment_index = if entry.shard_index == ShardIndex::BEACON_CHAIN {
-                super_segment_index
-            } else {
-                0
-            };
-            assert_eq!(
-                u64::from(entry.local_segment_index.as_inner()),
-                expected_local_segment_index
-            );
-        }
-    }
-    // Shards that one storage item doesn't hold are the least recently written, the next one holds
-    // them
-    for ((previous_entries, _), (entries, _)) in storage_items.iter().zip(&storage_items[1..]) {
-        // Collected into a set, searching entries for every shard is too slow under Miri
-        let written_shard_indices = previous_entries
-            .iter()
-            .chain(entries)
-            .map(|entry| entry.shard_index)
-            .collect::<BTreeSet<_>>();
-        for shard_index in &shard_indices {
-            assert!(
-                written_shard_indices.contains(shard_index),
-                "Shard {shard_index} is not written"
-            );
-        }
-    }
+    assert_eq!(
+        storage_items,
+        [
+            vec![(ShardIndex::BEACON_CHAIN, 0), (shard_index_1, 0)],
+            vec![(ShardIndex::BEACON_CHAIN, 1)],
+        ]
+    );
 }
 
 /// Segment headers and super segment headers of storage items of each kind, in the order they were
@@ -2140,6 +2092,267 @@ fn block_details_are_dropped_from_memory_at_block_confirmation_depth() {
 }
 
 #[test]
+fn retention_depth_covers_lookups_of_consensus_and_reopen_slack() {
+    // With `block_confirmation_depth = 5` and `soft_confirmation_depth = 3`, the values of each
+    // case make one term the largest
+    for (
+        (
+            retarget_interval,
+            entropy_injection_interval,
+            entropy_injection_lookback_depth,
+            shard_rotation_interval,
+            shard_rotation_delay,
+            shard_confirmation_depth,
+            write_buffer_size,
+        ),
+        expected_lookback_depths,
+        expected_reopen_slack,
+    ) in [
+        // `block_confirmation_depth` and `2 * 5 + 0 - 2` for shard segment roots
+        ((0, 0, 1, 0, 0, 0, 0), (5, 8), 4),
+        // `5 - 2 + 7` for the retarget interval
+        ((7, 0, 1, 0, 0, 0, 0), (10, 10), 4),
+        // `5 - 2 + 3 * 3` for entropy injection
+        ((0, 3, 3, 0, 0, 0, 0), (12, 12), 4),
+        // `5 - 2 + 6 + 5 - 1` for shard rotation
+        ((0, 0, 1, 5, 6, 0, 0), (13, 13), 4),
+        // `2 * 5 + 9 - 2` for shard segment roots
+        ((0, 0, 1, 0, 0, 9, 0), (5, 17), 4),
+        // `3 + 2` writes in flight
+        ((0, 0, 1, 0, 0, 0, 2), (5, 8), 5),
+    ] {
+        let options = ClientDatabaseInnerOptions {
+            write_buffer_size,
+            block_confirmation_depth: BlockNumber::from(5),
+            shard_confirmation_depth: BlockNumber::from(shard_confirmation_depth),
+            retarget_interval: BlockNumber::from(retarget_interval),
+            entropy_injection_interval: BlockNumber::from(entropy_injection_interval),
+            entropy_injection_lookback_depth: NonZeroU8::new(entropy_injection_lookback_depth)
+                .unwrap(),
+            shard_rotation_interval: BlockNumber::from(shard_rotation_interval),
+            shard_rotation_delay: BlockNumber::from(shard_rotation_delay),
+            retained_segments: NonZeroU64::MIN,
+            soft_confirmation_depth: BlockNumber::from(3),
+            max_fork_tips: NonZeroUsize::MIN,
+            max_fork_tip_distance: BlockNumber::ONE,
+        };
+        let (expected_lookback_depth, expected_beacon_chain_lookback_depth) =
+            expected_lookback_depths;
+
+        assert_eq!(
+            options.lookback_depth(RealShardKind::IntermediateShard),
+            BlockNumber::from(expected_lookback_depth),
+            "{options:?}"
+        );
+        assert_eq!(
+            options.lookback_depth(RealShardKind::BeaconChain),
+            BlockNumber::from(expected_beacon_chain_lookback_depth),
+            "{options:?}"
+        );
+        assert_eq!(
+            options.reopen_slack(),
+            BlockNumber::from(expected_reopen_slack),
+            "{options:?}"
+        );
+    }
+}
+
+/// Block offset of the oldest block retained by [`retention_database()`] when segments don't limit
+/// retention: lookback depth `2 * 2 + 1 - 2` for shard segment roots and reopen slack `1 + 1`. The
+/// archiver resumes from the newest segment whose last archived block is at most `best - 4`, after
+/// reopen slack and block confirmation depth `2`.
+const RETENTION_DEPTH: u64 = 5;
+
+/// Database on `storage_backend` with the smallest depths that retains `retained_segments` segments
+fn retention_database(storage_backend: &MemoryStorageBackend, retained_segments: u64) -> Database {
+    open_database_with_options(DatabaseOptions {
+        block_confirmation_depth: BlockNumber::from(2),
+        shard_confirmation_depth: BlockNumber::ONE,
+        retarget_interval: BlockNumber::ONE,
+        entropy_injection_interval: BlockNumber::ONE,
+        entropy_injection_lookback_depth: NonZeroU8::MIN,
+        shard_rotation_interval: BlockNumber::ONE,
+        shard_rotation_delay: BlockNumber::ONE,
+        retained_segments: NonZeroU64::new(retained_segments).unwrap(),
+        soft_confirmation_depth: BlockNumber::ONE,
+        ..database_options(storage_backend)
+    })
+    .unwrap()
+}
+
+/// Persist segment headers starting with segment `0`, whose last archived blocks are
+/// `last_archived_block_numbers`
+fn persist_segments(database: &Database, last_archived_block_numbers: &[u64]) {
+    let segment_headers = (0..)
+        .zip(last_archived_block_numbers)
+        .map(
+            |(local_segment_index, &last_archived_block_number)| SegmentHeader {
+                last_archived_block: LastArchivedBlock {
+                    number: BlockNumber::from(last_archived_block_number).into(),
+                    archived_progress: ArchivedBlockProgress::new_complete(),
+                },
+                ..segment_header(local_segment_index)
+            },
+        )
+        .collect();
+
+    block_on(database.persist_segment_headers(segment_headers)).unwrap();
+}
+
+/// Check whether the block at `number` of `chain` (which starts with genesis) is retained, and that
+/// all ways to read it agree
+fn assert_retained(database: &Database, chain: &[BlockRoot], number: u64, retained: bool) {
+    let block_root = chain[usize::try_from(number).unwrap()];
+    let block_number = BlockNumber::from(number);
+    let best_root = database.best_root();
+
+    assert_eq!(database.header(&block_root).is_some(), retained, "{number}");
+    assert_eq!(
+        ancestor_root(database, number, &best_root),
+        retained.then_some(block_root),
+        "{number}"
+    );
+    let result = database.shard_segment_roots(block_number, &best_root);
+    if retained {
+        assert!(result.is_ok(), "{number}");
+        assert_eq!(
+            *block_on(database.block(&block_root)).unwrap().header.root(),
+            block_root
+        );
+    } else {
+        assert_matches!(
+            result,
+            Err(ShardSegmentRootsError::BlockMissing { block_number: missing_block_number })
+                if missing_block_number == block_number,
+            "{number}"
+        );
+        assert_matches!(
+            block_on(database.block(&block_root)),
+            Err(ReadBlockError::UnknownBlockRoot),
+            "{number}"
+        );
+    }
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "Retention is safe code, too slow under Miri")]
+fn blocks_below_retention_depth_are_dropped() {
+    // genesis - c1 .. c7, segments whose last archived blocks are `3` are added at `c6`. The
+    // archiver resumes from segment `1` at `c7` and a single segment is retained, which keeps
+    // blocks from `c3` on, so segments don't limit retention there.
+    let storage_backend = MemoryStorageBackend::new();
+    let database = retention_database(&storage_backend, 1);
+    let mut chain = vec![database.best_root()];
+
+    // Nothing is dropped without segment headers
+    chain.extend(persist_chain(&database, chain[0], 1..=6, 0));
+    assert_retained(&database, &chain, 0, true);
+    persist_segments(&database, &[3, 3]);
+
+    chain.push(persist_block(&database, 7, chain[6], 0).unwrap());
+    assert_retained(&database, &chain, 7 - RETENTION_DEPTH - 1, false);
+    assert_retained(&database, &chain, 7 - RETENTION_DEPTH, true);
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "Retention is safe code, too slow under Miri")]
+fn blocks_of_retained_segments_are_kept() {
+    // genesis - c1 .. c9, segments whose last archived blocks are `1`, `2`, `4` and `6` and two
+    // segments are retained. A segment is recreated from the last archived block of the segment
+    // before it.
+    let storage_backend = MemoryStorageBackend::new();
+    let database = retention_database(&storage_backend, 2);
+    persist_segments(&database, &[1, 2, 4, 6]);
+    let mut chain = vec![database.best_root()];
+    chain.extend(persist_chain(&database, chain[0], 1..=7, 0));
+
+    // The archiver resumes from segment `1`, there is no segment two segments before it
+    assert_retained(&database, &chain, 0, true);
+
+    // The archiver resumes from segment `2`, segments `1` and `2` are recreated from the last
+    // archived block of segment `0`
+    chain.push(persist_block(&database, 8, chain[7], 0).unwrap());
+    assert_retained(&database, &chain, 0, false);
+    assert_retained(&database, &chain, 1, true);
+    chain.push(persist_block(&database, 9, chain[8], 0).unwrap());
+    assert_retained(&database, &chain, 1, true);
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "Retention is safe code, too slow under Miri")]
+fn referenced_block_is_retained_until_the_reference_is_dropped() {
+    // genesis - c1 .. c8, `c1` is referenced until `c8` is imported. Segments don't limit
+    // retention, like in `blocks_below_retention_depth_are_dropped()`.
+    let storage_backend = MemoryStorageBackend::new();
+    let database = retention_database(&storage_backend, 1);
+    let mut chain = vec![database.best_root()];
+    chain.extend(persist_chain(&database, chain[0], 1..=6, 0));
+    persist_segments(&database, &[3, 3]);
+    let header = database.header(&chain[1]).unwrap();
+
+    chain.push(persist_block(&database, 7, chain[6], 0).unwrap());
+    assert_retained(&database, &chain, 0, false);
+    assert_retained(&database, &chain, 1, true);
+
+    drop(header);
+    chain.push(persist_block(&database, 8, chain[7], 0).unwrap());
+    assert_retained(&database, &chain, 1, false);
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "Retention is safe code, too slow under Miri")]
+fn blocks_not_written_yet_are_retained() {
+    // genesis - c1 .. c8, `c1` is made a block that is only in memory before `c7` and one that is
+    // being written before `c8`, as if its writes failed or didn't finish. Segments don't limit
+    // retention, like in `blocks_below_retention_depth_are_dropped()`.
+    let storage_backend = MemoryStorageBackend::new();
+    let database = retention_database(&storage_backend, 1);
+    let mut chain = vec![database.best_root()];
+    chain.extend(persist_chain(&database, chain[0], 1..=6, 0));
+    persist_segments(&database, &[3, 3]);
+    let c1 = chain[1];
+    let replace_c1 = |writing: bool| {
+        let block = block_on(database.block(&c1)).unwrap();
+        let mut state = database.inner.state.write_blocking();
+        let c1_block = state
+            .data
+            .blocks
+            .iter_mut()
+            .flatten()
+            .find(|block| *block.header().root() == c1)
+            .unwrap();
+        let block_details = BlockDetails {
+            mmr_with_block: Arc::new(BlockMerkleMountainRange::new()),
+            system_contract_states: [].into_iter().collect(),
+        };
+        let beacon_chain_block_details =
+            Some(BeaconChainBlockDetails::from_body(block.body.body()));
+        *c1_block = if writing {
+            ClientDatabaseBlock::Writing {
+                block,
+                block_details,
+                beacon_chain_block_details,
+            }
+        } else {
+            ClientDatabaseBlock::InMemory {
+                block,
+                block_details,
+                beacon_chain_block_details,
+            }
+        };
+    };
+
+    replace_c1(false);
+    chain.push(persist_block(&database, 7, chain[6], 0).unwrap());
+    assert_retained(&database, &chain, 0, false);
+    assert_retained(&database, &chain, 1, true);
+
+    replace_c1(true);
+    chain.push(persist_block(&database, 8, chain[7], 0).unwrap());
+    assert_retained(&database, &chain, 1, true);
+}
+
+#[test]
 #[cfg_attr(miri, ignore = "Fork logic is safe code, too slow under Miri")]
 fn reopen_prunes_forks_at_fork_pruning_block_offset() {
     // genesis - c1 .. c4 -+- c5 -+- c6 .. c12 (`c10 .. c12` are not persisted)
@@ -2233,6 +2446,13 @@ fn default_max_fork_tip_distance_is_accepted_with_small_block_confirmation_depth
     for block_confirmation_depth in 2..=6 {
         open_database_with_options(DatabaseOptions {
             block_confirmation_depth: BlockNumber::from(block_confirmation_depth),
+            shard_confirmation_depth: BlockNumber::ONE,
+            retarget_interval: BlockNumber::ONE,
+            entropy_injection_interval: BlockNumber::ONE,
+            entropy_injection_lookback_depth: NonZeroU8::MIN,
+            shard_rotation_interval: BlockNumber::ONE,
+            shard_rotation_delay: BlockNumber::ONE,
+            retained_segments: NonZeroU64::MIN,
             soft_confirmation_depth: BlockNumber::ONE,
             genesis_block_builder,
             storage_backend: MemoryStorageBackend::new(),
@@ -2849,15 +3069,54 @@ fn persisted_write_location(database: &Database, block_root: &BlockRoot) -> Writ
         .flatten()
         .find(|block| *block.header().root() == *block_root)
         .unwrap();
-    let FullBlock::Persisted {
-        header: _,
-        write_location,
-    } = block.full_block()
-    else {
+    let FullBlock::Persisted { write_location } = block.full_block() else {
         panic!("Block {block_root} is not persisted");
     };
 
     write_location
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "Fork logic is safe code, too slow under Miri")]
+fn block_read_takes_the_header_again_after_the_disk_read() {
+    // genesis - c1 - c2 - c3 and fork `f1` of `c1`, which is persisted at `c2` and pruned at `c3`
+    // while it is read
+    let storage_backend = MemoryStorageBackend::new();
+    let database = open_database_with_options(DatabaseOptions {
+        block_confirmation_depth: BlockNumber::from(3),
+        soft_confirmation_depth: BlockNumber::ZERO,
+        ..database_options(&storage_backend)
+    })
+    .unwrap();
+    let genesis_root = database.best_root();
+    let c1 = persist_block(&database, 1, genesis_root, 0).unwrap();
+    let f1 = persist_block(&database, 1, genesis_root, 1).unwrap();
+    let c2 = persist_block(&database, 2, c1, 0).unwrap();
+    storage_backend.hold_reads();
+    let mut context = Context::from_waker(Waker::noop());
+    let mut read = pin!(database.block(&f1));
+    assert!(read.as_mut().poll(&mut context).is_pending());
+
+    // Only the state holds the header during the disk read, and block import continues
+    assert_eq!(
+        database
+            .inner
+            .state
+            .read_blocking()
+            .block(&f1)
+            .unwrap()
+            .header()
+            .ref_count(),
+        1
+    );
+    persist_block(&database, 3, c2, 0).unwrap();
+    assert!(database.header(&f1).is_none());
+    storage_backend.release_reads();
+
+    assert_matches!(
+        read.as_mut().poll(&mut context),
+        Poll::Ready(Err(ReadBlockError::UnknownBlockRoot))
+    );
 }
 
 /// Error of the worker that failed to write `segment_headers`, persisting of which is unavailable
@@ -3597,6 +3856,114 @@ fn first_block_on_fresh_database_replaces_genesis_block() {
         assert_eq!(*block.header.root(), *block_root);
     }
     persist_block(&database, 104, best_root, 0).unwrap();
+}
+
+/// Write storage items of `blocks` at the end of the temporary log of the database on
+/// `storage_backend`, which must not be open, returns their locations
+fn write_blocks(
+    storage_backend: &MemoryStorageBackend,
+    blocks: &[&OwnedBeaconChainBlock],
+) -> Vec<WriteLocation> {
+    let mut storage_backend_adapter = block_on(StorageBackendAdapter::open(
+        0,
+        |_storage_item| Ok(()),
+        storage_backend.clone(),
+    ))
+    .unwrap();
+
+    blocks
+        .iter()
+        .map(|block| {
+            block_on(
+                storage_backend_adapter.write_storage_item(StorageItemTemporary::Block(
+                    StorageItemTemporaryBlock {
+                        header: block.header.buffer().clone(),
+                        body: block.body.buffer().clone(),
+                        mmr_with_block: Arc::new(BlockMerkleMountainRange::new()),
+                        system_contract_states: [].into_iter().collect(),
+                    },
+                )),
+            )
+            .unwrap()
+        })
+        .collect()
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "Reopening is safe code, too slow under Miri")]
+fn replay_keeps_only_the_starting_block_and_its_descendants() {
+    // genesis - c100 (replaces genesis, unknown parent) - c101 - c102, then blocks with the same
+    // unknown parent as `c100`: `o99` below it, `o100` next to it and `o103` above `c102`
+    let storage_backend = MemoryStorageBackend::new();
+    drop(open_database(&storage_backend));
+    let genesis = genesis_block_builder().block;
+    let c100 = beacon_chain_block(100, BlockRoot::default(), 0);
+    let c101 = beacon_chain_block(101, *c100.header.root(), 0);
+    let c102 = beacon_chain_block(102, *c101.header.root(), 0);
+    let [o99, o100, o103] =
+        [99, 100, 103].map(|number| beacon_chain_block(number, BlockRoot::default(), 1));
+    let chain = [&c100, &c101, &c102].map(|block| *block.header.root());
+    let skipped = [&genesis, &o99, &o100, &o103].map(|block| *block.header.root());
+    write_blocks(
+        &storage_backend,
+        &[&genesis, &c100, &c101, &c102, &o99, &o100, &o103],
+    );
+
+    let database = open_database(&storage_backend);
+
+    assert_eq!(database.best_root(), chain[2]);
+    for block_root in &chain {
+        let block = block_on(database.block(block_root)).unwrap();
+        assert_eq!(*block.header.root(), *block_root);
+    }
+    for block_root in &skipped {
+        assert!(database.header(block_root).is_none());
+        assert_matches!(
+            block_on(database.block(block_root)),
+            Err(ReadBlockError::UnknownBlockRoot)
+        );
+    }
+    assert_matches!(
+        persist_beacon_chain_block(&database, o103),
+        Err(PersistBlockError::MissingParent)
+    );
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "Reopening is safe code, too slow under Miri")]
+fn block_whose_number_does_not_follow_its_parent_is_an_error() {
+    // genesis - c1 - b, where `b` has the number of its parent or is one block too high
+    for number in [1, 3] {
+        let storage_backend = MemoryStorageBackend::new();
+        drop(open_database(&storage_backend));
+        let genesis = genesis_block_builder().block;
+        let c1 = beacon_chain_block(1, *genesis.header.root(), 0);
+        let block = beacon_chain_block(number, *c1.header.root(), 0);
+        let locations = write_blocks(&storage_backend, &[&genesis, &c1, &block]);
+
+        let result = open_database_with_options(database_options(&storage_backend));
+        let Err(ClientDatabaseError::InvalidStorageItem {
+            storage_item,
+            page_offset,
+            error:
+                InvalidStorageItemError::BlockNumberDoesNotFollowParent {
+                    block_number,
+                    parent_number,
+                },
+        }) = result
+        else {
+            panic!("Unexpected result for {number}: {:?}", result.err());
+        };
+        assert_eq!(
+            (storage_item, page_offset, block_number, parent_number),
+            (
+                "block",
+                locations[2].page_offset,
+                BlockNumber::from(number),
+                BlockNumber::ONE
+            )
+        );
+    }
 }
 
 #[test]

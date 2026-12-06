@@ -48,31 +48,4 @@ where
         };
         num_entries
     };
-
-    /// The number of entries that can be added without increasing the number of pages this storage
-    /// item occupies
-    pub(crate) fn num_free_entries_in_last_page(&self) -> usize {
-        let (page_size, entries_offset) = const {
-            assert!(size_of::<Entry>() > 0, "Entries take space");
-            let Ok(page_size) = usize::try_from(OwnedPages::ALIGN) else {
-                panic!("Page size fits into `usize`");
-            };
-            let Ok(entries_offset) = usize::try_from(ENTRIES_OFFSET) else {
-                panic!("Entries offset fits into `usize`");
-            };
-            (page_size, entries_offset)
-        };
-        let num_free_bytes = self
-            .entries
-            .len()
-            .checked_mul(size_of::<Entry>())
-            .and_then(|entries_len| entries_len.checked_add(entries_offset))
-            .and_then(|num_bytes| {
-                let num_occupied_bytes = num_bytes.checked_next_multiple_of(page_size)?;
-                num_occupied_bytes.checked_sub(num_bytes)
-            })
-            .expect("Entries in memory take at most `isize::MAX` bytes; qed");
-
-        num_free_bytes / size_of::<Entry>()
-    }
 }

@@ -40,7 +40,7 @@ use ab_core_primitives::trees::BlockMerkleMountainRange;
 use futures::channel::oneshot;
 use futures::executor;
 use std::cell::RefCell;
-use std::num::{NonZeroU16, NonZeroU32, NonZeroUsize};
+use std::num::{NonZeroU8, NonZeroU16, NonZeroU32, NonZeroU64, NonZeroUsize};
 use std::ops::RangeInclusive;
 use std::pin::{Pin, pin};
 use std::sync::{LazyLock, Mutex};
@@ -146,6 +146,14 @@ struct HeldWrite {
     sender: oneshot::Sender<(Result<(), StorageBackendError>, SharedPages)>,
 }
 
+/// Read that is held back by [`MemoryStorageBackend::hold_reads()`]
+struct HeldRead {
+    buffer: OwnedPages,
+    num_pages: u32,
+    offset: u32,
+    sender: oneshot::Sender<(Result<(), StorageBackendError>, OwnedPages)>,
+}
+
 /// In-memory storage backend, clones share the same pages, so a database can be reopened on them
 /// after the previous instance was dropped
 #[derive(Clone)]
@@ -157,6 +165,8 @@ pub(crate) struct MemoryStorageBackend {
     remaining_writes: Arc<Mutex<Option<usize>>>,
     /// Writes that neither reached the pages nor finished yet, `None` means writes are not held
     held_writes: Arc<Mutex<Option<Vec<HeldWrite>>>>,
+    /// Reads that didn't finish yet, `None` means reads are not held
+    held_reads: Arc<Mutex<Option<Vec<HeldRead>>>>,
     /// Read that fails, see [`Self::fail_read()`]
     read_fault: ScheduledFault,
     /// Write that fails, see [`Self::fail_write()`]
@@ -177,7 +187,7 @@ impl ClientDatabaseStorageBackend for MemoryStorageBackend {
 
     fn read(
         &self,
-        mut buffer: OwnedPages,
+        buffer: OwnedPages,
         num_pages: u32,
         offset: u32,
     ) -> oneshot::Receiver<(Result<(), StorageBackendError>, OwnedPages)> {
@@ -196,18 +206,18 @@ impl ClientDatabaseStorageBackend for MemoryStorageBackend {
             return receiver;
         }
 
-        let offset = (offset * OwnedPages::ALIGN) as usize;
-        let length = (num_pages * OwnedPages::ALIGN) as usize;
-
-        buffer.truncate(0);
-        let result = match self.bytes.lock().unwrap().get(offset..offset + length) {
-            Some(bytes) => buffer
-                .try_ensure_capacity(num_pages * OwnedPages::ALIGN)
-                .and_then(|()| buffer.append(bytes))
-                .map_err(StorageBackendError::from),
-            None => Err(io::Error::other("Read out of bounds").into()),
-        };
-        sender.send((result, buffer)).unwrap();
+        if let Some(held_reads) = self.held_reads.lock().unwrap().as_mut() {
+            held_reads.push(HeldRead {
+                buffer,
+                num_pages,
+                offset,
+                sender,
+            });
+        } else {
+            sender
+                .send(self.read_now(buffer, num_pages, offset))
+                .unwrap();
+        }
 
         receiver
     }
@@ -274,6 +284,7 @@ impl MemoryStorageBackend {
             writes: Arc::default(),
             remaining_writes: Arc::default(),
             held_writes: Arc::default(),
+            held_reads: Arc::default(),
             read_fault: ScheduledFault::default(),
             write_fault: ScheduledFault::default(),
         };
@@ -354,6 +365,47 @@ impl MemoryStorageBackend {
                 .send((Err(io::Error::other("Write failed").into()), buffer))
                 .unwrap();
         }
+    }
+
+    /// Hold back reads until [`Self::release_reads()`], as if they were still in flight
+    pub(crate) fn hold_reads(&self) {
+        self.held_reads.lock().unwrap().get_or_insert_default();
+    }
+
+    /// Finish held reads and stop holding reads
+    pub(crate) fn release_reads(&self) {
+        let held_reads = self.held_reads.lock().unwrap().take().unwrap_or_default();
+        for HeldRead {
+            buffer,
+            num_pages,
+            offset,
+            sender,
+        } in held_reads
+        {
+            drop(sender.send(self.read_now(buffer, num_pages, offset)));
+        }
+    }
+
+    /// Read `num_pages` pages at `offset` into `buffer`
+    fn read_now(
+        &self,
+        mut buffer: OwnedPages,
+        num_pages: u32,
+        offset: u32,
+    ) -> (Result<(), StorageBackendError>, OwnedPages) {
+        let offset = (offset * OwnedPages::ALIGN) as usize;
+        let length = (num_pages * OwnedPages::ALIGN) as usize;
+
+        buffer.truncate(0);
+        let result = match self.bytes.lock().unwrap().get(offset..offset + length) {
+            Some(bytes) => buffer
+                .try_ensure_capacity(num_pages * OwnedPages::ALIGN)
+                .and_then(|()| buffer.append(bytes))
+                .map_err(StorageBackendError::from),
+            None => Err(io::Error::other("Read out of bounds").into()),
+        };
+
+        (result, buffer)
     }
 
     /// Write the first `num_pages` pages of `buffer` at `offset`
@@ -624,6 +676,13 @@ pub(crate) fn database_options(storage_backend: &MemoryStorageBackend) -> Databa
     ClientDatabaseOptions {
         write_buffer_size: 0,
         block_confirmation_depth: BLOCK_CONFIRMATION_DEPTH,
+        shard_confirmation_depth: BlockNumber::from(2),
+        retarget_interval: BlockNumber::from(3),
+        entropy_injection_interval: BlockNumber::from(2),
+        entropy_injection_lookback_depth: NonZeroU8::new(2).unwrap(),
+        shard_rotation_interval: BlockNumber::from(2),
+        shard_rotation_delay: BlockNumber::from(2),
+        retained_segments: NonZeroU64::new(2).unwrap(),
         soft_confirmation_depth: BlockNumber::from(3),
         max_fork_tips: NonZeroUsize::new(3).unwrap(),
         max_fork_tip_distance: BlockNumber::from(5),
@@ -654,11 +713,18 @@ pub(crate) fn open_database(storage_backend: &MemoryStorageBackend) -> Database 
     open_database_with_options(database_options(storage_backend)).unwrap()
 }
 
-/// Drop the database and open it again on the same storage backend with the same depths and fork
-/// tip limits
+/// Drop the database and open it again on the same storage backend with the same options
 pub(crate) fn reopen(database: Database, storage_backend: &MemoryStorageBackend) -> Database {
     let ClientDatabaseInnerOptions {
+        write_buffer_size,
         block_confirmation_depth,
+        shard_confirmation_depth,
+        retarget_interval,
+        entropy_injection_interval,
+        entropy_injection_lookback_depth,
+        shard_rotation_interval,
+        shard_rotation_delay,
+        retained_segments,
         soft_confirmation_depth,
         max_fork_tips,
         max_fork_tip_distance,
@@ -666,7 +732,15 @@ pub(crate) fn reopen(database: Database, storage_backend: &MemoryStorageBackend)
     drop(database);
 
     open_database_with_options(DatabaseOptions {
+        write_buffer_size,
         block_confirmation_depth,
+        shard_confirmation_depth,
+        retarget_interval,
+        entropy_injection_interval,
+        entropy_injection_lookback_depth,
+        shard_rotation_interval,
+        shard_rotation_delay,
+        retained_segments,
         soft_confirmation_depth,
         max_fork_tips,
         max_fork_tip_distance,
