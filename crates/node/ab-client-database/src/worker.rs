@@ -17,7 +17,7 @@ use ab_core_primitives::block::{BlockNumber, BlockRoot};
 use ab_core_primitives::segments::{SegmentHeader, SuperSegmentHeader};
 use async_lock::RwLock as AsyncRwLock;
 use std::task::Poll;
-use std::{future, io, mem};
+use std::{future, io};
 use tokio::sync::{mpsc, oneshot};
 use triomphe::Arc;
 
@@ -59,16 +59,19 @@ pub(crate) enum Task {
         blocks: Vec<BlockToWrite>,
         scheduled_sender: oneshot::Sender<()>,
     },
-    /// Segment headers that follow the ones of earlier tasks
+    /// New segment headers
     SegmentHeaders {
+        /// Segment headers from the first one that isn't in a full page yet, including new ones
         segment_headers: Vec<SegmentHeader>,
         scheduled_sender: oneshot::Sender<()>,
     },
-    /// Super segment headers that follow the ones of earlier tasks
+    /// New super segments
     SuperSegments {
         /// The highest local segment indices of shards that changed, which are written in front of
         /// super segment headers
         shard_max_local_segment_indices: Option<Vec<ShardMaxLocalSegmentIndex>>,
+        /// Super segment headers from the first one that isn't in a full page yet, including new
+        /// ones
         super_segment_headers: Vec<SuperSegmentHeader>,
         scheduled_sender: oneshot::Sender<()>,
     },
@@ -114,10 +117,6 @@ where
     state: Arc<AsyncRwLock<State<Block>>>,
     block_confirmation_depth: BlockNumber,
     storage_backend_adapter: StorageBackendAdapter<StorageBackend>,
-    /// Segment headers after the last page of them in permanent page groups
-    segment_headers_after_pages: Vec<SegmentHeader>,
-    /// Super segment headers after the last page of them in permanent page groups
-    super_segment_headers_after_pages: Vec<SuperSegmentHeader>,
     task_receiver: mpsc::Receiver<Task>,
     /// Blocks whose writes were submitted and that are not persisted yet
     blocks_in_flight: Vec<BlockInFlight>,
@@ -132,16 +131,12 @@ where
         state: Arc<AsyncRwLock<State<Block>>>,
         block_confirmation_depth: BlockNumber,
         storage_backend_adapter: StorageBackendAdapter<StorageBackend>,
-        segment_headers_after_pages: Vec<SegmentHeader>,
-        super_segment_headers_after_pages: Vec<SuperSegmentHeader>,
         task_receiver: mpsc::Receiver<Task>,
     ) -> Self {
         Self {
             state,
             block_confirmation_depth,
             storage_backend_adapter,
-            segment_headers_after_pages,
-            super_segment_headers_after_pages,
             task_receiver,
             blocks_in_flight: Vec::new(),
         }
@@ -221,12 +216,7 @@ where
                 segment_headers,
                 scheduled_sender,
             } => {
-                write_headers(
-                    &mut self.storage_backend_adapter,
-                    &mut self.segment_headers_after_pages,
-                    segment_headers,
-                )
-                .await?;
+                write_headers(&mut self.storage_backend_adapter, &segment_headers).await?;
 
                 scheduled_sender
             }
@@ -252,12 +242,7 @@ where
                         .await?;
                 }
 
-                write_headers(
-                    &mut self.storage_backend_adapter,
-                    &mut self.super_segment_headers_after_pages,
-                    super_segment_headers,
-                )
-                .await?;
+                write_headers(&mut self.storage_backend_adapter, &super_segment_headers).await?;
 
                 scheduled_sender
             }
@@ -299,21 +284,16 @@ where
     }
 }
 
-/// Write `new_headers` after `headers_after_pages`: every page they fill goes to permanent page
-/// groups, then the rest, if there is any, to temporary page groups and stays in
-/// `headers_after_pages`
+/// Write segment headers or super segment headers that start at a page boundary: full pages to
+/// permanent page groups, the rest, if there is any, to temporary page groups
 async fn write_headers<Header, StorageBackend>(
     storage_backend_adapter: &mut StorageBackendAdapter<StorageBackend>,
-    headers_after_pages: &mut Vec<Header>,
-    new_headers: Vec<Header>,
+    headers: &[Header],
 ) -> io::Result<()>
 where
     Header: PagedHeader,
     StorageBackend: ClientDatabaseStorageBackend,
 {
-    let mut headers = mem::take(headers_after_pages);
-    headers.extend(new_headers);
-
     let mut pages = headers.chunks_exact(StorageItemSlice::<Header>::NUM_ENTRIES_PER_PAGE);
     for page in pages.by_ref() {
         storage_backend_adapter
@@ -323,16 +303,11 @@ where
             .await?;
     }
 
-    let num_headers_in_pages = headers
-        .len()
-        .checked_sub(pages.remainder().len())
-        .expect("Remainder is a part of headers; qed");
-    headers.drain(..num_headers_in_pages);
-    *headers_after_pages = headers;
+    let headers_after_pages = pages.remainder();
     if !headers_after_pages.is_empty() {
         storage_backend_adapter
             .write_storage_item(Header::temporary_storage_item(StorageItemSlice {
-                entries: headers_after_pages.clone(),
+                entries: headers_after_pages.to_vec(),
             }))
             .await?;
     }

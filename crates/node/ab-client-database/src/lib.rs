@@ -2623,9 +2623,20 @@ where
             return Ok(());
         }
 
+        let num_old_segment_headers = state.segment_headers_cache.segment_headers_cache.len();
         state
             .segment_headers_cache
             .add_segment_headers(&segment_headers);
+        let num_segment_headers_per_page = StorageItemSlice::<SegmentHeader>::NUM_ENTRIES_PER_PAGE;
+        let segment_headers = state
+            .segment_headers_cache
+            .segment_headers_cache
+            .get(
+                num_old_segment_headers / num_segment_headers_per_page
+                    * num_segment_headers_per_page..,
+            )
+            .expect("Starts at most at the number of old segment headers; qed")
+            .to_vec();
         let (scheduled_sender, scheduled_receiver) = oneshot::channel();
         permit.send(Task::SegmentHeaders {
             segment_headers,
@@ -2810,9 +2821,24 @@ where
         state
             .shard_max_local_segment_indices
             .add_entries(changed_entries);
+        let num_old_super_segment_headers = state
+            .super_segment_headers_cache
+            .super_segment_headers_cache
+            .len();
         state
             .super_segment_headers_cache
             .add_super_segment_headers(&super_segment_headers);
+        let num_super_segment_headers_per_page =
+            StorageItemSlice::<SuperSegmentHeader>::NUM_ENTRIES_PER_PAGE;
+        let super_segment_headers = state
+            .super_segment_headers_cache
+            .super_segment_headers_cache
+            .get(
+                num_old_super_segment_headers / num_super_segment_headers_per_page
+                    * num_super_segment_headers_per_page..,
+            )
+            .expect("Starts at most at the number of old super segment headers; qed")
+            .to_vec();
         let (scheduled_sender, scheduled_receiver) = oneshot::channel();
         permit.send(Task::SuperSegments {
             shard_max_local_segment_indices: maybe_shard_max_local_segment_indices,
@@ -2992,21 +3018,11 @@ where
             options: _,
             mut state_data,
             segment_headers_cache,
-            segment_header_pages,
+            segment_header_pages: _,
             super_segment_headers_cache,
-            super_segment_header_pages,
+            super_segment_header_pages: _,
             shard_max_local_segment_indices,
         } = replay;
-        let segment_headers_after_pages = segment_headers_cache
-            .segment_headers_cache
-            .get(segment_header_pages.num_headers..)
-            .expect("Every header in replayed pages was added to the cache; qed")
-            .to_vec();
-        let super_segment_headers_after_pages = super_segment_headers_cache
-            .super_segment_headers_cache
-            .get(super_segment_header_pages.num_headers..)
-            .expect("Every header in replayed pages was added to the cache; qed")
-            .to_vec();
 
         // NOTE: Confirmation is not stored, a deep reorg right after opening may revert blocks that
         // were confirmed before shutdown, consumers like the archiver then fail loudly, as intended
@@ -3078,8 +3094,6 @@ where
             Arc::clone(&state),
             inner_options.block_confirmation_depth,
             storage_backend_adapter,
-            segment_headers_after_pages,
-            super_segment_headers_after_pages,
             task_receiver,
         );
 
