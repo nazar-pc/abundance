@@ -1823,6 +1823,21 @@ impl ReadStorageItems {
     fn oldest_block_root(&self) -> BlockRoot {
         self.block_and_fork_tip_roots.0.last().unwrap()[0]
     }
+
+    /// Without blocks older than `oldest_root`
+    fn blocks_from(&self, oldest_root: BlockRoot) -> Self {
+        let mut read = self.clone();
+        let num_block_offsets = read
+            .block_and_fork_tip_roots
+            .0
+            .iter()
+            .position(|block_roots| block_roots.contains(&oldest_root))
+            .unwrap()
+            + 1;
+        read.block_and_fork_tip_roots.0.truncate(num_block_offsets);
+
+        read
+    }
 }
 
 /// Temporary page group header of page group `page_group_index` of `storage_backend` with its
@@ -2999,6 +3014,8 @@ fn replayed_shard_max_local_segment_index_takes_confirmed_block_number_at_best_r
 struct ReopenedWhileFreeing {
     storage_backend: MemoryStorageBackend,
     database: Database,
+    /// Page offset and number of pages of each write up to `c50`
+    writes_before: Vec<(u32, u32)>,
     /// Page offset and number of pages of each write after `c50`
     writes: Vec<(u32, u32)>,
 }
@@ -3024,7 +3041,8 @@ fn crash_and_reopen_while_freeing(
     }
     storage_backend.limit_writes(num_writes);
     persist_chain_with_segments(&database, chain[49], 51..=66, 0);
-    let writes = storage_backend.writes().split_off(num_writes_before);
+    let mut writes_before = storage_backend.writes();
+    let writes = writes_before.split_off(num_writes_before);
     storage_backend.limit_writes(None);
 
     let database = reopen(database, &storage_backend);
@@ -3035,7 +3053,114 @@ fn crash_and_reopen_while_freeing(
     ReopenedWhileFreeing {
         storage_backend,
         database,
+        writes_before,
         writes,
+    }
+}
+
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "Reopening many times is safe code, too slow under Miri"
+)]
+fn crash_at_any_write_while_freeing_leaves_consistent_database() {
+    let ReopenedWhileFreeing {
+        storage_backend,
+        database,
+        writes_before,
+        writes,
+    } = crash_and_reopen_while_freeing(None, None);
+    let read_without_crash = ReadStorageItems::new(&database);
+    // Page groups are not reused during the sequence: the temporary log at `c50` starts in the
+    // page group of its base block, and from there on no page group header is written twice
+    let (last_page_offset_before, _num_pages) = *writes_before.last().unwrap();
+    let base_page_group_index_before =
+        recorded_base_page_offset(&storage_backend, last_page_offset_before)
+            / FREEING_PAGE_GROUP_SIZE;
+    let num_writes_in_front = writes_before
+        .iter()
+        .rposition(|&(page_offset, _num_pages)| {
+            page_offset == base_page_group_index_before * FREEING_PAGE_GROUP_SIZE.get()
+        })
+        .unwrap();
+    let log_writes = [&writes_before[num_writes_in_front..], &writes].concat();
+    assert_eq!(reused_page_groups(&log_writes), []);
+    // Storage items read when only the writes in front of the write at each index reached the
+    // pages, as if the process was killed right after them
+    let read_after_writes = (0..=writes.len())
+        .map(|num_writes| {
+            ReadStorageItems::new(&crash_and_reopen_while_freeing(None, Some(num_writes)).database)
+        })
+        .collect::<Vec<_>>();
+    // The temporary log starts at the base block recorded in the temporary page group header of the
+    // page group of the last write, which is the oldest block read. The temporary page group header
+    // of its page group is written during the sequence, but not first, so lost writes have both
+    // outcomes below.
+    let (last_page_offset, _num_pages) = *writes.last().unwrap();
+    let base_page_offset = recorded_base_page_offset(&storage_backend, last_page_offset);
+    assert_eq!(
+        persisted_write_location(&database, &read_without_crash.oldest_block_root()).page_offset,
+        base_page_offset
+    );
+    let base_page_group_index = base_page_offset / FREEING_PAGE_GROUP_SIZE;
+    let base_page_group_header_write_index = writes
+        .iter()
+        .position(|&(page_offset, _num_pages)| {
+            page_offset == base_page_group_index * FREEING_PAGE_GROUP_SIZE.get()
+        })
+        .unwrap();
+    assert_ne!(base_page_group_header_write_index, 0);
+    drop(database);
+
+    for (write_index, &(page_offset, num_pages)) in writes.iter().enumerate() {
+        // A lost write ends the log, unless it is in front of the temporary page group header of
+        // the base block's page group, where the log starts
+        let ReopenedWhileFreeing {
+            storage_backend,
+            database,
+            writes_before: _,
+            writes: _,
+        } = crash_and_reopen_while_freeing(Some((write_index, Fault::Tear { num_pages: 0 })), None);
+        let expected_read = if write_index < base_page_group_header_write_index {
+            &read_without_crash
+        } else {
+            &read_after_writes[write_index]
+        };
+        assert_eq!(
+            ReadStorageItems::new(&database),
+            *expected_read,
+            "Lost write {write_index}"
+        );
+        // Blocks persisted after reopening are read after reopening again
+        let best_number = u64::from(database.best_header().header().prefix.number);
+        let chain = persist_chain_with_segments(
+            &database,
+            database.best_root(),
+            best_number + 1..=best_number + 4,
+            1,
+        );
+        let database = reopen(database, &storage_backend);
+        assert_eq!(database.best_root(), chain[2], "Lost write {write_index}");
+        assert_consistent_retained(&database);
+
+        // A torn temporary page group header may record a later base block, the temporary log then
+        // starts there
+        if num_pages > 1 {
+            assert!(page_offset.is_multiple_of(FREEING_PAGE_GROUP_SIZE.get()));
+            let read = ReadStorageItems::new(
+                &crash_and_reopen_while_freeing(
+                    Some((write_index, Fault::Tear { num_pages: 1 })),
+                    Some(write_index + 1),
+                )
+                .database,
+            );
+            assert_eq!(
+                read,
+                read_after_writes[write_index]
+                    .blocks_from(read_after_writes[write_index + 1].oldest_block_root()),
+                "Torn write {write_index}"
+            );
+        }
     }
 }
 
@@ -3063,6 +3188,7 @@ fn temporary_page_group_header_left_from_a_tail_cut_off_after_a_crash_does_not_l
     let ReopenedWhileFreeing {
         storage_backend,
         database,
+        writes_before: _,
         writes,
     } = crash_and_reopen_while_freeing(Some((write_index, Fault::Tear { num_pages: 0 })), None);
     let tail_page_groups =
