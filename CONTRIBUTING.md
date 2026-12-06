@@ -161,6 +161,9 @@ enforces those instead.
   and don't hide expensive work behind something that looks like a cheap accessor. Errors are constructed where they
   are returned, not in a closure or variable shared by several returns.
 * A function belongs to the type whose data it works on.
+* A function should be easy to describe in a sentence or two, and its code should follow that description. If
+  explaining it needs a lot of jumping around, or its parameters only make sense for one caller, the structure is
+  probably off. Prefer standard APIs that make the intent obvious (`.chunks_exact()` over a custom splitting helper).
 * Prefer `if let` chains over match arm guards.
 * Use explicit generics over `impl Trait` in argument position.
 * Prefer longer variable names, 1-3 character names are usually a bad choice. Exceptions like `id` in an entity or `i`
