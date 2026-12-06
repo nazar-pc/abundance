@@ -525,12 +525,6 @@ pub enum ClientDatabaseError {
         /// Page offset where the storage item is found
         page_offset: u32,
     },
-    /// Page group is in the logs more than once
-    #[error("Page group {page_group_index} is in the logs more than once")]
-    PageGroupUsedMoreThanOnce {
-        /// Index of the page group
-        page_group_index: u32,
-    },
     /// Temporary storage item is in front of the chain parameters of the database
     #[error(
         "Temporary storage item at page offset {page_offset} is in front of the chain parameters"

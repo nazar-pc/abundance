@@ -98,9 +98,10 @@ where
 ///
 /// A storage item is accepted if it is complete, has the next sequence number and links to the
 /// last accepted storage item, the log ends at the first one that isn't. Nothing is decoded before
-/// it is accepted. Next page group entries are followed to the page group they name, and the log
-/// ends there unless its header has the parameters of the database and the page group kind of the
-/// log.
+/// it is accepted. Next page group entries are followed to the page group they name. That page
+/// group enters the log only if its page group header is accepted and has the parameters of the
+/// database and the page group kind of the log, otherwise the log ends in front of the next page
+/// group entry.
 #[derive(Debug)]
 pub(super) struct LogStream<'a, StorageBackend, SI> {
     storage_backend: &'a StorageBackend,
@@ -263,6 +264,7 @@ where
                 return Ok(None);
             };
 
+            let log_end_in_front = self.log_end;
             self.log_end.next_sequence_number += 1;
             self.log_end.last_link = link;
 
@@ -277,10 +279,16 @@ where
                 }
                 self.log_end.page_group_index = page_group_index;
                 self.log_end.inner_next_page_offset = 0;
-                self.page_group_indices.push(page_group_index);
-                self.maybe_pages = self
+                let Some(pages) = self
                     .read_page_group(pages.try_into_owned().unwrap_or_default())
-                    .await?;
+                    .await?
+                else {
+                    // The log ends in front of the next page group entry
+                    self.log_end = log_end_in_front;
+                    return Ok(None);
+                };
+                self.page_group_indices.push(page_group_index);
+                self.maybe_pages = Some(pages);
                 continue;
             }
 

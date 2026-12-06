@@ -196,12 +196,6 @@ where
         let (temporary_log_end, temporary_page_groups) = temporary_log_stream.finish();
         used_page_groups.extend(temporary_page_groups);
         used_page_groups.sort_unstable();
-        if let Some(&[page_group_index, _]) = used_page_groups
-            .array_windows()
-            .find(|[left, right]| left == right)
-        {
-            return Err(ClientDatabaseError::PageGroupUsedMoreThanOnce { page_group_index });
-        }
         let num_page_groups = storage_backend.num_pages() / database_parameters.page_group_size;
         let mut free_page_groups = Vec::new();
         let mut buffer = OwnedPages::EMPTY;

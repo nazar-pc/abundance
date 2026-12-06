@@ -632,10 +632,10 @@ fn page_group_that_does_not_start_with_a_header_is_an_error() {
 }
 
 #[test]
-fn page_group_in_the_logs_more_than_once_is_an_error() {
+fn next_page_group_entry_that_names_a_page_group_of_the_logs_ends_the_log_in_front_of_it() {
     // A next page group entry of the temporary log names page group 0 of the permanent log or page
-    // group 1 of its own. The header there doesn't continue the log, but the page group is listed
-    // twice.
+    // group 1 of its own. The page group header there doesn't continue the log, so the log ends in
+    // front of the next page group entry, and the next storage item is written in its place.
     let page_group_size = NonZeroU32::new(4).unwrap();
     for page_group_index in [0, 1] {
         let storage_backend =
@@ -649,12 +649,27 @@ fn page_group_in_the_logs_more_than_once_is_an_error() {
         );
         drop(storage_backend_adapter);
 
-        let result = open_database_with_options(database_options(&storage_backend));
-        assert_matches!(
-            result.err(),
-            Some(ClientDatabaseError::PageGroupUsedMoreThanOnce {
-                page_group_index: error_page_group_index,
-            }) if error_page_group_index == page_group_index,
+        let (mut storage_backend_adapter, storage_items) =
+            open_storage_backend_adapter(&storage_backend);
+        assert_eq!(storage_items, [], "Page group {page_group_index}");
+        assert_eq!(
+            storage_backend_adapter.free_page_groups,
+            [2],
+            "Page group {page_group_index}"
+        );
+        write_segment_headers(&mut storage_backend_adapter, vec![segment_header(0)]);
+        drop(storage_backend_adapter);
+
+        let (_storage_backend_adapter, storage_items) =
+            open_storage_backend_adapter(&storage_backend);
+        assert_eq!(
+            storage_items,
+            single_segment_headers(&[(6, 0)]),
+            "Page group {page_group_index}"
+        );
+        assert_eq!(
+            permanent_page_offsets(&storage_backend),
+            [1],
             "Page group {page_group_index}"
         );
     }
@@ -686,8 +701,10 @@ fn page_groups_of_three_pages_hold_storage_items_of_one_page() {
 fn page_group_header_that_does_not_continue_the_log_or_is_foreign_ends_the_log() {
     // The header of page group 2, which the log continues in, gets a different sequence number,
     // database ID, database version, page group size or page group kind, as if it was left there
-    // by another database. The header still links to the next page group entry, the log ends
-    // there and writing continues in page group 2 with a new header.
+    // by another database. The page group header still links to the next page group entry, but
+    // page group 2 doesn't enter the log, which ends in front of the next page group entry. Page
+    // group 2 is free and goes first, so writing continues with a new next page group entry that
+    // names it and a new page group header there.
     let modifications: [fn(&mut StorageItemContainer<StorageItemPageGroupHeader>); _] = [
         |container| {
             container.sequence_number += 1;
@@ -732,7 +749,7 @@ fn page_group_header_that_does_not_continue_the_log_or_is_foreign_ends_the_log()
         );
         assert_eq!(
             storage_backend_adapter.free_page_groups,
-            [3, 4],
+            [2, 3, 4],
             "Modification {index}"
         );
         assert_eq!(
@@ -1012,7 +1029,7 @@ fn page_group_whose_header_was_not_written_again_does_not_continue_the_log() {
     let (mut storage_backend_adapter, storage_items) =
         open_storage_backend_adapter(&storage_backend);
     assert_eq!(storage_items, single_segment_headers(&[(6, 0)]));
-    assert_eq!(storage_backend_adapter.free_page_groups, [3, 4]);
+    assert_eq!(storage_backend_adapter.free_page_groups, [2, 3, 4]);
     assert_eq!(
         write_segment_headers(&mut storage_backend_adapter, vec![segment_header(100)]),
         WriteLocation {
@@ -1082,7 +1099,7 @@ fn storage_items_left_in_reused_page_group_are_not_accepted() {
     let (mut storage_backend_adapter, storage_items) =
         open_storage_backend_adapter(&storage_backend);
     assert_eq!(storage_items, single_segment_headers(&[(6, 0)]));
-    assert_eq!(storage_backend_adapter.free_page_groups, [3, 4]);
+    assert_eq!(storage_backend_adapter.free_page_groups, [2, 3, 4]);
     assert_eq!(
         write_segment_headers(&mut storage_backend_adapter, vec![segment_header(1)]),
         WriteLocation {
