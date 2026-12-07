@@ -209,9 +209,6 @@ pub(crate) trait UniqueStorageItem: StorageItem {
     /// Kind of page groups this storage item is stored in
     const PAGE_GROUP_KIND: PageGroupKind;
 
-    /// Page group header as a storage item of this kind
-    fn from_page_group_header(page_group_header: StorageItemPageGroupHeader) -> Self;
-
     /// Next page group entry as a storage item of this kind
     fn from_next_page_group(next_page_group: StorageItemNextPageGroup) -> Self;
 
@@ -259,9 +256,9 @@ impl StorageItemLayout {
 }
 
 #[derive(Debug)]
-pub(super) struct StorageItemContainer<SI> {
-    pub(super) sequence_number: u64,
-    pub(super) storage_item: SI,
+pub(crate) struct StorageItemContainer<SI> {
+    pub(crate) sequence_number: u64,
+    pub(crate) storage_item: SI,
 }
 
 impl<SI> StorageItemContainer<SI>

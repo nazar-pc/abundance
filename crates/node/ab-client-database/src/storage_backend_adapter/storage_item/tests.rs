@@ -47,7 +47,7 @@ fn read_of_truncated_storage_item_needs_more_bytes() {
     StorageBackendAdapter::<MemoryStorageBackend>::write_pages_to_buffer(
         &container,
         layout,
-        None,
+        None::<&StorageItemContainer<StorageItemTemporary>>,
         StorageItemLink::NONE,
         SessionValue([0; _]),
         &mut pages,
