@@ -7,7 +7,7 @@ use crate::page_group::temporary::block::StorageItemTemporaryBlock;
 use crate::page_group::temporary::commit::StorageItemTemporaryCommit;
 use crate::page_group::temporary::page_group_header::StorageItemTemporaryPageGroupHeader;
 use crate::storage_backend::{ClientDatabaseStorageBackend, OwnedPages};
-use crate::storage_backend_adapter::log_stream::{LogStream, read_database_parameters};
+use crate::storage_backend_adapter::log_stream::LogStream;
 use crate::storage_backend_adapter::storage_item::fields::{FieldsReader, FieldsWriter};
 use crate::storage_backend_adapter::storage_item::{
     EncodedStorageItem, SessionValue, StorageItem, StorageItemContainer, StorageItemError,
@@ -15,6 +15,7 @@ use crate::storage_backend_adapter::storage_item::{
 };
 use crate::storage_backend_adapter::{
     DATABASE_VERSION, PageGroupKind, ReplayedStorageItem, StorageBackendAdapter, WriteLocation,
+    read_database_parameters,
 };
 use crate::test_utils::{
     CHAIN_PARAMETERS, Fault, HugeStorageBackend, MemoryStorageBackend, database_options,

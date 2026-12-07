@@ -146,8 +146,9 @@ use crate::page_group::temporary::StorageItemTemporary;
 use crate::page_group::temporary::block::StorageItemTemporaryBlock;
 use crate::page_group::temporary::shard_max_local_segment_indices::ShardMaxLocalSegmentIndex;
 use crate::storage_backend::ClientDatabaseStorageBackend;
+use crate::storage_backend_adapter::log_stream::StorageItemHandlerArg;
 use crate::storage_backend_adapter::{
-    PageGroupKind, ReplayedStorageItem, StorageBackendAdapter, StorageItemHandlerArg, WriteLocation,
+    PageGroupKind, ReplayedStorageItem, StorageBackendAdapter, WriteLocation,
 };
 use crate::worker::{BlockToWrite, ClientDatabaseWorker, NewBase, Task};
 use ab_client_api::{

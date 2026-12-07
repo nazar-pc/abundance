@@ -13,11 +13,11 @@ use crate::storage_backend::{
     ClientDatabaseStorageBackend, OwnedPages, SharedPages, StorageBackendError,
 };
 use crate::storage_backend_adapter::log_stream::{
-    LogEnd, LogStream, first_page_group_header, read_database_parameters, read_storage_item_at,
+    LogEnd, LogStream, StorageItemHandlerArg, read_pages,
 };
 use crate::storage_backend_adapter::storage_item::{
-    SessionValue, StorageItem, StorageItemContainer, StorageItemLayout, StorageItemLink,
-    UniqueStorageItem,
+    EncodedStorageItem, SessionValue, StorageItem, StorageItemContainer, StorageItemLayout,
+    StorageItemLink, UniqueStorageItem,
 };
 use crate::{
     ClientDatabaseError, ClientDatabaseFormatError, ClientDatabaseFormatOptions, DatabaseId,
@@ -32,7 +32,7 @@ use rand::TryRng;
 use rand::rngs::SysRng;
 use std::collections::{BTreeMap, VecDeque};
 use std::task::{Context, Poll, ready};
-use std::{cmp, future, io};
+use std::{cmp, future, io, mem};
 use tracing::{debug, error, warn};
 
 /// Current database version
@@ -66,19 +66,120 @@ pub(crate) struct WriteLocation {
     pub(crate) num_pages: u32,
 }
 
+/// Check that a page group of `page_group_size` pages has space for a storage item next to its
+/// header and next page group entry, and fits into a storage backend of `num_pages` pages.
+///
+/// A whole page group must also fit into a buffer, which is necessary for reading it.
+#[cfg_attr(
+    target_pointer_width = "64",
+    expect(
+        clippy::absurd_extreme_comparisons,
+        reason = "Max capacity is only lower than `u32::MAX` on 32-bit platforms"
+    )
+)]
+fn check_page_group_size(page_group_size: u32, num_pages: u32) -> Result<(), PageGroupSizeError> {
+    // TODO: Check that the largest storage item fits into a page group and that the storage
+    //  backend fits about twice the upper bound of the database size plus one page group, once
+    //  both follow from chain parameters (freed page groups must stay intact for a while, see the
+    //  crate documentation)
+    if page_group_size <= NUM_PAGE_GROUP_OVERHEAD_PAGES {
+        return Err(PageGroupSizeError::TooSmall { page_group_size });
+    }
+    if page_group_size > num_pages {
+        return Err(PageGroupSizeError::TooLarge {
+            page_group_size,
+            num_pages,
+        });
+    }
+    if page_group_size
+        .checked_mul(OwnedPages::ALIGN)
+        .is_none_or(|capacity| capacity > OwnedPages::MAX_CAPACITY)
+    {
+        return Err(PageGroupSizeError::ExceedsBufferCapacity { page_group_size });
+    }
+
+    Ok(())
+}
+
+/// Page group header of the first page group in `first_page`, `None` if the storage backend is
+/// not formatted
+fn first_page_group_header(first_page: &SharedPages) -> Option<StorageItemPageGroupHeader> {
+    let storage_item = EncodedStorageItem::read_from_pages(first_page).ok()?;
+    if !(storage_item.sequence_number == 0 && storage_item.previous_link == StorageItemLink::NONE) {
+        return None;
+    }
+
+    if let StorageItemContainer {
+        sequence_number: _,
+        storage_item: StorageItemPermanent::PageGroupHeader(page_group_header),
+    } = storage_item.decode().ok()?
+    {
+        Some(page_group_header)
+    } else {
+        None
+    }
+}
+
+/// Read the page group header of the first page, which defines the database, check that the
+/// database can be opened and return its parameters
+pub(crate) async fn read_database_parameters<StorageBackend>(
+    storage_backend: &StorageBackend,
+) -> Result<DatabaseParameters, ClientDatabaseError>
+where
+    StorageBackend: ClientDatabaseStorageBackend,
+{
+    let first_page = read_pages(storage_backend, OwnedPages::EMPTY, 1, 0)
+        .await?
+        .into_shared();
+    let page_group_header =
+        first_page_group_header(&first_page).ok_or(ClientDatabaseError::Unformatted)?;
+
+    let database_parameters = page_group_header.database_parameters();
+    if database_parameters.database_version != DATABASE_VERSION {
+        return Err(ClientDatabaseError::UnsupportedDatabaseVersion {
+            database_version: database_parameters.database_version,
+        });
+    }
+    check_page_group_size(
+        database_parameters.page_group_size,
+        storage_backend.num_pages(),
+    )
+    .map_err(|error| ClientDatabaseError::InvalidPageGroupSize { error })?;
+    if page_group_header.page_group_kind != PageGroupKind::Permanent {
+        return Err(ClientDatabaseError::NonPermanentFirstPageGroup);
+    }
+
+    Ok(database_parameters)
+}
+
+/// Storage item of a single page at `page_offset`, `None` if there is no valid one there, reading
+/// into `buffer`
+pub(crate) async fn read_storage_item_at<StorageBackend, SI>(
+    storage_backend: &StorageBackend,
+    buffer: &mut OwnedPages,
+    page_offset: u32,
+) -> Result<Option<StorageItemContainer<SI>>, ClientDatabaseError>
+where
+    StorageBackend: ClientDatabaseStorageBackend,
+    SI: StorageItem,
+{
+    let page = read_pages(storage_backend, mem::take(buffer), 1, page_offset)
+        .await?
+        .into_shared();
+    let maybe_container = EncodedStorageItem::read_from_pages(&page)
+        .ok()
+        .and_then(|encoded| encoded.decode().ok());
+    *buffer = page.try_into_owned().unwrap_or_default();
+
+    Ok(maybe_container)
+}
+
 /// Write that was submitted to the storage backend and didn't finish yet
 #[derive(Debug)]
 struct WriteInFlight {
     /// Location of the storage item
     location: WriteLocation,
     receiver: oneshot::Receiver<(Result<(), StorageBackendError>, SharedPages)>,
-}
-
-#[derive(Debug)]
-pub(crate) struct StorageItemHandlerArg<SI> {
-    pub(crate) storage_item: SI,
-    pub(crate) page_offset: u32,
-    pub(crate) num_pages: u32,
 }
 
 /// Permanent or temporary storage item replayed by [`StorageBackendAdapter::open()`]
@@ -118,41 +219,6 @@ pub(crate) struct StorageBackendAdapter<StorageBackend> {
     free_page_groups: VecDeque<u32>,
     /// Session value of storage items written after [`Self::open()`]
     session_value: SessionValue,
-}
-
-/// Check that a page group of `page_group_size` pages has space for a storage item next to its
-/// header and next page group entry, and fits into a storage backend of `num_pages` pages.
-///
-/// A whole page group must also fit into a buffer, which is necessary for reading it.
-#[cfg_attr(
-    target_pointer_width = "64",
-    expect(
-        clippy::absurd_extreme_comparisons,
-        reason = "Max capacity is only lower than `u32::MAX` on 32-bit platforms"
-    )
-)]
-fn check_page_group_size(page_group_size: u32, num_pages: u32) -> Result<(), PageGroupSizeError> {
-    // TODO: Check that the largest storage item fits into a page group and that the storage
-    //  backend fits about twice the upper bound of the database size plus one page group, once
-    //  both follow from chain parameters (freed page groups must stay intact for a while, see the
-    //  crate documentation)
-    if page_group_size <= NUM_PAGE_GROUP_OVERHEAD_PAGES {
-        return Err(PageGroupSizeError::TooSmall { page_group_size });
-    }
-    if page_group_size > num_pages {
-        return Err(PageGroupSizeError::TooLarge {
-            page_group_size,
-            num_pages,
-        });
-    }
-    if page_group_size
-        .checked_mul(OwnedPages::ALIGN)
-        .is_none_or(|capacity| capacity > OwnedPages::MAX_CAPACITY)
-    {
-        return Err(PageGroupSizeError::ExceedsBufferCapacity { page_group_size });
-    }
-
-    Ok(())
 }
 
 /// Logs replayed by [`replay_logs()`]

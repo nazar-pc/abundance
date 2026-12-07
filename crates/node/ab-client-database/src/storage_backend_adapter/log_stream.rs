@@ -1,16 +1,13 @@
+//! Reading the log of a page group kind from where it starts, one page group at a time
+
 use crate::ClientDatabaseError;
 use crate::page_group::next_page_group::StorageItemNextPageGroup;
-use crate::page_group::page_group_header::{DatabaseParameters, StorageItemPageGroupHeader};
-use crate::page_group::permanent::StorageItemPermanent;
+use crate::page_group::page_group_header::DatabaseParameters;
 use crate::storage_backend::{ClientDatabaseStorageBackend, OwnedPages, SharedPages};
 use crate::storage_backend_adapter::storage_item::{
-    EncodedStorageItem, StorageItem, StorageItemContainer, StorageItemLink, UniqueStorageItem,
-};
-use crate::storage_backend_adapter::{
-    DATABASE_VERSION, PageGroupKind, StorageItemHandlerArg, check_page_group_size,
+    EncodedStorageItem, StorageItemLink, UniqueStorageItem,
 };
 use std::marker::PhantomData;
-use std::mem;
 use tracing::debug;
 
 /// End of the log of a page group kind, where the next storage item is written
@@ -27,8 +24,15 @@ pub(super) struct LogEnd {
     pub(super) inner_next_page_offset: u32,
 }
 
+#[derive(Debug)]
+pub(crate) struct StorageItemHandlerArg<SI> {
+    pub(crate) storage_item: SI,
+    pub(crate) page_offset: u32,
+    pub(crate) num_pages: u32,
+}
+
 /// Read `num_pages` pages at `offset` into `buffer`, replacing its contents
-async fn read_pages<StorageBackend>(
+pub(super) async fn read_pages<StorageBackend>(
     storage_backend: &StorageBackend,
     buffer: OwnedPages,
     num_pages: u32,
@@ -46,81 +50,6 @@ where
     })?;
 
     Ok(buffer)
-}
-
-/// Page group header of the first page group in `first_page`, `None` if the storage backend is
-/// not formatted
-pub(super) fn first_page_group_header(
-    first_page: &SharedPages,
-) -> Option<StorageItemPageGroupHeader> {
-    let storage_item = EncodedStorageItem::read_from_pages(first_page).ok()?;
-    if !(storage_item.sequence_number == 0 && storage_item.previous_link == StorageItemLink::NONE) {
-        return None;
-    }
-
-    if let StorageItemContainer {
-        sequence_number: _,
-        storage_item: StorageItemPermanent::PageGroupHeader(page_group_header),
-    } = storage_item.decode().ok()?
-    {
-        Some(page_group_header)
-    } else {
-        None
-    }
-}
-
-/// Read the page group header of the first page, which defines the database, check that the
-/// database can be opened and return its parameters
-pub(crate) async fn read_database_parameters<StorageBackend>(
-    storage_backend: &StorageBackend,
-) -> Result<DatabaseParameters, ClientDatabaseError>
-where
-    StorageBackend: ClientDatabaseStorageBackend,
-{
-    let first_page = read_pages(storage_backend, OwnedPages::EMPTY, 1, 0)
-        .await?
-        .into_shared();
-    let page_group_header =
-        first_page_group_header(&first_page).ok_or(ClientDatabaseError::Unformatted)?;
-
-    let database_parameters = page_group_header.database_parameters();
-    if database_parameters.database_version != DATABASE_VERSION {
-        return Err(ClientDatabaseError::UnsupportedDatabaseVersion {
-            database_version: database_parameters.database_version,
-        });
-    }
-    check_page_group_size(
-        database_parameters.page_group_size,
-        storage_backend.num_pages(),
-    )
-    .map_err(|error| ClientDatabaseError::InvalidPageGroupSize { error })?;
-    if page_group_header.page_group_kind != PageGroupKind::Permanent {
-        return Err(ClientDatabaseError::NonPermanentFirstPageGroup);
-    }
-
-    Ok(database_parameters)
-}
-
-/// Storage item of a single page at `page_offset`, `None` if there is no valid one there, reading
-/// into `buffer`
-pub(crate) async fn read_storage_item_at<StorageBackend, SI>(
-    storage_backend: &StorageBackend,
-    buffer: &mut OwnedPages,
-    page_offset: u32,
-) -> Result<Option<StorageItemContainer<SI>>, ClientDatabaseError>
-where
-    StorageBackend: ClientDatabaseStorageBackend,
-    SI: StorageItem,
-{
-    let page = read_pages(storage_backend, mem::take(buffer), 1, page_offset)
-        .await?
-        .into_shared();
-    let maybe_container = EncodedStorageItem::read_from_pages(&page)
-        .ok()
-        .and_then(|encoded| encoded.decode().ok());
-    *buffer = page.try_into_owned().unwrap_or_default();
-
-    Ok(maybe_container)
 }
 
 /// Reads the log of a page group kind from where it starts, one page group at a time.
