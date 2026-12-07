@@ -6,6 +6,7 @@ use crate::page_group::temporary::StorageItemTemporary;
 use crate::page_group::temporary::block::StorageItemTemporaryBlock;
 use crate::page_group::temporary::page_group_header::StorageItemTemporaryPageGroupHeader;
 use crate::page_group::temporary::shard_max_local_segment_indices::ShardMaxLocalSegmentIndex;
+use crate::state::block_tree::{BeaconChainBlockDetails, ClientDatabaseBlock, FullBlock};
 use crate::storage_backend::{ClientDatabaseStorageBackend, OwnedPages, SharedPages};
 use crate::storage_backend_adapter::log_replay::ReplayedStorageItem;
 use crate::storage_backend_adapter::{
@@ -22,9 +23,9 @@ use crate::test_utils::{
 };
 use crate::worker::{ClientDatabaseWorkerError, NewBase};
 use crate::{
-    BeaconChainBlockDetails, ClientDatabase, ClientDatabaseBlock, ClientDatabaseError,
-    ClientDatabaseFormatError, ClientDatabaseFormatOptions, ClientDatabaseInnerOptions, FullBlock,
-    GenesisBlockBuilderResult, InvalidStorageItemError, PageGroupSizeError,
+    ClientDatabase, ClientDatabaseError, ClientDatabaseFormatError, ClientDatabaseFormatOptions,
+    ClientDatabaseInnerOptions, GenesisBlockBuilderResult, InvalidStorageItemError,
+    PageGroupSizeError,
 };
 use ab_aligned_buffer::SharedAlignedBuffer;
 use ab_client_api::{
@@ -2870,7 +2871,7 @@ fn shard_max_local_segment_index_confirmed_numbers(
 /// [`State::new_base()`] of `database` with the block at `base_number` of `chain` as the oldest
 /// block, as if no base block was sent to the worker before
 ///
-/// [`State::new_base()`]: crate::State::new_base
+/// [`State::new_base()`]: crate::state::State::new_base
 fn new_base_at(database: &Database, chain: &[BlockRoot], base_number: u64) -> NewBase {
     let base_root = chain[usize::try_from(base_number).unwrap()];
     let base_page_offset = persisted_write_location(database, &base_root).page_offset;
