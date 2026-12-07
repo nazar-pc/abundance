@@ -793,6 +793,22 @@ where
         };
         let num_pages = layout.num_pages;
 
+        // A write to the next page group that finishes after it is reused would overwrite what is
+        // written there
+        if let Some(next_page_group) = container.storage_item.as_next_page_group() {
+            let page_group_index = next_page_group.page_group_index;
+            future::poll_fn(|cx| {
+                while self.writes_in_flight.iter().any(|write_in_flight| {
+                    write_in_flight.location.page_offset / page_group_size == page_group_index
+                }) {
+                    ready!(self.poll_finished_writes(cx))?;
+                }
+
+                Poll::Ready(Ok::<_, io::Error>(()))
+            })
+            .await?;
+        }
+
         // Without write buffer entries, a buffer is allocated on demand below
         let maybe_buffer = if self.write_buffer_size == 0 {
             None

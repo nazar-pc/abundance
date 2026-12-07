@@ -285,8 +285,8 @@ where
             }
         };
 
-        // Writes of blocks may have finished while the task waited for free write buffer entries,
-        // without write buffer entries all of them did
+        // Writes of blocks may have finished while the task waited for writes to finish, without
+        // write buffer entries all of them did
         self.persist_written_blocks().await;
 
         // The sender may have stopped waiting

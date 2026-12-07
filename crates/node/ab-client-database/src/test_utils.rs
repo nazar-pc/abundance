@@ -43,9 +43,10 @@ use std::cell::RefCell;
 use std::num::{NonZeroU8, NonZeroU16, NonZeroU32, NonZeroU64, NonZeroUsize};
 use std::ops::RangeInclusive;
 use std::pin::{Pin, pin};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex};
 use std::task::{Context, Waker};
-use std::{fmt, future, io};
+use std::{fmt, future, io, mem};
 use triomphe::Arc;
 
 const NUM_PAGES: u32 = 4096;
@@ -106,6 +107,10 @@ pub(crate) enum Fault {
         /// Number of pages that reach the pages
         num_pages: u32,
     },
+    /// Only this write is held back, as if it were still in flight.
+    ///
+    /// Reads are not held this way.
+    Hold,
 }
 
 /// Fault of a read or write that is scheduled after a number of requests, clones share the same
@@ -137,7 +142,7 @@ impl ScheduledFault {
     }
 }
 
-/// Write that is held back by [`MemoryStorageBackend::hold_writes()`]
+/// Write that is held back by [`MemoryStorageBackend::hold_writes()`] or [`Fault::Hold`]
 struct HeldWrite {
     buffer: SharedPages,
     offset: u32,
@@ -163,8 +168,10 @@ pub(crate) struct MemoryStorageBackend {
     writes: Arc<Mutex<Vec<(u32, u32)>>>,
     /// Number of writes that still reach the pages, `None` means unlimited
     remaining_writes: Arc<Mutex<Option<usize>>>,
-    /// Writes that neither reached the pages nor finished yet, `None` means writes are not held
-    held_writes: Arc<Mutex<Option<Vec<HeldWrite>>>>,
+    /// Writes that neither reached the pages nor finished yet
+    held_writes: Arc<Mutex<Vec<HeldWrite>>>,
+    /// Whether new writes are held, see [`Self::hold_writes()`]
+    is_holding_writes: Arc<AtomicBool>,
     /// Reads that didn't finish yet, `None` means reads are not held
     held_reads: Arc<Mutex<Option<Vec<HeldRead>>>>,
     /// Read that fails, see [`Self::fail_read()`]
@@ -202,6 +209,7 @@ impl ClientDatabaseStorageBackend for MemoryStorageBackend {
                 }
                 Fault::Cancel => drop(sender),
                 Fault::Tear { num_pages: _ } => panic!("Reads are not torn"),
+                Fault::Hold => panic!("Reads are not held this way"),
             }
             return receiver;
         }
@@ -234,7 +242,8 @@ impl ClientDatabaseStorageBackend for MemoryStorageBackend {
             .unwrap()
             .push((offset, buffer.len() / SharedPages::ALIGN));
 
-        let num_pages = match self.write_fault.take() {
+        let fault = self.write_fault.take();
+        let num_pages = match fault {
             Some(Fault::Error) => {
                 sender
                     .send((Err(io::Error::other("Write failed").into()), buffer))
@@ -245,11 +254,11 @@ impl ClientDatabaseStorageBackend for MemoryStorageBackend {
                 return receiver;
             }
             Some(Fault::Tear { num_pages }) => num_pages,
-            None => buffer.len() / SharedPages::ALIGN,
+            Some(Fault::Hold) | None => buffer.len() / SharedPages::ALIGN,
         };
 
-        if let Some(held_writes) = self.held_writes.lock().unwrap().as_mut() {
-            held_writes.push(HeldWrite {
+        if matches!(fault, Some(Fault::Hold)) || self.is_holding_writes.load(Ordering::Relaxed) {
+            self.held_writes.lock().unwrap().push(HeldWrite {
                 buffer,
                 offset,
                 num_pages,
@@ -284,6 +293,7 @@ impl MemoryStorageBackend {
             writes: Arc::default(),
             remaining_writes: Arc::default(),
             held_writes: Arc::default(),
+            is_holding_writes: Arc::default(),
             held_reads: Arc::default(),
             read_fault: ScheduledFault::default(),
             write_fault: ScheduledFault::default(),
@@ -332,14 +342,15 @@ impl MemoryStorageBackend {
     /// Hold back writes until [`Self::release_writes()`] or [`Self::fail_held_writes()`], as if
     /// they were still in flight
     pub(crate) fn hold_writes(&self) {
-        self.held_writes.lock().unwrap().get_or_insert_default();
+        self.is_holding_writes.store(true, Ordering::Relaxed);
     }
 
     /// Let held writes reach the pages in the order they were submitted in and stop holding writes.
     ///
     /// Writes reach the pages even if nothing receives their results anymore.
     pub(crate) fn release_writes(&self) {
-        let held_writes = self.held_writes.lock().unwrap().take().unwrap_or_default();
+        self.is_holding_writes.store(false, Ordering::Relaxed);
+        let held_writes = mem::take(&mut *self.held_writes.lock().unwrap());
         for HeldWrite {
             buffer,
             offset,
@@ -353,7 +364,8 @@ impl MemoryStorageBackend {
 
     /// Fail held writes without them reaching the pages and stop holding writes
     pub(crate) fn fail_held_writes(&self) {
-        let held_writes = self.held_writes.lock().unwrap().take().unwrap_or_default();
+        self.is_holding_writes.store(false, Ordering::Relaxed);
+        let held_writes = mem::take(&mut *self.held_writes.lock().unwrap());
         for HeldWrite {
             buffer,
             offset: _,

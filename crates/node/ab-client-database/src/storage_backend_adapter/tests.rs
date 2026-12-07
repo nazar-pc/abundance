@@ -33,6 +33,8 @@ use futures::executor::block_on;
 use std::collections::VecDeque;
 use std::num::{NonZeroU8, NonZeroU32, NonZeroU64};
 use std::ops::Range;
+use std::pin::pin;
+use std::task::{Context, Waker};
 use std::{assert_matches, io};
 use triomphe::Arc;
 
@@ -1391,6 +1393,58 @@ fn page_groups_are_freed_once_a_temporary_page_group_header_records_the_base_blo
         );
     }
     assert_eq!(storage_backend_adapter.free_page_groups, [5, 1]);
+}
+
+#[test]
+fn freed_page_group_is_reused_once_writes_to_it_finished() {
+    // Writes in a storage backend with 5 page groups of 3 pages (`H` is the page group header, `C`
+    // is the commit of the chain parameters, `N` is the next page group entry, `sN` is segment
+    // header `N`, the number in parentheses is the index of the write):
+    //
+    // page group 1: H, C, N (0)
+    // page group 2: H, s0 (1, held), N (2)
+    // page group 3: H, Y (3), N (4)
+    // page group 4: H (records `Y` as the base block, frees page groups 1 and 2), s1 (5), N (6)
+    // page group 1: H, s2 (7), N (8)
+    // page group 2: H, s3 (9)
+    //
+    // Page group 2 is reused only once the held write finished, which would otherwise overwrite
+    // the page group header and segment header 3 written there
+    let page_group_size = NonZeroU32::new(3).unwrap();
+    let storage_backend =
+        MemoryStorageBackend::with_size(5 * page_group_size.get(), page_group_size);
+    // More write buffer entries than writes, so no write has to finish before the next one
+    let (mut storage_backend_adapter, _storage_items) =
+        open_storage_backend_adapter_with_write_buffer_size(&storage_backend, 16);
+    storage_backend.fail_write(1, Fault::Hold);
+    write_segment_headers(&mut storage_backend_adapter, vec![segment_header(0)]);
+    let y_location = write_block(&mut storage_backend_adapter);
+    storage_backend_adapter.set_base(y_location.page_offset);
+    for local_segment_index in 1..=2 {
+        write_segment_headers(
+            &mut storage_backend_adapter,
+            vec![segment_header(local_segment_index)],
+        );
+    }
+    assert_eq!(storage_backend_adapter.free_page_groups, [2]);
+
+    let mut write = pin!(storage_backend_adapter.write_storage_item(
+        StorageItemTemporary::SegmentHeaders(StorageItemSlice {
+            entries: vec![segment_header(3)],
+        })
+    ));
+    assert!(
+        write
+            .as_mut()
+            .poll(&mut Context::from_waker(Waker::noop()))
+            .is_pending()
+    );
+    storage_backend.release_writes();
+    block_on(write).unwrap();
+
+    let (page_offsets, _free_page_groups, _num_tries) =
+        replay_temporary_page_offsets(&storage_backend);
+    assert_eq!(page_offsets, [10, 13, 4, 7]);
 }
 
 #[test]
