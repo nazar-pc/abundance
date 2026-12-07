@@ -75,8 +75,13 @@
 //! awaiting anything in between, so a dropped future either changed nothing or its task is written
 //! completely. A block stays in memory until its write finishes.
 //!
-//! The worker returns once all database handles are dropped and everything sent to it is written,
-//! or once a write failed. After that, methods that write return `Unavailable` errors.
+//! The worker returns once all database handles are dropped and everything sent to it is written.
+//! Blocks that weren't sent to it yet are lost, like after a crash. Writing them on shutdown would
+//! make the size of the database depend on the number of restarts, and the node may stop the worker
+//! before the last database handle is dropped anyway. They are synced again after a restart.
+//!
+//! If a write fails, the worker returns early, and from then on methods that write return
+//! `Unavailable` errors.
 //!
 //! ## Design constraints
 //!
@@ -286,8 +291,9 @@ pub struct ClientDatabaseOptions<GBB, StorageBackend> {
     /// disk. Writing discarded blocks to disk is a waste of resources, so they are retained in
     /// memory before being soft-confirmed and written to disk for longer-term storage.
     ///
-    /// Blocks are persisted as soon as they reach this depth. More recent blocks may be lost if the
-    /// node is not shut down gracefully (crash, killed by the OS, etc.).
+    /// Blocks are persisted as soon as they reach this depth. More recent blocks are lost when the
+    /// node shuts down or crashes and are synced again after a restart (see the crate
+    /// documentation for why).
     ///
     /// A smaller number reduces memory usage while increasing the probability of unnecessary disk
     /// writes. A larger number increases memory usage and the number of blocks that may be lost
