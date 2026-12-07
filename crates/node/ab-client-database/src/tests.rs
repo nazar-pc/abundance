@@ -120,13 +120,13 @@ fn assert_consistent_retained(database: &Database) -> (u64, u64) {
         let blocks = &state.block_tree.blocks;
         let oldest_block = blocks.back().unwrap().first().unwrap();
         let oldest_number = u64::from(oldest_block.header().header().prefix.number);
-        let best_number = u64::from(state.best_tip().number);
+        let best_number = u64::from(state.block_tree.best_tip().number);
         assert_eq!(
             blocks.len(),
             usize::try_from(best_number - oldest_number + 1).unwrap()
         );
 
-        let mut expected_root = state.best_tip().root;
+        let mut expected_root = state.block_tree.best_tip().root;
         for (block_offset, (number, block_forks)) in
             (0..).zip((oldest_number..=best_number).rev().zip(blocks))
         {
@@ -3984,6 +3984,7 @@ fn block_read_takes_the_header_again_after_the_disk_read() {
             .inner
             .state
             .read_blocking()
+            .block_tree
             .block(&f1)
             .unwrap()
             .header()

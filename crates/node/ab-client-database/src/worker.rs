@@ -190,8 +190,7 @@ where
                 Event::ChannelClosed => {
                     // TODO: Write blocks that are still in memory and were not sent to the worker
                     //  yet to reduce the data loss on shutdown, in the same order as in
-                    //  `ClientDatabase::insert_new_best_block()`, `ClientDatabase::open()` relies
-                    //  on it
+                    //  `BlockTree::start_writing_blocks()`, `ClientDatabase::open()` relies on it
                     break;
                 }
             }
