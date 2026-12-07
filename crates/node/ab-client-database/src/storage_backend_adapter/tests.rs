@@ -20,8 +20,9 @@ use crate::storage_item::{
     StorageItemLayout, StorageItemLink,
 };
 use crate::test_utils::{
-    CHAIN_PARAMETERS, Fault, MemoryStorageBackend, database_options, genesis_block_builder,
-    open_database, open_database_with_options, segment_header,
+    CHAIN_PARAMETERS, Fault, MIN_PAGE_GROUP_SIZE, MemoryStorageBackend, database_options,
+    database_parameters, genesis_block_builder, open_database, open_database_with_options,
+    segment_header,
 };
 use crate::{
     ClientDatabase, ClientDatabaseError, ClientDatabaseFormatOptions, ClientDatabaseOptions,
@@ -30,7 +31,7 @@ use crate::{
 use ab_aligned_buffer::SharedAlignedBuffer;
 use ab_core_primitives::block::BlockNumber;
 use ab_core_primitives::block::owned::OwnedBeaconChainBlock;
-use ab_core_primitives::segments::SegmentHeader;
+use ab_core_primitives::segments::{HistorySize, SegmentHeader};
 use ab_core_primitives::trees::BlockMerkleMountainRange;
 use futures::executor::block_on;
 use std::collections::VecDeque;
@@ -429,6 +430,9 @@ fn open_rejects_page_group_size_exceeding_buffer_capacity() {
             shard_rotation_interval: BlockNumber::ONE,
             shard_rotation_delay: BlockNumber::ONE,
             retained_segments: NonZeroU64::MIN,
+            max_block_size: 0,
+            upper_bound_history_size: HistorySize::ONE,
+            upper_bound_global_history_size: HistorySize::ONE,
             genesis_block_builder,
             storage_backend,
             ..
@@ -458,6 +462,7 @@ fn open_storage_backend_adapter_with_write_buffer_size(
     let mut has_chain_parameters = false;
     let mut storage_items = Vec::new();
     let mut storage_backend_adapter = block_on(StorageBackendAdapter::open(
+        database_parameters(storage_backend),
         write_buffer_size,
         |storage_item| {
             match storage_item {
@@ -507,6 +512,7 @@ fn open_storage_backend_adapter(
 fn permanent_page_offsets(storage_backend: &MemoryStorageBackend) -> Vec<u32> {
     let mut page_offsets = Vec::new();
     block_on(StorageBackendAdapter::open(
+        database_parameters(storage_backend),
         0,
         |storage_item| {
             match storage_item {
@@ -649,9 +655,7 @@ impl StorageItem for UnknownPermanentStorageItem {
 
 #[test]
 fn storage_item_that_continues_the_log_but_cannot_be_decoded_is_an_error() {
-    let page_group_size = NonZeroU32::new(4).unwrap();
-    let storage_backend =
-        MemoryStorageBackend::with_size(2 * page_group_size.get(), page_group_size);
+    let storage_backend = MemoryStorageBackend::with_min_size(MIN_PAGE_GROUP_SIZE);
     let (mut storage_backend_adapter, _storage_items) =
         open_storage_backend_adapter(&storage_backend);
     // Follows the chain parameters
@@ -679,9 +683,10 @@ fn invalid_storage_items_that_continue_the_log_are_an_error() {
         &mut StorageBackendAdapter<MemoryStorageBackend>,
     ) -> StorageItemTemporary; _] = [
         // Next page group entry that names a page group beyond the storage backend
-        |_storage_backend_adapter| {
+        |storage_backend_adapter| {
             StorageItemTemporary::NextPageGroup(StorageItemNextPageGroup {
-                page_group_index: 5,
+                page_group_index: storage_backend_adapter.storage_backend.num_pages()
+                    / storage_backend_adapter.database_parameters.page_group_size,
             })
         },
         // Page group header in the middle of a page group
@@ -693,21 +698,23 @@ fn invalid_storage_items_that_continue_the_log_are_an_error() {
             .unwrap();
             StorageItemTemporary::PageGroupHeader(container.storage_item)
         },
-        // Storage item in the last page of a page group, which is left for a next page group entry
+        // Storage item in the last page of a page group, which is left for a next page group
+        // entry. Page group 1 starts with its header and segment header 0, segment headers after
+        // the last full page fill it up to the last page.
         |storage_backend_adapter| {
-            write_segment_headers(
-                storage_backend_adapter,
-                (0..=1).map(segment_header).collect(),
-            );
+            for last_local_segment_index in 1..=3 {
+                write_segment_headers(
+                    storage_backend_adapter,
+                    (0..=last_local_segment_index).map(segment_header).collect(),
+                );
+            }
             StorageItemTemporary::SegmentHeaders(StorageItemSlice {
-                entries: (0..=2).map(segment_header).collect(),
+                entries: (0..=4).map(segment_header).collect(),
             })
         },
     ];
-    let page_group_size = NonZeroU32::new(4).unwrap();
     for (index, invalid_storage_item) in invalid_storage_items.into_iter().enumerate() {
-        let storage_backend =
-            MemoryStorageBackend::with_size(5 * page_group_size.get(), page_group_size);
+        let storage_backend = MemoryStorageBackend::with_min_size(MIN_PAGE_GROUP_SIZE);
         let (mut storage_backend_adapter, _storage_items) =
             open_storage_backend_adapter(&storage_backend);
         // Starts the temporary log
@@ -735,9 +742,8 @@ fn invalid_storage_items_that_continue_the_log_are_an_error() {
 fn page_group_that_does_not_start_with_a_header_is_an_error() {
     // The next page group entry of page group 1 names page group 2, which starts with a segment
     // header that continues the log
-    let page_group_size = NonZeroU32::new(4).unwrap();
-    let storage_backend =
-        MemoryStorageBackend::with_size(3 * page_group_size.get(), page_group_size);
+    let page_group_size = MIN_PAGE_GROUP_SIZE;
+    let storage_backend = MemoryStorageBackend::with_min_size(page_group_size);
     let (mut storage_backend_adapter, _storage_items) =
         open_storage_backend_adapter(&storage_backend);
     write_segment_headers(&mut storage_backend_adapter, vec![segment_header(0)]);
@@ -769,7 +775,7 @@ fn page_group_that_does_not_start_with_a_header_is_an_error() {
         result.err(),
         Some(ClientDatabaseError::InvalidLogEntry {
             sequence_number: error_sequence_number,
-            page_offset: 8,
+            page_offset: 12,
         }) if error_sequence_number == sequence_number + 1
     );
 }
@@ -1053,10 +1059,9 @@ fn log_starts_with_its_first_page_group() {
 #[test]
 fn temporary_storage_item_in_front_of_the_chain_parameters_is_an_error() {
     // Segment header 0 is written without chain parameters, which the database never does
-    let page_group_size = NonZeroU32::new(4).unwrap();
-    let storage_backend =
-        MemoryStorageBackend::with_size(3 * page_group_size.get(), page_group_size);
+    let storage_backend = MemoryStorageBackend::with_min_size(MIN_PAGE_GROUP_SIZE);
     let mut storage_backend_adapter = block_on(StorageBackendAdapter::open(
+        database_parameters(&storage_backend),
         0,
         |_storage_item| Ok(()),
         storage_backend.clone(),
@@ -1067,7 +1072,7 @@ fn temporary_storage_item_in_front_of_the_chain_parameters_is_an_error() {
 
     assert_matches!(
         open_database_with_options(database_options(&storage_backend)),
-        Err(ClientDatabaseError::TemporaryStorageItemBeforeChainParameters { page_offset: 5 })
+        Err(ClientDatabaseError::TemporaryStorageItemBeforeChainParameters { page_offset: 7 })
     );
 }
 
@@ -1399,6 +1404,7 @@ fn replay_temporary_page_offsets(
     let mut page_offsets = Vec::new();
     let mut num_tries = 0;
     let storage_backend_adapter = block_on(StorageBackendAdapter::open(
+        database_parameters(storage_backend),
         0,
         |storage_item| {
             match storage_item {
@@ -1704,6 +1710,7 @@ fn newest_temporary_page_group_header_that_does_not_continue_the_log_is_skipped(
     // starts at the next temporary page group header, the one of page group 4.
     let (storage_backend, _free_page_groups) = write_with_base(None);
     let mut storage_backend_adapter = block_on(StorageBackendAdapter::open(
+        database_parameters(&storage_backend),
         0,
         |_storage_item| Ok(()),
         storage_backend.clone(),
@@ -1837,9 +1844,8 @@ fn writes_are_refused_once_there_is_no_free_page_group() {
 #[test]
 fn storage_items_from_before_forced_formatting_are_not_accepted() {
     // The storage item after the chain parameters would be an error if it was read
-    let page_group_size = NonZeroU32::new(4).unwrap();
-    let storage_backend =
-        MemoryStorageBackend::with_size(2 * page_group_size.get(), page_group_size);
+    let page_group_size = MIN_PAGE_GROUP_SIZE;
+    let storage_backend = MemoryStorageBackend::with_min_size(page_group_size);
     let (mut storage_backend_adapter, _storage_items) =
         open_storage_backend_adapter(&storage_backend);
     write_committed_permanent_storage_item_after_log_end(

@@ -5,6 +5,7 @@ use crate::page_group::temporary::block::StorageItemTemporaryBlock;
 use crate::page_group::temporary::page_group_header::StorageItemTemporaryPageGroupHeader;
 use crate::page_group::temporary::shard_max_local_segment_indices::ShardMaxLocalSegmentIndex;
 use crate::page_group::temporary::{StorageItemTemporary, StorageItemTemporaryEntry};
+use crate::size::MinSize;
 use crate::state::block_tree::{BeaconChainBlockDetails, ClientDatabaseBlock, FullBlock};
 use crate::storage_backend::{ClientDatabaseStorageBackend, OwnedPages};
 use crate::storage_backend_adapter::log_replay::ReplayedStorageItem;
@@ -16,12 +17,14 @@ use crate::storage_item::{
 };
 use crate::test_utils::{
     CHAIN_PARAMETERS, Database, DatabaseOptions, Fault, IntermediateShardBlockSegments,
-    MemoryStorageBackend, PAGE_GROUP_SIZE, beacon_chain_block,
+    MAX_BLOCK_SIZE, MIN_PAGE_GROUP_SIZE, MemoryStorageBackend, PAGE_GROUP_SIZE, SEGMENT_SIZE,
+    UPPER_BOUND_GLOBAL_HISTORY_SIZE, UPPER_BOUND_HISTORY_SIZE, beacon_chain_block,
     beacon_chain_block_with_shard_segments, block_confirmation_depth, block_on, database_options,
-    genesis_block_builder, highest_persisted_number, open_database, open_database_with_options,
-    open_storage_backend_adapter, persist_beacon_chain_block, persist_block, persist_chain, reopen,
-    run_workers, segment_header, super_segment, super_segment_header, take_worker_error,
-    write_permanent_storage_item, write_temporary_storage_item,
+    database_parameters, genesis_block_builder, highest_persisted_number, min_num_pages,
+    open_database, open_database_with_options, open_storage_backend_adapter,
+    persist_beacon_chain_block, persist_block, persist_chain, reopen, run_workers, segment_header,
+    super_segment, super_segment_header, take_worker_error, write_permanent_storage_item,
+    write_temporary_storage_item,
 };
 use crate::worker::{ClientDatabaseWorkerError, NewBase};
 use crate::{
@@ -36,7 +39,9 @@ use ab_client_api::{
     ReadBlockError, ShardSegmentRoot, ShardSegmentRootsError,
 };
 use ab_core_primitives::address::Address;
-use ab_core_primitives::block::owned::OwnedBeaconChainBlock;
+use ab_core_primitives::block::owned::{
+    GenericOwnedBlock, OwnedBeaconChainBlock, OwnedIntermediateShardBlock, OwnedLeafShardBlock,
+};
 use ab_core_primitives::block::{BlockNumber, BlockRoot};
 use ab_core_primitives::segments::{
     ArchivedBlockProgress, LastArchivedBlock, LocalSegmentIndex, SegmentHeader, SegmentIndex,
@@ -59,7 +64,7 @@ const NUM_SEGMENT_HEADERS_PER_PAGE: u64 = 47;
 /// The number of super segment headers that fill a page
 const NUM_SUPER_SEGMENT_HEADERS_PER_PAGE: u64 = 43;
 /// Page group size of [`crash_and_reopen()`]
-const CRASH_PAGE_GROUP_SIZE: NonZeroU32 = NonZeroU32::new(4).unwrap();
+const CRASH_PAGE_GROUP_SIZE: NonZeroU32 = NonZeroU32::new(6).unwrap();
 
 /// Check that blocks up to the highest persisted block number survived reopening the database
 /// after the best block was at `best_number`, and that importing continues from there
@@ -463,6 +468,7 @@ fn shard_max_local_segment_indices_writes_hold_only_changed_entries() {
 
     let mut storage_items = Vec::new();
     block_on(StorageBackendAdapter::open(
+        database_parameters(&storage_backend),
         0,
         |storage_item| {
             if let ReplayedStorageItem::Start = storage_item {
@@ -518,6 +524,7 @@ impl WrittenHeaders {
         let mut temporary_segment_headers = Vec::new();
         let mut temporary_super_segment_headers = Vec::new();
         block_on(StorageBackendAdapter::open(
+            database_parameters(storage_backend),
             0,
             |storage_item| {
                 let num_pages = match storage_item {
@@ -601,6 +608,7 @@ fn num_headers_in_pages(storage_backend: &MemoryStorageBackend) -> (u64, u64) {
     let mut num_segment_headers = 0;
     let mut num_super_segment_headers = 0;
     block_on(StorageBackendAdapter::open(
+        database_parameters(storage_backend),
         0,
         |storage_item| {
             if let ReplayedStorageItem::Start = storage_item {
@@ -1945,8 +1953,7 @@ fn crash_and_reopen_twice(
     //                     \- a6 .. a12 (best block)
     //
     // With segment headers and super segments in between, a few storage items fill a page group
-    let storage_backend =
-        MemoryStorageBackend::with_size(16 * CRASH_PAGE_GROUP_SIZE.get(), CRASH_PAGE_GROUP_SIZE);
+    let storage_backend = MemoryStorageBackend::with_min_size(CRASH_PAGE_GROUP_SIZE);
     let num_writes_before = storage_backend.writes().len();
     if let Some((write_index, fault)) = fault {
         storage_backend.fail_write(write_index, fault);
@@ -1990,7 +1997,7 @@ fn crash_and_reopen_twice(
     if lose_write {
         storage_backend.fail_write(0, Fault::Tear { num_pages: 0 });
     }
-    let new_best_number = best_number + 6;
+    let new_best_number = best_number + 18;
     persist_chain(
         &database,
         database.best_root(),
@@ -2336,6 +2343,10 @@ fn retention_depth_covers_lookups_of_consensus_and_reopen_slack() {
             shard_rotation_interval: BlockNumber::from(shard_rotation_interval),
             shard_rotation_delay: BlockNumber::from(shard_rotation_delay),
             retained_segments: NonZeroU64::MIN,
+            max_block_size: MAX_BLOCK_SIZE,
+            upper_bound_history_size: UPPER_BOUND_HISTORY_SIZE,
+            upper_bound_global_history_size: UPPER_BOUND_GLOBAL_HISTORY_SIZE,
+            segment_size: SEGMENT_SIZE,
             soft_confirmation_depth: BlockNumber::from(3),
             max_fork_tips: NonZeroUsize::MIN,
             max_fork_tip_distance: BlockNumber::ONE,
@@ -2369,7 +2380,18 @@ const RETENTION_DEPTH: u64 = 5;
 
 /// Database on `storage_backend` with the smallest depths that retains `retained_segments` segments
 fn retention_database(storage_backend: &MemoryStorageBackend, retained_segments: u64) -> Database {
-    open_database_with_options(DatabaseOptions {
+    open_database_with_options(retention_options(storage_backend, retained_segments)).unwrap()
+}
+
+/// Options of [`retention_database()`] for a database on `storage_backend`
+fn retention_options<StorageBackend>(
+    storage_backend: &StorageBackend,
+    retained_segments: u64,
+) -> DatabaseOptions<StorageBackend>
+where
+    StorageBackend: Clone,
+{
+    DatabaseOptions {
         block_confirmation_depth: BlockNumber::from(2),
         shard_confirmation_depth: BlockNumber::ONE,
         retarget_interval: BlockNumber::ONE,
@@ -2380,8 +2402,7 @@ fn retention_database(storage_backend: &MemoryStorageBackend, retained_segments:
         retained_segments: NonZeroU64::new(retained_segments).unwrap(),
         soft_confirmation_depth: BlockNumber::ONE,
         ..database_options(storage_backend)
-    })
-    .unwrap()
+    }
 }
 
 /// Persist segment headers starting with segment `0`, whose last archived blocks are
@@ -2556,15 +2577,15 @@ const FREEING_PAGE_GROUP_SIZE: NonZeroU32 = NonZeroU32::new(8).unwrap();
 /// The number of blocks each segment of [`persist_chain_with_segments()`] archives
 const FREEING_SEGMENT_SIZE: u64 = 4;
 
-/// [`retention_database()`] retaining one segment on a storage backend of `num_page_groups` page
-/// groups of [`FREEING_PAGE_GROUP_SIZE`] pages.
+/// [`retention_database()`] retaining one segment on a storage backend of its minimum size with
+/// page groups of [`FREEING_PAGE_GROUP_SIZE`] pages.
 ///
 /// Like the archiver does on a new database, segment `0` with genesis as its last archived block
 /// is persisted before genesis is written, with a super segment that includes it and shard 1
 /// segment 3.
-fn database_freeing_page_groups(num_page_groups: u32) -> (MemoryStorageBackend, Database) {
+fn database_freeing_page_groups() -> (MemoryStorageBackend, Database) {
     let storage_backend = MemoryStorageBackend::with_size(
-        num_page_groups * FREEING_PAGE_GROUP_SIZE.get(),
+        min_num_pages(&retention_options(&(), 1), FREEING_PAGE_GROUP_SIZE),
         FREEING_PAGE_GROUP_SIZE,
     );
     let database = retention_database(&storage_backend, 1);
@@ -2655,9 +2676,10 @@ fn reused_page_groups(writes: &[(u32, u32)]) -> Vec<u32> {
 #[test]
 #[cfg_attr(miri, ignore = "Reopening is safe code, too slow under Miri")]
 fn database_keeps_accepting_blocks_as_temporary_page_groups_are_freed() {
-    // Temporary page groups hold 66 storage items of one page, while blocks up to `c70`, the
-    // segments that confirm them and what is written again take more than twice that
-    let (storage_backend, database) = database_freeing_page_groups(12);
+    // Blocks up to `c70`, their segments and the storage items written again when the base block
+    // moves take more pages than temporary page groups of the minimum size hold, so freed page
+    // groups are reused
+    let (storage_backend, database) = database_freeing_page_groups();
     let mut chain = vec![database.best_root()];
     chain.extend(persist_chain_with_segments(&database, chain[0], 1..=70, 0));
     assert!(!reused_page_groups(&storage_backend.writes()).is_empty());
@@ -2706,8 +2728,8 @@ fn shard_max_local_segment_indices_survive_freeing_of_their_page_groups() {
             Some(LocalSegmentIndex::from(3))
         );
     };
-    let (storage_backend, database) = database_freeing_page_groups(12);
-    persist_chain_with_segments(&database, database.best_root(), 1..=40, 0);
+    let (storage_backend, database) = database_freeing_page_groups();
+    persist_chain_with_segments(&database, database.best_root(), 1..=100, 0);
     let reused_page_groups = reused_page_groups(&storage_backend.writes());
     assert!(reused_page_groups.contains(&1) && reused_page_groups.contains(&2));
     let database = reopen(database, &storage_backend);
@@ -2718,27 +2740,34 @@ fn shard_max_local_segment_indices_survive_freeing_of_their_page_groups() {
     persist_chain_with_segments(
         &database,
         database.best_root(),
-        best_number + 1..=best_number + 30,
+        best_number + 1..=best_number + 100,
         0,
     );
     let database = reopen(database, &storage_backend);
     assert_shard_max_local_segment_indices(&database);
 }
 
-/// Like Snap sync, store segments that end at `c0, c4 .. c60` and super segments that include
-/// them in `database`, then insert the block at `number`, which replaces genesis. Returns the page
-/// offset of the write of segment headers after the last page and the root of the block.
+/// Like Snap sync, store segments that end at `c0, c4 .. c{last_archived_block_number}` and super
+/// segments that include them in `database`, then insert the block at `number`, which replaces
+/// genesis. Returns the page offset where the segment headers after the last full page were
+/// written, and the root of the block.
 fn snap_sync(
     storage_backend: &MemoryStorageBackend,
     database: &Database,
+    last_archived_block_number: u64,
     number: u64,
 ) -> (u32, BlockRoot) {
     let genesis_root = database.best_root();
-    persist_segments(database, &(0..=60).step_by(4).collect::<Vec<_>>());
+    persist_segments(
+        database,
+        &(0..=last_archived_block_number)
+            .step_by(4)
+            .collect::<Vec<_>>(),
+    );
     let (segment_headers_page_offset, _num_pages) = *storage_backend.writes().last().unwrap();
     block_on(
         database.persist_super_segments(
-            &(0..=15)
+            &(0..=last_archived_block_number / 4)
                 .map(|super_segment_index| {
                     super_segment(
                         super_segment_index,
@@ -2755,12 +2784,12 @@ fn snap_sync(
     (segment_headers_page_offset, block_root)
 }
 
-/// Sync [`database_freeing_page_groups()`] with 8 page groups like Snap sync up to `c60`, persist
-/// blocks up to `c90` and check that segment headers, super segment headers and the highest local
-/// segment indices of shards survive freeing of the page groups Snap sync wrote them to. With
-/// `genesis_written`, genesis is written and the database is reopened with only genesis first.
+/// Sync [`database_freeing_page_groups()`] like Snap sync up to `c60`, persist blocks up to `c180`
+/// and check that segment headers, super segment headers and the highest local segment indices of
+/// shards survive freeing of the page groups Snap sync wrote them to. With `genesis_written`,
+/// genesis is written and the database is reopened with only genesis first.
 fn snap_sync_keeps_segment_and_super_segment_headers(genesis_written: bool) {
-    let (storage_backend, mut database) = database_freeing_page_groups(8);
+    let (storage_backend, mut database) = database_freeing_page_groups();
     if genesis_written {
         // `c1` writes genesis, but is not written itself
         let genesis_root = database.best_root();
@@ -2769,9 +2798,14 @@ fn snap_sync_keeps_segment_and_super_segment_headers(genesis_written: bool) {
         assert_eq!(database.best_root(), genesis_root);
     }
 
-    let (segment_headers_page_offset, block_root) = snap_sync(&storage_backend, &database, 60);
+    let (segment_headers_page_offset, block_root) = snap_sync(&storage_backend, &database, 60, 60);
     let mut chain = vec![block_root];
-    chain.extend(persist_chain_with_segments(&database, chain[0], 61..=90, 0));
+    chain.extend(persist_chain_with_segments(
+        &database,
+        chain[0],
+        61..=180,
+        0,
+    ));
     assert!(
         reused_page_groups(&storage_backend.writes())
             .contains(&(segment_headers_page_offset / FREEING_PAGE_GROUP_SIZE))
@@ -2780,7 +2814,7 @@ fn snap_sync_keeps_segment_and_super_segment_headers(genesis_written: bool) {
 
     let database = reopen(database, &storage_backend);
     let (oldest_number, _best_number) = assert_consistent_retained(&database);
-    assert_eq!(database.best_root(), chain[29]);
+    assert_eq!(database.best_root(), chain[119]);
     assert!(oldest_number > 60);
     assert_eq!(
         SegmentAndSuperSegmentHeaders::new(&database),
@@ -2790,7 +2824,7 @@ fn snap_sync_keeps_segment_and_super_segment_headers(genesis_written: bool) {
         database.shard_max_local_segment_index(ShardIndex::new(1).unwrap()),
         Some(LocalSegmentIndex::from(3))
     );
-    persist_block(&database, 90, chain[29], 1).unwrap();
+    persist_block(&database, 180, chain[119], 1).unwrap();
 }
 
 #[test]
@@ -2809,19 +2843,24 @@ fn snap_sync_on_reopened_database_with_only_genesis_keeps_segment_and_super_segm
 #[cfg_attr(miri, ignore = "Reopening is safe code, too slow under Miri")]
 fn snap_sync_with_segments_ahead_of_its_block_keeps_segment_and_super_segment_headers() {
     // Snap sync inserts `c24`, the last archived block of a segment it stored, while it stored
-    // segments up to the one that ends with `c60`. Blocks up to `c65` only make the archiver
+    // segments up to the one that ends with `c160`. Blocks up to `c165` only make the archiver
     // create segments the database has already, so no new segment header or super segment header
     // is persisted after `c24`. They are only written again with each base block. The page group
     // Snap sync wrote them to is freed and reused all the same.
-    let (storage_backend, database) = database_freeing_page_groups(8);
-    let (segment_headers_page_offset, block_root) = snap_sync(&storage_backend, &database, 24);
+    let (storage_backend, database) = database_freeing_page_groups();
+    let (segment_headers_page_offset, block_root) = snap_sync(&storage_backend, &database, 160, 24);
     let mut chain = vec![block_root];
-    chain.extend(persist_chain_with_segments(&database, chain[0], 25..=65, 0));
+    chain.extend(persist_chain_with_segments(
+        &database,
+        chain[0],
+        25..=165,
+        0,
+    ));
     assert_eq!(
         database
             .last_segment_header()
             .map(|segment_header| segment_header.index.as_inner()),
-        Some(LocalSegmentIndex::from(15))
+        Some(LocalSegmentIndex::from(40))
     );
     assert!(
         reused_page_groups(&storage_backend.writes())
@@ -2831,13 +2870,13 @@ fn snap_sync_with_segments_ahead_of_its_block_keeps_segment_and_super_segment_he
 
     let database = reopen(database, &storage_backend);
     let (oldest_number, _best_number) = assert_consistent_retained(&database);
-    assert_eq!(database.best_root(), chain[40]);
+    assert_eq!(database.best_root(), chain[140]);
     assert!(oldest_number > 24);
     assert_eq!(
         SegmentAndSuperSegmentHeaders::new(&database),
         segment_and_super_segment_headers_before
     );
-    persist_block(&database, 65, chain[40], 1).unwrap();
+    persist_block(&database, 165, chain[140], 1).unwrap();
 }
 
 #[test]
@@ -2848,8 +2887,8 @@ fn lost_segment_headers_written_again_with_the_first_base_block_are_read_from_be
     // the next page group. The write of the segment headers among them is lost. Their only other
     // copy is in front of `c24`, so the temporary page group header of that page group must not
     // record `c24` yet.
-    let (storage_backend, database) = database_freeing_page_groups(8);
-    let (_segment_headers_page_offset, block_root) = snap_sync(&storage_backend, &database, 24);
+    let (storage_backend, database) = database_freeing_page_groups();
+    let (_segment_headers_page_offset, block_root) = snap_sync(&storage_backend, &database, 60, 24);
     for super_segment_index in 16..=17 {
         block_on(database.persist_super_segments(&[super_segment(
             super_segment_index,
@@ -3046,33 +3085,33 @@ fn replayed_shard_max_local_segment_index_takes_confirmed_block_number_at_best_r
 struct ReopenedWhileFreeing {
     storage_backend: MemoryStorageBackend,
     database: Database,
-    /// Page offset and number of pages of each write up to `c50`
+    /// Page offset and number of pages of each write up to `c130`
     writes_before: Vec<(u32, u32)>,
-    /// Page offset and number of pages of each write after `c50`
+    /// Page offset and number of pages of each write after `c130`
     writes: Vec<(u32, u32)>,
 }
 
-/// Persist blocks up to `c50` into [`database_freeing_page_groups()`] with 16 page groups. Then
-/// persist blocks up to `c66`, with `fault` of the write at the given index (counted from the first
-/// write after `c50`) and only `num_writes` of those writes reaching the pages, as if the process
-/// was killed. Reopen and check that the database is consistent.
+/// Persist blocks up to `c130` into [`database_freeing_page_groups()`]. Then persist blocks up to
+/// `c146`, with `fault` of the write at the given index (counted from the first write after `c130`)
+/// and only `num_writes` of those writes reaching the pages, as if the process was killed. Reopen
+/// and check that the database is consistent.
 ///
-/// Page groups freed before `c50` are reused before and after it. Page groups freed after `c50` are
-/// not reused before the end, since there are more free page groups in front of them than the
-/// blocks after `c50` take.
+/// Page groups freed before `c130` are reused before and after it. Page groups freed after `c130`
+/// are not reused before the end, since there are more free page groups in front of them than the
+/// blocks after `c130` take.
 fn crash_and_reopen_while_freeing(
     fault: Option<(usize, Fault)>,
     num_writes: Option<usize>,
 ) -> ReopenedWhileFreeing {
-    let (storage_backend, database) = database_freeing_page_groups(16);
-    let chain = persist_chain_with_segments(&database, database.best_root(), 1..=50, 0);
+    let (storage_backend, database) = database_freeing_page_groups();
+    let chain = persist_chain_with_segments(&database, database.best_root(), 1..=130, 0);
     assert!(!reused_page_groups(&storage_backend.writes()).is_empty());
     let num_writes_before = storage_backend.writes().len();
     if let Some((write_index, fault)) = fault {
         storage_backend.fail_write(write_index, fault);
     }
     storage_backend.limit_writes(num_writes);
-    persist_chain_with_segments(&database, chain[49], 51..=66, 0);
+    persist_chain_with_segments(&database, chain[129], 131..=146, 0);
     let mut writes_before = storage_backend.writes();
     let writes = writes_before.split_off(num_writes_before);
     storage_backend.limit_writes(None);
@@ -3103,7 +3142,7 @@ fn crash_at_any_write_while_freeing_leaves_consistent_database() {
         writes,
     } = crash_and_reopen_while_freeing(None, None);
     let read_without_crash = ReadStorageItems::new(&database);
-    // Page groups are not reused during the sequence: the temporary log at `c50` starts in the
+    // Page groups are not reused during the sequence: the temporary log at `c130` starts in the
     // page group of its base block, and from there on no page group header is written twice
     let (last_page_offset_before, _num_pages) = *writes_before.last().unwrap();
     let base_page_group_index_before =
@@ -3411,6 +3450,10 @@ fn default_max_fork_tip_distance_is_accepted_with_small_block_confirmation_depth
             shard_rotation_interval: BlockNumber::ONE,
             shard_rotation_delay: BlockNumber::ONE,
             retained_segments: NonZeroU64::MIN,
+            max_block_size: MAX_BLOCK_SIZE,
+            upper_bound_history_size: UPPER_BOUND_HISTORY_SIZE,
+            upper_bound_global_history_size: UPPER_BOUND_GLOBAL_HISTORY_SIZE,
+            segment_size: SEGMENT_SIZE,
             soft_confirmation_depth: BlockNumber::ONE,
             genesis_block_builder,
             storage_backend: MemoryStorageBackend::new(),
@@ -3713,6 +3756,7 @@ fn read_chain_parameters(
 ) -> Vec<(u32, StorageItemPermanentChainParameters)> {
     let mut all_chain_parameters = Vec::new();
     block_on(StorageBackendAdapter::open(
+        database_parameters(storage_backend),
         0,
         |storage_item| {
             if let ReplayedStorageItem::Start = storage_item {
@@ -3733,9 +3777,7 @@ fn read_chain_parameters(
 
 #[test]
 fn chain_parameters_are_written_when_the_database_is_opened_for_the_first_time() {
-    let page_group_size = NonZeroU32::new(4).unwrap();
-    let storage_backend =
-        MemoryStorageBackend::with_size(2 * page_group_size.get(), page_group_size);
+    let storage_backend = MemoryStorageBackend::new();
     let database = open_database(&storage_backend);
     // Not committed before a temporary storage item is written after them
     assert_eq!(read_chain_parameters(&storage_backend), []);
@@ -3757,9 +3799,7 @@ fn chain_parameters_are_written_when_the_database_is_opened_for_the_first_time()
 
 #[test]
 fn open_rejects_another_genesis_root_or_block_confirmation_depth() {
-    let page_group_size = NonZeroU32::new(4).unwrap();
-    let storage_backend =
-        MemoryStorageBackend::with_size(2 * page_group_size.get(), page_group_size);
+    let storage_backend = MemoryStorageBackend::new();
     let database = open_database(&storage_backend);
     // Commits the chain parameters
     block_on(database.persist_segment_headers(vec![segment_header(0)])).unwrap();
@@ -3799,9 +3839,7 @@ fn open_rejects_another_genesis_root_or_block_confirmation_depth() {
 fn database_whose_chain_parameters_were_lost_is_empty() {
     // The write of the chain parameters is lost, while blocks written after them reach the pages,
     // as if the process was killed while the writes were in flight
-    let page_group_size = NonZeroU32::new(4).unwrap();
-    let storage_backend =
-        MemoryStorageBackend::with_size(4 * page_group_size.get(), page_group_size);
+    let storage_backend = MemoryStorageBackend::new();
     storage_backend.fail_write(0, Fault::Tear { num_pages: 0 });
     let database = open_database(&storage_backend);
     let genesis_root = database.best_root();
@@ -3829,9 +3867,7 @@ fn database_whose_chain_parameters_were_lost_is_empty() {
 fn opening_does_not_write_the_header_of_the_first_page_group() {
     // Only formatting writes the header that identifies the database. The chain parameters go right
     // after it, also when they are written again because they were not committed.
-    let page_group_size = NonZeroU32::new(4).unwrap();
-    let storage_backend =
-        MemoryStorageBackend::with_size(2 * page_group_size.get(), page_group_size);
+    let storage_backend = MemoryStorageBackend::new();
     let read_first_page = || {
         let (result, page) = block_on(storage_backend.read(OwnedPages::EMPTY, 1, 0)).unwrap();
         result.unwrap();
@@ -3858,9 +3894,7 @@ fn chain_parameters_left_from_an_opening_without_temporary_storage_items_are_not
     // `B` in place of `A`. The write of `B` is lost, while the segment header written after it
     // reaches the pages. The permanent log has `A` where the segment header expects `B`, so the
     // database is still empty and opens with the new block confirmation depth.
-    let page_group_size = NonZeroU32::new(4).unwrap();
-    let storage_backend =
-        MemoryStorageBackend::with_size(2 * page_group_size.get(), page_group_size);
+    let storage_backend = MemoryStorageBackend::new();
     let new_database_options = || DatabaseOptions {
         block_confirmation_depth: BlockNumber::from(6),
         ..database_options(&storage_backend)
@@ -4122,32 +4156,32 @@ fn assert_refused_after_worker_exited(database: &Database, segment_headers: Vec<
 #[test]
 #[cfg_attr(miri, ignore = "Reopening is safe code, too slow under Miri")]
 fn storage_items_of_all_kinds_survive_reopen_across_page_groups() {
-    // Storage items in page groups of 5 pages, `H` is the page group header, `P` is the chain
+    // Storage items in page groups of 6 pages, `H` is the page group header, `P` is the chain
     // parameters, `N` is the next page group entry, `-` is an unused page:
     //
-    // page group 0: H (permanent), P, segment headers 0..=46, segment headers 47..=93, N
-    // page group 1: H, segment header 0, shard max local segment indices, super segment header 0, N
-    // page group 2: H, genesis, shard max local segment indices, segment header 0, N
-    // page group 3: H, super segment header 0, c1, c2, N
-    // page group 4: H, segment header 94, N (`c3` doesn't fit), -, -
-    // page group 5: H, c3 (3 pages, the largest storage item), N
-    // page group 6: H (permanent), segment headers 94..=140, -, -, -
-    // page group 7: H, segment header 141, shard max local segment indices, super segment headers
-    //               0..=1, N
-    // page group 8: H, segment headers 141..=142, -, -, -
+    // page group 0: H (permanent), P, segment headers 0..=46, 47..=93 and 94..=140, -
+    // page group 1: H, segment header 0, segment headers 0..=1, shard max local segment indices,
+    //               super segment header 0, N
+    // page group 2: H, genesis, shard max local segment indices, segment headers 0..=1, super
+    //               segment header 0, N
+    // page group 3: H, c1, c2, segment header 94, N (`c3` doesn't fit), -
+    // page group 4: H, c3 (3 pages, the largest storage item), segment header 141, N
+    // page group 5: H, shard max local segment indices, super segment headers 0..=1, segment
+    //               headers 141..=142, -, -
     //
     // Once genesis is persisted, it is the base block, so the shard max local segment indices,
-    // segment header 0 and super segment header 0 are written again in page groups 2 and 3. Page
-    // group 1 is freed with the temporary page group header of page group 4. Genesis is still the
+    // segment headers 0..=1 and super segment header 0 are written again in page group 2. Page
+    // group 1 is freed with the temporary page group header of page group 3. Genesis is still the
     // base block after reopening, so nothing is written again.
-    let page_group_size = NonZeroU32::new(5).unwrap();
-    let storage_backend =
-        MemoryStorageBackend::with_size(10 * page_group_size.get(), page_group_size);
+    let storage_backend = MemoryStorageBackend::with_min_size(NonZeroU32::new(6).unwrap());
     let database = open_database(&storage_backend);
     let shard_index = ShardIndex::new(1).unwrap();
     let mut chain = vec![database.best_root()];
 
-    block_on(database.persist_segment_headers(vec![segment_header(0)])).unwrap();
+    for local_segment_index in 0..=1 {
+        block_on(database.persist_segment_headers(vec![segment_header(local_segment_index)]))
+            .unwrap();
+    }
     block_on(
         database.persist_super_segments(&[super_segment(0, &[(ShardIndex::BEACON_CHAIN, 0)])]),
     )
@@ -4173,7 +4207,7 @@ fn storage_items_of_all_kinds_survive_reopen_across_page_groups() {
     )
     .unwrap();
     chain.extend(persist_chain(&database, chain[3], 4..=5, 0));
-    block_on(database.persist_segment_headers((1..=94).map(segment_header).collect())).unwrap();
+    block_on(database.persist_segment_headers((2..=94).map(segment_header).collect())).unwrap();
     chain.push(persist_block(&database, 6, chain[5], 0).unwrap());
     block_on(database.persist_segment_headers((95..=141).map(segment_header).collect())).unwrap();
     block_on(database.persist_super_segments(&[super_segment(
@@ -4191,7 +4225,7 @@ fn storage_items_of_all_kinds_survive_reopen_across_page_groups() {
         .collect::<Vec<_>>();
     assert_eq!(
         write_locations,
-        [(11, 1), (17, 1), (18, 1), (26, 3)].map(|(page_offset, num_pages)| WriteLocation {
+        [(13, 1), (19, 1), (20, 1), (25, 3)].map(|(page_offset, num_pages)| WriteLocation {
             page_offset,
             num_pages,
         })
@@ -4227,33 +4261,36 @@ fn storage_items_of_all_kinds_survive_reopen_across_page_groups() {
     // Writing continues at the end of the temporary log, the block persisted after reopening is
     // not written yet
     block_on(database.persist_segment_headers(vec![segment_header(142)])).unwrap();
-    assert_eq!(
-        storage_backend.writes()[num_writes_before..],
-        [(39, 1), (40, 2)]
-    );
+    assert_eq!(storage_backend.writes()[num_writes_before..], [(33, 1)]);
     let database = reopen(database, &storage_backend);
     assert_eq!(database.last_segment_header(), Some(segment_header(142)));
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "Reopening is safe code, too slow under Miri")]
 fn writes_are_refused_once_storage_is_full() {
-    // Two temporary page groups of 4 pages hold four storage items of one page
-    let page_group_size = NonZeroU32::new(4).unwrap();
-    let storage_backend =
-        MemoryStorageBackend::with_size(3 * page_group_size.get(), page_group_size);
+    // Nothing is freed without blocks, so segment headers persisted one at a time fill the
+    // temporary page groups of a database of the minimum size. Each of them takes a page, so fewer
+    // of them than pages fit.
+    let storage_backend = MemoryStorageBackend::with_min_size(NonZeroU32::new(16).unwrap());
     let database = open_database(&storage_backend);
-    for local_segment_index in 0..=3 {
-        block_on(database.persist_segment_headers(vec![segment_header(local_segment_index)]))
-            .unwrap();
-    }
+    let num_segment_headers = (0..u64::from(storage_backend.num_pages()))
+        .find(|&local_segment_index| {
+            block_on(database.persist_segment_headers(vec![segment_header(local_segment_index)]))
+                .is_err()
+        })
+        .unwrap();
 
-    let error = persist_segment_headers_worker_error(&database, vec![segment_header(4)]);
+    let ClientDatabaseWorkerError::StorageItemWriteError { error } = take_worker_error().unwrap();
     assert_eq!(error.kind(), io::ErrorKind::StorageFull);
-    assert_refused_after_worker_exited(&database, vec![segment_header(4)]);
+    assert_refused_after_worker_exited(&database, vec![segment_header(num_segment_headers)]);
 
     let database = reopen(database, &storage_backend);
-    assert_eq!(database.last_segment_header(), Some(segment_header(3)));
-    for local_segment_index in 0..=3 {
+    assert_eq!(
+        database.last_segment_header(),
+        Some(segment_header(num_segment_headers - 1))
+    );
+    for local_segment_index in 0..num_segment_headers {
         assert_eq!(
             database.get_segment_header(LocalSegmentIndex::from(local_segment_index)),
             Some(segment_header(local_segment_index))
@@ -4262,32 +4299,76 @@ fn writes_are_refused_once_storage_is_full() {
 }
 
 #[test]
-fn single_page_group_has_no_space_for_temporary_storage_items() {
-    // The only page group is the first permanent one, so the chain parameters are written, but no
-    // temporary storage item that would commit them
-    let page_group_size = NonZeroU32::new(4).unwrap();
-    let storage_backend = MemoryStorageBackend::with_size(page_group_size.get(), page_group_size);
-    let database = open_database(&storage_backend);
+fn storage_backend_below_the_minimum_size_is_rejected() {
+    // Nothing is written to a storage backend one page below the minimum size, while one of exactly
+    // the minimum size is opened
+    let page_group_size = NonZeroU32::new(16).unwrap();
+    let min_num_pages = min_num_pages(&database_options(&()), page_group_size);
+    let storage_backend = MemoryStorageBackend::with_size(min_num_pages - 1, page_group_size);
 
-    let error = persist_segment_headers_worker_error(&database, vec![segment_header(0)]);
-    assert_eq!(error.kind(), io::ErrorKind::StorageFull);
-    drop(database);
+    let result = open_database_with_options(database_options(&storage_backend));
+    assert_matches!(
+        result.err(),
+        Some(ClientDatabaseError::StorageBackendTooSmall {
+            num_pages,
+            min_num_pages: error_min_num_pages,
+            num_permanent_page_groups,
+            num_temporary_page_groups,
+        }) if num_pages == min_num_pages - 1
+            && error_min_num_pages == min_num_pages
+            && (num_permanent_page_groups + num_temporary_page_groups) * page_group_size.get()
+                == min_num_pages
+    );
     assert_eq!(read_chain_parameters(&storage_backend), []);
+
+    let storage_backend = MemoryStorageBackend::with_size(min_num_pages, page_group_size);
+    let database = open_database(&storage_backend);
+    // Commits the chain parameters
+    block_on(database.persist_segment_headers(vec![segment_header(0)])).unwrap();
+    drop(database);
+    assert_eq!(
+        read_chain_parameters(&storage_backend),
+        [(1, *CHAIN_PARAMETERS)]
+    );
+}
+
+#[test]
+fn page_group_too_small_for_storage_items_is_rejected() {
+    // Page groups of the test options need at least 6 pages, see `MIN_PAGE_GROUP_SIZE`
+    let page_group_size = NonZeroU32::new(5).unwrap();
+    assert_matches!(
+        ClientDatabase::<OwnedBeaconChainBlock, ()>::min_num_pages(
+            &database_options(&()),
+            page_group_size
+        ),
+        Err(ClientDatabaseError::PageGroupTooSmallForStorageItems {
+            page_group_size: 5,
+            min_page_group_size: 6,
+        })
+    );
+    let storage_backend =
+        MemoryStorageBackend::with_size(64 * page_group_size.get(), page_group_size);
+    assert_matches!(
+        open_database_with_options(database_options(&storage_backend)).err(),
+        Some(ClientDatabaseError::PageGroupTooSmallForStorageItems {
+            page_group_size: 5,
+            min_page_group_size: 6,
+        })
+    );
+    min_num_pages(&database_options(&()), MIN_PAGE_GROUP_SIZE);
 }
 
 #[test]
 fn storage_item_must_fit_into_page_group_with_page_group_header() {
-    // With page groups of 4 pages, the largest storage item takes 2 pages next to the page group
+    // With page groups of 7 pages, the largest storage item takes 5 pages next to the page group
     // header and the next page group entry. Segment headers are a single field next to the
     // committed link. They are written directly, since the database writes less than a page of them
     // to temporary page groups.
     let max_num_segment_headers = u64::from(
-        (2 * OwnedPages::ALIGN - ENTRIES_OFFSET - StorageItemLink::SIZE) / SegmentHeader::SIZE,
+        (5 * OwnedPages::ALIGN - ENTRIES_OFFSET - StorageItemLink::SIZE) / SegmentHeader::SIZE,
     );
     let new_storage_backend = || {
-        let page_group_size = NonZeroU32::new(4).unwrap();
-        let storage_backend =
-            MemoryStorageBackend::with_size(3 * page_group_size.get(), page_group_size);
+        let storage_backend = MemoryStorageBackend::with_min_size(NonZeroU32::new(7).unwrap());
         drop(open_database(&storage_backend));
         storage_backend
     };
@@ -4313,7 +4394,7 @@ fn storage_item_must_fit_into_page_group_with_page_group_header() {
     assert_eq!(error.kind(), io::ErrorKind::QuotaExceeded);
     assert_eq!(
         error.to_string(),
-        "Storage item is too large: 3 pages, max supported is 2 pages"
+        "Storage item is too large: 6 pages, max supported is 5 pages"
     );
 }
 
@@ -4412,15 +4493,23 @@ fn writes_wait_for_a_free_write_buffer_entry() {
 /// Database on a small storage backend that buffers a single write, with
 /// `soft_confirmation_depth = 0`, so the first new best block writes genesis block and itself
 fn database_with_single_write_buffer_entry() -> (MemoryStorageBackend, Database) {
+    fn options<StorageBackend>(storage_backend: &StorageBackend) -> DatabaseOptions<StorageBackend>
+    where
+        StorageBackend: Clone,
+    {
+        DatabaseOptions {
+            write_buffer_size: 1,
+            soft_confirmation_depth: BlockNumber::ZERO,
+            ..database_options(storage_backend)
+        }
+    }
+
     let page_group_size = NonZeroU32::new(8).unwrap();
-    let storage_backend =
-        MemoryStorageBackend::with_size(4 * page_group_size.get(), page_group_size);
-    let database = open_database_with_options(DatabaseOptions {
-        write_buffer_size: 1,
-        soft_confirmation_depth: BlockNumber::ZERO,
-        ..database_options(&storage_backend)
-    })
-    .unwrap();
+    let storage_backend = MemoryStorageBackend::with_size(
+        min_num_pages(&options(&()), page_group_size),
+        page_group_size,
+    );
+    let database = open_database_with_options(options(&storage_backend)).unwrap();
 
     (storage_backend, database)
 }
@@ -4846,9 +4935,7 @@ fn first_block_on_reopened_database_with_only_genesis_block_as_base_block_replac
     // group header of that page group records genesis as the base block and reaches the pages while
     // `c1` doesn't, so the temporary log starts at genesis as the base block. The first temporary
     // page group is corrupted, as if it was reused after being freed.
-    let page_group_size = NonZeroU32::new(8).unwrap();
-    let storage_backend =
-        MemoryStorageBackend::with_size(5 * page_group_size.get(), page_group_size);
+    let storage_backend = MemoryStorageBackend::with_min_size(NonZeroU32::new(8).unwrap());
     let database = open_database(&storage_backend);
     let genesis_root = database.best_root();
     for local_segment_index in 0..6 {
@@ -5137,4 +5224,38 @@ fn persisted_block_read_fails_on_storage_item_that_is_not_block() {
     let error = read_block_error(&database, &block_root);
     assert_eq!(error.kind(), io::ErrorKind::Other);
     assert_eq!(error.to_string(), "Storage item is not a block");
+}
+
+#[test]
+fn min_size_of_test_options() {
+    fn min_size<Block>(page_group_size: u32) -> (u32, u32)
+    where
+        Block: GenericOwnedBlock,
+    {
+        let options = ClientDatabaseInnerOptions::new(&database_options(&())).unwrap();
+        let min_size = MinSize::new::<Block>(&options, page_group_size).unwrap();
+
+        (
+            min_size.num_permanent_page_groups,
+            min_size.num_temporary_page_groups,
+        )
+    }
+
+    let min_page_group_size = MIN_PAGE_GROUP_SIZE.get();
+    // Golden values, they only change with the minimum size of the database
+    assert_eq!(
+        min_size::<OwnedBeaconChainBlock>(min_page_group_size),
+        (4, 85)
+    );
+    assert_eq!(min_size::<OwnedBeaconChainBlock>(64), (1, 5));
+    assert_eq!(
+        min_size::<OwnedIntermediateShardBlock>(min_page_group_size),
+        (2, 16)
+    );
+    assert_eq!(min_size::<OwnedIntermediateShardBlock>(64), (1, 4));
+    assert_eq!(
+        min_size::<OwnedLeafShardBlock>(min_page_group_size),
+        (2, 16)
+    );
+    assert_eq!(min_size::<OwnedLeafShardBlock>(64), (1, 4));
 }

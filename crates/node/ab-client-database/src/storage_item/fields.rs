@@ -23,7 +23,7 @@ use std::any::type_name;
 use std::slice;
 
 /// Size of the table of `num_fields` field lengths in front of the fields, including padding
-const fn table_size(num_fields: u32) -> Option<u32> {
+pub(crate) const fn table_size(num_fields: u32) -> Option<u32> {
     let Some(table_size) = num_fields.checked_add(1) else {
         return None;
     };

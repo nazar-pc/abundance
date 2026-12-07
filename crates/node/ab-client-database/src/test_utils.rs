@@ -1,3 +1,4 @@
+use crate::page_group::page_group_header::DatabaseParameters;
 use crate::page_group::permanent::StorageItemPermanent;
 use crate::page_group::permanent::chain_parameters::StorageItemPermanentChainParameters;
 use crate::page_group::slice::StorageItemSlice;
@@ -7,7 +8,9 @@ use crate::storage_backend::{
 };
 use crate::storage_backend_adapter::log_replay::ReplayedStorageItem;
 use crate::storage_backend_adapter::log_stream::StorageItemHandlerArg;
-use crate::storage_backend_adapter::{StorageBackendAdapter, WriteLocation};
+use crate::storage_backend_adapter::{
+    StorageBackendAdapter, WriteLocation, read_database_parameters,
+};
 use crate::storage_item::fields::{AppendingFieldsWriter, FieldsWriter};
 use crate::worker::ClientDatabaseWorkerError;
 use crate::{
@@ -34,9 +37,9 @@ use ab_core_primitives::ed25519::{Ed25519PublicKey, Ed25519Signature};
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pot::{PotOutput, SlotNumber};
 use ab_core_primitives::segments::{
-    ArchivedBlockProgress, LastArchivedBlock, LocalSegmentIndex, SegmentHeader, SegmentIndex,
-    SegmentPosition, SegmentRoot, ShardSegmentRootWithPosition, SuperSegment, SuperSegmentHeader,
-    SuperSegmentIndex, SuperSegmentRoot,
+    ArchivedBlockProgress, HistorySize, LastArchivedBlock, LocalSegmentIndex, SegmentHeader,
+    SegmentIndex, SegmentPosition, SegmentRoot, ShardSegmentRootWithPosition, SuperSegment,
+    SuperSegmentHeader, SuperSegmentIndex, SuperSegmentRoot,
 };
 use ab_core_primitives::shard::{NumShards, ShardIndex};
 use ab_core_primitives::solutions::{Solution, SolutionRange};
@@ -289,6 +292,15 @@ impl MemoryStorageBackend {
     /// Create a new formatted storage backend
     pub(crate) fn new() -> Self {
         Self::with_size(NUM_PAGES, PAGE_GROUP_SIZE)
+    }
+
+    /// Create a new storage backend of the minimum size of a database with [`database_options()`]
+    /// formatted with `page_group_size`
+    pub(crate) fn with_min_size(page_group_size: NonZeroU32) -> Self {
+        Self::with_size(
+            min_num_pages(&database_options(&()), page_group_size),
+            page_group_size,
+        )
     }
 
     /// Create a new storage backend of `num_pages` pages that is not formatted
@@ -644,6 +656,23 @@ pub(crate) fn genesis_block_builder() -> GenesisBlockBuilderResult<OwnedBeaconCh
 
 /// Block confirmation depth of [`database_options()`], small enough to keep chains in tests short
 const BLOCK_CONFIRMATION_DEPTH: BlockNumber = BlockNumber::from(5);
+/// Max block size of [`database_options()`], larger than most blocks of tests, and small enough for
+/// a block storage item of a single page
+pub(crate) const MAX_BLOCK_SIZE: u32 = 2816;
+/// Upper bound of history size of [`database_options()`], larger than history of tests
+pub(crate) const UPPER_BOUND_HISTORY_SIZE: HistorySize =
+    HistorySize::new(NonZeroU64::new(256).unwrap());
+/// Upper bound of global history size of [`database_options()`], larger than
+/// [`UPPER_BOUND_HISTORY_SIZE`], and small enough for the highest local segment indices of shards
+/// in a single page
+pub(crate) const UPPER_BOUND_GLOBAL_HISTORY_SIZE: HistorySize =
+    HistorySize::new(NonZeroU64::new(320).unwrap());
+/// Fake segment size of [`database_options()`], small enough for small storage backends
+pub(crate) const SEGMENT_SIZE: NonZeroU64 = NonZeroU64::new(8192).unwrap();
+/// The smallest page group size of a database with [`database_options()`]: the page group header,
+/// the next page group entry, a block of a single page and three pages written again with each base
+/// block
+pub(crate) const MIN_PAGE_GROUP_SIZE: NonZeroU32 = NonZeroU32::new(6).unwrap();
 
 /// Chain parameters of databases opened with [`database_options()`]
 pub(crate) static CHAIN_PARAMETERS: LazyLock<StorageItemPermanentChainParameters> =
@@ -652,13 +681,16 @@ pub(crate) static CHAIN_PARAMETERS: LazyLock<StorageItemPermanentChainParameters
         block_confirmation_depth: BLOCK_CONFIRMATION_DEPTH,
     });
 
-pub(crate) type DatabaseOptions = ClientDatabaseOptions<
-    fn() -> GenesisBlockBuilderResult<OwnedBeaconChainBlock>,
-    MemoryStorageBackend,
->;
+pub(crate) type DatabaseOptions<StorageBackend = MemoryStorageBackend> =
+    ClientDatabaseOptions<fn() -> GenesisBlockBuilderResult<OwnedBeaconChainBlock>, StorageBackend>;
 
 /// Test options for a database on `storage_backend`
-pub(crate) fn database_options(storage_backend: &MemoryStorageBackend) -> DatabaseOptions {
+pub(crate) fn database_options<StorageBackend>(
+    storage_backend: &StorageBackend,
+) -> DatabaseOptions<StorageBackend>
+where
+    StorageBackend: Clone,
+{
     ClientDatabaseOptions {
         write_buffer_size: 0,
         block_confirmation_depth: BLOCK_CONFIRMATION_DEPTH,
@@ -669,12 +701,22 @@ pub(crate) fn database_options(storage_backend: &MemoryStorageBackend) -> Databa
         shard_rotation_interval: BlockNumber::from(2),
         shard_rotation_delay: BlockNumber::from(2),
         retained_segments: NonZeroU64::new(2).unwrap(),
+        max_block_size: MAX_BLOCK_SIZE,
+        upper_bound_history_size: UPPER_BOUND_HISTORY_SIZE,
+        upper_bound_global_history_size: UPPER_BOUND_GLOBAL_HISTORY_SIZE,
+        segment_size: SEGMENT_SIZE,
         soft_confirmation_depth: BlockNumber::from(3),
         max_fork_tips: NonZeroUsize::new(3).unwrap(),
         max_fork_tip_distance: BlockNumber::from(5),
         genesis_block_builder,
         storage_backend: storage_backend.clone(),
     }
+}
+
+/// The minimum number of pages of a database with `options` and page groups of `page_group_size`
+/// pages, see [`ClientDatabase::min_num_pages()`]
+pub(crate) fn min_num_pages(options: &DatabaseOptions<()>, page_group_size: NonZeroU32) -> u32 {
+    ClientDatabase::<OwnedBeaconChainBlock, ()>::min_num_pages(options, page_group_size).unwrap()
 }
 
 /// Open the database with `options`, its worker runs together with futures run by [`block_on()`]
@@ -711,6 +753,10 @@ pub(crate) fn reopen(database: Database, storage_backend: &MemoryStorageBackend)
         shard_rotation_interval,
         shard_rotation_delay,
         retained_segments,
+        max_block_size,
+        upper_bound_history_size,
+        upper_bound_global_history_size,
+        segment_size,
         soft_confirmation_depth,
         max_fork_tips,
         max_fork_tip_distance,
@@ -727,6 +773,10 @@ pub(crate) fn reopen(database: Database, storage_backend: &MemoryStorageBackend)
         shard_rotation_interval,
         shard_rotation_delay,
         retained_segments,
+        max_block_size,
+        upper_bound_history_size,
+        upper_bound_global_history_size,
+        segment_size,
         soft_confirmation_depth,
         max_fork_tips,
         max_fork_tip_distance,
@@ -743,6 +793,7 @@ pub(crate) fn open_storage_backend_adapter(
 ) -> StorageBackendAdapter<MemoryStorageBackend> {
     let mut has_chain_parameters = false;
     let mut storage_backend_adapter = block_on(StorageBackendAdapter::open(
+        database_parameters(storage_backend),
         0,
         |storage_item| {
             match storage_item {
@@ -800,6 +851,11 @@ pub(crate) fn write_permanent_storage_item(
     ))?;
 
     Ok(location)
+}
+
+/// Database parameters of the database on `storage_backend`
+pub(crate) fn database_parameters(storage_backend: &MemoryStorageBackend) -> DatabaseParameters {
+    block_on(read_database_parameters(storage_backend)).unwrap()
 }
 
 /// Block confirmation depth of `database`

@@ -36,7 +36,7 @@ use tracing::{error, warn};
 /// Current database version
 const DATABASE_VERSION: u8 = 0;
 /// Each page group at minimum has a header and a next page group entry
-const NUM_PAGE_GROUP_OVERHEAD_PAGES: u32 = 2;
+pub(crate) const NUM_PAGE_GROUP_OVERHEAD_PAGES: u32 = 2;
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub(crate) struct WriteLocation {
@@ -56,12 +56,6 @@ pub(crate) struct WriteLocation {
     )
 )]
 fn check_page_group_size(page_group_size: u32, num_pages: u32) -> Result<(), PageGroupSizeError> {
-    // TODO: Check that the largest storage item fits into a page group and that the storage
-    //  backend fits the upper bound of the database size, once both follow from chain parameters.
-    //  It needs room on top for the overhead pages and unused pages at the end of each page group,
-    //  the active page group of each log, the temporary page groups that the next temporary page
-    //  group header frees, and free page groups that wait for writes in flight, so that a log
-    //  switch doesn't wait for them (see the crate documentation).
     if page_group_size <= NUM_PAGE_GROUP_OVERHEAD_PAGES {
         return Err(PageGroupSizeError::TooSmall { page_group_size });
     }
@@ -198,8 +192,9 @@ impl<StorageBackend> StorageBackendAdapter<StorageBackend>
 where
     StorageBackend: ClientDatabaseStorageBackend,
 {
-    /// Find where the logs start and call the storage item handler for every storage item in the
-    /// order they were written in.
+    /// Find where the logs start in `storage_backend` with `database_parameters` from
+    /// [`read_database_parameters()`] and call the storage item handler for every storage item in
+    /// the order they were written in.
     ///
     /// Temporary page group headers are tried newest first with [`replay_logs()`], the first one
     /// the temporary log reaches is accepted. If none is, both logs start empty, and the temporary
@@ -208,6 +203,7 @@ where
     ///
     /// Page groups on neither log are free.
     pub(crate) async fn open<StorageItemHandler>(
+        database_parameters: DatabaseParameters,
         write_buffer_size: usize,
         mut storage_item_handler: StorageItemHandler,
         storage_backend: StorageBackend,
@@ -215,7 +211,6 @@ where
     where
         StorageItemHandler: FnMut(ReplayedStorageItem) -> Result<(), ClientDatabaseError>,
     {
-        let database_parameters = read_database_parameters(&storage_backend).await?;
         let page_group_size = database_parameters.page_group_size;
         let num_page_groups = storage_backend.num_pages() / page_group_size;
         let mut temporary_page_group_headers = BTreeMap::new();

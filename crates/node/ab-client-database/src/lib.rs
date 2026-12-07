@@ -129,6 +129,31 @@
 //! node is broken and can't make progress anyway, so it is expected to stop. Nothing tries to
 //! recover from such errors (for example, the worker returns after a write failed), and there is no
 //! need to add recovery logic.
+//!
+//! ## Size
+//!
+//! [`ClientDatabase::open()`] refuses a storage backend smaller than the minimum size, which
+//! follows from [`ClientDatabaseOptions`] and the page group size (see
+//! [`ClientDatabase::min_num_pages()`]). More space is allowed.
+//!
+//! The minimum size is the sum of:
+//! * Permanent page groups for the chain parameters, and for segment headers of history up to
+//!   `upper_bound_history_size` and super segment headers of history up to
+//!   `upper_bound_global_history_size`.
+//! * Temporary page groups for the blocks within the retention horizon. It keeps whichever reaches
+//!   further back:
+//!   * the blocks consensus looks up, each assumed to be of `max_block_size`;
+//!   * the blocks of the retained segments. Their total size is at most the size of those segments,
+//!     but every block takes whole pages, so they are counted as blocks of the size that wastes the
+//!     most space.
+//! * Temporary page groups for segment headers and super segments written along with those blocks.
+//! * Three more temporary page groups: the page group of the base block, the page group being
+//!   filled, and the next page group, which is taken before the base block moves and frees older
+//!   ones.
+//!
+//! Not every page of a page group is usable: page group headers, next page group entries, unused
+//! space at the end of a page group, and storage items written again when the base block moves
+//! result in additional overhead and are accounted for.
 
 #![feature(
     const_block_items,
@@ -136,10 +161,12 @@
     const_trait_impl,
     default_field_values,
     iter_collect_into,
-    mut_restriction
+    mut_restriction,
+    try_blocks
 )]
 
 mod page_group;
+mod size;
 mod state;
 pub mod storage_backend;
 mod storage_backend_adapter;
@@ -154,11 +181,12 @@ use crate::page_group::permanent::StorageItemPermanent;
 use crate::page_group::permanent::chain_parameters::StorageItemPermanentChainParameters;
 use crate::page_group::temporary::block::StorageItemTemporaryBlock;
 use crate::page_group::temporary::{StorageItemTemporary, StorageItemTemporaryEntry};
+use crate::size::MinSize;
 use crate::state::block_tree::FullBlock;
 use crate::state::replay::Replay;
 use crate::state::{State, SuperSegmentsToWrite};
 use crate::storage_backend::ClientDatabaseStorageBackend;
-use crate::storage_backend_adapter::StorageBackendAdapter;
+use crate::storage_backend_adapter::{StorageBackendAdapter, read_database_parameters};
 use crate::worker::{ClientDatabaseWorker, Task};
 use ab_client_api::{
     BeaconChainInfo, BeaconChainInfoWrite, BlockDetails, ChainInfo, ChainInfoWrite,
@@ -171,8 +199,8 @@ use ab_core_primitives::block::header::owned::GenericOwnedBlockHeader;
 use ab_core_primitives::block::owned::{GenericOwnedBlock, OwnedBeaconChainBlock};
 use ab_core_primitives::block::{BlockNumber, BlockRoot, GenericBlock};
 use ab_core_primitives::segments::{
-    LocalSegmentIndex, SegmentHeader, SegmentIndex, SuperSegment, SuperSegmentHeader,
-    SuperSegmentIndex,
+    HistorySize, LocalSegmentIndex, RecordedHistorySegment, SegmentHeader, SegmentIndex,
+    SuperSegment, SuperSegmentHeader, SuperSegmentIndex,
 };
 use ab_core_primitives::shard::{RealShardKind, ShardIndex};
 use async_lock::RwLock as AsyncRwLock;
@@ -287,6 +315,33 @@ pub struct ClientDatabaseOptions<GBB, StorageBackend> {
     pub shard_rotation_delay: BlockNumber,
     /// Number of segments up to the one the archiver resumes from whose blocks are kept
     pub retained_segments: NonZeroU64,
+    /// Max block size in bytes, the largest block that block verification accepts.
+    ///
+    /// The beacon chain needs a reference value known upfront, since its database is opened before
+    /// the beacon chain can be queried. The minimum size of the database depends on it (see the
+    /// crate documentation). Clamped to the sizes of the smallest and the largest encodable block.
+    pub max_block_size: u32,
+    /// Expected upper bound of the size of blockchain history of each shard, the same value for
+    /// every shard.
+    ///
+    /// The database keeps segment headers of the whole history, so the minimum size of the database
+    /// depends on it (see the crate documentation).
+    pub upper_bound_history_size: HistorySize,
+    /// Expected upper bound of the size of blockchain history of all shards together.
+    ///
+    /// Only the beacon chain uses it, since only the beacon chain writes super segments and the
+    /// highest local segment indices of shards. Each super segment confirms at least one new segment
+    /// of some shard, so there are no more super segments than segments of all shards together.
+    /// The minimum size of the database depends on it (see the crate documentation).
+    pub upper_bound_global_history_size: HistorySize,
+    /// Size of a segment of recorded history in bytes, [`RecordedHistorySegment::SIZE`] unless a
+    /// smaller fake value is used for testing purposes.
+    ///
+    /// The minimum size of the database depends on it (see the crate documentation).
+    // `usize` is at most 64 bits on supported platforms, and `TryFrom` results can't be unwrapped
+    // in constants yet
+    pub segment_size: NonZeroU64 =
+        NonZeroU64::new(RecordedHistorySegment::SIZE as u64).expect("Not zero; qed"),
     /// Soft confirmation depth for blocks.
     ///
     /// Doesn't prevent forking on the consensus level but makes it extremely unlikely.
@@ -555,6 +610,36 @@ pub enum ClientDatabaseError {
         /// Low-level error
         error: io::Error,
     },
+    /// Page group is too small for the largest storage item and the storage items that are
+    /// written again when the base block moves
+    #[error(
+        "Page group size {page_group_size} is too small, must be at least {min_page_group_size} \
+        pages"
+    )]
+    PageGroupTooSmallForStorageItems {
+        /// Page group size in pages
+        page_group_size: u32,
+        /// The smallest page group size in pages
+        min_page_group_size: u32,
+    },
+    /// The minimum size of the database doesn't fit into a storage backend
+    #[error("The minimum size of the database doesn't fit into a storage backend")]
+    MinSizeOverflow,
+    /// Storage backend is smaller than the minimum size of the database
+    #[error(
+        "Storage backend has {num_pages} pages, the database needs at least {min_num_pages}: \
+        {num_permanent_page_groups} permanent and {num_temporary_page_groups} temporary page groups"
+    )]
+    StorageBackendTooSmall {
+        /// Number of pages in the storage backend
+        num_pages: u32,
+        /// The minimum number of pages of the database
+        min_num_pages: u32,
+        /// The number of permanent page groups of the minimum size
+        num_permanent_page_groups: u32,
+        /// The number of temporary page groups of the minimum size
+        num_temporary_page_groups: u32,
+    },
 }
 
 /// Error for [`ClientDatabase::format()`]
@@ -614,6 +699,10 @@ struct ClientDatabaseInnerOptions {
     shard_rotation_interval: BlockNumber,
     shard_rotation_delay: BlockNumber,
     retained_segments: NonZeroU64,
+    max_block_size: u32,
+    upper_bound_history_size: HistorySize,
+    upper_bound_global_history_size: HistorySize,
+    segment_size: NonZeroU64,
     soft_confirmation_depth: BlockNumber,
     max_fork_tips: NonZeroUsize,
     max_fork_tip_distance: BlockNumber,
@@ -635,6 +724,10 @@ impl ClientDatabaseInnerOptions {
             shard_rotation_interval,
             shard_rotation_delay,
             retained_segments,
+            max_block_size,
+            upper_bound_history_size,
+            upper_bound_global_history_size,
+            segment_size,
             soft_confirmation_depth,
             max_fork_tips,
             max_fork_tip_distance,
@@ -660,6 +753,10 @@ impl ClientDatabaseInnerOptions {
             shard_rotation_interval,
             shard_rotation_delay,
             retained_segments,
+            max_block_size,
+            upper_bound_history_size,
+            upper_bound_global_history_size,
+            segment_size,
             soft_confirmation_depth,
             max_fork_tips,
             max_fork_tip_distance,
@@ -1297,6 +1394,27 @@ where
 impl<Block, StorageBackend> ClientDatabase<Block, StorageBackend>
 where
     Block: GenericOwnedBlock,
+{
+    /// The minimum number of pages of a storage backend that [`Self::open()`] accepts with
+    /// `options`, once it is formatted with page groups of `page_group_size` pages.
+    ///
+    /// See the [size section of the crate documentation](crate#size) for what it consists of.
+    ///
+    /// Returns an error if options are invalid, a page group is too small for the largest storage
+    /// item, or the minimum doesn't fit into a storage backend.
+    pub fn min_num_pages<GBB>(
+        options: &ClientDatabaseOptions<GBB, StorageBackend>,
+        page_group_size: NonZeroU32,
+    ) -> Result<u32, ClientDatabaseError> {
+        let inner_options = ClientDatabaseInnerOptions::new(options)?;
+
+        Ok(MinSize::new::<Block>(&inner_options, page_group_size.get())?.num_pages)
+    }
+}
+
+impl<Block, StorageBackend> ClientDatabase<Block, StorageBackend>
+where
+    Block: GenericOwnedBlock,
     StorageBackend: ClientDatabaseStorageBackend,
 {
     /// Open the existing database.
@@ -1330,6 +1448,8 @@ where
     ///
     /// A database that stores another chain or was opened with another block confirmation depth
     /// before is not opened, see the chain parameters of the database in the crate documentation.
+    /// A database whose storage backend is smaller than [`Self::min_num_pages()`] is not opened
+    /// either.
     ///
     /// Returns the database with its worker, which the caller has to run with
     /// [`ClientDatabaseWorker::run()`], see the crate documentation.
@@ -1351,12 +1471,28 @@ where
             shard_rotation_interval: _,
             shard_rotation_delay: _,
             retained_segments: _,
+            max_block_size: _,
+            upper_bound_history_size: _,
+            upper_bound_global_history_size: _,
+            segment_size: _,
             soft_confirmation_depth: _,
             max_fork_tips: _,
             max_fork_tip_distance: _,
             genesis_block_builder,
             storage_backend,
         } = options;
+
+        let database_parameters = read_database_parameters(&storage_backend).await?;
+        let min_size = MinSize::new::<Block>(&inner_options, database_parameters.page_group_size)?;
+        let num_pages = storage_backend.num_pages();
+        if num_pages < min_size.num_pages {
+            return Err(ClientDatabaseError::StorageBackendTooSmall {
+                num_pages,
+                min_num_pages: min_size.num_pages,
+                num_permanent_page_groups: min_size.num_permanent_page_groups,
+                num_temporary_page_groups: min_size.num_temporary_page_groups,
+            });
+        }
 
         let GenesisBlockBuilderResult {
             block: genesis_block,
@@ -1369,6 +1505,7 @@ where
         let mut replay = Replay::new(&inner_options, chain_parameters);
 
         let mut storage_backend_adapter = StorageBackendAdapter::open(
+            database_parameters,
             write_buffer_size,
             |storage_item| replay.add_storage_item(storage_item),
             storage_backend.clone(),
