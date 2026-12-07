@@ -14,7 +14,7 @@
 mod tests;
 
 use crate::storage_backend::OwnedPages;
-use crate::storage_backend_adapter::storage_item::StorageItemError;
+use crate::storage_item::StorageItemError;
 use ab_aligned_buffer::alignment::{Align16, Alignment};
 use ab_aligned_buffer::reader::SharedAlignedBufferReader;
 use ab_aligned_buffer::{AllocationError, SharedAlignedBuffer};

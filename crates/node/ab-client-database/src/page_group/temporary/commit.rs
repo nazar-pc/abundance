@@ -1,7 +1,5 @@
-use crate::storage_backend_adapter::storage_item::fields::{
-    FieldsReader, FieldsWriter, StorageItemFields,
-};
-use crate::storage_backend_adapter::storage_item::{StorageItemError, StorageItemLink};
+use crate::storage_item::fields::{FieldsReader, FieldsWriter, StorageItemFields};
+use crate::storage_item::{StorageItemError, StorageItemLink};
 use ab_io_type::trivial_type::TrivialType;
 
 /// Commit of the permanent storage item that `link` links to

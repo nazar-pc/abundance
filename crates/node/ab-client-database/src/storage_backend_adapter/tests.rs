@@ -1,5 +1,8 @@
+use crate::page_group::PageGroupKind;
 use crate::page_group::next_page_group::StorageItemNextPageGroup;
-use crate::page_group::page_group_header::{DatabaseParameters, StorageItemPageGroupHeader};
+use crate::page_group::page_group_header::{
+    DatabaseId, DatabaseParameters, StorageItemPageGroupHeader,
+};
 use crate::page_group::permanent::StorageItemPermanent;
 use crate::page_group::slice::StorageItemSlice;
 use crate::page_group::temporary::StorageItemTemporary;
@@ -7,14 +10,15 @@ use crate::page_group::temporary::block::StorageItemTemporaryBlock;
 use crate::page_group::temporary::commit::StorageItemTemporaryCommit;
 use crate::page_group::temporary::page_group_header::StorageItemTemporaryPageGroupHeader;
 use crate::storage_backend::{ClientDatabaseStorageBackend, OwnedPages};
-use crate::storage_backend_adapter::log::{LogStream, read_database_parameters};
-use crate::storage_backend_adapter::storage_item::fields::{FieldsReader, FieldsWriter};
-use crate::storage_backend_adapter::storage_item::{
+use crate::storage_backend_adapter::log_replay::ReplayedStorageItem;
+use crate::storage_backend_adapter::log_stream::LogStream;
+use crate::storage_backend_adapter::{
+    DATABASE_VERSION, StorageBackendAdapter, WriteLocation, read_database_parameters,
+};
+use crate::storage_item::fields::{FieldsReader, FieldsWriter};
+use crate::storage_item::{
     EncodedStorageItem, SessionValue, StorageItem, StorageItemContainer, StorageItemError,
     StorageItemLayout, StorageItemLink,
-};
-use crate::storage_backend_adapter::{
-    DATABASE_VERSION, PageGroupKind, ReplayedStorageItem, StorageBackendAdapter, WriteLocation,
 };
 use crate::test_utils::{
     CHAIN_PARAMETERS, Fault, HugeStorageBackend, MemoryStorageBackend, database_options,
@@ -22,7 +26,7 @@ use crate::test_utils::{
 };
 use crate::{
     ClientDatabase, ClientDatabaseError, ClientDatabaseFormatOptions, ClientDatabaseOptions,
-    DatabaseId, PageGroupSizeError,
+    PageGroupSizeError,
 };
 use ab_aligned_buffer::SharedAlignedBuffer;
 use ab_core_primitives::block::BlockNumber;
@@ -53,16 +57,15 @@ where
         storage_item,
     };
     let mut pages = OwnedPages::EMPTY;
-    StorageBackendAdapter::<MemoryStorageBackend>::write_pages_to_buffer(
-        &container,
-        StorageItemLayout::new(&container.storage_item).unwrap(),
-        None::<&StorageItemContainer<SI>>,
-        previous_link,
-        SessionValue::random().unwrap(),
-        &mut pages,
-        0,
-    )
-    .unwrap();
+    container
+        .write_pages_to_buffer(
+            StorageItemLayout::new(&container.storage_item).unwrap(),
+            None::<&StorageItemContainer<SI>>,
+            previous_link,
+            SessionValue::random().unwrap(),
+            &mut pages,
+        )
+        .unwrap();
 
     pages
 }

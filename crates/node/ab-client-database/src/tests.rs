@@ -1,3 +1,4 @@
+use crate::page_group::UniqueStorageItem;
 use crate::page_group::permanent::StorageItemPermanent;
 use crate::page_group::permanent::chain_parameters::StorageItemPermanentChainParameters;
 use crate::page_group::slice::{ENTRIES_OFFSET, StorageItemSlice};
@@ -5,12 +6,13 @@ use crate::page_group::temporary::StorageItemTemporary;
 use crate::page_group::temporary::block::StorageItemTemporaryBlock;
 use crate::page_group::temporary::page_group_header::StorageItemTemporaryPageGroupHeader;
 use crate::page_group::temporary::shard_max_local_segment_indices::ShardMaxLocalSegmentIndex;
+use crate::state::block_tree::{BeaconChainBlockDetails, ClientDatabaseBlock, FullBlock};
 use crate::storage_backend::{ClientDatabaseStorageBackend, OwnedPages, SharedPages};
-use crate::storage_backend_adapter::log::{read_database_parameters, read_storage_item_at};
-use crate::storage_backend_adapter::storage_item::{
-    StorageItemContainer, StorageItemError, StorageItemPrefix, UniqueStorageItem,
+use crate::storage_backend_adapter::log_replay::ReplayedStorageItem;
+use crate::storage_backend_adapter::{
+    StorageBackendAdapter, WriteLocation, read_database_parameters, read_storage_item_at,
 };
-use crate::storage_backend_adapter::{ReplayedStorageItem, StorageBackendAdapter, WriteLocation};
+use crate::storage_item::{StorageItemContainer, StorageItemError, StorageItemPrefix};
 use crate::test_utils::{
     CHAIN_PARAMETERS, Database, DatabaseOptions, Fault, HugeStorageBackend,
     IntermediateShardBlockSegments, MemoryStorageBackend, PAGE_GROUP_SIZE, beacon_chain_block,
@@ -21,9 +23,9 @@ use crate::test_utils::{
 };
 use crate::worker::{ClientDatabaseWorkerError, NewBase};
 use crate::{
-    BeaconChainBlockDetails, ClientDatabase, ClientDatabaseBlock, ClientDatabaseError,
-    ClientDatabaseFormatError, ClientDatabaseFormatOptions, ClientDatabaseInnerOptions, FullBlock,
-    GenesisBlockBuilderResult, InvalidStorageItemError, PageGroupSizeError,
+    ClientDatabase, ClientDatabaseError, ClientDatabaseFormatError, ClientDatabaseFormatOptions,
+    ClientDatabaseInnerOptions, GenesisBlockBuilderResult, InvalidStorageItemError,
+    PageGroupSizeError,
 };
 use ab_aligned_buffer::SharedAlignedBuffer;
 use ab_client_api::{
@@ -116,16 +118,16 @@ fn assert_consistent_retained(database: &Database) -> (u64, u64) {
     let mut canonical_roots = Vec::new();
     let (oldest_number, best_number) = {
         let state = database.inner.state.read_blocking();
-        let blocks = &state.data.blocks;
+        let blocks = state.block_tree.blocks();
         let oldest_block = blocks.back().unwrap().first().unwrap();
         let oldest_number = u64::from(oldest_block.header().header().prefix.number);
-        let best_number = u64::from(state.best_tip().number);
+        let best_number = u64::from(state.block_tree.best_tip().number);
         assert_eq!(
             blocks.len(),
             usize::try_from(best_number - oldest_number + 1).unwrap()
         );
 
-        let mut expected_root = state.best_tip().root;
+        let mut expected_root = state.block_tree.best_tip().root;
         for (block_offset, (number, block_forks)) in
             (0..).zip((oldest_number..=best_number).rev().zip(blocks))
         {
@@ -1163,7 +1165,7 @@ fn shard_segment_roots_survive_persisting_and_reopen() {
             reason = "Do not need other fields"
         )]
         let persisted = matches!(
-            state.data.blocks[3].as_slice(),
+            state.block_tree.blocks()[3].as_slice(),
             [ClientDatabaseBlock::Persisted { .. }]
         );
         assert!(persisted);
@@ -1172,7 +1174,7 @@ fn shard_segment_roots_survive_persisting_and_reopen() {
             reason = "Do not need other fields"
         )]
         let confirmed = matches!(
-            state.data.blocks[5].as_slice(),
+            state.block_tree.blocks()[5].as_slice(),
             [ClientDatabaseBlock::PersistedConfirmed { .. }]
         );
         assert!(confirmed);
@@ -2237,7 +2239,7 @@ fn block_details_are_dropped_from_memory_at_block_confirmation_depth() {
             reason = "Do not need other fields"
         )]
         let confirmed = matches!(
-            state.data.blocks[block_offset].as_slice(),
+            state.block_tree.blocks()[block_offset].as_slice(),
             [ClientDatabaseBlock::PersistedConfirmed { .. }]
         );
         assert!(confirmed);
@@ -2484,13 +2486,7 @@ fn blocks_not_written_yet_are_retained() {
     let replace_c1 = |writing: bool| {
         let block = block_on(database.block(&c1)).unwrap();
         let mut state = database.inner.state.write_blocking();
-        let c1_block = state
-            .data
-            .blocks
-            .iter_mut()
-            .flatten()
-            .find(|block| *block.header().root() == c1)
-            .unwrap();
+        let c1_block = state.block_tree_mut().block_mut(&c1).unwrap();
         let block_details = BlockDetails {
             mmr_with_block: Arc::new(BlockMerkleMountainRange::new()),
             system_contract_states: [].into_iter().collect(),
@@ -2604,11 +2600,11 @@ impl SegmentAndSuperSegmentHeaders {
         let state = database.inner.state.read_blocking();
 
         Self {
-            segment_headers: state.segment_headers_cache.segment_headers_cache.clone(),
+            segment_headers: state.segment_headers_cache.segment_headers().to_vec(),
             super_segment_headers: state
                 .super_segment_headers_cache
-                .super_segment_headers_cache
-                .clone(),
+                .super_segment_headers()
+                .to_vec(),
         }
     }
 }
@@ -2859,7 +2855,7 @@ fn shard_max_local_segment_index_confirmed_numbers(
         .state
         .read_blocking()
         .shard_max_local_segment_indices
-        .max_local_segment_indices
+        .max_local_segment_indices()
         .iter()
         .map(|(&shard_index, max_local_segment_index)| {
             (
@@ -2875,13 +2871,15 @@ fn shard_max_local_segment_index_confirmed_numbers(
 /// [`State::new_base()`] of `database` with the block at `base_number` of `chain` as the oldest
 /// block, as if no base block was sent to the worker before
 ///
-/// [`State::new_base()`]: crate::State::new_base
+/// [`State::new_base()`]: crate::state::State::new_base
 fn new_base_at(database: &Database, chain: &[BlockRoot], base_number: u64) -> NewBase {
     let base_root = chain[usize::try_from(base_number).unwrap()];
     let base_page_offset = persisted_write_location(database, &base_root).page_offset;
     let mut state = database.inner.state.write_blocking();
-    state.data.drop_blocks_below(BlockNumber::from(base_number));
-    state.maybe_base_page_group_index = None;
+    state
+        .block_tree_mut()
+        .drop_blocks_below(BlockNumber::from(base_number));
+    state.forget_base_block();
     let new_base = state
         .new_base(database.inner.options.block_confirmation_depth)
         .unwrap();
@@ -3342,8 +3340,8 @@ fn default_max_fork_tip_distance_is_accepted_with_small_block_confirmation_depth
 fn block_and_fork_tip_roots(database: &Database) -> (Vec<Vec<BlockRoot>>, Vec<BlockRoot>) {
     let state = database.inner.state.read_blocking();
     let block_roots = state
-        .data
-        .blocks
+        .block_tree
+        .blocks()
         .iter()
         .map(|block_forks| {
             block_forks
@@ -3353,8 +3351,8 @@ fn block_and_fork_tip_roots(database: &Database) -> (Vec<Vec<BlockRoot>>, Vec<Bl
         })
         .collect();
     let fork_tip_roots = state
-        .data
-        .fork_tips
+        .block_tree
+        .fork_tips()
         .iter()
         .map(|fork_tip| fork_tip.root)
         .collect();
@@ -3414,8 +3412,8 @@ fn max_fork_tip_distance_from_block_confirmation_depth_minus_two_up_has_the_same
 fn is_fork_tip(database: &Database, block_root: &BlockRoot) -> bool {
     let state = database.inner.state.read_blocking();
     state
-        .data
-        .fork_tips
+        .block_tree
+        .fork_tips()
         .iter()
         .any(|fork_tip| fork_tip.root == *block_root)
 }
@@ -3915,8 +3913,8 @@ fn blocks_are_read_from_memory_until_their_writes_finish() {
             reason = "Do not need other fields"
         )]
         let sent_to_worker = state
-            .data
-            .blocks
+            .block_tree
+            .blocks()
             .iter()
             .map(|block_forks| match block_forks.as_slice() {
                 [ClientDatabaseBlock::InMemory { .. }] => false,
@@ -3940,13 +3938,7 @@ fn blocks_are_read_from_memory_until_their_writes_finish() {
 /// Write location of the persisted block with `block_root`
 fn persisted_write_location(database: &Database, block_root: &BlockRoot) -> WriteLocation {
     let state = database.inner.state.read_blocking();
-    let block = state
-        .data
-        .blocks
-        .iter()
-        .flatten()
-        .find(|block| *block.header().root() == *block_root)
-        .unwrap();
+    let block = state.block_tree.block(block_root).unwrap();
     let FullBlock::Persisted { write_location } = block.full_block() else {
         panic!("Block {block_root} is not persisted");
     };
@@ -3981,6 +3973,7 @@ fn block_read_takes_the_header_again_after_the_disk_read() {
             .inner
             .state
             .read_blocking()
+            .block_tree
             .block(&f1)
             .unwrap()
             .header()
@@ -5038,13 +5031,7 @@ fn persisted_block_read_fails_on_storage_item_that_is_not_block() {
     let database = open_database(&storage_backend);
     {
         let mut state = database.inner.state.write_blocking();
-        let block = state
-            .data
-            .blocks
-            .iter_mut()
-            .flatten()
-            .find(|block| *block.header().root() == block_root)
-            .unwrap();
+        let block = state.block_tree_mut().block_mut(&block_root).unwrap();
         #[expect(
             clippy::rest_pattern_accessible_field,
             reason = "Do not need other fields"

@@ -1,22 +1,17 @@
-use crate::DatabaseId;
-use crate::page_group::page_group_header::StorageItemPageGroupHeader;
+use crate::page_group::PageGroupKind;
+use crate::page_group::page_group_header::{DatabaseId, StorageItemPageGroupHeader};
 use crate::page_group::permanent::StorageItemPermanent;
 use crate::page_group::slice::StorageItemSlice;
 use crate::page_group::temporary::StorageItemTemporary;
 use crate::page_group::temporary::block::StorageItemTemporaryBlock;
 use crate::page_group::temporary::shard_max_local_segment_indices::ShardMaxLocalSegmentIndex;
 use crate::storage_backend::{OwnedPages, SharedPages};
-use crate::storage_backend_adapter::storage_item::fields::{
-    FieldsReader, FieldsWriter, StorageItemFields,
-};
-use crate::storage_backend_adapter::storage_item::{
+use crate::storage_item::fields::{FieldsReader, FieldsWriter, StorageItemFields};
+use crate::storage_item::{
     EncodedStorageItem, SessionValue, StorageItem, StorageItemContainer, StorageItemError,
     StorageItemLayout, StorageItemLink, StorageItemPrefix,
 };
-use crate::storage_backend_adapter::{PageGroupKind, StorageBackendAdapter};
-use crate::test_utils::{
-    MemoryStorageBackend, segment_header, storage_item_with_fields, super_segment_header,
-};
+use crate::test_utils::{segment_header, storage_item_with_fields, super_segment_header};
 use ab_aligned_buffer::SharedAlignedBuffer;
 use ab_client_api::ContractSlotState;
 use ab_core_primitives::address::Address;
@@ -44,16 +39,15 @@ fn read_of_truncated_storage_item_needs_more_bytes() {
     };
     let layout = StorageItemLayout::new(&container.storage_item).unwrap();
     let mut pages = OwnedPages::EMPTY;
-    StorageBackendAdapter::<MemoryStorageBackend>::write_pages_to_buffer(
-        &container,
-        layout,
-        None::<&StorageItemContainer<StorageItemTemporary>>,
-        StorageItemLink::NONE,
-        SessionValue([0; _]),
-        &mut pages,
-        0,
-    )
-    .unwrap();
+    container
+        .write_pages_to_buffer(
+            layout,
+            None::<&StorageItemContainer<StorageItemTemporary>>,
+            StorageItemLink::NONE,
+            SessionValue([0; _]),
+            &mut pages,
+        )
+        .unwrap();
     let storage_item_bytes_in_first_page =
         OwnedPages::ALIGN as usize - size_of::<StorageItemPrefix>();
 

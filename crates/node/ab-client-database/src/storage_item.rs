@@ -13,11 +13,8 @@ pub(crate) mod fields;
 #[cfg(test)]
 mod tests;
 
-use crate::page_group::next_page_group::StorageItemNextPageGroup;
-use crate::page_group::page_group_header::StorageItemPageGroupHeader;
 use crate::storage_backend::{OwnedPages, SharedPages};
-use crate::storage_backend_adapter::PageGroupKind;
-use crate::storage_backend_adapter::storage_item::fields::{
+use crate::storage_item::fields::{
     AppendingFieldsWriter, CountingFieldsWriter, FieldsReader, FieldsWriter,
 };
 use ab_aligned_buffer::alignment::{Align16, Align4096, Alignment};
@@ -29,7 +26,7 @@ use ab_io_type::trivial_type::TrivialType;
 use blake3::hash;
 use rand::TryRng;
 use rand::rngs::{SysError, SysRng};
-use std::fmt;
+use std::{fmt, io};
 
 /// Link to a storage item: the first bytes of its descriptor checksum
 #[derive(Debug, Copy, Clone, Eq, PartialEq, TrivialType)]
@@ -38,7 +35,7 @@ pub(crate) struct StorageItemLink([u8; 16]);
 
 impl StorageItemLink {
     /// Link of the header of the first page group of each log, which has no storage item before it
-    pub(super) const NONE: Self = Self([0; _]);
+    pub(crate) const NONE: Self = Self([0; _]);
 
     /// Link to the storage item with `descriptor_checksum`
     fn new(descriptor_checksum: &Blake3Hash) -> Self {
@@ -58,11 +55,11 @@ impl StorageItemLink {
 /// different value they don't continue the log after the one written again.
 #[derive(Debug, Copy, Clone, Eq, PartialEq, TrivialType)]
 #[repr(C)]
-pub(super) struct SessionValue([u8; 3]);
+pub(crate) struct SessionValue([u8; 3]);
 
 impl SessionValue {
     /// Choose a new random value
-    pub(super) fn random() -> Result<Self, SysError> {
+    pub(crate) fn random() -> Result<Self, SysError> {
         let mut value = [0; _];
         SysRng.try_fill_bytes(&mut value)?;
 
@@ -204,37 +201,19 @@ pub(crate) trait StorageItem: fmt::Debug + Send + Sync + Sized + 'static {
     fn read_fields(variant: u8, reader: &mut FieldsReader<'_>) -> Result<Self, StorageItemError>;
 }
 
-/// Storage items of page groups of one kind
-pub(crate) trait UniqueStorageItem: StorageItem {
-    /// Kind of page groups this storage item is stored in
-    const PAGE_GROUP_KIND: PageGroupKind;
-
-    /// Next page group entry as a storage item of this kind
-    fn from_next_page_group(next_page_group: StorageItemNextPageGroup) -> Self;
-
-    /// Page group header if this storage item is one
-    fn as_page_group_header(&self) -> Option<&StorageItemPageGroupHeader>;
-
-    /// Next page group entry if this storage item is one
-    fn as_next_page_group(&self) -> Option<&StorageItemNextPageGroup>;
-
-    /// Whether this storage item is a commit
-    fn is_commit(&self) -> bool;
-}
-
 /// What is known about a storage item before it is written
 #[derive(Debug, Copy, Clone)]
-pub(super) struct StorageItemLayout {
+pub(crate) struct StorageItemLayout {
     variant: u8,
     num_fields: u32,
     storage_item_size: u32,
     /// The number of pages necessary to write the storage item
-    pub(super) num_pages: u32,
+    pub(crate) num_pages: u32,
 }
 
 impl StorageItemLayout {
     /// Count fields of `storage_item` and the pages necessary to write it
-    pub(super) fn new<SI>(storage_item: &SI) -> Result<Self, StorageItemError>
+    pub(crate) fn new<SI>(storage_item: &SI) -> Result<Self, StorageItemError>
     where
         SI: StorageItem,
     {
@@ -273,7 +252,7 @@ where
     /// already sufficient.
     ///
     /// Returns the link to the written storage item.
-    pub(super) fn write_to_pages(
+    pub(crate) fn write_to_pages(
         &self,
         layout: StorageItemLayout,
         previous_link: StorageItemLink,
@@ -332,33 +311,81 @@ where
     /// and [`EncodedStorageItem::decode()`].
     ///
     /// Returns the storage item container and the number of pages it occupies.
-    pub(super) fn read_from_pages(pages: &SharedPages) -> Result<(Self, u32), StorageItemError> {
+    pub(crate) fn read_from_pages(pages: &SharedPages) -> Result<(Self, u32), StorageItemError> {
         let storage_item = EncodedStorageItem::read_from_pages(pages)?;
         let num_pages = storage_item.num_pages;
 
         Ok((storage_item.decode()?, num_pages))
     }
+
+    /// Write the storage item with `layout` with an optional page group header in front of it into
+    /// `buffer`, replacing its contents.
+    ///
+    /// The first of them links to the storage item `previous_link` links to, both have
+    /// `session_value`.
+    ///
+    /// Returns the link to the storage item.
+    #[inline(always)]
+    pub(crate) fn write_pages_to_buffer<PageGroupHeader>(
+        &self,
+        layout: StorageItemLayout,
+        maybe_page_group_header: Option<&StorageItemContainer<PageGroupHeader>>,
+        previous_link: StorageItemLink,
+        session_value: SessionValue,
+        buffer: &mut OwnedPages,
+    ) -> io::Result<StorageItemLink>
+    where
+        PageGroupHeader: StorageItem,
+    {
+        // Content is replaced, so nothing is copied if the buffer has to grow
+        buffer.truncate(0);
+        let num_pages_to_write = layout.num_pages + u32::from(maybe_page_group_header.is_some());
+        num_pages_to_write
+            .checked_mul(OwnedPages::ALIGN)
+            .ok_or(AllocationError::CapacityOverflow)
+            .and_then(|length| buffer.try_ensure_capacity(length))
+            .map_err(|error| io::Error::new(io::ErrorKind::OutOfMemory, error))?;
+
+        let result = if let Some(page_group_header) = maybe_page_group_header {
+            let page_group_header_layout = StorageItemLayout::new(&page_group_header.storage_item)
+                .map_err(io::Error::other)?;
+            page_group_header
+                .write_to_pages(
+                    page_group_header_layout,
+                    previous_link,
+                    session_value,
+                    buffer,
+                )
+                .and_then(|page_group_header_link| {
+                    self.write_to_pages(layout, page_group_header_link, session_value, buffer)
+                })
+        } else {
+            self.write_to_pages(layout, previous_link, session_value, buffer)
+        };
+
+        result.map_err(|error| io::Error::new(io::ErrorKind::OutOfMemory, error))
+    }
 }
 
 /// Storage item whose checksums match, but whose fields are not decoded yet
 #[derive(Debug)]
-pub(super) struct EncodedStorageItem {
-    pub(super) sequence_number: u64,
+pub(crate) struct EncodedStorageItem {
+    pub(crate) sequence_number: u64,
     /// Link to the storage item before this one
-    pub(super) previous_link: StorageItemLink,
+    pub(crate) previous_link: StorageItemLink,
     /// Link to this storage item
-    pub(super) link: StorageItemLink,
+    pub(crate) link: StorageItemLink,
     variant: u8,
     storage_item: SharedAlignedBuffer<Align16>,
     /// The number of pages the storage item occupies
-    pub(super) num_pages: u32,
+    pub(crate) num_pages: u32,
 }
 
 impl EncodedStorageItem {
     /// Read the storage item at the start of `pages` and check that it was written completely.
     ///
     /// The storage item references `pages` without copying.
-    pub(super) fn read_from_pages(pages: &SharedPages) -> Result<Self, StorageItemError> {
+    pub(crate) fn read_from_pages(pages: &SharedPages) -> Result<Self, StorageItemError> {
         let mut reader = pages.reader();
 
         let prefix = reader.read_trivial::<StorageItemPrefix>()?;
@@ -401,7 +428,7 @@ impl EncodedStorageItem {
     ///
     /// Checksums match, so an error means the storage item was written by different code, like
     /// after a change of the format without a change of the database version.
-    pub(super) fn decode<SI>(self) -> Result<StorageItemContainer<SI>, StorageItemError>
+    pub(crate) fn decode<SI>(self) -> Result<StorageItemContainer<SI>, StorageItemError>
     where
         SI: StorageItem,
     {
