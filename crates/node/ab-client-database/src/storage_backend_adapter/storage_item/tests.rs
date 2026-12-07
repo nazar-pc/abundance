@@ -1,6 +1,5 @@
-use crate::DatabaseId;
 use crate::page_group::PageGroupKind;
-use crate::page_group::page_group_header::StorageItemPageGroupHeader;
+use crate::page_group::page_group_header::{DatabaseId, StorageItemPageGroupHeader};
 use crate::page_group::permanent::StorageItemPermanent;
 use crate::page_group::slice::StorageItemSlice;
 use crate::page_group::temporary::StorageItemTemporary;

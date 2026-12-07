@@ -1,4 +1,3 @@
-use crate::DatabaseId;
 use crate::page_group::PageGroupKind;
 use crate::storage_backend_adapter::storage_item::StorageItemError;
 use crate::storage_backend_adapter::storage_item::fields::{
@@ -7,6 +6,35 @@ use crate::storage_backend_adapter::storage_item::fields::{
 use ab_io_type::trivial_type::TrivialType;
 use rand::TryRng;
 use rand::rngs::{SysError, SysRng};
+use std::ops::Deref;
+
+/// Unique identifier for a database
+#[derive(Debug, Copy, Clone, Eq, PartialEq, TrivialType)]
+#[repr(C)]
+pub(crate) struct DatabaseId([u8; 32]);
+
+impl Deref for DatabaseId {
+    type Target = [u8; 32];
+
+    #[inline(always)]
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl AsRef<[u8]> for DatabaseId {
+    #[inline(always)]
+    fn as_ref(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+impl DatabaseId {
+    #[inline(always)]
+    pub(crate) const fn new(bytes: [u8; 32]) -> Self {
+        Self(bytes)
+    }
+}
 
 /// Parameters that define the database, set by formatting
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]

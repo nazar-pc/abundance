@@ -5,7 +5,9 @@ pub(crate) mod storage_item;
 mod tests;
 
 use crate::page_group::next_page_group::StorageItemNextPageGroup;
-use crate::page_group::page_group_header::{DatabaseParameters, StorageItemPageGroupHeader};
+use crate::page_group::page_group_header::{
+    DatabaseId, DatabaseParameters, StorageItemPageGroupHeader,
+};
 use crate::page_group::permanent::StorageItemPermanent;
 use crate::page_group::temporary::StorageItemTemporary;
 use crate::page_group::temporary::commit::StorageItemTemporaryCommit;
@@ -21,8 +23,7 @@ use crate::storage_backend_adapter::storage_item::{
     StorageItemLink,
 };
 use crate::{
-    ClientDatabaseError, ClientDatabaseFormatError, ClientDatabaseFormatOptions, DatabaseId,
-    PageGroupSizeError,
+    ClientDatabaseError, ClientDatabaseFormatError, ClientDatabaseFormatOptions, PageGroupSizeError,
 };
 use enum_map::{EnumMap, enum_map};
 use futures::FutureExt;

@@ -168,7 +168,6 @@ use ab_core_primitives::segments::{
 };
 use ab_core_primitives::shard::{RealShardKind, ShardIndex};
 use ab_core_primitives::trees::BlockMerkleMountainRange;
-use ab_io_type::trivial_type::TrivialType;
 use ab_io_type::unaligned::Unaligned;
 use async_lock::RwLock as AsyncRwLock;
 use rand::rngs::SysError;
@@ -178,41 +177,12 @@ use std::any::Any;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::hash::{BuildHasherDefault, Hasher};
 use std::num::{NonZeroU8, NonZeroU32, NonZeroU64, NonZeroUsize};
-use std::ops::Deref;
 use std::pin::{Pin, pin};
 use std::task::Poll;
 use std::{future, io, mem};
 use tokio::sync::{mpsc, oneshot};
 use tracing::error;
 use triomphe::Arc;
-
-/// Unique identifier for a database
-#[derive(Debug, Copy, Clone, Eq, PartialEq, TrivialType)]
-#[repr(C)]
-pub struct DatabaseId([u8; 32]);
-
-impl Deref for DatabaseId {
-    type Target = [u8; 32];
-
-    #[inline(always)]
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-impl AsRef<[u8]> for DatabaseId {
-    #[inline(always)]
-    fn as_ref(&self) -> &[u8] {
-        &self.0
-    }
-}
-
-impl DatabaseId {
-    #[inline(always)]
-    pub const fn new(bytes: [u8; 32]) -> Self {
-        Self(bytes)
-    }
-}
 
 #[derive(Default)]
 struct BlockRootHasher(u64);
