@@ -1238,7 +1238,7 @@ where
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 struct SegmentHeadersCache {
     segment_headers_cache: Vec<SegmentHeader>,
 }
@@ -1261,6 +1261,14 @@ impl SegmentHeadersCache {
         self.segment_headers_cache
             .get(u64::from(local_segment_index) as usize)
             .copied()
+    }
+
+    /// Segment headers after the last full page
+    #[inline(always)]
+    fn segment_headers_after_last_page(&self) -> &[SegmentHeader] {
+        self.segment_headers_cache
+            .as_chunks::<{ StorageItemSlice::<SegmentHeader>::NUM_ENTRIES_PER_PAGE }>()
+            .1
     }
 
     /// Returns segment headers that [`Self::add_segment_headers()`] needs to add, skipping
@@ -1302,10 +1310,21 @@ impl SegmentHeadersCache {
     }
 
     /// Add segment headers returned by [`Self::segment_headers_to_add()`], without changes to the
-    /// cache in between
-    fn add_segment_headers(&mut self, segment_headers: &[SegmentHeader]) {
+    /// cache in between.
+    ///
+    /// Returns segment headers from the first one that wasn't in a full page yet, including the
+    /// added ones.
+    fn add_segment_headers(&mut self, segment_headers: &[SegmentHeader]) -> &[SegmentHeader] {
+        let num_old_segment_headers = self.segment_headers_cache.len();
         self.segment_headers_cache
             .extend_from_slice(segment_headers);
+        let num_segment_headers_per_page = StorageItemSlice::<SegmentHeader>::NUM_ENTRIES_PER_PAGE;
+        self.segment_headers_cache
+            .get(
+                num_old_segment_headers / num_segment_headers_per_page
+                    * num_segment_headers_per_page..,
+            )
+            .expect("Starts at most at the number of old segment headers; qed")
     }
 
     /// The last archived block of the segment `retained_segments` segments before the one the
@@ -1342,7 +1361,7 @@ impl SegmentHeadersCache {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 struct SuperSegmentHeadersCache {
     super_segment_headers_cache: Vec<SuperSegmentHeader>,
 }
@@ -1404,6 +1423,14 @@ impl SuperSegmentHeadersCache {
             .then_some(super_segment_header)
     }
 
+    /// Super segment headers after the last full page
+    #[inline(always)]
+    fn super_segment_headers_after_last_page(&self) -> &[SuperSegmentHeader] {
+        self.super_segment_headers_cache
+            .as_chunks::<{ StorageItemSlice::<SuperSegmentHeader>::NUM_ENTRIES_PER_PAGE }>()
+            .1
+    }
+
     /// Returns super segment headers that [`Self::add_super_segment_headers()`] needs to add,
     /// skipping super segment headers that are already present.
     ///
@@ -1447,10 +1474,25 @@ impl SuperSegmentHeadersCache {
     }
 
     /// Add super segment headers returned by [`Self::super_segment_headers_to_add()`], without
-    /// changes to the cache in between
-    fn add_super_segment_headers(&mut self, super_segment_headers: &[SuperSegmentHeader]) {
+    /// changes to the cache in between.
+    ///
+    /// Returns super segment headers from the first one that wasn't in a full page yet, including
+    /// the added ones.
+    fn add_super_segment_headers(
+        &mut self,
+        super_segment_headers: &[SuperSegmentHeader],
+    ) -> &[SuperSegmentHeader] {
+        let num_old_super_segment_headers = self.super_segment_headers_cache.len();
         self.super_segment_headers_cache
             .extend_from_slice(super_segment_headers);
+        let num_super_segment_headers_per_page =
+            StorageItemSlice::<SuperSegmentHeader>::NUM_ENTRIES_PER_PAGE;
+        self.super_segment_headers_cache
+            .get(
+                num_old_super_segment_headers / num_super_segment_headers_per_page
+                    * num_super_segment_headers_per_page..,
+            )
+            .expect("Starts at most at the number of old super segment headers; qed")
     }
 }
 
@@ -1517,6 +1559,14 @@ struct ShardMaxLocalSegmentIndices {
 }
 
 impl ShardMaxLocalSegmentIndices {
+    /// The highest local segment index of the shard with `shard_index`
+    #[inline(always)]
+    fn max_local_segment_index(&self, shard_index: ShardIndex) -> Option<LocalSegmentIndex> {
+        self.max_local_segment_indices
+            .get(&shard_index)
+            .map(|max_local_segment_index| max_local_segment_index.local_segment_index)
+    }
+
     /// Merge `entries` written at confirmed block number `maybe_confirmed_number`, keeping the
     /// highest local segment index of each shard
     fn add_entries<Entries>(
@@ -1541,6 +1591,59 @@ impl ShardMaxLocalSegmentIndices {
         }
     }
 
+    /// Record the highest local segment indices of shards in segment roots of `super_segments`,
+    /// written at confirmed block number `maybe_confirmed_number`.
+    ///
+    /// Returns the entries that changed, `None` if none changed.
+    fn add_super_segments<'a, SuperSegments>(
+        &mut self,
+        super_segments: SuperSegments,
+        maybe_confirmed_number: Option<BlockNumber>,
+    ) -> Option<Vec<ShardMaxLocalSegmentIndex>>
+    where
+        SuperSegments: IntoIterator<Item = &'a SuperSegment>,
+    {
+        let mut changed_entries = BTreeMap::<ShardIndex, LocalSegmentIndex>::new();
+        for super_segment in super_segments {
+            for segment_root in super_segment.segment_roots.iter() {
+                let ShardSegmentRootWithPosition {
+                    shard_index,
+                    segment_position: _,
+                    local_segment_index,
+                    segment_root: _,
+                } = *segment_root;
+
+                if self
+                    .max_local_segment_index(shard_index)
+                    .is_none_or(|max_local_segment_index| {
+                        max_local_segment_index < local_segment_index
+                    })
+                {
+                    let max_local_segment_index = changed_entries
+                        .entry(shard_index)
+                        .or_insert(local_segment_index);
+                    *max_local_segment_index = (*max_local_segment_index).max(local_segment_index);
+                }
+            }
+        }
+
+        let maybe_shard_max_local_segment_indices = (!changed_entries.is_empty()).then(|| {
+            changed_entries
+                .iter()
+                .map(
+                    |(&shard_index, &local_segment_index)| ShardMaxLocalSegmentIndex {
+                        shard_index,
+                        local_segment_index: Unaligned::from(local_segment_index),
+                    },
+                )
+                .collect()
+        });
+
+        self.add_entries(changed_entries, maybe_confirmed_number);
+
+        maybe_shard_max_local_segment_indices
+    }
+
     /// Record that entries last written at a confirmed block number below `base_number` are
     /// written again at confirmed block number `maybe_confirmed_number`, and return them
     fn record_entries_written_again(
@@ -1563,6 +1666,15 @@ impl ShardMaxLocalSegmentIndices {
 
         entries
     }
+}
+
+/// Storage items to write for new super segments
+#[derive(Debug)]
+struct SuperSegmentsToWrite {
+    /// The highest local segment indices of shards that changed, `None` if none changed
+    shard_max_local_segment_indices: Option<Vec<ShardMaxLocalSegmentIndex>>,
+    /// Super segment headers from the first one that isn't in a full page yet, including new ones
+    super_segment_headers: Vec<SuperSegmentHeader>,
 }
 
 // TODO: Hide implementation details
@@ -1724,15 +1836,11 @@ where
                 .record_entries_written_again(base_number, maybe_confirmed_number),
             segment_headers: self
                 .segment_headers_cache
-                .segment_headers_cache
-                .as_chunks::<{ StorageItemSlice::<SegmentHeader>::NUM_ENTRIES_PER_PAGE }>()
-                .1
+                .segment_headers_after_last_page()
                 .to_vec(),
             super_segment_headers: self
                 .super_segment_headers_cache
-                .super_segment_headers_cache
-                .as_chunks::<{ StorageItemSlice::<SuperSegmentHeader>::NUM_ENTRIES_PER_PAGE }>()
-                .1
+                .super_segment_headers_after_last_page()
                 .to_vec(),
             page_offset: base_write_location.page_offset,
         })
@@ -1792,6 +1900,75 @@ where
                 }
             }
         });
+    }
+
+    /// Add segment headers among `segment_headers` that follow the last segment header, skipping
+    /// the ones that are already present.
+    ///
+    /// Returns segment headers to write: from the first one that isn't in a full page yet,
+    /// including the added ones, none if no segment headers were added.
+    fn add_segment_headers(
+        &mut self,
+        segment_headers: Vec<SegmentHeader>,
+    ) -> Result<Vec<SegmentHeader>, PersistSegmentHeadersError> {
+        let segment_headers = self
+            .segment_headers_cache
+            .segment_headers_to_add(segment_headers)?;
+
+        if segment_headers.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        Ok(self
+            .segment_headers_cache
+            .add_segment_headers(&segment_headers)
+            .to_vec())
+    }
+
+    /// Add super segment headers of `super_segments` that follow the last super segment header,
+    /// skipping the ones that are already present, and merge the highest local segment indices of
+    /// shards in the added super segments at the current confirmed block number.
+    ///
+    /// Returns storage items to write, `None` if no super segment headers were added.
+    fn add_super_segments(
+        &mut self,
+        super_segments: &[SuperSegment],
+        block_confirmation_depth: BlockNumber,
+    ) -> Result<Option<SuperSegmentsToWrite>, PersistSuperSegmentsError> {
+        let super_segment_headers = self
+            .super_segment_headers_cache
+            .super_segment_headers_to_add(
+                super_segments
+                    .iter()
+                    .map(|super_segment| super_segment.header)
+                    .collect(),
+            )?;
+
+        let Some(first_added_super_segment_index) = super_segment_headers
+            .first()
+            .map(|super_segment_header| super_segment_header.index.as_inner())
+        else {
+            return Ok(None);
+        };
+
+        let maybe_confirmed_number = self.block_tree.confirmed_number(block_confirmation_depth);
+        // Super segments that were already present are skipped
+        let maybe_shard_max_local_segment_indices =
+            self.shard_max_local_segment_indices.add_super_segments(
+                super_segments.iter().filter(|super_segment| {
+                    super_segment.header.index.as_inner() >= first_added_super_segment_index
+                }),
+                maybe_confirmed_number,
+            );
+        let super_segment_headers = self
+            .super_segment_headers_cache
+            .add_super_segment_headers(&super_segment_headers)
+            .to_vec();
+
+        Ok(Some(SuperSegmentsToWrite {
+            shard_max_local_segment_indices: maybe_shard_max_local_segment_indices,
+            super_segment_headers,
+        }))
     }
 }
 
@@ -2017,13 +2194,9 @@ where
                 blocks: VecDeque::new(),
                 referenced_block_below_horizon: None,
             },
-            segment_headers_cache: SegmentHeadersCache {
-                segment_headers_cache: Vec::new(),
-            },
+            segment_headers_cache: SegmentHeadersCache::default(),
             segment_header_pages: HeaderPages::default(),
-            super_segment_headers_cache: SuperSegmentHeadersCache {
-                super_segment_headers_cache: Vec::new(),
-            },
+            super_segment_headers_cache: SuperSegmentHeadersCache::default(),
             super_segment_header_pages: HeaderPages::default(),
             shard_max_local_segment_indices: ShardMaxLocalSegmentIndices::default(),
         }
@@ -2699,28 +2872,12 @@ where
             .map_err(|_error| PersistSegmentHeadersError::Unavailable)?;
         let mut state = self.inner.state.write().await;
 
-        let segment_headers = state
-            .segment_headers_cache
-            .segment_headers_to_add(segment_headers)?;
+        let segment_headers = state.add_segment_headers(segment_headers)?;
 
         if segment_headers.is_empty() {
             return Ok(());
         }
 
-        let num_old_segment_headers = state.segment_headers_cache.segment_headers_cache.len();
-        state
-            .segment_headers_cache
-            .add_segment_headers(&segment_headers);
-        let num_segment_headers_per_page = StorageItemSlice::<SegmentHeader>::NUM_ENTRIES_PER_PAGE;
-        let segment_headers = state
-            .segment_headers_cache
-            .segment_headers_cache
-            .get(
-                num_old_segment_headers / num_segment_headers_per_page
-                    * num_segment_headers_per_page..,
-            )
-            .expect("Starts at most at the number of old segment headers; qed")
-            .to_vec();
         let (scheduled_sender, scheduled_receiver) = oneshot::channel();
         permit.send(Task::SegmentHeaders {
             segment_headers,
@@ -2823,9 +2980,7 @@ where
 
         state
             .shard_max_local_segment_indices
-            .max_local_segment_indices
-            .get(&shard_index)
-            .map(|max_local_segment_index| max_local_segment_index.local_segment_index)
+            .max_local_segment_index(shard_index)
     }
 }
 
@@ -2845,90 +3000,18 @@ where
             .map_err(|_error| PersistSuperSegmentsError::Unavailable)?;
         let mut state = self.inner.state.write().await;
 
-        let super_segment_headers = state
-            .super_segment_headers_cache
-            .super_segment_headers_to_add(
-                super_segments
-                    .iter()
-                    .map(|super_segment| super_segment.header)
-                    .collect(),
-            )?;
-
-        let Some(first_added_super_segment_index) = super_segment_headers
-            .first()
-            .map(|super_segment_header| super_segment_header.index.as_inner())
+        let Some(SuperSegmentsToWrite {
+            shard_max_local_segment_indices,
+            super_segment_headers,
+        }) = state
+            .add_super_segments(super_segments, self.inner.options.block_confirmation_depth)?
         else {
             return Ok(false);
         };
 
-        let mut changed_entries = BTreeMap::<ShardIndex, LocalSegmentIndex>::new();
-        // Super segments that were already present are skipped
-        for super_segment in super_segments.iter().filter(|super_segment| {
-            super_segment.header.index.as_inner() >= first_added_super_segment_index
-        }) {
-            for segment_root in super_segment.segment_roots.iter() {
-                let ShardSegmentRootWithPosition {
-                    shard_index,
-                    segment_position: _,
-                    local_segment_index,
-                    segment_root: _,
-                } = *segment_root;
-
-                if state
-                    .shard_max_local_segment_indices
-                    .max_local_segment_indices
-                    .get(&shard_index)
-                    .is_none_or(|max_local_segment_index| {
-                        max_local_segment_index.local_segment_index < local_segment_index
-                    })
-                {
-                    let max_local_segment_index = changed_entries
-                        .entry(shard_index)
-                        .or_insert(local_segment_index);
-                    *max_local_segment_index = (*max_local_segment_index).max(local_segment_index);
-                }
-            }
-        }
-
-        let maybe_shard_max_local_segment_indices = (!changed_entries.is_empty()).then(|| {
-            changed_entries
-                .iter()
-                .map(
-                    |(&shard_index, &local_segment_index)| ShardMaxLocalSegmentIndex {
-                        shard_index,
-                        local_segment_index: Unaligned::from(local_segment_index),
-                    },
-                )
-                .collect()
-        });
-
-        let maybe_confirmed_number = state
-            .block_tree
-            .confirmed_number(self.inner.options.block_confirmation_depth);
-        state
-            .shard_max_local_segment_indices
-            .add_entries(changed_entries, maybe_confirmed_number);
-        let num_old_super_segment_headers = state
-            .super_segment_headers_cache
-            .super_segment_headers_cache
-            .len();
-        state
-            .super_segment_headers_cache
-            .add_super_segment_headers(&super_segment_headers);
-        let num_super_segment_headers_per_page =
-            StorageItemSlice::<SuperSegmentHeader>::NUM_ENTRIES_PER_PAGE;
-        let super_segment_headers = state
-            .super_segment_headers_cache
-            .super_segment_headers_cache
-            .get(
-                num_old_super_segment_headers / num_super_segment_headers_per_page
-                    * num_super_segment_headers_per_page..,
-            )
-            .expect("Starts at most at the number of old super segment headers; qed")
-            .to_vec();
         let (scheduled_sender, scheduled_receiver) = oneshot::channel();
         permit.send(Task::SuperSegments {
-            shard_max_local_segment_indices: maybe_shard_max_local_segment_indices,
+            shard_max_local_segment_indices,
             super_segment_headers,
             scheduled_sender,
         });
