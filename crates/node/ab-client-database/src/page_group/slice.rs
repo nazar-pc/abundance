@@ -1,8 +1,8 @@
 use crate::storage_backend::OwnedPages;
-use crate::storage_backend_adapter::storage_item::fields::{
+use crate::storage_item::fields::{
     FieldsReader, FieldsWriter, SINGLE_FIELD_TABLE_SIZE, StorageItemFields,
 };
-use crate::storage_backend_adapter::storage_item::{StorageItemError, StorageItemPrefix};
+use crate::storage_item::{StorageItemError, StorageItemPrefix};
 use ab_io_type::trivial_type::{AnyBitPattern, TrivialType};
 
 /// The number of bytes in front of the entries: the prefix and the table of the only field

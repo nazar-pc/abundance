@@ -12,13 +12,13 @@ use crate::page_group::temporary::page_group_header::StorageItemTemporaryPageGro
 use crate::storage_backend::{ClientDatabaseStorageBackend, OwnedPages};
 use crate::storage_backend_adapter::log_replay::ReplayedStorageItem;
 use crate::storage_backend_adapter::log_stream::LogStream;
-use crate::storage_backend_adapter::storage_item::fields::{FieldsReader, FieldsWriter};
-use crate::storage_backend_adapter::storage_item::{
-    EncodedStorageItem, SessionValue, StorageItem, StorageItemContainer, StorageItemError,
-    StorageItemLayout, StorageItemLink,
-};
 use crate::storage_backend_adapter::{
     DATABASE_VERSION, StorageBackendAdapter, WriteLocation, read_database_parameters,
+};
+use crate::storage_item::fields::{FieldsReader, FieldsWriter};
+use crate::storage_item::{
+    EncodedStorageItem, SessionValue, StorageItem, StorageItemContainer, StorageItemError,
+    StorageItemLayout, StorageItemLink,
 };
 use crate::test_utils::{
     CHAIN_PARAMETERS, Fault, HugeStorageBackend, MemoryStorageBackend, database_options,

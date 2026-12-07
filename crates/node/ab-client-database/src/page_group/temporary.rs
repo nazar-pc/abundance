@@ -11,10 +11,8 @@ use crate::page_group::temporary::commit::StorageItemTemporaryCommit;
 use crate::page_group::temporary::page_group_header::StorageItemTemporaryPageGroupHeader;
 use crate::page_group::temporary::shard_max_local_segment_indices::ShardMaxLocalSegmentIndex;
 use crate::page_group::{PageGroupKind, UniqueStorageItem};
-use crate::storage_backend_adapter::storage_item::fields::{
-    FieldsReader, FieldsWriter, StorageItemFields,
-};
-use crate::storage_backend_adapter::storage_item::{StorageItem, StorageItemError};
+use crate::storage_item::fields::{FieldsReader, FieldsWriter, StorageItemFields};
+use crate::storage_item::{StorageItem, StorageItemError};
 use ab_core_primitives::segments::{SegmentHeader, SuperSegmentHeader};
 
 #[derive(Debug, Copy, Clone)]

@@ -5,7 +5,7 @@ use crate::page_group::UniqueStorageItem;
 use crate::page_group::next_page_group::StorageItemNextPageGroup;
 use crate::page_group::page_group_header::DatabaseParameters;
 use crate::storage_backend::{ClientDatabaseStorageBackend, OwnedPages, SharedPages};
-use crate::storage_backend_adapter::storage_item::{EncodedStorageItem, StorageItemLink};
+use crate::storage_item::{EncodedStorageItem, StorageItemLink};
 use std::marker::PhantomData;
 use tracing::debug;
 

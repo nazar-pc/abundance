@@ -1,8 +1,6 @@
 use crate::ClientDatabaseError;
-use crate::storage_backend_adapter::storage_item::StorageItemError;
-use crate::storage_backend_adapter::storage_item::fields::{
-    FieldsReader, FieldsWriter, StorageItemFields,
-};
+use crate::storage_item::StorageItemError;
+use crate::storage_item::fields::{FieldsReader, FieldsWriter, StorageItemFields};
 use ab_core_primitives::block::{BlockNumber, BlockRoot};
 use ab_io_type::trivial_type::TrivialType;
 

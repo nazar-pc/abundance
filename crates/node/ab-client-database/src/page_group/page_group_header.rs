@@ -1,8 +1,6 @@
 use crate::page_group::PageGroupKind;
-use crate::storage_backend_adapter::storage_item::StorageItemError;
-use crate::storage_backend_adapter::storage_item::fields::{
-    FieldsReader, FieldsWriter, StorageItemFields,
-};
+use crate::storage_item::StorageItemError;
+use crate::storage_item::fields::{FieldsReader, FieldsWriter, StorageItemFields};
 use ab_io_type::trivial_type::TrivialType;
 use rand::TryRng;
 use rand::rngs::{SysError, SysRng};

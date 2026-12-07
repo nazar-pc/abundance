@@ -3,8 +3,8 @@ use crate::page_group::permanent::chain_parameters::StorageItemPermanentChainPar
 use crate::storage_backend::{
     ClientDatabaseStorageBackend, OwnedPages, SharedPages, StorageBackendError,
 };
-use crate::storage_backend_adapter::storage_item::fields::{AppendingFieldsWriter, FieldsWriter};
 use crate::storage_backend_adapter::{StorageBackendAdapter, WriteLocation};
+use crate::storage_item::fields::{AppendingFieldsWriter, FieldsWriter};
 use crate::worker::ClientDatabaseWorkerError;
 use crate::{
     ClientDatabase, ClientDatabaseError, ClientDatabaseFormatOptions, ClientDatabaseInnerOptions,

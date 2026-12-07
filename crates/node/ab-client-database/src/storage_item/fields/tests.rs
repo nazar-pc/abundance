@@ -1,7 +1,5 @@
-use crate::storage_backend_adapter::storage_item::StorageItemError;
-use crate::storage_backend_adapter::storage_item::fields::{
-    CountingFieldsWriter, FieldsReader, FieldsWriter,
-};
+use crate::storage_item::StorageItemError;
+use crate::storage_item::fields::{CountingFieldsWriter, FieldsReader, FieldsWriter};
 use crate::test_utils::storage_item_with_fields;
 use ab_aligned_buffer::SharedAlignedBuffer;
 use ab_io_type::trivial_type::TrivialType;

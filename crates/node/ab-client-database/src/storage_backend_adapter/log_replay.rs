@@ -9,7 +9,7 @@ use crate::page_group::temporary::commit::StorageItemTemporaryCommit;
 use crate::page_group::temporary::page_group_header::StorageItemTemporaryPageGroupHeader;
 use crate::storage_backend::ClientDatabaseStorageBackend;
 use crate::storage_backend_adapter::log_stream::{LogEnd, LogStream, StorageItemHandlerArg};
-use crate::storage_backend_adapter::storage_item::{StorageItemContainer, StorageItemLink};
+use crate::storage_item::{StorageItemContainer, StorageItemLink};
 use std::collections::BTreeMap;
 use tracing::debug;
 

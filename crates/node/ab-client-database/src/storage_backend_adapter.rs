@@ -1,6 +1,5 @@
 pub(crate) mod log_replay;
 pub(crate) mod log_stream;
-pub(crate) mod storage_item;
 #[cfg(test)]
 mod tests;
 
@@ -18,7 +17,7 @@ use crate::storage_backend::{
 };
 use crate::storage_backend_adapter::log_replay::{ReplayedLogs, ReplayedStorageItem, replay_logs};
 use crate::storage_backend_adapter::log_stream::{LogEnd, read_pages};
-use crate::storage_backend_adapter::storage_item::{
+use crate::storage_item::{
     EncodedStorageItem, SessionValue, StorageItem, StorageItemContainer, StorageItemLayout,
     StorageItemLink,
 };

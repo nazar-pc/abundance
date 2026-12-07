@@ -8,12 +8,10 @@ use crate::page_group::temporary::page_group_header::StorageItemTemporaryPageGro
 use crate::page_group::temporary::shard_max_local_segment_indices::ShardMaxLocalSegmentIndex;
 use crate::storage_backend::{ClientDatabaseStorageBackend, OwnedPages, SharedPages};
 use crate::storage_backend_adapter::log_replay::ReplayedStorageItem;
-use crate::storage_backend_adapter::storage_item::{
-    StorageItemContainer, StorageItemError, StorageItemPrefix,
-};
 use crate::storage_backend_adapter::{
     StorageBackendAdapter, WriteLocation, read_database_parameters, read_storage_item_at,
 };
+use crate::storage_item::{StorageItemContainer, StorageItemError, StorageItemPrefix};
 use crate::test_utils::{
     CHAIN_PARAMETERS, Database, DatabaseOptions, Fault, HugeStorageBackend,
     IntermediateShardBlockSegments, MemoryStorageBackend, PAGE_GROUP_SIZE, beacon_chain_block,

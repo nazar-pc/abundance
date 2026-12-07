@@ -9,7 +9,7 @@ use crate::page_group::page_group_header::StorageItemPageGroupHeader;
 use crate::page_group::permanent::{StorageItemPermanent, StorageItemPermanentVariant};
 use crate::page_group::slice::StorageItemSlice;
 use crate::page_group::temporary::{StorageItemTemporary, StorageItemTemporaryVariant};
-use crate::storage_backend_adapter::storage_item::StorageItem;
+use crate::storage_item::StorageItem;
 use ab_core_primitives::segments::{SegmentHeader, SuperSegmentHeader};
 use ab_io_type::trivial_type::{AnyBitPattern, TrivialType};
 

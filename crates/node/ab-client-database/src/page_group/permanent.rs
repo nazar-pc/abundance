@@ -5,10 +5,8 @@ use crate::page_group::page_group_header::StorageItemPageGroupHeader;
 use crate::page_group::permanent::chain_parameters::StorageItemPermanentChainParameters;
 use crate::page_group::slice::StorageItemSlice;
 use crate::page_group::{PageGroupKind, UniqueStorageItem};
-use crate::storage_backend_adapter::storage_item::fields::{
-    FieldsReader, FieldsWriter, StorageItemFields,
-};
-use crate::storage_backend_adapter::storage_item::{StorageItem, StorageItemError};
+use crate::storage_item::fields::{FieldsReader, FieldsWriter, StorageItemFields};
+use crate::storage_item::{StorageItem, StorageItemError};
 use ab_core_primitives::segments::{SegmentHeader, SuperSegmentHeader};
 
 #[derive(Debug, Copy, Clone)]

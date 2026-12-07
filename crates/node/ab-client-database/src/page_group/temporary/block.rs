@@ -1,7 +1,5 @@
-use crate::storage_backend_adapter::storage_item::StorageItemError;
-use crate::storage_backend_adapter::storage_item::fields::{
-    FieldsReader, FieldsWriter, StorageItemFields,
-};
+use crate::storage_item::StorageItemError;
+use crate::storage_item::fields::{FieldsReader, FieldsWriter, StorageItemFields};
 use ab_aligned_buffer::SharedAlignedBuffer;
 use ab_client_api::ContractSlotState;
 use ab_core_primitives::address::Address;

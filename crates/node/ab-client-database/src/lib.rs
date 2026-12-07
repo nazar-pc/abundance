@@ -133,6 +133,7 @@
 mod page_group;
 pub mod storage_backend;
 mod storage_backend_adapter;
+mod storage_item;
 #[cfg(test)]
 mod test_utils;
 #[cfg(test)]

@@ -1,7 +1,5 @@
-use crate::storage_backend_adapter::storage_item::StorageItemError;
-use crate::storage_backend_adapter::storage_item::fields::{
-    FieldsReader, FieldsWriter, StorageItemFields,
-};
+use crate::storage_item::StorageItemError;
+use crate::storage_item::fields::{FieldsReader, FieldsWriter, StorageItemFields};
 use ab_io_type::trivial_type::TrivialType;
 
 /// The last storage item of a page group, names the page group the log continues in
