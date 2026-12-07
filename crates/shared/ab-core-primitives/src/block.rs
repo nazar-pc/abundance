@@ -295,6 +295,21 @@ where
 {
     /// Shard kind
     const SHARD_KIND: RealShardKind;
+    /// Size of the smallest encodable block, [`GenericBlockHeader::MIN_SIZE`] plus
+    /// [`GenericBlockBody::MIN_SIZE`].
+    ///
+    /// It is a property of the encoding, independent of consensus limits.
+    // TODO: Make it `final` once supported:
+    //  https://internals.rust-lang.org/t/final-associated-constants/24655
+    const MIN_SIZE: u32 = Self::Header::MIN_SIZE + Self::Body::MIN_SIZE;
+    /// Size of the largest encodable block, [`GenericBlockHeader::MAX_SIZE`] plus
+    /// [`GenericBlockBody::MAX_SIZE`].
+    ///
+    /// It is a property of the encoding, independent of consensus limits, which are much lower. It
+    /// fits into `u32`, since bodies leave room for the largest header.
+    // TODO: Make it `final` once supported:
+    //  https://internals.rust-lang.org/t/final-associated-constants/24655
+    const MAX_SIZE: u32 = Self::Header::MAX_SIZE + Self::Body::MAX_SIZE;
 
     /// Block header type
     type Header: GenericBlockHeader<'a>;

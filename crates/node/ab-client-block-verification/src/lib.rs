@@ -27,6 +27,14 @@ pub enum BlockVerificationError {
     /// [`ConsensusConstants::block_confirmation_depth`]: ab_client_consensus_common::ConsensusConstants::block_confirmation_depth
     #[error("Block is below archiving point")]
     BelowArchivingPoint,
+    /// Block is larger than the max block size
+    #[error("Block is too large: {size} bytes, max block size is {max_block_size} bytes")]
+    BlockTooLarge {
+        /// Size of the block, see [`GenericOwnedBlock::size()`]
+        size: u32,
+        /// Max block size
+        max_block_size: u32,
+    },
     /// Invalid header prefix
     #[error("Invalid header prefix")]
     InvalidHeaderPrefix,

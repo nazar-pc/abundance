@@ -8,7 +8,9 @@ use crate::block::body::owned::{
     GenericOwnedBlockBody, OwnedBeaconChainBody, OwnedBlockBody, OwnedIntermediateShardBody,
     OwnedLeafShardBody,
 };
-use crate::block::header::{IntermediateShardHeader, LeafShardHeader};
+use crate::block::header::{
+    BeaconChainHeader, GenericBlockHeader, IntermediateShardHeader, LeafShardHeader,
+};
 use crate::block::{BlockNumber, align_to_and_ensure_zero_padding};
 use crate::hashes::Blake3Hash;
 use crate::pot::PotCheckpoints;
@@ -41,6 +43,16 @@ where
 {
     /// Shard kind
     const SHARD_KIND: RealShardKind;
+    /// Size of the smallest encodable body, with every collection in it empty.
+    ///
+    /// It is a property of the encoding, independent of consensus limits.
+    const MIN_SIZE: u32;
+    /// Size of the largest encodable body, with every count at its maximum and every variable part
+    /// at its largest, but at most `u32::MAX` bytes minus the largest header of the same kind, so
+    /// that a block fits into `u32::MAX` bytes.
+    ///
+    /// It is a property of the encoding, independent of consensus limits.
+    const MAX_SIZE: u32;
 
     /// Owned block body
     #[cfg(feature = "alloc")]
@@ -59,6 +71,15 @@ where
 
     /// Compute block body root
     fn root(&self) -> Blake3Hash;
+}
+
+/// Whether a body of `size` bytes is not larger than [`GenericBlockBody::MAX_SIZE`] of `Body`
+#[inline(always)]
+fn fits_into_max_size<'a, Body>(size: usize) -> bool
+where
+    Body: GenericBlockBody<'a>,
+{
+    size <= Body::MAX_SIZE as usize
 }
 
 /// Calculates a Merkle Tree root for a provided list of segment roots
@@ -819,6 +840,12 @@ pub struct BeaconChainBody<'a> {
 
 impl<'a> GenericBlockBody<'a> for BeaconChainBody<'a> {
     const SHARD_KIND: RealShardKind = RealShardKind::BeaconChain;
+    // Numbers of PoT checkpoints, own segment roots and intermediate shard blocks, then padding
+    const MIN_SIZE: u32 = (u32::SIZE + u8::SIZE + u16::SIZE)
+        .next_multiple_of(u32::from(Alignment::of::<u64>().get()));
+    // Up to `u32::MAX` PoT checkpoints of 128 bytes each alone exceed `u32::MAX` bytes, so the
+    // bound leaves room for the largest header
+    const MAX_SIZE: u32 = u32::MAX - BeaconChainHeader::MAX_SIZE;
 
     #[cfg(feature = "alloc")]
     type Owned = OwnedBeaconChainBody;
@@ -839,8 +866,8 @@ impl<'a> BeaconChainBody<'a> {
     /// Create an instance from provided correctly aligned bytes.
     ///
     /// `bytes` must be 16-bytes aligned, as in owned bodies, because padding in the layout depends
-    /// on the address of the bytes. Bodies longer than `u32::MAX` bytes are rejected, since owned
-    /// bodies can't hold them.
+    /// on the address of the bytes. Bodies longer than [`GenericBlockBody::MAX_SIZE`] bytes are
+    /// rejected.
     ///
     /// The layout is as follows:
     /// * number of PoT checkpoints: u32 as aligned little-endian bytes
@@ -888,11 +915,10 @@ impl<'a> BeaconChainBody<'a> {
             PotCheckpoints::slice_from_bytes(remainder, num_pot_checkpoints)?;
 
         let bytes = &bytes_start[..bytes_start.len() - remainder.len()];
-        // An owned body can't hold more than `u32::MAX` bytes, which PoT checkpoints alone can
-        // exceed. Where `usize` is 32-bit, it can't hold more than
-        // `OwnedAlignedBuffer::MAX_CAPACITY` bytes either, which is not checked here,
-        // `Self::to_owned()` panics on such bodies instead
-        if u32::try_from(bytes.len()).is_err() {
+        // PoT checkpoints alone can exceed the max size. Where `usize` is 32-bit, an owned body
+        // can't hold more than `OwnedAlignedBuffer::MAX_CAPACITY` bytes either, which is not
+        // checked here, `Self::to_owned()` panics on such bodies instead
+        if !fits_into_max_size::<Self>(bytes.len()) {
             return None;
         }
 
@@ -1300,8 +1326,44 @@ pub struct IntermediateShardBody<'a> {
     bytes: &'a [u8],
 }
 
+/// Size of the largest record of a leaf shard block in an intermediate shard body, see
+/// [`LeafShardBlocksInfo::try_from_bytes()`] for the layout.
+///
+/// Records start at 8-byte boundaries, since the part in front of them is padded and everything
+/// after the header is a multiple of 8 bytes, so the padding after the header depends only on its
+/// size.
+const MAX_LEAF_SHARD_BLOCK_RECORD_SIZE: u32 =
+    // The largest leaf shard header, then padding to 8-bytes boundary
+    LeafShardHeader::MAX_SIZE
+        .next_multiple_of(u32::from(Alignment::of::<u64>().get()))
+        // Root of transactions
+        + <Blake3Hash as TrivialType>::SIZE
+        // Local segment index of the first own segment root
+        + LocalSegmentIndex::SIZE
+        // As many own segment roots as a block can have
+        + u32::from(u8::MAX) * <SegmentRoot as TrivialType>::SIZE;
+
 impl<'a> GenericBlockBody<'a> for IntermediateShardBody<'a> {
     const SHARD_KIND: RealShardKind = RealShardKind::IntermediateShard;
+    // Numbers of own segment roots and leaf shard blocks, then padding
+    const MIN_SIZE: u32 =
+        (u8::SIZE + u16::SIZE).next_multiple_of(u32::from(Alignment::of::<u64>().get()));
+    const MAX_SIZE: u32 = (
+        // Number of own segment roots
+        u8::SIZE
+            // Local segment index of the first own segment root
+            + LocalSegmentIndex::SIZE
+            // As many own segment roots as a body can have
+            + u32::from(u8::MAX) * <SegmentRoot as TrivialType>::SIZE
+            // Number of leaf shard blocks
+            + u16::SIZE
+            // Numbers of own segment roots of as many leaf shard blocks as a body can have
+            + u32::from(u16::MAX) * u8::SIZE
+    )
+    // Padding to 8-bytes boundary
+    .next_multiple_of(u32::from(Alignment::of::<u64>().get()))
+        // The largest records of as many leaf shard blocks as a body can have
+        + u32::from(u16::MAX) * MAX_LEAF_SHARD_BLOCK_RECORD_SIZE;
 
     #[cfg(feature = "alloc")]
     type Owned = OwnedIntermediateShardBody;
@@ -1318,12 +1380,20 @@ impl<'a> GenericBlockBody<'a> for IntermediateShardBody<'a> {
     }
 }
 
+// Unlike other bodies, the max size of intermediate shard bodies is exact, the largest block must
+// still fit into `u32::MAX` bytes
+const _: () = assert!(
+    IntermediateShardHeader::MAX_SIZE
+        .checked_add(IntermediateShardBody::MAX_SIZE)
+        .is_some()
+);
+
 impl<'a> IntermediateShardBody<'a> {
     /// Create an instance from provided correctly aligned bytes.
     ///
     /// `bytes` must be 16-bytes aligned, as in owned bodies, because padding in the layout depends
-    /// on the address of the bytes. Bodies longer than `u32::MAX` bytes are rejected, since owned
-    /// bodies can't hold them.
+    /// on the address of the bytes. Bodies longer than [`GenericBlockBody::MAX_SIZE`] bytes are
+    /// rejected.
     ///
     /// The layout is as follows:
     /// * number of own segment roots: u8
@@ -1361,11 +1431,11 @@ impl<'a> IntermediateShardBody<'a> {
         let (leaf_shard_blocks, remainder) = LeafShardBlocksInfo::try_from_bytes(bytes)?;
 
         let bytes = &bytes_start[..bytes_start.len() - remainder.len()];
-        // An owned body can't hold more than `u32::MAX` bytes, which leaf shard blocks don't
-        // exceed with current limits, but might if those change. Where `usize` is 32-bit, it can't
-        // hold more than `OwnedAlignedBuffer::MAX_CAPACITY` bytes either, which is not checked
-        // here, `Self::to_owned()` panics on such bodies instead
-        if u32::try_from(bytes.len()).is_err() {
+        // The max size is exact, so this only fails if it gets out of sync with the encoding.
+        // Where `usize` is 32-bit, an owned body can't hold more than
+        // `OwnedAlignedBuffer::MAX_CAPACITY` bytes either, which is not checked here,
+        // `Self::to_owned()` panics on such bodies instead
+        if !fits_into_max_size::<Self>(bytes.len()) {
             return None;
         }
 
@@ -1529,6 +1599,11 @@ pub struct LeafShardBody<'a> {
 
 impl<'a> GenericBlockBody<'a> for LeafShardBody<'a> {
     const SHARD_KIND: RealShardKind = RealShardKind::LeafShard;
+    // Numbers of own segment roots and transactions, then padding
+    const MIN_SIZE: u32 = (u8::SIZE + u32::SIZE).next_multiple_of(u32::from(Alignment::MAX.get()));
+    // Up to `u32::MAX` transactions of at least 16 bytes each alone exceed `u32::MAX` bytes, so the
+    // bound leaves room for the largest header
+    const MAX_SIZE: u32 = u32::MAX - LeafShardHeader::MAX_SIZE;
 
     #[cfg(feature = "alloc")]
     type Owned = OwnedLeafShardBody;
@@ -1549,8 +1624,8 @@ impl<'a> LeafShardBody<'a> {
     /// Create an instance from provided correctly aligned bytes.
     ///
     /// `bytes` must be 16-bytes aligned, as in owned bodies, because padding in the layout depends
-    /// on the address of the bytes. Bodies longer than `u32::MAX` bytes are rejected, since owned
-    /// bodies can't hold them.
+    /// on the address of the bytes. Bodies longer than [`GenericBlockBody::MAX_SIZE`] bytes are
+    /// rejected.
     ///
     /// The layout is as follows:
     /// * number of own segment roots: u8
@@ -1588,11 +1663,10 @@ impl<'a> LeafShardBody<'a> {
         let (transactions, remainder) = Transactions::try_from_bytes(bytes)?;
 
         let bytes = &bytes_start[..bytes_start.len() - remainder.len()];
-        // An owned body can't hold more than `u32::MAX` bytes, which transactions alone can
-        // exceed. Where `usize` is 32-bit, it can't hold more than
-        // `OwnedAlignedBuffer::MAX_CAPACITY` bytes either, which is not checked here,
-        // `Self::to_owned()` panics on such bodies instead
-        if u32::try_from(bytes.len()).is_err() {
+        // Transactions alone can exceed the max size. Where `usize` is 32-bit, an owned body can't
+        // hold more than `OwnedAlignedBuffer::MAX_CAPACITY` bytes either, which is not checked
+        // here, `Self::to_owned()` panics on such bodies instead
+        if !fits_into_max_size::<Self>(bytes.len()) {
             return None;
         }
 
@@ -1656,7 +1730,8 @@ pub enum BlockBody<'a> {
 impl<'a> BlockBody<'a> {
     /// Try to create a new instance from provided bytes for the provided shard index.
     ///
-    /// `bytes` must be 16-bytes aligned. Bodies longer than `u32::MAX` bytes are rejected.
+    /// `bytes` must be 16-bytes aligned. Bodies longer than [`GenericBlockBody::MAX_SIZE`] bytes
+    /// are rejected.
     ///
     /// Returns an instance and remaining bytes on success, `None` if too few bytes were given,
     /// bytes are not properly aligned or input is otherwise invalid.

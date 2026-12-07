@@ -2,6 +2,7 @@
 mod tests;
 
 use crate::BlockVerificationError;
+use ab_core_primitives::block::owned::GenericOwnedBlock;
 use ab_core_primitives::pot::SlotNumber;
 
 /// Slots of a block relative to its parent block, see [`derive_block_slots()`]
@@ -45,4 +46,26 @@ pub(crate) fn derive_block_slots(
         parent_future_slot,
         slots_between_blocks,
     })
+}
+
+/// Check that `block` is not larger than `max_block_size`.
+///
+/// Returns [`BlockVerificationError::BlockTooLarge`] otherwise. The rules are the same for all
+/// shard kinds.
+pub(crate) fn check_block_size<Block>(
+    block: &Block,
+    max_block_size: u32,
+) -> Result<(), BlockVerificationError>
+where
+    Block: GenericOwnedBlock,
+{
+    let size = block.size();
+    if size > max_block_size {
+        return Err(BlockVerificationError::BlockTooLarge {
+            size,
+            max_block_size,
+        });
+    }
+
+    Ok(())
 }

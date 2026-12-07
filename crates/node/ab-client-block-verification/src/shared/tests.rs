@@ -1,6 +1,21 @@
 use crate::BlockVerificationError;
-use crate::shared::{BlockSlots, derive_block_slots};
-use ab_core_primitives::pot::SlotNumber;
+use crate::shared::{BlockSlots, check_block_size, derive_block_slots};
+use ab_core_primitives::block::body::IntermediateShardBlockInfo;
+use ab_core_primitives::block::header::{
+    BlockHeaderConsensusInfo, BlockHeaderEd25519Seal, BlockHeaderFixedConsensusParameters,
+    BlockHeaderPrefix, BlockHeaderSeal, OwnedBlockHeaderConsensusParameters,
+};
+use ab_core_primitives::block::owned::{GenericOwnedBlock, OwnedBeaconChainBlock};
+use ab_core_primitives::block::{
+    BeaconChainBlock, BlockNumber, BlockRoot, BlockTimestamp, GenericBlock,
+};
+use ab_core_primitives::ed25519::{Ed25519PublicKey, Ed25519Signature};
+use ab_core_primitives::hashes::Blake3Hash;
+use ab_core_primitives::pot::{PotOutput, SlotNumber};
+use ab_core_primitives::shard::{NumShards, ShardIndex};
+use ab_core_primitives::solutions::{Solution, SolutionRange};
+use core::iter;
+use core::num::{NonZeroU16, NonZeroU32};
 
 const BLOCK_AUTHORING_DELAY: u64 = 4;
 
@@ -81,4 +96,68 @@ fn future_slot_overflow() {
             assert_invalid_slot(parent_slot, slot);
         }
     }
+}
+
+/// The smallest beacon chain block
+fn beacon_chain_block() -> OwnedBeaconChainBlock {
+    OwnedBeaconChainBlock::init(
+        iter::empty(),
+        iter::empty::<IntermediateShardBlockInfo<'_>>(),
+        &[],
+    )
+    .unwrap()
+    .with_header(
+        &BlockHeaderPrefix {
+            number: BlockNumber::ZERO,
+            shard_index: ShardIndex::BEACON_CHAIN,
+            padding_0: [0; _],
+            timestamp: BlockTimestamp::default(),
+            parent_root: BlockRoot::default(),
+            mmr_root: Blake3Hash::default(),
+        },
+        Blake3Hash::default(),
+        &BlockHeaderConsensusInfo {
+            slot: SlotNumber::ZERO,
+            proof_of_time: PotOutput::default(),
+            future_proof_of_time: PotOutput::default(),
+            // Its public key hash is that of the seal below
+            solution: Solution::genesis_solution(),
+        },
+        &OwnedBlockHeaderConsensusParameters {
+            fixed_parameters: BlockHeaderFixedConsensusParameters {
+                solution_range: SolutionRange::MAX,
+                slot_iterations: NonZeroU32::MIN,
+                num_shards: NumShards::new(NonZeroU16::MIN, NonZeroU16::MIN).unwrap(),
+            },
+            super_segment_root: None,
+            next_solution_range: None,
+            pot_parameters_change: None,
+        },
+    )
+    .unwrap()
+    .with_seal(BlockHeaderSeal::Ed25519(&BlockHeaderEd25519Seal {
+        public_key: Ed25519PublicKey::default(),
+        signature: Ed25519Signature::default(),
+    }))
+    .unwrap()
+}
+
+#[test]
+fn block_size_up_to_max_block_size() {
+    let block = beacon_chain_block();
+    let size = block.size();
+    assert_eq!(size, BeaconChainBlock::MIN_SIZE);
+
+    check_block_size(&block, size).unwrap();
+    check_block_size(&block, size + 1).unwrap();
+
+    let result = check_block_size(&block, size - 1);
+    let Err(BlockVerificationError::BlockTooLarge {
+        size: error_size,
+        max_block_size,
+    }) = result
+    else {
+        panic!("{result:?}");
+    };
+    assert_eq!((error_size, max_block_size), (size, size - 1));
 }

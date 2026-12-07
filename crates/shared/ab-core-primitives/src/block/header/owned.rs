@@ -140,12 +140,7 @@ impl GenericOwnedBlockHeader for OwnedBeaconChainHeader {
 
 impl OwnedBeaconChainHeader {
     /// Max allocation needed by this header
-    pub const MAX_ALLOCATION: u32 = BlockHeaderPrefix::SIZE
-        + BlockHeaderResult::SIZE
-        + BlockHeaderConsensusInfo::SIZE
-        + <Blake3Hash as TrivialType>::SIZE
-        + BlockHeaderConsensusParameters::MAX_SIZE
-        + BlockHeaderSeal::MAX_SIZE;
+    pub const MAX_ALLOCATION: u32 = BeaconChainHeader::MAX_SIZE;
 
     /// Create a new [`OwnedBeaconChainHeader`] from its parts.
     ///
@@ -532,12 +527,7 @@ impl GenericOwnedBlockHeader for OwnedIntermediateShardHeader {
 
 impl OwnedIntermediateShardHeader {
     /// Max allocation needed by this header
-    pub const MAX_ALLOCATION: u32 = BlockHeaderPrefix::SIZE
-        + BlockHeaderResult::SIZE
-        + BlockHeaderConsensusInfo::SIZE
-        + BlockHeaderBeaconChainInfo::SIZE
-        + <Blake3Hash as TrivialType>::SIZE
-        + BlockHeaderSeal::MAX_SIZE;
+    pub const MAX_ALLOCATION: u32 = IntermediateShardHeader::MAX_SIZE;
 
     /// Create a new [`OwnedIntermediateShardHeader`] from its parts.
     ///
@@ -862,11 +852,7 @@ impl GenericOwnedBlockHeader for OwnedLeafShardHeader {
 
 impl OwnedLeafShardHeader {
     /// Max allocation needed by this header
-    pub const MAX_ALLOCATION: u32 = BlockHeaderPrefix::SIZE
-        + BlockHeaderResult::SIZE
-        + BlockHeaderConsensusInfo::SIZE
-        + BlockHeaderBeaconChainInfo::SIZE
-        + BlockHeaderSeal::MAX_SIZE;
+    pub const MAX_ALLOCATION: u32 = LeafShardHeader::MAX_SIZE;
 
     /// Create a new [`OwnedLeafShardHeader`] from its parts.
     ///
