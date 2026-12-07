@@ -58,9 +58,11 @@ pub(crate) struct WriteLocation {
 )]
 fn check_page_group_size(page_group_size: u32, num_pages: u32) -> Result<(), PageGroupSizeError> {
     // TODO: Check that the largest storage item fits into a page group and that the storage
-    //  backend fits about twice the upper bound of the database size plus one page group, once
-    //  both follow from chain parameters (freed page groups must stay intact for a while, see the
-    //  crate documentation)
+    //  backend fits the upper bound of the database size, once both follow from chain parameters.
+    //  It needs room on top for the overhead pages and unused pages at the end of each page group,
+    //  the active page group of each log, the temporary page groups that the next temporary page
+    //  group header frees, and free page groups that wait for writes in flight, so that a log
+    //  switch doesn't wait for them (see the crate documentation).
     if page_group_size <= NUM_PAGE_GROUP_OVERHEAD_PAGES {
         return Err(PageGroupSizeError::TooSmall { page_group_size });
     }
@@ -158,6 +160,8 @@ where
 struct WriteInFlight {
     /// Location of the storage item
     location: WriteLocation,
+    /// Index of the write in the order writes were submitted in
+    submission_index: u64,
     receiver: oneshot::Receiver<(Result<(), StorageBackendError>, SharedPages)>,
 }
 
@@ -181,12 +185,15 @@ pub(crate) struct StorageBackendAdapter<StorageBackend> {
     /// Link to the permanent storage item of the last commit, which temporary page group headers
     /// record
     last_committed_link: StorageItemLink,
-    /// Indices of free page groups.
+    /// Free page groups, oldest freed at the front.
     ///
-    /// Newly freed page groups are added to the back, the oldest freed page groups are pulled from
-    /// the front. [`Self::open()`] restores this order from the temporary page group headers of
-    /// free page groups.
-    free_page_groups: VecDeque<u32>,
+    /// Each page group index comes with the next submission index at the time it was freed. It is
+    /// reused once no write with a lower submission index is in flight. Page groups that
+    /// [`Self::open()`] finds free have 0, and their order is restored from their temporary page
+    /// group headers.
+    free_page_groups: VecDeque<(u64, u32)>,
+    /// Submission index of the next write, see [`WriteInFlight::submission_index`]
+    next_submission_index: u64,
     /// Session value of storage items written after [`Self::open()`]
     session_value: SessionValue,
 }
@@ -325,7 +332,11 @@ where
             temporary_page_groups: VecDeque::from(temporary_page_groups),
             maybe_base_page_offset,
             last_committed_link,
-            free_page_groups: VecDeque::from(free_page_groups),
+            free_page_groups: free_page_groups
+                .into_iter()
+                .map(|page_group_index| (0, page_group_index))
+                .collect(),
+            next_submission_index: 0,
             session_value,
         })
     }
@@ -562,12 +573,25 @@ where
         // an empty page group
         if self.log_ends[SI::PAGE_GROUP_KIND].inner_next_page_offset + num_pages >= page_group_size
         {
-            let Some(&page_group_index) = self.free_page_groups.front() else {
-                return Err(io::Error::new(
-                    io::ErrorKind::StorageFull,
-                    "No free pages available to write a new storage item",
-                ));
-            };
+            // Later free page groups were freed no earlier than the oldest one, so if it can't be
+            // reused yet, neither can they
+            let page_group_index = future::poll_fn(|cx| {
+                loop {
+                    let Some(&(freed_at_submission_index, page_group_index)) =
+                        self.free_page_groups.front()
+                    else {
+                        return Poll::Ready(Err(io::Error::new(
+                            io::ErrorKind::StorageFull,
+                            "No free pages available to write a new storage item",
+                        )));
+                    };
+                    if !self.is_write_before_in_flight(freed_at_submission_index) {
+                        return Poll::Ready(Ok(page_group_index));
+                    }
+                    ready!(self.poll_finished_writes(cx))?;
+                }
+            })
+            .await?;
             let next_page_group =
                 SI::from_next_page_group(StorageItemNextPageGroup { page_group_index });
             let next_page_group_layout =
@@ -618,22 +642,6 @@ where
         };
         let num_pages = layout.num_pages;
 
-        // A write to the next page group that finishes after it is reused would overwrite what is
-        // written there
-        if let Some(next_page_group) = container.storage_item.as_next_page_group() {
-            let page_group_index = next_page_group.page_group_index;
-            future::poll_fn(|cx| {
-                while self.writes_in_flight.iter().any(|write_in_flight| {
-                    write_in_flight.location.page_offset / page_group_size == page_group_index
-                }) {
-                    ready!(self.poll_finished_writes(cx))?;
-                }
-
-                Poll::Ready(Ok::<_, io::Error>(()))
-            })
-            .await?;
-        }
-
         // Without write buffer entries, a buffer is allocated on demand below
         let maybe_buffer = if self.write_buffer_size == 0 {
             None
@@ -659,7 +667,7 @@ where
         let page_offset = write_page_offset + u32::from(maybe_page_group_header.is_some());
         log_end.next_sequence_number = container.sequence_number + 1;
         if let Some(next_page_group) = container.storage_item.as_next_page_group() {
-            let page_group_index = self
+            let (_freed_at_submission_index, page_group_index) = self
                 .free_page_groups
                 .pop_front()
                 .expect("Caller checked there is one, waiting doesn't change page groups; qed");
@@ -723,6 +731,8 @@ where
             }
         };
         self.log_ends[page_group_kind].last_link = link;
+        let submission_index = self.next_submission_index;
+        self.next_submission_index += 1;
         if page_group_kind == PageGroupKind::Temporary && maybe_page_group_header.is_some() {
             self.free_page_groups_in_front_of_base();
         }
@@ -751,14 +761,20 @@ where
         let receiver = self
             .storage_backend
             .write(buffer.into_shared(), write_page_offset);
-        self.writes_in_flight
-            .push(WriteInFlight { location, receiver });
+        self.writes_in_flight.push(WriteInFlight {
+            location,
+            submission_index,
+            receiver,
+        });
 
         Ok(location)
     }
 
     /// Move temporary page groups in front of the page group of the base block to the back of free
-    /// page groups
+    /// page groups, to be reused once the writes submitted so far finished.
+    ///
+    /// Every write to them was submitted before the temporary page group header that frees them, so
+    /// no write to a page group is in flight once it is reused.
     fn free_page_groups_in_front_of_base(&mut self) {
         let Some(base_page_offset) = self.maybe_base_page_offset else {
             return;
@@ -777,7 +793,18 @@ where
             return;
         };
 
-        self.free_page_groups
-            .extend(self.temporary_page_groups.drain(..num_page_groups_to_free));
+        let freed_at_submission_index = self.next_submission_index;
+        self.free_page_groups.extend(
+            self.temporary_page_groups
+                .drain(..num_page_groups_to_free)
+                .map(|page_group_index| (freed_at_submission_index, page_group_index)),
+        );
+    }
+
+    /// Whether a write with a submission index lower than `submission_index` is in flight
+    fn is_write_before_in_flight(&self, submission_index: u64) -> bool {
+        self.writes_in_flight
+            .iter()
+            .any(|write_in_flight| write_in_flight.submission_index < submission_index)
     }
 }

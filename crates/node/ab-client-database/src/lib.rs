@@ -110,12 +110,11 @@
 //! indices of shards that changed are written, [`ClientDatabase::open()`] merges them. A known
 //! block is never written again, so a block that continues the log a second time is an error.
 //!
-//! A freed page group is reused only once writes to it finished. A temporary page group header may
-//! still reach the disk while writes in front of it are lost. The temporary log then starts at the
-//! base block recorded in an older temporary page group header, which may need page groups that are
-//! free already. So freed page groups must not be reused soon after being freed, and the ones freed
-//! longest ago are reused first, also after reopening. Still, they stay intact long enough only
-//! with plenty of free page groups, which the size of the storage backend has to account for.
+//! A crash can lose a write while a temporary page group header written after it reaches the disk.
+//! [`ClientDatabase::open()`] then starts from an older temporary page group header, whose base
+//! block may be in page groups that the newer one freed. So a freed page group is only reused once
+//! every write up to the temporary page group header that freed it finished. Free page groups are
+//! reused in the order they were freed, also after reopening.
 //!
 //! Storage backend read and write errors are fatal by design: if the storage backend fails, the
 //! node is broken and can't make progress anyway, so it is expected to stop. Nothing tries to
