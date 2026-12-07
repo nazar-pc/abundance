@@ -8,7 +8,7 @@ use crate::block::body::owned::{
 use crate::block::body::{
     BeaconChainBody, BlockBody, GenericBlockBody, IntermediateShardBlockInfo,
     IntermediateShardBlocksInfo, IntermediateShardBody, LeafShardBlockInfo, LeafShardBlocksInfo,
-    LeafShardBody, OwnSegments,
+    LeafShardBody, MAX_LEAF_SHARD_BLOCK_RECORD_SIZE, OwnSegments, fits_into_max_size,
 };
 use crate::block::header::owned::{
     OwnedBeaconChainHeader, OwnedIntermediateShardHeader, OwnedLeafShardHeader,
@@ -16,7 +16,7 @@ use crate::block::header::owned::{
 use crate::block::header::{
     BlockHeaderBeaconChainInfo, BlockHeaderConsensusInfo, BlockHeaderEd25519Seal,
     BlockHeaderFixedConsensusParameters, BlockHeaderPrefix, BlockHeaderResult, BlockHeaderSeal,
-    OwnedBlockHeaderConsensusParameters,
+    GenericBlockHeader, LeafShardHeader, OwnedBlockHeaderConsensusParameters,
 };
 use crate::block::owned::{
     OwnedBeaconChainBlock, OwnedIntermediateShardBlock, OwnedLeafShardBlock,
@@ -953,6 +953,57 @@ fn intermediate_shard_body_with_leaf_shard_blocks() {
         .unwrap();
         assert_eq!(owned_body.buffer().as_slice(), bytes.as_slice());
     }
+}
+
+#[test]
+fn intermediate_shard_body_grows_by_the_largest_record_per_leaf_shard_block() {
+    let own_segments = segments(0, u8::MAX);
+    // The largest records, with as many own segment roots as a leaf shard block can have
+    let leaf_shard_blocks = [
+        TestLeafShardBlock::new(1 | (1 << 10), 0, u8::MAX),
+        TestLeafShardBlock::new(1 | (2 << 10), 0, u8::MAX),
+    ];
+    for block in &leaf_shard_blocks {
+        assert_eq!(block.header.buffer().len(), LeafShardHeader::MAX_SIZE);
+    }
+
+    let body_size = |num_blocks: usize| {
+        let bytes =
+            intermediate_shard_body_bytes(Some(&own_segments), &leaf_shard_blocks[..num_blocks]);
+        OwnedIntermediateShardBody::from_buffer(bytes)
+            .unwrap()
+            .buffer()
+            .len()
+    };
+
+    // The padding after the numbers of own segment roots of leaf shard blocks is the same for up to
+    // two blocks, so each block adds exactly its record
+    assert_eq!(
+        body_size(1) - body_size(0),
+        MAX_LEAF_SHARD_BLOCK_RECORD_SIZE
+    );
+    assert_eq!(
+        body_size(2) - body_size(1),
+        MAX_LEAF_SHARD_BLOCK_RECORD_SIZE
+    );
+}
+
+/// Check that bodies of `Body` are accepted up to the max size and rejected above it
+fn check_max_size<'a, Body>()
+where
+    Body: GenericBlockBody<'a>,
+{
+    assert!(fits_into_max_size::<Body>(Body::MAX_SIZE as usize));
+    assert!(!fits_into_max_size::<Body>(Body::MAX_SIZE as usize + 1));
+}
+
+// Bodies just over the max size take about 4 GiB, so the check shared by parsers, the beacon chain
+// body constructor and the leaf shard body builder is tested directly
+#[test]
+fn bodies_larger_than_max_size_are_rejected() {
+    check_max_size::<BeaconChainBody<'_>>();
+    check_max_size::<IntermediateShardBody<'_>>();
+    check_max_size::<LeafShardBody<'_>>();
 }
 
 /// Segments of a leaf shard block inside a beacon chain body: the position of the block among

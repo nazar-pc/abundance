@@ -25,7 +25,7 @@ mod tests;
 use crate::block::body::{
     BeaconChainBody, BlockBody, GenericBlockBody, IntermediateShardBlockCounts,
     IntermediateShardBlockInfo, IntermediateShardBody, LeafShardBlockInfo, LeafShardBody,
-    OwnSegments,
+    OwnSegments, fits_into_max_size,
 };
 use crate::block::header::LeafShardHeader;
 use crate::block::header::owned::{OwnedIntermediateShardHeader, OwnedLeafShardHeader};
@@ -168,7 +168,11 @@ impl TransactionBuilder {
             return Err(error);
         }
 
-        if self.buffer.pad_to_alignment::<Align16>().is_err() {
+        // The buffer can hold more than the max size where `usize` is 64-bit, so the max size is
+        // checked separately
+        if self.buffer.pad_to_alignment::<Align16>().is_err()
+            || !fits_into_max_size::<LeafShardBody<'_>>(self.buffer.len() as usize)
+        {
             self.dec_transaction_count();
             // SAFETY: Length was obtained from the same buffer before the last write
             unsafe {
@@ -200,7 +204,7 @@ impl TransactionBuilder {
             let num_transactions = num_transactions_ptr.read_unaligned();
             let num_transactions = num_transactions.checked_add(1).expect(
                 "Each transaction takes at least `TransactionHeader::SIZE` bytes of the buffer, \
-                which can't be longer than `u32::MAX` bytes; qed",
+                which can't be longer than `LeafShardBody::MAX_SIZE` bytes; qed",
             );
             num_transactions_ptr.write_unaligned(num_transactions);
         }
@@ -634,7 +638,7 @@ impl OwnedBeaconChainBody {
             OwnedBeaconChainBodyError::TooManyIntermediateShardBlocks { actual: num_blocks }
         })?;
 
-        // A body can't hold more than `u32::MAX` bytes of PoT checkpoints
+        // PoT checkpoints that don't fit into `u32` can't fit into a body either
         let pot_checkpoints_size = num_pot_checkpoints
             .checked_mul(PotCheckpoints::SIZE as u32)
             .ok_or(OwnedBeaconChainBodyError::BlockBodyIsTooLarge)?;
@@ -655,8 +659,9 @@ impl OwnedBeaconChainBody {
         )
             // Padding to 8-bytes boundary
             .next_multiple_of(u32::from(Alignment::of::<u64>().get()));
-        // Everything except intermediate shard blocks is known upfront, so a body that doesn't fit
-        // into a buffer even without them is rejected before anything is allocated or copied
+        // Everything except intermediate shard blocks is known upfront, so a body that is larger
+        // than the max size or doesn't fit into a buffer even without them is rejected before
+        // anything is allocated or copied
         #[cfg_attr(
             target_pointer_width = "64",
             expect(
@@ -666,7 +671,10 @@ impl OwnedBeaconChainBody {
         )]
         let min_size = fixed_size
             .checked_add(pot_checkpoints_size)
-            .filter(|&size| size <= OwnedAlignedBuffer::<Align16>::MAX_CAPACITY)
+            .filter(|&size| {
+                fits_into_max_size::<BeaconChainBody<'_>>(size as usize)
+                    && size <= OwnedAlignedBuffer::<Align16>::MAX_CAPACITY
+            })
             .ok_or(OwnedBeaconChainBodyError::BlockBodyIsTooLarge)?;
         // This is only an estimate of intermediate shard blocks to get in the ballpark where
         // reallocation should not be necessary in many cases
@@ -783,6 +791,11 @@ impl OwnedBeaconChainBody {
         buffer
             .append(PotCheckpoints::slice_as_bytes(pot_checkpoints))
             .map_err(|_error| OwnedBeaconChainBodyError::BlockBodyIsTooLarge)?;
+        // Intermediate shard blocks were not known upfront, the parser would reject the body below,
+        // but with a misleading error
+        if !fits_into_max_size::<BeaconChainBody<'_>>(buffer.len() as usize) {
+            return Err(OwnedBeaconChainBodyError::BlockBodyIsTooLarge);
+        }
 
         Self::from_buffer(buffer.into_shared()).map_err(|_buffer| {
             // Everything is written the way the parser reads it, and infos can only be created by
@@ -1290,7 +1303,8 @@ impl OwnedLeafShardBlockBodyBuilder {
         OwnedLeafShardBody::from_buffer(self.transaction_builder.finish().into_shared()).expect(
             "`init()` wrote valid own segments and a zero number of transactions, each added \
             transaction is an already parsed one followed by padding and increments that number, \
-            and the buffer is 16-byte aligned and can't be longer than `u32::MAX` bytes; qed",
+            and the buffer is 16-byte aligned and can't be longer than `LeafShardBody::MAX_SIZE` \
+            bytes; qed",
         )
     }
 }

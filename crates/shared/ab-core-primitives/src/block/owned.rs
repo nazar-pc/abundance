@@ -81,6 +81,16 @@ pub impl(self) trait GenericOwnedBlock:
     /// Block body
     fn body(&self) -> &Self::Body;
 
+    /// Size of the block, the encoded header plus the encoded body, without padding between them.
+    ///
+    /// It is between [`GenericBlock::MIN_SIZE`] and [`GenericBlock::MAX_SIZE`] of
+    /// [`Self::Block`].
+    #[inline(always)]
+    fn size(&self) -> u32 {
+        // Neither part is larger than its max size, so the sum doesn't overflow
+        self.header().buffer().len() + self.body().buffer().len()
+    }
+
     /// Create owned block from a header and a body.
     ///
     /// Returns them back if the header doesn't correspond to the body.

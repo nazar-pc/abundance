@@ -46,6 +46,16 @@ where
 {
     /// Shard kind
     const SHARD_KIND: RealShardKind;
+    /// Size of the smallest encodable header, with every optional field absent and the smallest
+    /// seal.
+    ///
+    /// It is a property of the encoding, independent of consensus limits.
+    const MIN_SIZE: u32;
+    /// Size of the largest encodable header, with every optional field present and the largest
+    /// seal.
+    ///
+    /// It is a property of the encoding, independent of consensus limits.
+    const MAX_SIZE: u32;
 
     /// Owned block header
     #[cfg(feature = "alloc")]
@@ -342,8 +352,8 @@ pub struct BlockHeaderConsensusParameters<'a> {
 }
 
 impl<'a> BlockHeaderConsensusParameters<'a> {
-    /// Max size of the allocation necessary for this data structure
-    pub const MAX_SIZE: u32 =
+    /// Size of encoded consensus parameters without any optional fields
+    pub const MIN_SIZE: u32 =
         // Solution range of fixed parameters
         <SolutionRange as TrivialType>::SIZE
         // PoT slot iterations of fixed parameters
@@ -351,7 +361,9 @@ impl<'a> BlockHeaderConsensusParameters<'a> {
         // Number of shards of fixed parameters
         + <NumShardsUnchecked as TrivialType>::SIZE
         // Bitflags
-        + u8::SIZE
+        + u8::SIZE;
+    /// Max size of the allocation necessary for this data structure
+    pub const MAX_SIZE: u32 = Self::MIN_SIZE
         // Super segment root
         + <SuperSegmentRoot as TrivialType>::SIZE
         // Next solution range
@@ -547,6 +559,8 @@ pub enum BlockHeaderSeal<'a> {
 }
 
 impl<'a> BlockHeaderSeal<'a> {
+    /// Size of the smallest encoded seal
+    pub const MIN_SIZE: u32 = 1 + BlockHeaderEd25519Seal::SIZE;
     /// Max size of the allocation necessary for this data structure
     pub const MAX_SIZE: u32 = 1 + BlockHeaderEd25519Seal::SIZE;
     /// Create an instance from provided bytes.
@@ -682,6 +696,18 @@ impl<'a> Deref for BeaconChainHeader<'a> {
 
 impl<'a> GenericBlockHeader<'a> for BeaconChainHeader<'a> {
     const SHARD_KIND: RealShardKind = RealShardKind::BeaconChain;
+    const MIN_SIZE: u32 = BlockHeaderPrefix::SIZE
+        + BlockHeaderResult::SIZE
+        + BlockHeaderConsensusInfo::SIZE
+        + <Blake3Hash as TrivialType>::SIZE
+        + BlockHeaderConsensusParameters::MIN_SIZE
+        + BlockHeaderSeal::MIN_SIZE;
+    const MAX_SIZE: u32 = BlockHeaderPrefix::SIZE
+        + BlockHeaderResult::SIZE
+        + BlockHeaderConsensusInfo::SIZE
+        + <Blake3Hash as TrivialType>::SIZE
+        + BlockHeaderConsensusParameters::MAX_SIZE
+        + BlockHeaderSeal::MAX_SIZE;
 
     #[cfg(feature = "alloc")]
     type Owned = OwnedBeaconChainHeader;
@@ -903,6 +929,18 @@ impl<'a> Deref for IntermediateShardHeader<'a> {
 
 impl<'a> GenericBlockHeader<'a> for IntermediateShardHeader<'a> {
     const SHARD_KIND: RealShardKind = RealShardKind::IntermediateShard;
+    const MIN_SIZE: u32 = BlockHeaderPrefix::SIZE
+        + BlockHeaderResult::SIZE
+        + BlockHeaderConsensusInfo::SIZE
+        + BlockHeaderBeaconChainInfo::SIZE
+        + <Blake3Hash as TrivialType>::SIZE
+        + BlockHeaderSeal::MIN_SIZE;
+    const MAX_SIZE: u32 = BlockHeaderPrefix::SIZE
+        + BlockHeaderResult::SIZE
+        + BlockHeaderConsensusInfo::SIZE
+        + BlockHeaderBeaconChainInfo::SIZE
+        + <Blake3Hash as TrivialType>::SIZE
+        + BlockHeaderSeal::MAX_SIZE;
 
     #[cfg(feature = "alloc")]
     type Owned = OwnedIntermediateShardHeader;
@@ -1129,6 +1167,16 @@ impl<'a> Deref for LeafShardHeader<'a> {
 
 impl<'a> GenericBlockHeader<'a> for LeafShardHeader<'a> {
     const SHARD_KIND: RealShardKind = RealShardKind::LeafShard;
+    const MIN_SIZE: u32 = BlockHeaderPrefix::SIZE
+        + BlockHeaderResult::SIZE
+        + BlockHeaderConsensusInfo::SIZE
+        + BlockHeaderBeaconChainInfo::SIZE
+        + BlockHeaderSeal::MIN_SIZE;
+    const MAX_SIZE: u32 = BlockHeaderPrefix::SIZE
+        + BlockHeaderResult::SIZE
+        + BlockHeaderConsensusInfo::SIZE
+        + BlockHeaderBeaconChainInfo::SIZE
+        + BlockHeaderSeal::MAX_SIZE;
 
     #[cfg(feature = "alloc")]
     type Owned = OwnedLeafShardHeader;

@@ -2,14 +2,18 @@ use crate::address::Address;
 use crate::block::body::owned::{
     GenericOwnedBlockBody, OwnedIntermediateShardBlockInfo, OwnedLeafShardBlockInfo,
 };
-use crate::block::body::{IntermediateShardBlockInfo, LeafShardBlockInfo};
+use crate::block::body::{
+    BeaconChainBody, GenericBlockBody, IntermediateShardBlockInfo, IntermediateShardBody,
+    LeafShardBlockInfo, LeafShardBody,
+};
 use crate::block::header::owned::{
     GenericOwnedBlockHeader, OwnedBeaconChainHeader, OwnedIntermediateShardHeader,
 };
 use crate::block::header::{
-    BlockHeader, BlockHeaderBeaconChainInfo, BlockHeaderConsensusInfo, BlockHeaderConsistencyError,
-    BlockHeaderEd25519Seal, BlockHeaderFixedConsensusParameters, BlockHeaderPotParametersChange,
-    BlockHeaderPrefix, BlockHeaderSeal, OwnedBlockHeaderConsensusParameters,
+    BeaconChainHeader, BlockHeader, BlockHeaderBeaconChainInfo, BlockHeaderConsensusInfo,
+    BlockHeaderConsistencyError, BlockHeaderEd25519Seal, BlockHeaderFixedConsensusParameters,
+    BlockHeaderPotParametersChange, BlockHeaderPrefix, BlockHeaderSeal, GenericBlockHeader,
+    IntermediateShardHeader, LeafShardHeader, OwnedBlockHeaderConsensusParameters,
 };
 use crate::block::owned::{
     GenericOwnedBlock, OwnedBeaconChainBlock, OwnedBlock, OwnedIntermediateShardBlock,
@@ -69,7 +73,28 @@ fn beacon_chain_info() -> BlockHeaderBeaconChainInfo {
     }
 }
 
+/// Consensus parameters without optional fields
+fn consensus_parameters() -> OwnedBlockHeaderConsensusParameters {
+    OwnedBlockHeaderConsensusParameters {
+        fixed_parameters: BlockHeaderFixedConsensusParameters {
+            solution_range: SolutionRange::MAX,
+            slot_iterations: NonZeroU32::MIN,
+            num_shards: NumShards::new(NonZeroU16::MIN, NonZeroU16::MIN).unwrap(),
+        },
+        super_segment_root: None,
+        next_solution_range: None,
+        pot_parameters_change: None,
+    }
+}
+
 fn beacon_chain_block() -> OwnedBeaconChainBlock {
+    beacon_chain_block_with(&consensus_parameters())
+}
+
+/// Beacon chain block with an empty body
+fn beacon_chain_block_with(
+    consensus_parameters: &OwnedBlockHeaderConsensusParameters,
+) -> OwnedBeaconChainBlock {
     OwnedBeaconChainBlock::init(
         iter::empty(),
         iter::empty::<IntermediateShardBlockInfo<'_>>(),
@@ -80,16 +105,7 @@ fn beacon_chain_block() -> OwnedBeaconChainBlock {
         &prefix(ShardIndex::BEACON_CHAIN),
         Blake3Hash::default(),
         &consensus_info(),
-        &OwnedBlockHeaderConsensusParameters {
-            fixed_parameters: BlockHeaderFixedConsensusParameters {
-                solution_range: SolutionRange::MAX,
-                slot_iterations: NonZeroU32::MIN,
-                num_shards: NumShards::new(NonZeroU16::MIN, NonZeroU16::MIN).unwrap(),
-            },
-            super_segment_root: None,
-            next_solution_range: None,
-            pot_parameters_change: None,
-        },
+        consensus_parameters,
     )
     .unwrap()
     .with_seal(BlockHeaderSeal::Ed25519(&seal()))
@@ -862,4 +878,110 @@ fn block_encodings_are_canonical() {
     }
     check_encoding_is_canonical(&intermediate_shard_block);
     check_encoding_is_canonical(&beacon_chain_block);
+}
+
+/// Check that `block` is the smallest block of its kind, with every part of the smallest size
+fn check_smallest_block<Block>(block: &Block)
+where
+    Block: GenericOwnedBlock,
+{
+    assert_eq!(
+        block.header().buffer().len(),
+        <Block::Header as GenericOwnedBlockHeader>::Header::MIN_SIZE
+    );
+    assert_eq!(
+        block.body().buffer().len(),
+        <Block::Body as GenericOwnedBlockBody>::Body::MIN_SIZE
+    );
+    assert_eq!(block.size(), Block::Block::MIN_SIZE);
+}
+
+#[test]
+fn smallest_blocks_are_of_min_size() {
+    check_smallest_block(&beacon_chain_block());
+    assert_eq!(BeaconChainBlock::MIN_SIZE, 2762 + 8);
+
+    check_smallest_block(&intermediate_shard_block(iter::empty()));
+    assert_eq!(IntermediateShardBlock::MIN_SIZE, 2785 + 8);
+
+    let leaf_shard_block = OwnedLeafShardBlock::init(iter::empty())
+        .unwrap()
+        .with_header(
+            &prefix(ShardIndex::new(1 | (1 << 10)).unwrap()),
+            Blake3Hash::default(),
+            &consensus_info(),
+            &beacon_chain_info(),
+        )
+        .unwrap()
+        .with_seal(BlockHeaderSeal::Ed25519(&seal()))
+        .unwrap();
+    check_smallest_block(&leaf_shard_block);
+    assert_eq!(LeafShardBlock::MIN_SIZE, 2753 + 16);
+}
+
+#[test]
+fn optional_header_fields_make_blocks_larger() {
+    let super_segment_root = OwnedBlockHeaderConsensusParameters {
+        super_segment_root: Some(SuperSegmentRoot::from([1; _])),
+        ..consensus_parameters()
+    };
+    let next_solution_range = OwnedBlockHeaderConsensusParameters {
+        next_solution_range: Some(SolutionRange::MAX),
+        ..consensus_parameters()
+    };
+    let pot_parameters_change = OwnedBlockHeaderConsensusParameters {
+        pot_parameters_change: Some(BlockHeaderPotParametersChange::from(PotParametersChange {
+            slot: SlotNumber::ZERO,
+            slot_iterations: NonZeroU32::MIN,
+            entropy: Blake3Hash::default(),
+        })),
+        ..consensus_parameters()
+    };
+
+    for consensus_parameters in [
+        super_segment_root,
+        next_solution_range,
+        pot_parameters_change,
+    ] {
+        let block = beacon_chain_block_with(&consensus_parameters);
+        assert!(
+            block.size() > BeaconChainBlock::MIN_SIZE,
+            "{consensus_parameters:?}"
+        );
+    }
+
+    // With all optional fields the header is the largest one
+    let block = beacon_chain_block_with(&OwnedBlockHeaderConsensusParameters {
+        super_segment_root: super_segment_root.super_segment_root,
+        next_solution_range: next_solution_range.next_solution_range,
+        pot_parameters_change: pot_parameters_change.pot_parameters_change,
+        ..consensus_parameters()
+    });
+    assert_eq!(block.header.buffer().len(), BeaconChainHeader::MAX_SIZE);
+}
+
+#[test]
+fn max_sizes_fit_into_u32() {
+    // Beacon chain bodies leave room for the largest header with all optional fields
+    assert_eq!(BeaconChainHeader::MAX_SIZE, 2846);
+    assert_eq!(BeaconChainBody::MAX_SIZE, 4_294_964_449);
+    assert_eq!(BeaconChainBlock::MAX_SIZE, u32::MAX);
+
+    // Counts, 255 own segment roots and padding, then 65535 leaf shard blocks of 10960 bytes each
+    assert_eq!(IntermediateShardHeader::MAX_SIZE, 2785);
+    assert_eq!(IntermediateShardBody::MAX_SIZE, 73712 + 65535 * 10960);
+    // The exact maximum, smaller than `u32::MAX` bytes
+    assert_eq!(IntermediateShardBlock::MAX_SIZE, 718_340_097);
+
+    // Leaf shard bodies leave room for the largest header
+    assert_eq!(LeafShardHeader::MAX_SIZE, 2753);
+    assert_eq!(LeafShardBody::MAX_SIZE, 4_294_964_542);
+    assert_eq!(LeafShardBlock::MAX_SIZE, u32::MAX);
+
+    // Intermediate and leaf shard headers have no optional fields
+    assert_eq!(
+        IntermediateShardHeader::MIN_SIZE,
+        IntermediateShardHeader::MAX_SIZE
+    );
+    assert_eq!(LeafShardHeader::MIN_SIZE, LeafShardHeader::MAX_SIZE);
 }
