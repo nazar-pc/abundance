@@ -1818,6 +1818,27 @@ where
             }
         });
     }
+
+    /// Blocks by block offset and fork offset
+    #[cfg(test)]
+    fn blocks(&self) -> &VecDeque<SmallVec<[ClientDatabaseBlock<Block>; 2]>> {
+        &self.blocks
+    }
+
+    /// Fork tips, the best block first
+    #[cfg(test)]
+    fn fork_tips(&self) -> &VecDeque<ForkTip> {
+        &self.fork_tips
+    }
+
+    /// Block with `block_root`, for tests that change it directly
+    #[cfg(test)]
+    fn block_mut(&mut self, block_root: &BlockRoot) -> Option<&mut ClientDatabaseBlock<Block>> {
+        self.blocks
+            .iter_mut()
+            .flatten()
+            .find(|block| *block.header().root() == *block_root)
+    }
 }
 
 #[derive(Debug, Default)]
@@ -1940,6 +1961,12 @@ impl SegmentHeadersCache {
             .map_or(BlockNumber::ZERO, |segment_header| {
                 segment_header.last_archived_block.number()
             })
+    }
+
+    /// All segment headers
+    #[cfg(test)]
+    fn segment_headers(&self) -> &[SegmentHeader] {
+        &self.segment_headers_cache
     }
 }
 
@@ -2075,6 +2102,12 @@ impl SuperSegmentHeadersCache {
                     * num_super_segment_headers_per_page..,
             )
             .expect("Starts at most at the number of old super segment headers; qed")
+    }
+
+    /// All super segment headers
+    #[cfg(test)]
+    fn super_segment_headers(&self) -> &[SuperSegmentHeader] {
+        &self.super_segment_headers_cache
     }
 }
 
@@ -2247,6 +2280,12 @@ impl ShardMaxLocalSegmentIndices {
         }
 
         entries
+    }
+
+    /// The highest local segment indices of all shards
+    #[cfg(test)]
+    fn max_local_segment_indices(&self) -> &BTreeMap<ShardIndex, MaxLocalSegmentIndex> {
+        &self.max_local_segment_indices
     }
 }
 
@@ -2462,6 +2501,19 @@ where
             shard_max_local_segment_indices: maybe_shard_max_local_segment_indices,
             super_segment_headers,
         }))
+    }
+
+    /// The block tree, for tests that change it directly
+    #[cfg(test)]
+    fn block_tree_mut(&mut self) -> &mut BlockTree<Block> {
+        &mut self.block_tree
+    }
+
+    /// Forget the base block last sent to the worker, so [`Self::new_base()`] returns the oldest
+    /// block once it is persisted
+    #[cfg(test)]
+    fn forget_base_block(&mut self) {
+        self.maybe_base_page_group_index = None;
     }
 }
 

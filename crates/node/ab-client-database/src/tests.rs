@@ -117,7 +117,7 @@ fn assert_consistent_retained(database: &Database) -> (u64, u64) {
     let mut canonical_roots = Vec::new();
     let (oldest_number, best_number) = {
         let state = database.inner.state.read_blocking();
-        let blocks = &state.block_tree.blocks;
+        let blocks = state.block_tree.blocks();
         let oldest_block = blocks.back().unwrap().first().unwrap();
         let oldest_number = u64::from(oldest_block.header().header().prefix.number);
         let best_number = u64::from(state.block_tree.best_tip().number);
@@ -1164,7 +1164,7 @@ fn shard_segment_roots_survive_persisting_and_reopen() {
             reason = "Do not need other fields"
         )]
         let persisted = matches!(
-            state.block_tree.blocks[3].as_slice(),
+            state.block_tree.blocks()[3].as_slice(),
             [ClientDatabaseBlock::Persisted { .. }]
         );
         assert!(persisted);
@@ -1173,7 +1173,7 @@ fn shard_segment_roots_survive_persisting_and_reopen() {
             reason = "Do not need other fields"
         )]
         let confirmed = matches!(
-            state.block_tree.blocks[5].as_slice(),
+            state.block_tree.blocks()[5].as_slice(),
             [ClientDatabaseBlock::PersistedConfirmed { .. }]
         );
         assert!(confirmed);
@@ -2238,7 +2238,7 @@ fn block_details_are_dropped_from_memory_at_block_confirmation_depth() {
             reason = "Do not need other fields"
         )]
         let confirmed = matches!(
-            state.block_tree.blocks[block_offset].as_slice(),
+            state.block_tree.blocks()[block_offset].as_slice(),
             [ClientDatabaseBlock::PersistedConfirmed { .. }]
         );
         assert!(confirmed);
@@ -2485,13 +2485,7 @@ fn blocks_not_written_yet_are_retained() {
     let replace_c1 = |writing: bool| {
         let block = block_on(database.block(&c1)).unwrap();
         let mut state = database.inner.state.write_blocking();
-        let c1_block = state
-            .block_tree
-            .blocks
-            .iter_mut()
-            .flatten()
-            .find(|block| *block.header().root() == c1)
-            .unwrap();
+        let c1_block = state.block_tree_mut().block_mut(&c1).unwrap();
         let block_details = BlockDetails {
             mmr_with_block: Arc::new(BlockMerkleMountainRange::new()),
             system_contract_states: [].into_iter().collect(),
@@ -2605,11 +2599,11 @@ impl SegmentAndSuperSegmentHeaders {
         let state = database.inner.state.read_blocking();
 
         Self {
-            segment_headers: state.segment_headers_cache.segment_headers_cache.clone(),
+            segment_headers: state.segment_headers_cache.segment_headers().to_vec(),
             super_segment_headers: state
                 .super_segment_headers_cache
-                .super_segment_headers_cache
-                .clone(),
+                .super_segment_headers()
+                .to_vec(),
         }
     }
 }
@@ -2860,7 +2854,7 @@ fn shard_max_local_segment_index_confirmed_numbers(
         .state
         .read_blocking()
         .shard_max_local_segment_indices
-        .max_local_segment_indices
+        .max_local_segment_indices()
         .iter()
         .map(|(&shard_index, max_local_segment_index)| {
             (
@@ -2882,9 +2876,9 @@ fn new_base_at(database: &Database, chain: &[BlockRoot], base_number: u64) -> Ne
     let base_page_offset = persisted_write_location(database, &base_root).page_offset;
     let mut state = database.inner.state.write_blocking();
     state
-        .block_tree
+        .block_tree_mut()
         .drop_blocks_below(BlockNumber::from(base_number));
-    state.maybe_base_page_group_index = None;
+    state.forget_base_block();
     let new_base = state
         .new_base(database.inner.options.block_confirmation_depth)
         .unwrap();
@@ -3346,7 +3340,7 @@ fn block_and_fork_tip_roots(database: &Database) -> (Vec<Vec<BlockRoot>>, Vec<Bl
     let state = database.inner.state.read_blocking();
     let block_roots = state
         .block_tree
-        .blocks
+        .blocks()
         .iter()
         .map(|block_forks| {
             block_forks
@@ -3357,7 +3351,7 @@ fn block_and_fork_tip_roots(database: &Database) -> (Vec<Vec<BlockRoot>>, Vec<Bl
         .collect();
     let fork_tip_roots = state
         .block_tree
-        .fork_tips
+        .fork_tips()
         .iter()
         .map(|fork_tip| fork_tip.root)
         .collect();
@@ -3418,7 +3412,7 @@ fn is_fork_tip(database: &Database, block_root: &BlockRoot) -> bool {
     let state = database.inner.state.read_blocking();
     state
         .block_tree
-        .fork_tips
+        .fork_tips()
         .iter()
         .any(|fork_tip| fork_tip.root == *block_root)
 }
@@ -3919,7 +3913,7 @@ fn blocks_are_read_from_memory_until_their_writes_finish() {
         )]
         let sent_to_worker = state
             .block_tree
-            .blocks
+            .blocks()
             .iter()
             .map(|block_forks| match block_forks.as_slice() {
                 [ClientDatabaseBlock::InMemory { .. }] => false,
@@ -3943,13 +3937,7 @@ fn blocks_are_read_from_memory_until_their_writes_finish() {
 /// Write location of the persisted block with `block_root`
 fn persisted_write_location(database: &Database, block_root: &BlockRoot) -> WriteLocation {
     let state = database.inner.state.read_blocking();
-    let block = state
-        .block_tree
-        .blocks
-        .iter()
-        .flatten()
-        .find(|block| *block.header().root() == *block_root)
-        .unwrap();
+    let block = state.block_tree.block(block_root).unwrap();
     let FullBlock::Persisted { write_location } = block.full_block() else {
         panic!("Block {block_root} is not persisted");
     };
@@ -5042,13 +5030,7 @@ fn persisted_block_read_fails_on_storage_item_that_is_not_block() {
     let database = open_database(&storage_backend);
     {
         let mut state = database.inner.state.write_blocking();
-        let block = state
-            .block_tree
-            .blocks
-            .iter_mut()
-            .flatten()
-            .find(|block| *block.header().root() == block_root)
-            .unwrap();
+        let block = state.block_tree_mut().block_mut(&block_root).unwrap();
         #[expect(
             clippy::rest_pattern_accessible_field,
             reason = "Do not need other fields"
