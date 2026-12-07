@@ -2232,6 +2232,18 @@ where
             }
         })?;
 
+        // Contents stay in memory for a long time and must not keep the memory of the whole page
+        // group alive
+        let system_contract_states_mut = Arc::get_mut(&mut system_contract_states)
+            .expect("Decoded above and not shared with anything yet; qed");
+        for system_contract_state in system_contract_states_mut {
+            system_contract_state.contents =
+                mem::take(&mut system_contract_state.contents).into_standalone();
+        }
+
+        let beacon_chain_block_details = <dyn Any>::downcast_ref::<OwnedBeaconChainBody>(&body)
+            .map(|body| BeaconChainBlockDetails::from_body(body.body()));
+
         let block_root = *header.root();
         let block_number = header.header().prefix.number;
         let parent_root = header.header().prefix.parent_root;
@@ -2304,18 +2316,7 @@ where
             .expect("Parent is one block offset deeper or it was just added; qed");
         self.block_tree.block_roots.insert(block_root, block_number);
 
-        // Contents stay in memory for a long time and must not keep the memory of the whole page
-        // group alive
-        let system_contract_states_mut = Arc::get_mut(&mut system_contract_states)
-            .expect("Decoded above and not shared with anything yet; qed");
-        for system_contract_state in system_contract_states_mut {
-            system_contract_state.contents =
-                mem::take(&mut system_contract_state.contents).into_standalone();
-        }
-
         // Push a new block to the end of the list, we'll fix it up later
-        let beacon_chain_block_details = <dyn Any>::downcast_ref::<OwnedBeaconChainBody>(&body)
-            .map(|body| BeaconChainBlockDetails::from_body(body.body()));
         block_forks.push(ClientDatabaseBlock::Persisted {
             header,
             block_details: BlockDetails {
