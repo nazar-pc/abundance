@@ -858,6 +858,20 @@ where
     referenced_block_below_horizon: Option<BlockRoot>,
 }
 
+impl<Block> Default for BlockTree<Block>
+where
+    Block: GenericOwnedBlock,
+{
+    fn default() -> Self {
+        Self {
+            fork_tips: VecDeque::new(),
+            block_roots: HashMap::default(),
+            blocks: VecDeque::new(),
+            referenced_block_below_horizon: None,
+        }
+    }
+}
+
 impl<Block> BlockTree<Block>
 where
     Block: GenericOwnedBlock,
@@ -1507,6 +1521,201 @@ where
                 self.block_roots.remove(&*block.header().root());
             }
         }
+    }
+
+    /// Add a block replayed from `write_location`, keeping only the starting block and its
+    /// descendants (see [`ClientDatabase::open()`])
+    fn add_replayed_block(
+        &mut self,
+        header: Block::Header,
+        block_details: BlockDetails,
+        beacon_chain_block_details: Option<BeaconChainBlockDetails>,
+        write_location: WriteLocation,
+        options: &ClientDatabaseInnerOptions,
+    ) -> Result<(), ClientDatabaseError> {
+        let page_offset = write_location.page_offset;
+        let block_root = *header.root();
+        let block_number = header.header().prefix.number;
+        let parent_root = header.header().prefix.parent_root;
+
+        // Replaying a block again would add it as its own fork, pruning of which would also remove
+        // the original block with its descendants
+        if self.block_roots.contains_key(&block_root) {
+            return Err(ClientDatabaseError::InvalidStorageItem {
+                storage_item: "block",
+                page_offset,
+                error: InvalidStorageItemError::BlockAlreadyKnown { block_root },
+            });
+        }
+
+        let mut maybe_best_number = self
+            .blocks
+            .front()
+            .and_then(|block_forks| block_forks.first())
+            .map(|best_block| {
+                // Type inference is not working here for some reason
+                let header: &Block::Header = best_block.header();
+
+                header.header().prefix.number
+            });
+
+        // A block other than block 1 replaces block 0, like in `ClientDatabase::persist_block()`
+        // when syncing on top of a fresh database
+        if maybe_best_number == Some(BlockNumber::ZERO) && block_number != BlockNumber::ONE {
+            self.blocks.clear();
+            self.block_roots.clear();
+            maybe_best_number = None;
+        }
+
+        let block_offset = if let Some(best_number) = maybe_best_number {
+            // Only descendants of the starting block are kept
+            let Some(&parent_number) = self.block_roots.get(&parent_root) else {
+                return Ok(());
+            };
+            if block_number != parent_number + BlockNumber::ONE {
+                return Err(ClientDatabaseError::InvalidStorageItem {
+                    storage_item: "block",
+                    page_offset,
+                    error: InvalidStorageItemError::BlockNumberDoesNotFollowParent {
+                        block_number,
+                        parent_number,
+                    },
+                });
+            }
+
+            if let Some(block_offset) = best_number.checked_sub(block_number) {
+                usize::try_from(u64::from(block_offset))
+                    .expect("Smaller than the block offset of the parent in memory; qed")
+            } else {
+                self.blocks.push_front(SmallVec::new());
+                // Will insert a new block at the front
+                0
+            }
+        } else {
+            // The starting block
+            self.blocks.push_front(SmallVec::new());
+            // Will insert a new block at the front
+            0
+        };
+
+        let block_forks = self
+            .blocks
+            .get_mut(block_offset)
+            .expect("Parent is one block offset deeper or it was just added; qed");
+        self.block_roots.insert(block_root, block_number);
+
+        // Push a new block to the end of the list, we'll fix it up later
+        block_forks.push(ClientDatabaseBlock::Persisted {
+            header,
+            block_details,
+            beacon_chain_block_details,
+            write_location,
+        });
+
+        // If a new block was inserted, prune forks and confirm a new canonical block to prune extra
+        // in-memory information, like `Self::insert_new_best_block()` does (see the block
+        // lifecycle in `ClientDatabaseOptions`)
+        if block_offset == 0 && block_forks.len() == 1 {
+            // Deeper block offsets only have a single block, so ancestor walks stop there
+            let fork_pruning_block_offset = options.fork_pruning_block_offset();
+
+            // Block forks are in the order they were kept in rather than in canonical order
+            // here. Any block at a new highest block number descends from the only block that was
+            // left at the fork pruning block offset when it was written, so the forks are adjusted
+            // towards the block just read first.
+            if self
+                .blocks
+                .get(fork_pruning_block_offset)
+                .is_some_and(|block_forks| block_forks.len() > 1)
+            {
+                if !self.adjust_ancestor_block_forks(
+                    block_root,
+                    AncestorBlockForksWalk::UpToBlockOffset {
+                        max_block_offset: fork_pruning_block_offset,
+                    },
+                ) {
+                    return Err(ClientDatabaseError::FailedToAdjustAncestorBlockForks {
+                        block_number,
+                    });
+                }
+
+                self.prune_non_canonical_blocks(fork_pruning_block_offset);
+            }
+
+            self.confirm_canonical_block(block_number, options);
+        }
+
+        Ok(())
+    }
+
+    /// Finish replay (see [`ClientDatabase::open()`]): adjust forks towards the best block, the
+    /// last block kept at the highest block number, and make it the only fork tip, or start with
+    /// `genesis_block` if no block was kept
+    fn finish_replay(
+        &mut self,
+        genesis_block: Block,
+        genesis_system_contract_states: Arc<[ContractSlotState]>,
+        options: &ClientDatabaseInnerOptions,
+    ) -> Result<(), ClientDatabaseError> {
+        // NOTE: Confirmation is not stored, a deep reorg right after opening may revert blocks that
+        // were confirmed before shutdown, consumers like the archiver then fail loudly, as intended
+        if let Some(best_block) = self.blocks.front().and_then(|block_forks| {
+            // The best block is the last block kept at the highest block number, block forks are
+            // in the order they were kept in
+            block_forks.last()
+        }) {
+            // Type inference is not working here for some reason
+            let header: &Block::Header = best_block.header();
+            let header = header.header();
+            let block_number = header.prefix.number;
+            let block_root = *header.root();
+
+            // Block forks are in the order they were kept in, so all block offsets that may have
+            // forks are adjusted
+            if !self.adjust_ancestor_block_forks(
+                block_root,
+                AncestorBlockForksWalk::UpToBlockOffset {
+                    max_block_offset: options.fork_pruning_block_offset(),
+                },
+            ) {
+                return Err(ClientDatabaseError::FailedToAdjustAncestorBlockForks { block_number });
+            }
+
+            // Store the best block as the first and only fork tip
+            self.fork_tips.push_front(ForkTip {
+                number: block_number,
+                root: block_root,
+            });
+        } else {
+            // If the database is empty, initialize everything with the genesis block
+            let header = genesis_block.header().header();
+            let block_number = header.prefix.number;
+            let block_root = *header.root();
+
+            self.fork_tips.push_front(ForkTip {
+                number: block_number,
+                root: block_root,
+            });
+            self.block_roots.insert(block_root, block_number);
+            let beacon_chain_block_details =
+                <dyn Any>::downcast_ref::<OwnedBeaconChainBlock>(&genesis_block)
+                    .map(|block| BeaconChainBlockDetails::from_body(block.body.body()));
+            self.blocks
+                .push_front(smallvec![ClientDatabaseBlock::InMemory {
+                    block: genesis_block,
+                    block_details: BlockDetails {
+                        system_contract_states: genesis_system_contract_states,
+                        mmr_with_block: Arc::new({
+                            let mut mmr = BlockMerkleMountainRange::new();
+                            mmr.add_leaf(&block_root);
+                            mmr
+                        })
+                    },
+                    beacon_chain_block_details,
+                }]);
+        }
+
+        Ok(())
     }
 
     /// Move blocks in memory from block offset `soft_confirmation_depth` on to
@@ -2472,12 +2681,7 @@ where
     fn new(options: &'a ClientDatabaseInnerOptions) -> Self {
         Self {
             options,
-            block_tree: BlockTree {
-                fork_tips: VecDeque::new(),
-                block_roots: HashMap::default(),
-                blocks: VecDeque::new(),
-                referenced_block_below_horizon: None,
-            },
+            block_tree: BlockTree::default(),
             segment_headers_cache: SegmentHeadersCache::default(),
             segment_header_pages: HeaderPages::default(),
             super_segment_headers_cache: SuperSegmentHeadersCache::default(),
@@ -2486,6 +2690,7 @@ where
         }
     }
 
+    /// Add a block, see [`BlockTree::add_replayed_block()`]
     fn add_block(
         &mut self,
         storage_item: StorageItemTemporaryBlock,
@@ -2528,129 +2733,19 @@ where
         let beacon_chain_block_details = <dyn Any>::downcast_ref::<OwnedBeaconChainBody>(&body)
             .map(|body| BeaconChainBlockDetails::from_body(body.body()));
 
-        let block_root = *header.root();
-        let block_number = header.header().prefix.number;
-        let parent_root = header.header().prefix.parent_root;
-
-        // Replaying a block again would add it as its own fork, pruning of which would also remove
-        // the original block with its descendants
-        if self.block_tree.block_roots.contains_key(&block_root) {
-            return Err(ClientDatabaseError::InvalidStorageItem {
-                storage_item: "block",
-                page_offset,
-                error: InvalidStorageItemError::BlockAlreadyKnown { block_root },
-            });
-        }
-
-        let mut maybe_best_number = self
-            .block_tree
-            .blocks
-            .front()
-            .and_then(|block_forks| block_forks.first())
-            .map(|best_block| {
-                // Type inference is not working here for some reason
-                let header: &Block::Header = best_block.header();
-
-                header.header().prefix.number
-            });
-
-        // A block other than block 1 replaces block 0, like in `ClientDatabase::persist_block()`
-        // when syncing on top of a fresh database
-        if maybe_best_number == Some(BlockNumber::ZERO) && block_number != BlockNumber::ONE {
-            self.block_tree.blocks.clear();
-            self.block_tree.block_roots.clear();
-            maybe_best_number = None;
-        }
-
-        let block_offset = if let Some(best_number) = maybe_best_number {
-            // Only descendants of the starting block are kept
-            let Some(&parent_number) = self.block_tree.block_roots.get(&parent_root) else {
-                return Ok(());
-            };
-            if block_number != parent_number + BlockNumber::ONE {
-                return Err(ClientDatabaseError::InvalidStorageItem {
-                    storage_item: "block",
-                    page_offset,
-                    error: InvalidStorageItemError::BlockNumberDoesNotFollowParent {
-                        block_number,
-                        parent_number,
-                    },
-                });
-            }
-
-            if let Some(block_offset) = best_number.checked_sub(block_number) {
-                usize::try_from(u64::from(block_offset))
-                    .expect("Smaller than the block offset of the parent in memory; qed")
-            } else {
-                self.block_tree.blocks.push_front(SmallVec::new());
-                // Will insert a new block at the front
-                0
-            }
-        } else {
-            // The starting block
-            self.block_tree.blocks.push_front(SmallVec::new());
-            // Will insert a new block at the front
-            0
-        };
-
-        let block_forks = self
-            .block_tree
-            .blocks
-            .get_mut(block_offset)
-            .expect("Parent is one block offset deeper or it was just added; qed");
-        self.block_tree.block_roots.insert(block_root, block_number);
-
-        // Push a new block to the end of the list, we'll fix it up later
-        block_forks.push(ClientDatabaseBlock::Persisted {
+        self.block_tree.add_replayed_block(
             header,
-            block_details: BlockDetails {
+            BlockDetails {
                 mmr_with_block,
                 system_contract_states,
             },
             beacon_chain_block_details,
-            write_location: WriteLocation {
+            WriteLocation {
                 page_offset,
                 num_pages,
             },
-        });
-
-        // If a new block was inserted, prune forks and confirm a new canonical block to prune extra
-        // in-memory information, like `BlockTree::insert_new_best_block()` does (see the block
-        // lifecycle in `ClientDatabaseOptions`)
-        if block_offset == 0 && block_forks.len() == 1 {
-            // Deeper block offsets only have a single block, so ancestor walks stop there
-            let fork_pruning_block_offset = self.options.fork_pruning_block_offset();
-
-            // Block forks are in the order they were kept in rather than in canonical order
-            // here. Any block at a new highest block number descends from the only block that was
-            // left at the fork pruning block offset when it was written, so the forks are adjusted
-            // towards the block just read first.
-            if self
-                .block_tree
-                .blocks
-                .get(fork_pruning_block_offset)
-                .is_some_and(|block_forks| block_forks.len() > 1)
-            {
-                if !self.block_tree.adjust_ancestor_block_forks(
-                    block_root,
-                    AncestorBlockForksWalk::UpToBlockOffset {
-                        max_block_offset: fork_pruning_block_offset,
-                    },
-                ) {
-                    return Err(ClientDatabaseError::FailedToAdjustAncestorBlockForks {
-                        block_number,
-                    });
-                }
-
-                self.block_tree
-                    .prune_non_canonical_blocks(fork_pruning_block_offset);
-            }
-
-            self.block_tree
-                .confirm_canonical_block(block_number, self.options);
-        }
-
-        Ok(())
+            self.options,
+        )
     }
 
     /// Add segment headers of a storage item of `page_group_kind`, skipping the ones that are
@@ -2728,6 +2823,38 @@ where
                 .map(|entry| (entry.shard_index, entry.local_segment_index.as_inner())),
             maybe_confirmed_number,
         );
+    }
+
+    /// Finish replay (see [`BlockTree::finish_replay()`]) and create the state of a database with
+    /// `page_group_size` and the base block at `maybe_base_page_offset`
+    fn into_state(
+        self,
+        genesis_block: Block,
+        genesis_system_contract_states: Arc<[ContractSlotState]>,
+        page_group_size: u32,
+        maybe_base_page_offset: Option<u32>,
+    ) -> Result<State<Block>, ClientDatabaseError> {
+        let Self {
+            options,
+            mut block_tree,
+            segment_headers_cache,
+            segment_header_pages: _,
+            super_segment_headers_cache,
+            super_segment_header_pages: _,
+            shard_max_local_segment_indices,
+        } = self;
+
+        block_tree.finish_replay(genesis_block, genesis_system_contract_states, options)?;
+
+        Ok(State {
+            block_tree,
+            segment_headers_cache,
+            super_segment_headers_cache,
+            shard_max_local_segment_indices,
+            page_group_size,
+            maybe_base_page_group_index: maybe_base_page_offset
+                .map(|base_page_offset| base_page_offset / page_group_size),
+        })
     }
 }
 
@@ -3375,85 +3502,12 @@ where
                 .await
                 .map_err(|error| ClientDatabaseError::FailedToWriteChainParameters { error })?;
         }
-        let Replay {
-            options: _,
-            mut block_tree,
-            segment_headers_cache,
-            segment_header_pages: _,
-            super_segment_headers_cache,
-            super_segment_header_pages: _,
-            shard_max_local_segment_indices,
-        } = replay;
-
-        // NOTE: Confirmation is not stored, a deep reorg right after opening may revert blocks that
-        // were confirmed before shutdown, consumers like the archiver then fail loudly, as intended
-        if let Some(best_block) = block_tree.blocks.front().and_then(|block_forks| {
-            // The best block is the last block kept at the highest block number, block forks are
-            // in the order they were kept in
-            block_forks.last()
-        }) {
-            // Type inference is not working here for some reason
-            let header: &Block::Header = best_block.header();
-            let header = header.header();
-            let block_number = header.prefix.number;
-            let block_root = *header.root();
-
-            // Block forks are in the order they were kept in, so all block offsets that may have
-            // forks are adjusted
-            if !block_tree.adjust_ancestor_block_forks(
-                block_root,
-                AncestorBlockForksWalk::UpToBlockOffset {
-                    max_block_offset: inner_options.fork_pruning_block_offset(),
-                },
-            ) {
-                return Err(ClientDatabaseError::FailedToAdjustAncestorBlockForks { block_number });
-            }
-
-            // Store the best block as the first and only fork tip
-            block_tree.fork_tips.push_front(ForkTip {
-                number: block_number,
-                root: block_root,
-            });
-        } else {
-            // If the database is empty, initialize everything with the genesis block
-            let block_number = genesis_block.header().header().prefix.number;
-            let block_root = chain_parameters.genesis_root;
-
-            block_tree.fork_tips.push_front(ForkTip {
-                number: block_number,
-                root: block_root,
-            });
-            block_tree.block_roots.insert(block_root, block_number);
-            let beacon_chain_block_details =
-                <dyn Any>::downcast_ref::<OwnedBeaconChainBlock>(&genesis_block)
-                    .map(|block| BeaconChainBlockDetails::from_body(block.body.body()));
-            block_tree
-                .blocks
-                .push_front(smallvec![ClientDatabaseBlock::InMemory {
-                    block: genesis_block,
-                    block_details: BlockDetails {
-                        system_contract_states: genesis_system_contract_states,
-                        mmr_with_block: Arc::new({
-                            let mut mmr = BlockMerkleMountainRange::new();
-                            mmr.add_leaf(&block_root);
-                            mmr
-                        })
-                    },
-                    beacon_chain_block_details,
-                }]);
-        }
-
-        let page_group_size = storage_backend_adapter.page_group_size();
-        let state = Arc::new(AsyncRwLock::new(State {
-            block_tree,
-            segment_headers_cache,
-            super_segment_headers_cache,
-            shard_max_local_segment_indices,
-            page_group_size,
-            maybe_base_page_group_index: storage_backend_adapter
-                .base_page_offset()
-                .map(|base_page_offset| base_page_offset / page_group_size),
-        }));
+        let state = Arc::new(AsyncRwLock::new(replay.into_state(
+            genesis_block,
+            genesis_system_contract_states,
+            storage_backend_adapter.page_group_size(),
+            storage_backend_adapter.base_page_offset(),
+        )?));
         let (task_sender, task_receiver) = mpsc::channel(1);
 
         let worker = ClientDatabaseWorker::new(
