@@ -250,8 +250,8 @@ where
     fork_tips: VecDeque<ForkTip>,
     /// Map from block root to block number.
     ///
-    /// Is meant to be used in conjunction with `headers` and `blocks` fields, which are indexed by
-    /// block numbers.
+    /// Is meant to be used in conjunction with `blocks`, where the block number gives the block
+    /// offset relative to the best block.
     block_roots: HashMap<BlockRoot, BlockNumber, BuildHasherDefault<BlockRootHasher>>,
     /// List of blocks with the newest at the front.
     ///
