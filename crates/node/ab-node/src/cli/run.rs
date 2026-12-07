@@ -57,7 +57,10 @@ use triomphe::Arc;
 /// too large to handle
 const POT_VERIFIER_CACHE_SIZE: u32 = 30_000;
 const INFORMER_INTERVAL: Duration = Duration::from_secs(5);
-/// Number of segments up to the one the archiver resumes from whose blocks are kept in the database
+/// Number of segments up to the one the archiver resumes from whose blocks are kept in the
+/// database.
+///
+/// Farmer RPC recreates pieces of the last that many segments.
 const RETAINED_SEGMENTS: NonZeroU64 = NonZeroU64::new(5).expect("Not zero; qed");
 
 type PosTable = ChiaTable;
@@ -673,6 +676,7 @@ impl Run {
             beacon_chain_info: client_database.clone(),
             chain_sync_status: chain_sync_status.clone(),
             erasure_coding: erasure_coding.clone(),
+            retained_segments: RETAINED_SEGMENTS,
         });
         let farmer_rpc_worker = farmer_rpc_worker_fut
             .await
