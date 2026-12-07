@@ -188,9 +188,8 @@ where
                     self.write_task(task).await?;
                 }
                 Event::ChannelClosed => {
-                    // TODO: Write blocks that are still in memory and were not sent to the worker
-                    //  yet to reduce the data loss on shutdown, in the same order as in
-                    //  `BlockTree::start_writing_blocks()`, `ClientDatabase::open()` relies on it
+                    // Blocks that weren't sent yet are not written, so restarts don't add to the
+                    // size of the database (see the crate documentation)
                     break;
                 }
             }
