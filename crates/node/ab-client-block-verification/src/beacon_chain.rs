@@ -1,7 +1,7 @@
 #[cfg(test)]
 mod tests;
 
-use crate::shared::{BlockSlots, derive_block_slots};
+use crate::shared::{BlockSlots, check_block_size, derive_block_slots};
 use crate::{BlockVerification, BlockVerificationError, GenericHeader};
 use ab_client_api::{BeaconChainInfo, BlockOrigin, ChainSyncStatus};
 use ab_client_consensus_common::ConsensusConstants;
@@ -672,6 +672,13 @@ where
             );
 
             return Err(BlockVerificationError::BelowArchivingPoint);
+        }
+
+        {
+            // TODO: Query it from the state at the parent block
+            let max_block_size = 5 * 1024 * 1024;
+
+            check_block_size(block, max_block_size)?;
         }
 
         let parent_block_root = parent_header.root();
