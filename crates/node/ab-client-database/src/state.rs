@@ -29,16 +29,18 @@ pub(crate) struct SuperSegmentsToWrite {
     pub(crate) super_segment_headers: Vec<SuperSegmentHeader>,
 }
 
-// TODO: Hide implementation details
+/// In-memory state of the database, shared by [`ClientDatabase`] and its worker under a lock
+///
+/// [`ClientDatabase`]: crate::ClientDatabase
 #[derive(Debug)]
 pub(crate) struct State<Block>
 where
     Block: GenericOwnedBlock,
 {
-    pub(crate) block_tree: BlockTree<Block>,
-    pub(crate) segment_headers_cache: SegmentHeadersCache,
-    pub(crate) super_segment_headers_cache: SuperSegmentHeadersCache,
-    pub(crate) shard_max_local_segment_indices: ShardMaxLocalSegmentIndices,
+    pub(crate) mut(self) block_tree: BlockTree<Block>,
+    pub(crate) mut(self) segment_headers_cache: SegmentHeadersCache,
+    pub(crate) mut(self) super_segment_headers_cache: SuperSegmentHeadersCache,
+    pub(crate) mut(self) shard_max_local_segment_indices: ShardMaxLocalSegmentIndices,
     /// The number of pages in a page group
     page_group_size: u32,
     /// Page group of the base block last sent to the worker. After opening, the page group of the

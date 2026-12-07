@@ -293,12 +293,12 @@ impl SuperSegmentHeadersCache {
 /// The highest local segment index of a shard
 #[derive(Debug, Copy, Clone)]
 pub(crate) struct MaxLocalSegmentIndex {
-    pub(crate) local_segment_index: LocalSegmentIndex,
+    pub(crate) mut(self) local_segment_index: LocalSegmentIndex,
     /// Confirmed block number at the latest write of the entry, `None` if no block was confirmed
     /// yet, see [`State::new_base()`]
     ///
     /// [`State::new_base()`]: crate::state::State::new_base
-    pub(crate) maybe_confirmed_number: Option<BlockNumber>,
+    pub(crate) mut(self) maybe_confirmed_number: Option<BlockNumber>,
 }
 
 // TODO: These are consensus state that belongs to beacon chain state, which a snap-syncing node

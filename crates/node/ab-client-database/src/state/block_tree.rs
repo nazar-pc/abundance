@@ -41,8 +41,8 @@ impl Hasher for BlockRootHasher {
 
 #[derive(Debug, Copy, Clone)]
 pub(crate) struct ForkTip {
-    pub(crate) number: BlockNumber,
-    pub(crate) root: BlockRoot,
+    pub(crate) mut(self) number: BlockNumber,
+    pub(crate) mut(self) root: BlockRoot,
 }
 
 /// How far [`BlockTree::adjust_ancestor_block_forks()`] walks towards older blocks
@@ -69,7 +69,7 @@ where
 #[derive(Debug)]
 pub(crate) struct BeaconChainBlockDetails {
     // Shard segment roots, only present for beacon chain blocks
-    pub(crate) shard_segment_roots: Arc<[ShardSegmentRoot]>,
+    pub(crate) mut(self) shard_segment_roots: Arc<[ShardSegmentRoot]>,
 }
 
 impl BeaconChainBlockDetails {

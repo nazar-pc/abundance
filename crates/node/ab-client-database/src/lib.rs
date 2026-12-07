@@ -127,7 +127,8 @@
     const_convert,
     const_trait_impl,
     default_field_values,
-    iter_collect_into
+    iter_collect_into,
+    mut_restriction
 )]
 
 mod page_group;
