@@ -1080,8 +1080,8 @@ where
     }
 
     /// Finish replay (see [`ClientDatabase::open()`]): adjust forks towards the best block, the
-    /// last block kept at the highest block number, and make it the only fork tip, or start with
-    /// `genesis_block` if no block was kept
+    /// last block kept at the highest block number, and make it the only fork tip, or insert
+    /// `genesis_block` as the first block (see [`Self::insert_first_block()`]) if no block was kept
     ///
     /// [`ClientDatabase::open()`]: crate::ClientDatabase::open
     pub(super) fn finish_replay(
@@ -1121,31 +1121,18 @@ where
             });
         } else {
             // If the database is empty, initialize everything with the genesis block
-            let header = genesis_block.header().header();
-            let block_number = header.prefix.number;
-            let block_root = *header.root();
-
-            self.fork_tips.push_front(ForkTip {
-                number: block_number,
-                root: block_root,
-            });
-            self.block_roots.insert(block_root, block_number);
-            let beacon_chain_block_details =
-                <dyn Any>::downcast_ref::<OwnedBeaconChainBlock>(&genesis_block)
-                    .map(|block| BeaconChainBlockDetails::from_body(block.body.body()));
-            self.blocks
-                .push_front(smallvec![ClientDatabaseBlock::InMemory {
-                    block: genesis_block,
-                    block_details: BlockDetails {
-                        system_contract_states: genesis_system_contract_states,
-                        mmr_with_block: Arc::new({
-                            let mut mmr = BlockMerkleMountainRange::new();
-                            mmr.add_leaf(&block_root);
-                            mmr
-                        })
-                    },
-                    beacon_chain_block_details,
-                }]);
+            let block_root = *genesis_block.header().header().root();
+            self.insert_first_block(
+                genesis_block,
+                BlockDetails {
+                    system_contract_states: genesis_system_contract_states,
+                    mmr_with_block: Arc::new({
+                        let mut mmr = BlockMerkleMountainRange::new();
+                        mmr.add_leaf(&block_root);
+                        mmr
+                    }),
+                },
+            );
         }
 
         Ok(())
