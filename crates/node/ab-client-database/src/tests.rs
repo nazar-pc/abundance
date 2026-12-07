@@ -117,7 +117,7 @@ fn assert_consistent_retained(database: &Database) -> (u64, u64) {
     let mut canonical_roots = Vec::new();
     let (oldest_number, best_number) = {
         let state = database.inner.state.read_blocking();
-        let blocks = &state.data.blocks;
+        let blocks = &state.block_tree.blocks;
         let oldest_block = blocks.back().unwrap().first().unwrap();
         let oldest_number = u64::from(oldest_block.header().header().prefix.number);
         let best_number = u64::from(state.best_tip().number);
@@ -1164,7 +1164,7 @@ fn shard_segment_roots_survive_persisting_and_reopen() {
             reason = "Do not need other fields"
         )]
         let persisted = matches!(
-            state.data.blocks[3].as_slice(),
+            state.block_tree.blocks[3].as_slice(),
             [ClientDatabaseBlock::Persisted { .. }]
         );
         assert!(persisted);
@@ -1173,7 +1173,7 @@ fn shard_segment_roots_survive_persisting_and_reopen() {
             reason = "Do not need other fields"
         )]
         let confirmed = matches!(
-            state.data.blocks[5].as_slice(),
+            state.block_tree.blocks[5].as_slice(),
             [ClientDatabaseBlock::PersistedConfirmed { .. }]
         );
         assert!(confirmed);
@@ -2238,7 +2238,7 @@ fn block_details_are_dropped_from_memory_at_block_confirmation_depth() {
             reason = "Do not need other fields"
         )]
         let confirmed = matches!(
-            state.data.blocks[block_offset].as_slice(),
+            state.block_tree.blocks[block_offset].as_slice(),
             [ClientDatabaseBlock::PersistedConfirmed { .. }]
         );
         assert!(confirmed);
@@ -2486,7 +2486,7 @@ fn blocks_not_written_yet_are_retained() {
         let block = block_on(database.block(&c1)).unwrap();
         let mut state = database.inner.state.write_blocking();
         let c1_block = state
-            .data
+            .block_tree
             .blocks
             .iter_mut()
             .flatten()
@@ -2881,7 +2881,9 @@ fn new_base_at(database: &Database, chain: &[BlockRoot], base_number: u64) -> Ne
     let base_root = chain[usize::try_from(base_number).unwrap()];
     let base_page_offset = persisted_write_location(database, &base_root).page_offset;
     let mut state = database.inner.state.write_blocking();
-    state.data.drop_blocks_below(BlockNumber::from(base_number));
+    state
+        .block_tree
+        .drop_blocks_below(BlockNumber::from(base_number));
     state.maybe_base_page_group_index = None;
     let new_base = state
         .new_base(database.inner.options.block_confirmation_depth)
@@ -3343,7 +3345,7 @@ fn default_max_fork_tip_distance_is_accepted_with_small_block_confirmation_depth
 fn block_and_fork_tip_roots(database: &Database) -> (Vec<Vec<BlockRoot>>, Vec<BlockRoot>) {
     let state = database.inner.state.read_blocking();
     let block_roots = state
-        .data
+        .block_tree
         .blocks
         .iter()
         .map(|block_forks| {
@@ -3354,7 +3356,7 @@ fn block_and_fork_tip_roots(database: &Database) -> (Vec<Vec<BlockRoot>>, Vec<Bl
         })
         .collect();
     let fork_tip_roots = state
-        .data
+        .block_tree
         .fork_tips
         .iter()
         .map(|fork_tip| fork_tip.root)
@@ -3415,7 +3417,7 @@ fn max_fork_tip_distance_from_block_confirmation_depth_minus_two_up_has_the_same
 fn is_fork_tip(database: &Database, block_root: &BlockRoot) -> bool {
     let state = database.inner.state.read_blocking();
     state
-        .data
+        .block_tree
         .fork_tips
         .iter()
         .any(|fork_tip| fork_tip.root == *block_root)
@@ -3916,7 +3918,7 @@ fn blocks_are_read_from_memory_until_their_writes_finish() {
             reason = "Do not need other fields"
         )]
         let sent_to_worker = state
-            .data
+            .block_tree
             .blocks
             .iter()
             .map(|block_forks| match block_forks.as_slice() {
@@ -3942,7 +3944,7 @@ fn blocks_are_read_from_memory_until_their_writes_finish() {
 fn persisted_write_location(database: &Database, block_root: &BlockRoot) -> WriteLocation {
     let state = database.inner.state.read_blocking();
     let block = state
-        .data
+        .block_tree
         .blocks
         .iter()
         .flatten()
@@ -5040,7 +5042,7 @@ fn persisted_block_read_fails_on_storage_item_that_is_not_block() {
     {
         let mut state = database.inner.state.write_blocking();
         let block = state
-            .data
+            .block_tree
             .blocks
             .iter_mut()
             .flatten()

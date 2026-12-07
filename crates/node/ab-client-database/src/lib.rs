@@ -627,11 +627,11 @@ struct ForkTip {
     root: BlockRoot,
 }
 
-/// How far [`StateData::adjust_ancestor_block_forks()`] walks towards older blocks
+/// How far [`BlockTree::adjust_ancestor_block_forks()`] walks towards older blocks
 #[derive(Debug, Copy, Clone)]
 enum AncestorBlockForksWalk {
     /// Stop at the first ancestor that is already at fork offset `0`, relies on the invariant
-    /// documented on [`StateData::blocks`]
+    /// documented on [`BlockTree::blocks`]
     UntilCanonical,
     /// Walk block offsets up to and including `max_block_offset`, for when the invariant doesn't
     /// hold (in [`ClientDatabase::open()`])
@@ -816,7 +816,7 @@ where
 }
 
 #[derive(Debug)]
-struct StateData<Block>
+struct BlockTree<Block>
 where
     Block: GenericOwnedBlock,
 {
@@ -857,7 +857,7 @@ where
     referenced_block_below_horizon: Option<BlockRoot>,
 }
 
-impl<Block> StateData<Block>
+impl<Block> BlockTree<Block>
 where
     Block: GenericOwnedBlock,
 {
@@ -1571,7 +1571,7 @@ struct State<Block>
 where
     Block: GenericOwnedBlock,
 {
-    data: StateData<Block>,
+    block_tree: BlockTree<Block>,
     segment_headers_cache: SegmentHeadersCache,
     super_segment_headers_cache: SuperSegmentHeadersCache,
     shard_max_local_segment_indices: ShardMaxLocalSegmentIndices,
@@ -1588,7 +1588,7 @@ where
 {
     #[inline(always)]
     fn best_tip(&self) -> &ForkTip {
-        self.data
+        self.block_tree
             .fork_tips
             .front()
             .expect("The best block is always present; qed")
@@ -1596,7 +1596,7 @@ where
 
     #[inline(always)]
     fn best_block(&self) -> &ClientDatabaseBlock<Block> {
-        self.data
+        self.block_tree
             .blocks
             .front()
             .expect("The best block is always present; qed")
@@ -1606,7 +1606,7 @@ where
 
     /// Block with `block_root`
     fn block(&self, block_root: &BlockRoot) -> Option<&ClientDatabaseBlock<Block>> {
-        let block_number = *self.data.block_roots.get(block_root)?;
+        let block_number = *self.block_tree.block_roots.get(block_root)?;
         let block_offset = self
             .best_tip()
             .number
@@ -1615,7 +1615,7 @@ where
 
         let block = usize::try_from(u64::from(block_offset))
             .ok()
-            .and_then(|block_offset| self.data.blocks.get(block_offset))
+            .and_then(|block_offset| self.block_tree.blocks.get(block_offset))
             .expect("Valid block offsets always have block entries; qed")
             .iter()
             .find(|block_candidate| *block_candidate.header().root() == *block_root)
@@ -1638,9 +1638,9 @@ where
 
         let ancestor_block_offset =
             u64::from(best_number.checked_sub(ancestor_block_number)?) as usize;
-        let ancestor_block_candidates = self.data.blocks.get(ancestor_block_offset)?;
+        let ancestor_block_candidates = self.block_tree.blocks.get(ancestor_block_offset)?;
 
-        let descendant_block_number = *self.data.block_roots.get(descendant_block_root)?;
+        let descendant_block_number = *self.block_tree.block_roots.get(descendant_block_root)?;
         if ancestor_block_number > descendant_block_number {
             return None;
         }
@@ -1649,7 +1649,7 @@ where
 
         // Range of blocks where the first item is expected to contain a descendant
         let mut blocks_range_iter = self
-            .data
+            .block_tree
             .blocks
             .iter()
             .enumerate()
@@ -1702,7 +1702,7 @@ where
     /// its number. So an entry written at a confirmed block number at or above the base block's
     /// number was written after the base block. Only the other entries are written again.
     fn new_base(&mut self, block_confirmation_depth: BlockNumber) -> Option<NewBase> {
-        let base_block = self.data.blocks.back()?.first()?;
+        let base_block = self.block_tree.blocks.back()?.first()?;
         let base_number = base_block.header().header().prefix.number;
         let FullBlock::Persisted {
             write_location: base_write_location,
@@ -1716,7 +1716,7 @@ where
         }
         self.maybe_base_page_group_index = Some(base_page_group_index);
 
-        let maybe_confirmed_number = self.data.confirmed_number(block_confirmation_depth);
+        let maybe_confirmed_number = self.block_tree.confirmed_number(block_confirmation_depth);
 
         Some(NewBase {
             shard_max_local_segment_indices: self
@@ -1740,7 +1740,7 @@ where
 
     /// Mark the block with `block_root` at `block_number` as persisted at `write_location` once its
     /// write finished. At block offset `block_confirmation_depth` and deeper it is confirmed right
-    /// away, since [`StateData::confirm_canonical_block()`] skipped it while it was in memory.
+    /// away, since [`BlockTree::confirm_canonical_block()`] skipped it while it was in memory.
     ///
     /// Does nothing if the block was pruned in the meantime.
     fn persist_written_block(
@@ -1756,7 +1756,7 @@ where
         let is_confirmed = block_offset >= block_confirmation_depth;
         let Some(block) = usize::try_from(u64::from(block_offset))
             .ok()
-            .and_then(|block_offset| self.data.blocks.get_mut(block_offset))
+            .and_then(|block_offset| self.block_tree.blocks.get_mut(block_offset))
             .and_then(|fork_blocks| {
                 fork_blocks
                     .iter_mut()
@@ -1995,7 +1995,7 @@ where
     Block: GenericOwnedBlock,
 {
     options: &'a ClientDatabaseInnerOptions,
-    state_data: StateData<Block>,
+    block_tree: BlockTree<Block>,
     segment_headers_cache: SegmentHeadersCache,
     segment_header_pages: HeaderPages,
     super_segment_headers_cache: SuperSegmentHeadersCache,
@@ -2011,7 +2011,7 @@ where
     fn new(options: &'a ClientDatabaseInnerOptions) -> Self {
         Self {
             options,
-            state_data: StateData {
+            block_tree: BlockTree {
                 fork_tips: VecDeque::new(),
                 block_roots: HashMap::default(),
                 blocks: VecDeque::new(),
@@ -2065,7 +2065,7 @@ where
 
         // Replaying a block again would add it as its own fork, pruning of which would also remove
         // the original block with its descendants
-        if self.state_data.block_roots.contains_key(&block_root) {
+        if self.block_tree.block_roots.contains_key(&block_root) {
             return Err(ClientDatabaseError::InvalidStorageItem {
                 storage_item: "block",
                 page_offset,
@@ -2074,7 +2074,7 @@ where
         }
 
         let mut maybe_best_number = self
-            .state_data
+            .block_tree
             .blocks
             .front()
             .and_then(|block_forks| block_forks.first())
@@ -2088,14 +2088,14 @@ where
         // A block other than block 1 replaces block 0, like in `ClientDatabase::persist_block()`
         // when syncing on top of a fresh database
         if maybe_best_number == Some(BlockNumber::ZERO) && block_number != BlockNumber::ONE {
-            self.state_data.blocks.clear();
-            self.state_data.block_roots.clear();
+            self.block_tree.blocks.clear();
+            self.block_tree.block_roots.clear();
             maybe_best_number = None;
         }
 
         let block_offset = if let Some(best_number) = maybe_best_number {
             // Only descendants of the starting block are kept
-            let Some(&parent_number) = self.state_data.block_roots.get(&parent_root) else {
+            let Some(&parent_number) = self.block_tree.block_roots.get(&parent_root) else {
                 return Ok(());
             };
             if block_number != parent_number + BlockNumber::ONE {
@@ -2113,23 +2113,23 @@ where
                 usize::try_from(u64::from(block_offset))
                     .expect("Smaller than the block offset of the parent in memory; qed")
             } else {
-                self.state_data.blocks.push_front(SmallVec::new());
+                self.block_tree.blocks.push_front(SmallVec::new());
                 // Will insert a new block at the front
                 0
             }
         } else {
             // The starting block
-            self.state_data.blocks.push_front(SmallVec::new());
+            self.block_tree.blocks.push_front(SmallVec::new());
             // Will insert a new block at the front
             0
         };
 
         let block_forks = self
-            .state_data
+            .block_tree
             .blocks
             .get_mut(block_offset)
             .expect("Parent is one block offset deeper or it was just added; qed");
-        self.state_data.block_roots.insert(block_root, block_number);
+        self.block_tree.block_roots.insert(block_root, block_number);
 
         // Contents stay in memory for a long time and must not keep the memory of the whole page
         // group alive
@@ -2168,12 +2168,12 @@ where
             // left at the fork pruning block offset when it was written, so the forks are adjusted
             // towards the block just read first.
             if self
-                .state_data
+                .block_tree
                 .blocks
                 .get(fork_pruning_block_offset)
                 .is_some_and(|block_forks| block_forks.len() > 1)
             {
-                if !self.state_data.adjust_ancestor_block_forks(
+                if !self.block_tree.adjust_ancestor_block_forks(
                     block_root,
                     AncestorBlockForksWalk::UpToBlockOffset {
                         max_block_offset: fork_pruning_block_offset,
@@ -2184,11 +2184,11 @@ where
                     });
                 }
 
-                self.state_data
+                self.block_tree
                     .prune_non_canonical_blocks(fork_pruning_block_offset);
             }
 
-            self.state_data
+            self.block_tree
                 .confirm_canonical_block(block_number, self.options);
         }
 
@@ -2261,7 +2261,7 @@ where
         storage_item: StorageItemSlice<ShardMaxLocalSegmentIndex>,
     ) {
         let maybe_confirmed_number = self
-            .state_data
+            .block_tree
             .confirmed_number(self.options.block_confirmation_depth);
         self.shard_max_local_segment_indices.add_entries(
             storage_item
@@ -2355,9 +2355,9 @@ where
         let state = self.inner.state.read_blocking();
         let best_number = state.best_tip().number;
 
-        let block_number = *state.data.block_roots.get(block_root)?;
+        let block_number = *state.block_tree.block_roots.get(block_root)?;
         let block_offset = u64::from(best_number.checked_sub(block_number)?) as usize;
-        let block_candidates = state.data.blocks.get(block_offset)?;
+        let block_candidates = state.block_tree.blocks.get(block_offset)?;
 
         block_candidates.iter().find_map(|block| {
             let header = block.header();
@@ -2377,9 +2377,9 @@ where
         let state = self.inner.state.read_blocking();
         let best_number = state.best_tip().number;
 
-        let block_number = *state.data.block_roots.get(block_root)?;
+        let block_number = *state.block_tree.block_roots.get(block_root)?;
         let block_offset = u64::from(best_number.checked_sub(block_number)?) as usize;
-        let block_candidates = state.data.blocks.get(block_offset)?;
+        let block_candidates = state.block_tree.blocks.get(block_offset)?;
 
         block_candidates.iter().find_map(|block| {
             let header = block.header();
@@ -2579,13 +2579,13 @@ where
 
         // A known block would be stored again as a separate fork block, pruning of which would
         // also remove the original block
-        if state.data.block_roots.contains_key(&block_root) {
+        if state.block_tree.block_roots.contains_key(&block_root) {
             return Err(PersistBlockError::AlreadyKnown);
         }
 
         if best_number == BlockNumber::ZERO && block_number != BlockNumber::ONE {
             // Special case when syncing on top of the fresh database
-            Self::insert_first_block(&mut state.data, block, block_details);
+            Self::insert_first_block(&mut state.block_tree, block, block_details);
 
             return Ok(PersistedBlockInfo { is_new_best: true });
         }
@@ -2627,7 +2627,7 @@ where
         // The parent may have been pruned after block import checked it and before this write
         // lock was taken
         if !state
-            .data
+            .block_tree
             .block_roots
             .contains_key(&header.prefix.parent_root)
         {
@@ -2636,7 +2636,7 @@ where
 
         let state = &mut *state;
 
-        let block_forks = state.data.blocks.get_mut(block_offset).ok_or_else(|| {
+        let block_forks = state.block_tree.blocks.get_mut(block_offset).ok_or_else(|| {
             error!(
                 %block_number,
                 %block_offset,
@@ -2647,24 +2647,27 @@ where
             PersistBlockError::OutsideAcceptableRange
         })?;
 
-        for (index, fork_tip) in state.data.fork_tips.iter_mut().enumerate() {
+        for (index, fork_tip) in state.block_tree.fork_tips.iter_mut().enumerate() {
             // Block's parent is no longer a fork tip, remove it
             if fork_tip.root == header.prefix.parent_root {
-                state.data.fork_tips.remove(index);
+                state.block_tree.fork_tips.remove(index);
                 break;
             }
         }
 
         // Insert at position 1, which means the most recent tip, which doesn't correspond to
         // the best block
-        state.data.fork_tips.insert(
+        state.block_tree.fork_tips.insert(
             1,
             ForkTip {
                 number: block_number,
                 root: block_root,
             },
         );
-        state.data.block_roots.insert(block_root, block_number);
+        state
+            .block_tree
+            .block_roots
+            .insert(block_root, block_number);
         let beacon_chain_block_details = <dyn Any>::downcast_ref::<OwnedBeaconChainBlock>(&block)
             .map(|block| BeaconChainBlockDetails::from_body(block.body.body()));
         block_forks.push(ClientDatabaseBlock::InMemory {
@@ -2678,7 +2681,7 @@ where
         // `Self::insert_new_best_block()` once it does
 
         state
-            .data
+            .block_tree
             .prune_outdated_fork_tips(best_number, &self.inner.options);
 
         Ok(PersistedBlockInfo { is_new_best: false })
@@ -2900,7 +2903,7 @@ where
         });
 
         let maybe_confirmed_number = state
-            .data
+            .block_tree
             .confirmed_number(self.inner.options.block_confirmation_depth);
         state
             .shard_max_local_segment_indices
@@ -3093,7 +3096,7 @@ where
         }
         let Replay {
             options: _,
-            mut state_data,
+            mut block_tree,
             segment_headers_cache,
             segment_header_pages: _,
             super_segment_headers_cache,
@@ -3103,7 +3106,7 @@ where
 
         // NOTE: Confirmation is not stored, a deep reorg right after opening may revert blocks that
         // were confirmed before shutdown, consumers like the archiver then fail loudly, as intended
-        if let Some(best_block) = state_data.blocks.front().and_then(|block_forks| {
+        if let Some(best_block) = block_tree.blocks.front().and_then(|block_forks| {
             // The best block is the last block kept at the highest block number, block forks are
             // in the order they were kept in
             block_forks.last()
@@ -3116,7 +3119,7 @@ where
 
             // Block forks are in the order they were kept in, so all block offsets that may have
             // forks are adjusted
-            if !state_data.adjust_ancestor_block_forks(
+            if !block_tree.adjust_ancestor_block_forks(
                 block_root,
                 AncestorBlockForksWalk::UpToBlockOffset {
                     max_block_offset: inner_options.fork_pruning_block_offset(),
@@ -3126,7 +3129,7 @@ where
             }
 
             // Store the best block as the first and only fork tip
-            state_data.fork_tips.push_front(ForkTip {
+            block_tree.fork_tips.push_front(ForkTip {
                 number: block_number,
                 root: block_root,
             });
@@ -3135,15 +3138,15 @@ where
             let block_number = genesis_block.header().header().prefix.number;
             let block_root = chain_parameters.genesis_root;
 
-            state_data.fork_tips.push_front(ForkTip {
+            block_tree.fork_tips.push_front(ForkTip {
                 number: block_number,
                 root: block_root,
             });
-            state_data.block_roots.insert(block_root, block_number);
+            block_tree.block_roots.insert(block_root, block_number);
             let beacon_chain_block_details =
                 <dyn Any>::downcast_ref::<OwnedBeaconChainBlock>(&genesis_block)
                     .map(|block| BeaconChainBlockDetails::from_body(block.body.body()));
-            state_data
+            block_tree
                 .blocks
                 .push_front(smallvec![ClientDatabaseBlock::InMemory {
                     block: genesis_block,
@@ -3161,7 +3164,7 @@ where
 
         let page_group_size = storage_backend_adapter.page_group_size();
         let state = Arc::new(AsyncRwLock::new(State {
-            data: state_data,
+            block_tree,
             segment_headers_cache,
             super_segment_headers_cache,
             shard_max_local_segment_indices,
@@ -3202,7 +3205,7 @@ where
         StorageBackendAdapter::format(storage_backend, options).await
     }
 
-    fn insert_first_block(state: &mut StateData<Block>, block: Block, block_details: BlockDetails) {
+    fn insert_first_block(state: &mut BlockTree<Block>, block: Block, block_details: BlockDetails) {
         // If the database is empty, initialize everything with the genesis block
         let header = block.header().header();
         let block_number = header.prefix.number;
@@ -3245,7 +3248,7 @@ where
         // Adjust the relative order of forks to ensure the first index always corresponds to
         // ancestors of the new best block
         if !state
-            .data
+            .block_tree
             .adjust_ancestor_block_forks(parent_root, AncestorBlockForksWalk::UntilCanonical)
         {
             return Err(PersistBlockError::MissingParent);
@@ -3253,24 +3256,27 @@ where
 
         // Store new block in the state
         {
-            for (index, fork_tip) in state.data.fork_tips.iter_mut().enumerate() {
+            for (index, fork_tip) in state.block_tree.fork_tips.iter_mut().enumerate() {
                 // Block's parent is no longer a fork tip, remove it
                 if fork_tip.root == parent_root {
-                    state.data.fork_tips.remove(index);
+                    state.block_tree.fork_tips.remove(index);
                     break;
                 }
             }
 
-            state.data.fork_tips.push_front(ForkTip {
+            state.block_tree.fork_tips.push_front(ForkTip {
                 number: block_number,
                 root: block_root,
             });
-            state.data.block_roots.insert(block_root, block_number);
+            state
+                .block_tree
+                .block_roots
+                .insert(block_root, block_number);
             let beacon_chain_block_details =
                 <dyn Any>::downcast_ref::<OwnedBeaconChainBlock>(&block)
                     .map(|block| BeaconChainBlockDetails::from_body(block.body.body()));
             state
-                .data
+                .block_tree
                 .blocks
                 .push_front(smallvec![ClientDatabaseBlock::InMemory {
                     block,
@@ -3284,10 +3290,14 @@ where
         // `block_confirmation_depth` blocks now (see the block lifecycle in
         // `ClientDatabaseOptions`)
         state
-            .data
+            .block_tree
             .prune_non_canonical_blocks(options.fork_pruning_block_offset());
-        state.data.confirm_canonical_block(block_number, options);
-        state.data.prune_outdated_fork_tips(block_number, options);
+        state
+            .block_tree
+            .confirm_canonical_block(block_number, options);
+        state
+            .block_tree
+            .prune_outdated_fork_tips(block_number, options);
 
         // The retention horizon also holds when a crash leaves the best block of the reopened
         // database up to `reopen_slack` lower, and the archiver resumes from a confirmed block
@@ -3302,13 +3312,13 @@ where
             options.retained_segments,
         );
         state
-            .data
+            .block_tree
             .drop_blocks_below(blocks_horizon.min(segments_horizon));
         let maybe_new_base = state.new_base(options.block_confirmation_depth);
 
         let mut blocks_to_write = Vec::new();
         for block_offset in u64::from(options.soft_confirmation_depth) as usize.. {
-            let Some(fork_blocks) = state.data.blocks.get_mut(block_offset) else {
+            let Some(fork_blocks) = state.block_tree.blocks.get_mut(block_offset) else {
                 break;
             };
 
