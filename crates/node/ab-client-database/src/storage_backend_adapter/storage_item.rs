@@ -13,10 +13,7 @@ pub(crate) mod fields;
 #[cfg(test)]
 mod tests;
 
-use crate::page_group::next_page_group::StorageItemNextPageGroup;
-use crate::page_group::page_group_header::StorageItemPageGroupHeader;
 use crate::storage_backend::{OwnedPages, SharedPages};
-use crate::storage_backend_adapter::PageGroupKind;
 use crate::storage_backend_adapter::storage_item::fields::{
     AppendingFieldsWriter, CountingFieldsWriter, FieldsReader, FieldsWriter,
 };
@@ -202,24 +199,6 @@ pub(crate) trait StorageItem: fmt::Debug + Send + Sync + Sized + 'static {
     /// The inverse of [`Self::write_fields()`], see
     /// [`fields::StorageItemFields::read_fields()`]
     fn read_fields(variant: u8, reader: &mut FieldsReader<'_>) -> Result<Self, StorageItemError>;
-}
-
-/// Storage items of page groups of one kind
-pub(crate) trait UniqueStorageItem: StorageItem {
-    /// Kind of page groups this storage item is stored in
-    const PAGE_GROUP_KIND: PageGroupKind;
-
-    /// Next page group entry as a storage item of this kind
-    fn from_next_page_group(next_page_group: StorageItemNextPageGroup) -> Self;
-
-    /// Page group header if this storage item is one
-    fn as_page_group_header(&self) -> Option<&StorageItemPageGroupHeader>;
-
-    /// Next page group entry if this storage item is one
-    fn as_next_page_group(&self) -> Option<&StorageItemNextPageGroup>;
-
-    /// Whether this storage item is a commit
-    fn is_commit(&self) -> bool;
 }
 
 /// What is known about a storage item before it is written

@@ -1,3 +1,4 @@
+use crate::page_group::UniqueStorageItem;
 use crate::page_group::permanent::StorageItemPermanent;
 use crate::page_group::permanent::chain_parameters::StorageItemPermanentChainParameters;
 use crate::page_group::slice::{ENTRIES_OFFSET, StorageItemSlice};
@@ -8,7 +9,7 @@ use crate::page_group::temporary::shard_max_local_segment_indices::ShardMaxLocal
 use crate::storage_backend::{ClientDatabaseStorageBackend, OwnedPages, SharedPages};
 use crate::storage_backend_adapter::log_replay::ReplayedStorageItem;
 use crate::storage_backend_adapter::storage_item::{
-    StorageItemContainer, StorageItemError, StorageItemPrefix, UniqueStorageItem,
+    StorageItemContainer, StorageItemError, StorageItemPrefix,
 };
 use crate::storage_backend_adapter::{
     StorageBackendAdapter, WriteLocation, read_database_parameters, read_storage_item_at,

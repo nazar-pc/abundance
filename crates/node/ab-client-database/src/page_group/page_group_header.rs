@@ -1,5 +1,5 @@
 use crate::DatabaseId;
-use crate::storage_backend_adapter::PageGroupKind;
+use crate::page_group::PageGroupKind;
 use crate::storage_backend_adapter::storage_item::StorageItemError;
 use crate::storage_backend_adapter::storage_item::fields::{
     FieldsReader, FieldsWriter, StorageItemFields,

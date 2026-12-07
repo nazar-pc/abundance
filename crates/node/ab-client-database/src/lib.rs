@@ -145,10 +145,11 @@ use crate::page_group::slice::StorageItemSlice;
 use crate::page_group::temporary::StorageItemTemporary;
 use crate::page_group::temporary::block::StorageItemTemporaryBlock;
 use crate::page_group::temporary::shard_max_local_segment_indices::ShardMaxLocalSegmentIndex;
+use crate::page_group::{PageGroupKind, PagedHeader};
 use crate::storage_backend::ClientDatabaseStorageBackend;
 use crate::storage_backend_adapter::log_replay::ReplayedStorageItem;
 use crate::storage_backend_adapter::log_stream::StorageItemHandlerArg;
-use crate::storage_backend_adapter::{PageGroupKind, StorageBackendAdapter, WriteLocation};
+use crate::storage_backend_adapter::{StorageBackendAdapter, WriteLocation};
 use crate::worker::{BlockToWrite, ClientDatabaseWorker, NewBase, Task};
 use ab_client_api::{
     BeaconChainInfo, BeaconChainInfoWrite, BlockDetails, ChainInfo, ChainInfoWrite,
@@ -167,7 +168,7 @@ use ab_core_primitives::segments::{
 };
 use ab_core_primitives::shard::{RealShardKind, ShardIndex};
 use ab_core_primitives::trees::BlockMerkleMountainRange;
-use ab_io_type::trivial_type::{AnyBitPattern, TrivialType};
+use ab_io_type::trivial_type::TrivialType;
 use ab_io_type::unaligned::Unaligned;
 use async_lock::RwLock as AsyncRwLock;
 use rand::rngs::SysError;
@@ -1479,52 +1480,6 @@ impl SuperSegmentHeadersCache {
     fn add_super_segment_headers(&mut self, super_segment_headers: &[SuperSegmentHeader]) {
         self.super_segment_headers_cache
             .extend_from_slice(super_segment_headers);
-    }
-}
-
-/// Segment header or super segment header, which are written in pages of permanent page groups
-trait PagedHeader: AnyBitPattern {
-    /// Position among headers of this kind, from the first one
-    fn position(&self) -> u64;
-
-    /// Permanent storage item with a page of `headers`
-    fn permanent_storage_item(headers: StorageItemSlice<Self>) -> StorageItemPermanent;
-
-    /// Temporary storage item with `headers` after the last page
-    fn temporary_storage_item(headers: StorageItemSlice<Self>) -> StorageItemTemporary;
-}
-
-impl PagedHeader for SegmentHeader {
-    #[inline(always)]
-    fn position(&self) -> u64 {
-        u64::from(self.index.as_inner())
-    }
-
-    #[inline(always)]
-    fn permanent_storage_item(headers: StorageItemSlice<Self>) -> StorageItemPermanent {
-        StorageItemPermanent::SegmentHeaders(headers)
-    }
-
-    #[inline(always)]
-    fn temporary_storage_item(headers: StorageItemSlice<Self>) -> StorageItemTemporary {
-        StorageItemTemporary::SegmentHeaders(headers)
-    }
-}
-
-impl PagedHeader for SuperSegmentHeader {
-    #[inline(always)]
-    fn position(&self) -> u64 {
-        u64::from(self.index.as_inner())
-    }
-
-    #[inline(always)]
-    fn permanent_storage_item(headers: StorageItemSlice<Self>) -> StorageItemPermanent {
-        StorageItemPermanent::SuperSegmentHeaders(headers)
-    }
-
-    #[inline(always)]
-    fn temporary_storage_item(headers: StorageItemSlice<Self>) -> StorageItemTemporary {
-        StorageItemTemporary::SuperSegmentHeaders(headers)
     }
 }
 

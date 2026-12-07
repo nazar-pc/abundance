@@ -10,6 +10,7 @@ use crate::page_group::permanent::StorageItemPermanent;
 use crate::page_group::temporary::StorageItemTemporary;
 use crate::page_group::temporary::commit::StorageItemTemporaryCommit;
 use crate::page_group::temporary::page_group_header::StorageItemTemporaryPageGroupHeader;
+use crate::page_group::{PageGroupKind, UniqueStorageItem};
 use crate::storage_backend::{
     ClientDatabaseStorageBackend, OwnedPages, SharedPages, StorageBackendError,
 };
@@ -17,13 +18,12 @@ use crate::storage_backend_adapter::log_replay::{ReplayedLogs, ReplayedStorageIt
 use crate::storage_backend_adapter::log_stream::{LogEnd, read_pages};
 use crate::storage_backend_adapter::storage_item::{
     EncodedStorageItem, SessionValue, StorageItem, StorageItemContainer, StorageItemLayout,
-    StorageItemLink, UniqueStorageItem,
+    StorageItemLink,
 };
 use crate::{
     ClientDatabaseError, ClientDatabaseFormatError, ClientDatabaseFormatOptions, DatabaseId,
     PageGroupSizeError,
 };
-use ab_io_type::trivial_type::TrivialType;
 use enum_map::{EnumMap, enum_map};
 use futures::FutureExt;
 use futures::channel::oneshot;
@@ -38,26 +38,6 @@ use tracing::{error, warn};
 const DATABASE_VERSION: u8 = 0;
 /// Each page group at minimum has a header and a next page group entry
 const NUM_PAGE_GROUP_OVERHEAD_PAGES: u32 = 2;
-
-#[derive(Debug, Copy, Clone, Eq, PartialEq, TrivialType, enum_map::Enum)]
-#[repr(u8)]
-pub(crate) enum PageGroupKind {
-    /// These pages are stored permanently and are never freed
-    Permanent = 0,
-    /// These pages are temporary and are freed over time as blocks become buried deeper in
-    /// blockchain history
-    Temporary = 1,
-}
-
-impl PageGroupKind {
-    /// Index of the page group the log of this kind starts in
-    const fn first_page_group_index(self) -> u32 {
-        match self {
-            Self::Permanent => 0,
-            Self::Temporary => 1,
-        }
-    }
-}
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub(crate) struct WriteLocation {

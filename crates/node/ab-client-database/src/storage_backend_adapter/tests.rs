@@ -1,3 +1,4 @@
+use crate::page_group::PageGroupKind;
 use crate::page_group::next_page_group::StorageItemNextPageGroup;
 use crate::page_group::page_group_header::{DatabaseParameters, StorageItemPageGroupHeader};
 use crate::page_group::permanent::StorageItemPermanent;
@@ -15,7 +16,7 @@ use crate::storage_backend_adapter::storage_item::{
     StorageItemLayout, StorageItemLink,
 };
 use crate::storage_backend_adapter::{
-    DATABASE_VERSION, PageGroupKind, StorageBackendAdapter, WriteLocation, read_database_parameters,
+    DATABASE_VERSION, StorageBackendAdapter, WriteLocation, read_database_parameters,
 };
 use crate::test_utils::{
     CHAIN_PARAMETERS, Fault, HugeStorageBackend, MemoryStorageBackend, database_options,
