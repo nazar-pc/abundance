@@ -1,4 +1,4 @@
-pub(crate) mod log;
+pub(crate) mod log_stream;
 pub(crate) mod storage_item;
 #[cfg(test)]
 mod tests;
@@ -12,7 +12,7 @@ use crate::page_group::temporary::page_group_header::StorageItemTemporaryPageGro
 use crate::storage_backend::{
     ClientDatabaseStorageBackend, OwnedPages, SharedPages, StorageBackendError,
 };
-use crate::storage_backend_adapter::log::{
+use crate::storage_backend_adapter::log_stream::{
     LogEnd, LogStream, first_page_group_header, read_database_parameters, read_storage_item_at,
 };
 use crate::storage_backend_adapter::storage_item::{

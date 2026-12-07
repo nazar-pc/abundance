@@ -6,7 +6,7 @@ use crate::page_group::temporary::block::StorageItemTemporaryBlock;
 use crate::page_group::temporary::page_group_header::StorageItemTemporaryPageGroupHeader;
 use crate::page_group::temporary::shard_max_local_segment_indices::ShardMaxLocalSegmentIndex;
 use crate::storage_backend::{ClientDatabaseStorageBackend, OwnedPages, SharedPages};
-use crate::storage_backend_adapter::log::{read_database_parameters, read_storage_item_at};
+use crate::storage_backend_adapter::log_stream::{read_database_parameters, read_storage_item_at};
 use crate::storage_backend_adapter::storage_item::{
     StorageItemContainer, StorageItemError, StorageItemPrefix, UniqueStorageItem,
 };
