@@ -2710,13 +2710,17 @@ where
     }
 }
 
-/// State that [`ClientDatabase::open()`] reconstructs from storage items, with one method per
-/// storage item, in the order they were written
+/// State that [`ClientDatabase::open()`] reconstructs from storage items, which
+/// [`Self::add_storage_item()`] adds in the order they were written
 struct Replay<'a, Block>
 where
     Block: GenericOwnedBlock,
 {
     options: &'a ClientDatabaseInnerOptions,
+    /// Chain parameters the database is opened with
+    chain_parameters: StorageItemPermanentChainParameters,
+    /// Whether stored chain parameters were replayed, which match `chain_parameters` then
+    has_chain_parameters: bool,
     block_tree: BlockTree<Block>,
     segment_headers_cache: SegmentHeadersCache,
     segment_header_pages: HeaderPages,
@@ -2729,10 +2733,15 @@ impl<'a, Block> Replay<'a, Block>
 where
     Block: GenericOwnedBlock,
 {
-    /// Nothing replayed yet
-    fn new(options: &'a ClientDatabaseInnerOptions) -> Self {
+    /// Nothing replayed yet, for a database opened with `chain_parameters`
+    fn new(
+        options: &'a ClientDatabaseInnerOptions,
+        chain_parameters: StorageItemPermanentChainParameters,
+    ) -> Self {
         Self {
             options,
+            chain_parameters,
+            has_chain_parameters: false,
             block_tree: BlockTree::default(),
             segment_headers_cache: SegmentHeadersCache::default(),
             segment_header_pages: HeaderPages::default(),
@@ -2740,6 +2749,11 @@ where
             super_segment_header_pages: HeaderPages::default(),
             shard_max_local_segment_indices: ShardMaxLocalSegmentIndices::default(),
         }
+    }
+
+    /// Whether stored chain parameters were replayed, a database without them is empty
+    fn has_chain_parameters(&self) -> bool {
+        self.has_chain_parameters
     }
 
     /// Add a block, see [`BlockTree::add_replayed_block()`]
@@ -2877,6 +2891,88 @@ where
         );
     }
 
+    /// Add a storage item that [`ClientDatabase::open()`] replays.
+    ///
+    /// Stored chain parameters must match the ones the database is opened with, and temporary
+    /// storage items must follow them.
+    fn add_storage_item(
+        &mut self,
+        storage_item: ReplayedStorageItem,
+    ) -> Result<(), ClientDatabaseError> {
+        match storage_item {
+            ReplayedStorageItem::Start => {
+                *self = Self::new(self.options, self.chain_parameters);
+                Ok(())
+            }
+            ReplayedStorageItem::Permanent(StorageItemHandlerArg {
+                storage_item,
+                page_offset,
+                num_pages: _,
+            }) => match storage_item {
+                StorageItemPermanent::PageGroupHeader(_)
+                | StorageItemPermanent::NextPageGroup(_) => {
+                    unreachable!("Logs handle page group headers and next page group entries; qed")
+                }
+                StorageItemPermanent::ChainParameters(stored_chain_parameters) => {
+                    self.chain_parameters
+                        .check_stored(&stored_chain_parameters)?;
+                    self.has_chain_parameters = true;
+                    Ok(())
+                }
+                StorageItemPermanent::SegmentHeaders(storage_item) => {
+                    self.add_segment_headers(storage_item, page_offset, PageGroupKind::Permanent)
+                }
+                StorageItemPermanent::SuperSegmentHeaders(storage_item) => self
+                    .add_super_segment_headers(storage_item, page_offset, PageGroupKind::Permanent),
+            },
+            ReplayedStorageItem::Temporary(StorageItemHandlerArg {
+                storage_item,
+                page_offset,
+                num_pages,
+            }) => {
+                // The chain parameters are committed first, so they are checked before anything
+                // else is replayed
+                if !self.has_chain_parameters {
+                    return Err(
+                        ClientDatabaseError::TemporaryStorageItemBeforeChainParameters {
+                            page_offset,
+                        },
+                    );
+                }
+
+                match storage_item {
+                    StorageItemTemporary::PageGroupHeader(_)
+                    | StorageItemTemporary::NextPageGroup(_) => {
+                        unreachable!(
+                            "Logs handle page group headers and next page group entries; qed"
+                        )
+                    }
+                    StorageItemTemporary::Commit(_) => {
+                        unreachable!("Storage backend adapter handles commits; qed")
+                    }
+                    StorageItemTemporary::Block(storage_item) => {
+                        self.add_block(storage_item, page_offset, num_pages)
+                    }
+                    StorageItemTemporary::SegmentHeaders(storage_item) => self.add_segment_headers(
+                        storage_item,
+                        page_offset,
+                        PageGroupKind::Temporary,
+                    ),
+                    StorageItemTemporary::SuperSegmentHeaders(storage_item) => self
+                        .add_super_segment_headers(
+                            storage_item,
+                            page_offset,
+                            PageGroupKind::Temporary,
+                        ),
+                    StorageItemTemporary::ShardMaxLocalSegmentIndices(storage_item) => {
+                        self.add_shard_max_local_segment_indices(storage_item);
+                        Ok(())
+                    }
+                }
+            }
+        }
+    }
+
     /// Finish replay (see [`BlockTree::finish_replay()`]) and create the state of a database with
     /// `page_group_size` and the base block at `maybe_base_page_offset`
     fn into_state(
@@ -2888,6 +2984,8 @@ where
     ) -> Result<State<Block>, ClientDatabaseError> {
         let Self {
             options,
+            chain_parameters: _,
+            has_chain_parameters: _,
             mut block_tree,
             segment_headers_cache,
             segment_header_pages: _,
@@ -3468,87 +3566,16 @@ where
             genesis_root: *genesis_block.header().header().root(),
             block_confirmation_depth,
         };
-        let mut has_chain_parameters = false;
-        let mut replay = Replay::new(&inner_options);
-
-        let storage_item_handler = |storage_item| match storage_item {
-            ReplayedStorageItem::Start => {
-                has_chain_parameters = false;
-                replay = Replay::new(&inner_options);
-                Ok(())
-            }
-            ReplayedStorageItem::Permanent(StorageItemHandlerArg {
-                storage_item,
-                page_offset,
-                num_pages: _,
-            }) => match storage_item {
-                StorageItemPermanent::PageGroupHeader(_)
-                | StorageItemPermanent::NextPageGroup(_) => {
-                    unreachable!("Logs handle page group headers and next page group entries; qed")
-                }
-                StorageItemPermanent::ChainParameters(stored_chain_parameters) => {
-                    chain_parameters.check_stored(&stored_chain_parameters)?;
-                    has_chain_parameters = true;
-                    Ok(())
-                }
-                StorageItemPermanent::SegmentHeaders(storage_item) => {
-                    replay.add_segment_headers(storage_item, page_offset, PageGroupKind::Permanent)
-                }
-                StorageItemPermanent::SuperSegmentHeaders(storage_item) => replay
-                    .add_super_segment_headers(storage_item, page_offset, PageGroupKind::Permanent),
-            },
-            ReplayedStorageItem::Temporary(StorageItemHandlerArg {
-                storage_item,
-                page_offset,
-                num_pages,
-            }) => {
-                // The chain parameters are committed first, so they are checked before anything
-                // else is replayed
-                if !has_chain_parameters {
-                    return Err(
-                        ClientDatabaseError::TemporaryStorageItemBeforeChainParameters {
-                            page_offset,
-                        },
-                    );
-                }
-
-                match storage_item {
-                    StorageItemTemporary::PageGroupHeader(_)
-                    | StorageItemTemporary::NextPageGroup(_) => {
-                        unreachable!(
-                            "Logs handle page group headers and next page group entries; qed"
-                        )
-                    }
-                    StorageItemTemporary::Commit(_) => {
-                        unreachable!("Storage backend adapter handles commits; qed")
-                    }
-                    StorageItemTemporary::Block(storage_item) => {
-                        replay.add_block(storage_item, page_offset, num_pages)
-                    }
-                    StorageItemTemporary::SegmentHeaders(storage_item) => replay
-                        .add_segment_headers(storage_item, page_offset, PageGroupKind::Temporary),
-                    StorageItemTemporary::SuperSegmentHeaders(storage_item) => replay
-                        .add_super_segment_headers(
-                            storage_item,
-                            page_offset,
-                            PageGroupKind::Temporary,
-                        ),
-                    StorageItemTemporary::ShardMaxLocalSegmentIndices(storage_item) => {
-                        replay.add_shard_max_local_segment_indices(storage_item);
-                        Ok(())
-                    }
-                }
-            }
-        };
+        let mut replay = Replay::new(&inner_options, chain_parameters);
 
         let mut storage_backend_adapter = StorageBackendAdapter::open(
             write_buffer_size,
-            storage_item_handler,
+            |storage_item| replay.add_storage_item(storage_item),
             storage_backend.clone(),
         )
         .await?;
         // A database without chain parameters is empty and starts with the genesis block below
-        if !has_chain_parameters {
+        if !replay.has_chain_parameters() {
             storage_backend_adapter
                 .write_storage_item(StorageItemPermanent::ChainParameters(chain_parameters))
                 .await
