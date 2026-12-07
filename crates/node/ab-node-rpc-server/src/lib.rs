@@ -49,11 +49,11 @@ use schnellru::{ByLength, LruMap};
 use std::collections::{HashMap, VecDeque};
 use std::io;
 use std::net::SocketAddr;
+use std::num::NonZeroU64;
 use std::time::{Duration, Instant};
 use tracing::{error, info, warn};
 use triomphe::Arc;
 
-const CACHED_SUPER_SEGMENTS_CAPACITY: usize = 5;
 const CACHED_ARCHIVED_SEGMENT_TIMEOUT: Duration = Duration::from_mins(1);
 
 /// Top-level error type for the RPC handler
@@ -233,20 +233,38 @@ impl BlockSignatureSenders {
     }
 }
 
+/// Super segments needed to derive proofs of the last `retained_segments` beacon chain segments.
+///
+/// Super segments are kept in order, starting with the oldest one that contains any of those
+/// segments. Each super segment with beacon chain segments contains at least one of them, so once
+/// the last segment header caught up with the newest super segment, there are at most
+/// `retained_segments` such super segments.
 #[derive(Debug)]
 struct CachedSuperSegments {
+    retained_segments: NonZeroU64,
     super_segments: VecDeque<SuperSegment>,
 }
 
-impl Default for CachedSuperSegments {
-    fn default() -> Self {
+impl CachedSuperSegments {
+    fn new(retained_segments: NonZeroU64) -> Self {
         Self {
-            super_segments: VecDeque::with_capacity(CACHED_SUPER_SEGMENTS_CAPACITY),
+            retained_segments,
+            super_segments: VecDeque::new(),
         }
     }
-}
 
-impl CachedSuperSegments {
+    /// Whether the beacon chain segment `local_segment_index` is not older than the last
+    /// `retained_segments` segments up to `last_segment_index`
+    fn is_retained(
+        &self,
+        local_segment_index: LocalSegmentIndex,
+        last_segment_index: LocalSegmentIndex,
+    ) -> bool {
+        local_segment_index
+            >= last_segment_index
+                .saturating_sub(LocalSegmentIndex::from(self.retained_segments.get() - 1))
+    }
+
     fn get_for_segment_index(&self, segment_index: SegmentIndex) -> Option<&SuperSegment> {
         self.super_segments.iter().find(|super_segment| {
             super_segment
@@ -256,12 +274,25 @@ impl CachedSuperSegments {
         })
     }
 
-    fn add(&mut self, super_segment: SuperSegment) {
-        if self.super_segments.len() == CACHED_SUPER_SEGMENTS_CAPACITY {
+    /// Add a new super segment and evict super segments that contain no beacon chain segments
+    /// retained relative to `last_segment_index`
+    fn add(&mut self, super_segment: SuperSegment, last_segment_index: LocalSegmentIndex) {
+        self.super_segments.push_back(super_segment);
+
+        while let Some(super_segment) = self.super_segments.front()
+            && !super_segment
+                .segment_roots
+                .iter()
+                .any(|shard_segment_root_with_position| {
+                    shard_segment_root_with_position.shard_index == ShardIndex::BEACON_CHAIN
+                        && self.is_retained(
+                            shard_segment_root_with_position.local_segment_index,
+                            last_segment_index,
+                        )
+                })
+        {
             self.super_segments.pop_front();
         }
-
-        self.super_segments.push_back(super_segment);
     }
 }
 
@@ -311,6 +342,10 @@ pub struct FarmerRpcConfig<BCI, CSS> {
     pub chain_sync_status: CSS,
     /// Erasure coding instance
     pub erasure_coding: ErasureCoding,
+    /// Number of the last beacon chain segments whose pieces are recreated on request.
+    ///
+    /// The database must keep the blocks of those segments.
+    pub retained_segments: NonZeroU64,
 }
 
 /// Worker that drives RPC server tasks
@@ -332,6 +367,7 @@ where
     new_super_segment_header_subscriptions: Arc<Mutex<Vec<SubscriptionSink>>>,
     cached_archived_segment: Arc<AsyncMutex<Option<CachedArchivedSegment>>>,
     cached_super_segments: Arc<Mutex<CachedSuperSegments>>,
+    beacon_chain_info: BCI,
 }
 
 impl<BCI, CSS> FarmerRpcWorker<BCI, CSS>
@@ -364,14 +400,16 @@ where
         let block_sealing_senders = Arc::default();
         let new_super_segment_header_subscriptions = Arc::default();
         let cached_archived_segment = Arc::default();
-        let cached_super_segments = Arc::default();
+        let cached_super_segments = Arc::new(Mutex::new(CachedSuperSegments::new(
+            config.retained_segments,
+        )));
 
         let rpc = FarmerRpc {
             genesis_root: config.genesis_root,
             solution_response_senders: Arc::clone(&solution_response_senders),
             block_sealing_senders: Arc::clone(&block_sealing_senders),
             dsn_bootstrap_nodes: config.dsn_bootstrap_nodes,
-            beacon_chain_info: config.beacon_chain_info,
+            beacon_chain_info: config.beacon_chain_info.clone(),
             chain_sync_status: config.chain_sync_status,
             consensus_constants: config.consensus_constants,
             max_pieces_in_sector: config.max_pieces_in_sector,
@@ -400,6 +438,7 @@ where
             new_super_segment_header_subscriptions,
             cached_archived_segment,
             cached_super_segments,
+            beacon_chain_info: config.beacon_chain_info,
         })
     }
 
@@ -560,7 +599,15 @@ where
         let super_segment_header = serde_json::value::to_raw_value(&super_segment.header)
             .expect("Serialization of super segment info never fails; qed");
 
-        self.cached_super_segments.lock().add(super_segment);
+        let last_segment_index = self
+            .beacon_chain_info
+            .last_segment_header()
+            .map_or(LocalSegmentIndex::ZERO, |segment_header| {
+                segment_header.index.as_inner()
+            });
+        self.cached_super_segments
+            .lock()
+            .add(super_segment, last_segment_index);
 
         self.new_super_segment_header_subscriptions
             .lock()
@@ -779,11 +826,12 @@ where
             .get_super_segment_header_for_segment_index(segment_index))
     }
 
-    // The segment of the last requested piece is cached. On a cache miss, the segment is recreated
-    // from blocks, which only works while the database still has them. Segments other than the
-    // genesis segment are only recreated if they belong to one of the last
-    // `CACHED_SUPER_SEGMENTS_CAPACITY` super segments. The cache is cleared once it has not been
-    // used for `CACHED_ARCHIVED_SEGMENT_TIMEOUT`.
+    // The segment of the last requested piece is cached. On a cache miss, the genesis segment is
+    // recreated from the genesis block. Other segments are only recreated if they are among the
+    // last `retained_segments` beacon chain segments up to the last segment header, whose blocks
+    // the database keeps. Their proofs come from cached super segments, which are evicted once
+    // they contain none of those segments. The cached segment is cleared once it has not been used
+    // for `CACHED_ARCHIVED_SEGMENT_TIMEOUT`.
     async fn piece(&self, piece_index: PieceIndex) -> Result<Option<Piece>, FarmerRpcApiError> {
         let segment_index = piece_index.segment_index();
         let cached_archived_segment = &mut *self.cached_archived_segment.lock().await;
@@ -829,7 +877,11 @@ where
                 .nth(usize::from(piece_index.position())));
         }
 
-        let (shard_segment_root_with_position, segment_proof) = {
+        let Some(last_segment_header) = self.beacon_chain_info.last_segment_header() else {
+            return Ok(None);
+        };
+
+        let (shard_segment_root_with_position, segment_proof, is_retained) = {
             let cached_super_segments = self.cached_super_segments.lock();
             let Some(super_segment) = cached_super_segments.get_for_segment_index(segment_index)
             else {
@@ -869,13 +921,24 @@ where
                 return Ok(None);
             };
 
-            (shard_segment_root_with_position, segment_proof)
+            (
+                shard_segment_root_with_position,
+                segment_proof,
+                cached_super_segments.is_retained(
+                    shard_segment_root_with_position.local_segment_index,
+                    last_segment_header.index.as_inner(),
+                ),
+            )
         };
 
         if shard_segment_root_with_position.shard_index != ShardIndex::BEACON_CHAIN {
             // TODO: There will be a need for chain info instances of all live shards to re-derive
             //  segments here, but there is just a beacon chain here for now
             unimplemented!("Shard segments for non-beacon chain shards are not supported yet");
+        }
+
+        if !is_retained {
+            return Ok(None);
         }
 
         let last_archived_segment = shard_segment_root_with_position
