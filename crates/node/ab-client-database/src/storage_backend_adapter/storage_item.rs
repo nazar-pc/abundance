@@ -29,7 +29,7 @@ use ab_io_type::trivial_type::TrivialType;
 use blake3::hash;
 use rand::TryRng;
 use rand::rngs::{SysError, SysRng};
-use std::fmt;
+use std::{fmt, io};
 
 /// Link to a storage item: the first bytes of its descriptor checksum
 #[derive(Debug, Copy, Clone, Eq, PartialEq, TrivialType)]
@@ -337,6 +337,54 @@ where
         let num_pages = storage_item.num_pages;
 
         Ok((storage_item.decode()?, num_pages))
+    }
+
+    /// Write the storage item with `layout` with an optional page group header in front of it into
+    /// `buffer`, replacing its contents.
+    ///
+    /// The first of them links to the storage item `previous_link` links to, both have
+    /// `session_value`.
+    ///
+    /// Returns the link to the storage item.
+    #[inline(always)]
+    pub(super) fn write_pages_to_buffer<PageGroupHeader>(
+        &self,
+        layout: StorageItemLayout,
+        maybe_page_group_header: Option<&StorageItemContainer<PageGroupHeader>>,
+        previous_link: StorageItemLink,
+        session_value: SessionValue,
+        buffer: &mut OwnedPages,
+    ) -> io::Result<StorageItemLink>
+    where
+        PageGroupHeader: StorageItem,
+    {
+        // Content is replaced, so nothing is copied if the buffer has to grow
+        buffer.truncate(0);
+        let num_pages_to_write = layout.num_pages + u32::from(maybe_page_group_header.is_some());
+        num_pages_to_write
+            .checked_mul(OwnedPages::ALIGN)
+            .ok_or(AllocationError::CapacityOverflow)
+            .and_then(|length| buffer.try_ensure_capacity(length))
+            .map_err(|error| io::Error::new(io::ErrorKind::OutOfMemory, error))?;
+
+        let result = if let Some(page_group_header) = maybe_page_group_header {
+            let page_group_header_layout = StorageItemLayout::new(&page_group_header.storage_item)
+                .map_err(io::Error::other)?;
+            page_group_header
+                .write_to_pages(
+                    page_group_header_layout,
+                    previous_link,
+                    session_value,
+                    buffer,
+                )
+                .and_then(|page_group_header_link| {
+                    self.write_to_pages(layout, page_group_header_link, session_value, buffer)
+                })
+        } else {
+            self.write_to_pages(layout, previous_link, session_value, buffer)
+        };
+
+        result.map_err(|error| io::Error::new(io::ErrorKind::OutOfMemory, error))
     }
 }
 

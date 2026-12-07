@@ -23,7 +23,6 @@ use crate::{
     ClientDatabaseError, ClientDatabaseFormatError, ClientDatabaseFormatOptions, DatabaseId,
     PageGroupSizeError,
 };
-use ab_aligned_buffer::AllocationError;
 use ab_io_type::trivial_type::TrivialType;
 use enum_map::{EnumMap, enum_map};
 use futures::FutureExt;
@@ -396,8 +395,7 @@ where
         // Page group header always takes a single page, just like when it is written in front of
         // another storage item
         let layout = StorageItemLayout::new(&container.storage_item).map_err(io::Error::other)?;
-        Self::write_pages_to_buffer(
-            &container,
+        container.write_pages_to_buffer(
             layout,
             None::<&StorageItemContainer<StorageItemPermanent>>,
             StorageItemLink::NONE,
@@ -405,7 +403,6 @@ where
                 ClientDatabaseFormatError::FailedToGenerateSessionValue { error }
             })?,
             &mut buffer,
-            0,
         )?;
 
         let (result, _buffer) = storage_backend
@@ -678,6 +675,8 @@ where
         let log_end = &mut self.log_ends[page_group_kind];
         let write_page_offset =
             log_end.page_group_index * page_group_size + log_end.inner_next_page_offset;
+        // +1 when the page group header is written in front of the storage item
+        let page_offset = write_page_offset + u32::from(maybe_page_group_header.is_some());
         log_end.next_sequence_number = container.sequence_number + 1;
         if let Some(next_page_group) = container.storage_item.as_next_page_group() {
             let page_group_index = self
@@ -702,8 +701,7 @@ where
         let is_buffered = maybe_buffer.is_some();
         let mut buffer = maybe_buffer.unwrap_or(OwnedPages::EMPTY);
         let result = match page_group_kind {
-            PageGroupKind::Permanent => Self::write_pages_to_buffer(
-                &container,
+            PageGroupKind::Permanent => container.write_pages_to_buffer(
                 layout,
                 maybe_page_group_header
                     .map(|page_group_header| StorageItemContainer {
@@ -714,11 +712,9 @@ where
                 previous_link,
                 self.session_value,
                 &mut buffer,
-                write_page_offset,
             ),
             // Only temporary page group headers record the base block and the last commit
-            PageGroupKind::Temporary => Self::write_pages_to_buffer(
-                &container,
+            PageGroupKind::Temporary => container.write_pages_to_buffer(
                 layout,
                 maybe_page_group_header
                     .map(|page_group_header| StorageItemContainer {
@@ -735,11 +731,10 @@ where
                 previous_link,
                 self.session_value,
                 &mut buffer,
-                write_page_offset,
             ),
         };
-        let (page_offset, link) = match result {
-            Ok(result) => result,
+        let link = match result {
+            Ok(link) => link,
             Err(error) => {
                 if is_buffered {
                     self.free_write_buffers.push(buffer);
@@ -804,63 +799,5 @@ where
 
         self.free_page_groups
             .extend(self.temporary_page_groups.drain(..num_page_groups_to_free));
-    }
-
-    /// Write a storage item with `layout` with an optional page group header in front of it into
-    /// `buffer`, replacing its contents.
-    ///
-    /// The first of them links to the storage item `previous_link` links to, both have
-    /// `session_value`.
-    ///
-    /// Returns page offset at which an item is written based on `preliminary_page_offset` and the
-    /// link to the storage item.
-    #[inline(always)]
-    fn write_pages_to_buffer<SI, PageGroupHeader>(
-        container: &StorageItemContainer<SI>,
-        layout: StorageItemLayout,
-        maybe_page_group_header: Option<&StorageItemContainer<PageGroupHeader>>,
-        previous_link: StorageItemLink,
-        session_value: SessionValue,
-        buffer: &mut OwnedPages,
-        preliminary_page_offset: u32,
-    ) -> io::Result<(u32, StorageItemLink)>
-    where
-        SI: StorageItem,
-        PageGroupHeader: StorageItem,
-    {
-        // Content is replaced, so nothing is copied if the buffer has to grow
-        buffer.truncate(0);
-        let num_pages_to_write = layout.num_pages + u32::from(maybe_page_group_header.is_some());
-        num_pages_to_write
-            .checked_mul(OwnedPages::ALIGN)
-            .ok_or(AllocationError::CapacityOverflow)
-            .and_then(|length| buffer.try_ensure_capacity(length))
-            .map_err(|error| io::Error::new(io::ErrorKind::OutOfMemory, error))?;
-
-        let (result, page_offset) = if let Some(page_group_header) = maybe_page_group_header {
-            let page_group_header_layout = StorageItemLayout::new(&page_group_header.storage_item)
-                .map_err(io::Error::other)?;
-            let result = page_group_header
-                .write_to_pages(
-                    page_group_header_layout,
-                    previous_link,
-                    session_value,
-                    buffer,
-                )
-                .and_then(|page_group_header_link| {
-                    container.write_to_pages(layout, page_group_header_link, session_value, buffer)
-                });
-
-            // +1 because the page header was written in front of the storage item
-            (result, preliminary_page_offset + 1)
-        } else {
-            (
-                container.write_to_pages(layout, previous_link, session_value, buffer),
-                preliminary_page_offset,
-            )
-        };
-        let link = result.map_err(|error| io::Error::new(io::ErrorKind::OutOfMemory, error))?;
-
-        Ok((page_offset, link))
     }
 }

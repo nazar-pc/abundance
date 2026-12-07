@@ -54,16 +54,15 @@ where
         storage_item,
     };
     let mut pages = OwnedPages::EMPTY;
-    StorageBackendAdapter::<MemoryStorageBackend>::write_pages_to_buffer(
-        &container,
-        StorageItemLayout::new(&container.storage_item).unwrap(),
-        None::<&StorageItemContainer<SI>>,
-        previous_link,
-        SessionValue::random().unwrap(),
-        &mut pages,
-        0,
-    )
-    .unwrap();
+    container
+        .write_pages_to_buffer(
+            StorageItemLayout::new(&container.storage_item).unwrap(),
+            None::<&StorageItemContainer<SI>>,
+            previous_link,
+            SessionValue::random().unwrap(),
+            &mut pages,
+        )
+        .unwrap();
 
     pages
 }
