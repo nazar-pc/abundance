@@ -1,3 +1,4 @@
+use crate::page_group::next_page_group::StorageItemNextPageGroup;
 use crate::page_group::page_group_header::{
     DatabaseId, DatabaseParameters, StorageItemPageGroupHeader,
 };
@@ -253,7 +254,20 @@ fn read_of_unknown_storage_item_variant_fails() {
     }
     for variant in [
         StorageItemVariant::PageGroupHeader as u8,
+        StorageItemVariant::Block as u8,
+        not_a_variant,
+    ] {
+        let mut reader = FieldsReader::new(&storage_item).unwrap();
+        assert_matches!(
+            StorageItemNextPageGroup::read_fields(variant, &mut reader),
+            Err(StorageItemError::UnknownStorageItemVariant(unknown_variant))
+                if unknown_variant == variant
+        );
+    }
+    for variant in [
+        StorageItemVariant::PageGroupHeader as u8,
         StorageItemVariant::SuperSegmentHeaders as u8,
+        StorageItemVariant::NextPageGroup as u8,
         not_a_variant,
     ] {
         let mut reader = FieldsReader::new(&storage_item).unwrap();
@@ -266,6 +280,7 @@ fn read_of_unknown_storage_item_variant_fails() {
     for variant in [
         StorageItemVariant::PageGroupHeader as u8,
         StorageItemVariant::Block as u8,
+        StorageItemVariant::NextPageGroup as u8,
         not_a_variant,
     ] {
         let mut reader = FieldsReader::new(&storage_item).unwrap();

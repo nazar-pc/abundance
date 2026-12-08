@@ -1,6 +1,5 @@
 pub(crate) mod chain_parameters;
 
-use crate::page_group::next_page_group::StorageItemNextPageGroup;
 use crate::page_group::permanent::chain_parameters::StorageItemPermanentChainParameters;
 use crate::page_group::slice::StorageItemSlice;
 use crate::page_group::{PageGroupKind, StorageItemVariant, UniqueStorageItem};
@@ -17,7 +16,6 @@ pub(crate) enum StorageItemPermanent {
     SegmentHeaders(StorageItemSlice<SegmentHeader>),
     /// A page of super segment headers
     SuperSegmentHeaders(StorageItemSlice<SuperSegmentHeader>),
-    NextPageGroup(StorageItemNextPageGroup),
 }
 
 impl StorageItem for StorageItemPermanent {
@@ -39,10 +37,6 @@ impl StorageItem for StorageItemPermanent {
                 super_segment_headers.write_fields(writer)?;
                 StorageItemVariant::SuperSegmentHeaders
             }
-            Self::NextPageGroup(next_page_group) => {
-                next_page_group.write_fields(writer)?;
-                StorageItemVariant::NextPageGroup
-            }
         };
 
         Ok(variant as u8)
@@ -60,9 +54,6 @@ impl StorageItem for StorageItemPermanent {
             StorageItemVariant::SuperSegmentHeaders => {
                 Self::SuperSegmentHeaders(StorageItemSlice::read_fields(reader)?)
             }
-            StorageItemVariant::NextPageGroup => {
-                Self::NextPageGroup(StorageItemNextPageGroup::read_fields(reader)?)
-            }
             _ => return Err(StorageItemError::UnknownStorageItemVariant(variant)),
         })
     }
@@ -70,18 +61,4 @@ impl StorageItem for StorageItemPermanent {
 
 impl UniqueStorageItem for StorageItemPermanent {
     const PAGE_GROUP_KIND: PageGroupKind = PageGroupKind::Permanent;
-
-    #[inline(always)]
-    fn next_page_group_in_front(&self, next_page_group: StorageItemNextPageGroup) -> Self {
-        Self::NextPageGroup(next_page_group)
-    }
-
-    #[inline(always)]
-    fn as_next_page_group(&self) -> Option<&StorageItemNextPageGroup> {
-        if let Self::NextPageGroup(next_page_group) = self {
-            Some(next_page_group)
-        } else {
-            None
-        }
-    }
 }

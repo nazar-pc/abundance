@@ -4,7 +4,6 @@ pub(crate) mod permanent;
 pub(crate) mod slice;
 pub(crate) mod temporary;
 
-use crate::page_group::next_page_group::StorageItemNextPageGroup;
 use crate::page_group::permanent::StorageItemPermanent;
 use crate::page_group::slice::StorageItemSlice;
 use crate::page_group::temporary::StorageItemTemporary;
@@ -35,7 +34,7 @@ pub(crate) enum StorageItemVariant {
     SuperSegmentHeadersAfterPages = 6,
     /// [`StorageItemTemporary::ShardMaxLocalSegmentIndices`]
     ShardMaxLocalSegmentIndices = 7,
-    /// [`StorageItemPermanent::NextPageGroup`] and [`StorageItemTemporary::NextPageGroup`]
+    /// [`next_page_group::StorageItemNextPageGroup`], in page groups of both kinds
     NextPageGroup = u8::MAX,
 }
 
@@ -83,12 +82,6 @@ impl PageGroupKind {
 pub(crate) trait UniqueStorageItem: StorageItem {
     /// Kind of page groups this storage item is stored in
     const PAGE_GROUP_KIND: PageGroupKind;
-
-    /// Next page group entry to write in front of this storage item
-    fn next_page_group_in_front(&self, next_page_group: StorageItemNextPageGroup) -> Self;
-
-    /// Next page group entry if this storage item is one
-    fn as_next_page_group(&self) -> Option<&StorageItemNextPageGroup>;
 }
 
 /// Segment header or super segment header, which are written in pages of permanent page groups

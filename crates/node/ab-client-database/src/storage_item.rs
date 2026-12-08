@@ -370,7 +370,8 @@ pub(crate) struct EncodedStorageItem {
     pub(crate) previous_link: StorageItemLink,
     /// Link to this storage item
     pub(crate) link: StorageItemLink,
-    variant: u8,
+    /// Storage item variant, see [`StorageItem::write_fields()`]
+    pub(crate) variant: u8,
     storage_item: SharedAlignedBuffer<Align16>,
     /// The number of pages the storage item occupies
     pub(crate) num_pages: u32,

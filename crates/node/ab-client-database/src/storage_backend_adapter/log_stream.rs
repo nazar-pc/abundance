@@ -1,9 +1,9 @@
 //! Reading the log of a page group kind from where it starts, one page group at a time
 
 use crate::ClientDatabaseError;
-use crate::page_group::UniqueStorageItem;
 use crate::page_group::next_page_group::StorageItemNextPageGroup;
 use crate::page_group::page_group_header::{DatabaseParameters, StorageItemPageGroupHeader};
+use crate::page_group::{StorageItemVariant, UniqueStorageItem};
 use crate::storage_backend::{ClientDatabaseStorageBackend, OwnedPages, SharedPages};
 use crate::storage_item::{EncodedStorageItem, StorageItem, StorageItemLink};
 use std::marker::PhantomData;
@@ -162,16 +162,14 @@ where
             };
             let link = storage_item.link;
             let num_pages = storage_item.num_pages;
-            // A page group header only starts a page group, so it is not one of `SI`
-            let storage_item = Self::decode::<SI>(storage_item, page_offset)?;
 
             let log_end_in_front = self.log_end;
             self.log_end.next_sequence_number += 1;
             self.log_end.last_link = link;
 
-            if let Some(&StorageItemNextPageGroup { page_group_index }) =
-                storage_item.as_next_page_group()
-            {
+            if storage_item.variant == StorageItemVariant::NextPageGroup as u8 {
+                let StorageItemNextPageGroup { page_group_index } =
+                    Self::decode(storage_item, page_offset)?;
                 if page_group_index >= self.num_page_groups {
                     return Err(ClientDatabaseError::InvalidLogEntry {
                         sequence_number,
@@ -200,6 +198,9 @@ where
                     page_offset,
                 });
             }
+            // A page group header only starts a page group, it is not one of `SI`, so decoding
+            // rejects it
+            let storage_item = Self::decode::<SI>(storage_item, page_offset)?;
             self.log_end.inner_next_page_offset += num_pages;
             self.maybe_pages = Some(pages);
 

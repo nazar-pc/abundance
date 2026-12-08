@@ -1,7 +1,6 @@
 pub(crate) mod block;
 pub(crate) mod shard_max_local_segment_indices;
 
-use crate::page_group::next_page_group::StorageItemNextPageGroup;
 use crate::page_group::slice::StorageItemSlice;
 use crate::page_group::temporary::block::StorageItemTemporaryBlock;
 use crate::page_group::temporary::shard_max_local_segment_indices::ShardMaxLocalSegmentIndex;
@@ -19,7 +18,6 @@ pub(crate) enum StorageItemTemporary {
     /// Super segment headers that don't fill a page yet
     SuperSegmentHeaders(StorageItemSlice<SuperSegmentHeader>),
     ShardMaxLocalSegmentIndices(StorageItemSlice<ShardMaxLocalSegmentIndex>),
-    NextPageGroup(StorageItemNextPageGroup),
 }
 
 impl StorageItem for StorageItemTemporary {
@@ -45,10 +43,6 @@ impl StorageItem for StorageItemTemporary {
                 shard_max_local_segment_indices.write_fields(writer)?;
                 StorageItemVariant::ShardMaxLocalSegmentIndices
             }
-            Self::NextPageGroup(next_page_group) => {
-                next_page_group.write_fields(writer)?;
-                StorageItemVariant::NextPageGroup
-            }
         };
 
         Ok(variant as u8)
@@ -68,9 +62,6 @@ impl StorageItem for StorageItemTemporary {
             }
             StorageItemVariant::ShardMaxLocalSegmentIndices => {
                 Self::ShardMaxLocalSegmentIndices(StorageItemSlice::read_fields(reader)?)
-            }
-            StorageItemVariant::NextPageGroup => {
-                Self::NextPageGroup(StorageItemNextPageGroup::read_fields(reader)?)
             }
             _ => return Err(StorageItemError::UnknownStorageItemVariant(variant)),
         })
@@ -111,21 +102,4 @@ impl StorageItem for StorageItemTemporaryEntry {
 
 impl UniqueStorageItem for StorageItemTemporaryEntry {
     const PAGE_GROUP_KIND: PageGroupKind = PageGroupKind::Temporary;
-
-    #[inline(always)]
-    fn next_page_group_in_front(&self, next_page_group: StorageItemNextPageGroup) -> Self {
-        Self {
-            committed_link: self.committed_link,
-            storage_item: StorageItemTemporary::NextPageGroup(next_page_group),
-        }
-    }
-
-    #[inline(always)]
-    fn as_next_page_group(&self) -> Option<&StorageItemNextPageGroup> {
-        if let StorageItemTemporary::NextPageGroup(next_page_group) = &self.storage_item {
-            Some(next_page_group)
-        } else {
-            None
-        }
-    }
 }

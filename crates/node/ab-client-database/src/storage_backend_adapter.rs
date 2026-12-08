@@ -455,11 +455,6 @@ where
         &mut self,
         storage_item: StorageItemPermanent,
     ) -> io::Result<WriteLocation> {
-        debug_assert!(
-            storage_item.as_next_page_group().is_none(),
-            "Next page group entries are written by the adapter itself"
-        );
-
         self.write_entry(storage_item).await
     }
 
@@ -474,10 +469,6 @@ where
             committed_link: self.log_ends[PageGroupKind::Permanent].last_link,
             storage_item,
         };
-        debug_assert!(
-            storage_item.as_next_page_group().is_none(),
-            "Next page group entries are written by the adapter itself"
-        );
 
         self.write_entry(storage_item).await
     }
@@ -588,12 +579,14 @@ where
 
     /// Write `storage_item` at the end of the log of its page group kind.
     ///
-    /// If it doesn't fit into the rest of the active page group, a next page group entry is written
-    /// first, and the storage item goes into the next page group with its header in front.
+    /// If it doesn't fit into the rest of the active page group, a next page group entry that names
+    /// the oldest free page group is written first, and the storage item goes into that page group
+    /// with its header in front.
     async fn write_entry<SI>(&mut self, storage_item: SI) -> io::Result<WriteLocation>
     where
         SI: UniqueStorageItem,
     {
+        let page_group_kind = SI::PAGE_GROUP_KIND;
         let page_group_size = self.database_parameters.page_group_size;
         let layout = StorageItemLayout::new(&storage_item)
             .map_err(|error| io::Error::new(io::ErrorKind::QuotaExceeded, error))?;
@@ -611,8 +604,7 @@ where
 
         // The storage item must leave a page for a next page group entry, which it always does in
         // an empty page group
-        if self.log_ends[SI::PAGE_GROUP_KIND].inner_next_page_offset + num_pages >= page_group_size
-        {
+        if self.log_ends[page_group_kind].inner_next_page_offset + num_pages >= page_group_size {
             // Later free page groups were freed no earlier than the oldest one, so if it can't be
             // reused yet, neither can they
             let page_group_index = future::poll_fn(|cx| {
@@ -626,34 +618,45 @@ where
                         )));
                     };
                     if !self.is_write_before_in_flight(freed_at_submission_index) {
+                        self.free_page_groups.pop_front();
                         return Poll::Ready(Ok(page_group_index));
                     }
                     ready!(self.poll_finished_writes(cx))?;
                 }
             })
             .await?;
-            let next_page_group = storage_item
-                .next_page_group_in_front(StorageItemNextPageGroup { page_group_index });
+            let next_page_group = StorageItemNextPageGroup { page_group_index };
             let next_page_group_layout =
                 StorageItemLayout::new(&next_page_group).map_err(io::Error::other)?;
-            self.write_log_entry(next_page_group, next_page_group_layout)
+            self.write_log_entry(page_group_kind, next_page_group, next_page_group_layout)
                 .await?;
+
+            let log_end = &mut self.log_ends[page_group_kind];
+            log_end.page_group_index = page_group_index;
+            log_end.inner_next_page_offset = 0;
+            if page_group_kind == PageGroupKind::Temporary {
+                self.temporary_page_groups.push_back(TemporaryPageGroup {
+                    index: page_group_index,
+                    num_orphaned_pages: 0,
+                });
+            }
         }
 
-        self.write_log_entry(storage_item, layout).await
+        self.write_log_entry(page_group_kind, storage_item, layout)
+            .await
     }
 
-    /// Write `storage_item` with `layout` at the end of the log of its page group kind, with a page
+    /// Write `storage_item` with `layout` at the end of the log of `page_group_kind`, with a page
     /// group header in front of it if the active page group is empty, and return its location
     async fn write_log_entry<SI>(
         &mut self,
+        page_group_kind: PageGroupKind,
         storage_item: SI,
         layout: StorageItemLayout,
     ) -> io::Result<WriteLocation>
     where
-        SI: UniqueStorageItem,
+        SI: StorageItem,
     {
-        let page_group_kind = SI::PAGE_GROUP_KIND;
         let page_group_size = self.database_parameters.page_group_size;
         let log_end = &self.log_ends[page_group_kind];
         let previous_link = log_end.last_link;
@@ -730,28 +733,8 @@ where
         // +1 when the page group header is written in front of the storage item
         let page_offset = write_page_offset + u32::from(maybe_page_group_header.is_some());
         log_end.next_sequence_number = container.sequence_number + 1;
-        if let Some(next_page_group) = container.storage_item.as_next_page_group() {
-            let (_freed_at_submission_index, page_group_index) = self
-                .free_page_groups
-                .pop_front()
-                .expect("Caller checked there is one, waiting doesn't change page groups; qed");
-            debug_assert_eq!(
-                page_group_index, next_page_group.page_group_index,
-                "Caller names the first free page group"
-            );
-            log_end.page_group_index = page_group_index;
-            log_end.inner_next_page_offset = 0;
-            if page_group_kind == PageGroupKind::Temporary {
-                self.temporary_page_groups.push_back(TemporaryPageGroup {
-                    index: page_group_index,
-                    num_orphaned_pages: 0,
-                });
-            }
-        } else {
-            // Add a page that corresponds to the page group header
-            log_end.inner_next_page_offset +=
-                num_pages + u32::from(maybe_page_group_header.is_some());
-        }
+        // Add a page that corresponds to the page group header
+        log_end.inner_next_page_offset += num_pages + u32::from(maybe_page_group_header.is_some());
 
         let is_buffered = maybe_buffer.is_some();
         let mut buffer = maybe_buffer.unwrap_or(OwnedPages::EMPTY);

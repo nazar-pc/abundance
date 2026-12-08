@@ -545,9 +545,6 @@ impl WrittenHeaders {
                             StorageItemPermanent::SuperSegmentHeaders(storage_item) => {
                                 permanent_super_segment_headers.push(storage_item.entries);
                             }
-                            StorageItemPermanent::NextPageGroup(_) => {
-                                unreachable!("Storage backend adapter handles these")
-                            }
                         }
                         arg.num_pages
                     }
@@ -561,9 +558,6 @@ impl WrittenHeaders {
                             }
                             StorageItemTemporary::Block(_)
                             | StorageItemTemporary::ShardMaxLocalSegmentIndices(_) => {}
-                            StorageItemTemporary::NextPageGroup(_) => {
-                                unreachable!("Storage backend adapter handles these")
-                            }
                         }
                         arg.num_pages
                     }
@@ -621,8 +615,7 @@ fn num_headers_in_pages(storage_backend: &MemoryStorageBackend) -> (u64, u64) {
                     StorageItemPermanent::SuperSegmentHeaders(storage_item) => {
                         num_super_segment_headers += storage_item.entries.len();
                     }
-                    StorageItemPermanent::NextPageGroup(_)
-                    | StorageItemPermanent::ChainParameters(_) => {}
+                    StorageItemPermanent::ChainParameters(_) => {}
                 }
             }
             Ok(())

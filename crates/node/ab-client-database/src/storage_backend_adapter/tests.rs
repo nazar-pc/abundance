@@ -602,12 +602,13 @@ fn invalid_storage_items_that_continue_the_log_are_an_error() {
     let write_invalid_storage_items: [fn(&mut StorageBackendAdapter<MemoryStorageBackend>); _] = [
         // Next page group entry that names a page group beyond the storage backend
         |storage_backend_adapter| {
-            write_temporary_storage_item_after_log_end(
+            write_storage_item_after_log_end(
                 storage_backend_adapter,
-                StorageItemTemporary::NextPageGroup(StorageItemNextPageGroup {
+                PageGroupKind::Temporary,
+                StorageItemNextPageGroup {
                     page_group_index: storage_backend_adapter.storage_backend.num_pages()
                         / storage_backend_adapter.database_parameters.page_group_size,
-                }),
+                },
             );
         },
         // Page group header in the middle of a page group
@@ -676,13 +677,13 @@ fn page_group_that_does_not_start_with_a_header_is_an_error() {
     write_segment_headers(&mut storage_backend_adapter, vec![segment_header(0)]);
     let permanent_log_end_link =
         storage_backend_adapter.log_ends[PageGroupKind::Permanent].last_link;
-    let (sequence_number, _page_offset, next_page_group_link) =
-        write_temporary_storage_item_after_log_end(
-            &storage_backend_adapter,
-            StorageItemTemporary::NextPageGroup(StorageItemNextPageGroup {
-                page_group_index: 2,
-            }),
-        );
+    let (sequence_number, _page_offset, next_page_group_link) = write_storage_item_after_log_end(
+        &storage_backend_adapter,
+        PageGroupKind::Temporary,
+        StorageItemNextPageGroup {
+            page_group_index: 2,
+        },
+    );
     drop(storage_backend_adapter);
     write_storage_item_at(
         &storage_backend,
@@ -720,9 +721,10 @@ fn next_page_group_entry_that_names_a_page_group_of_the_logs_ends_the_log_in_fro
         let (mut storage_backend_adapter, _storage_items) =
             open_storage_backend_adapter(&storage_backend);
         write_segment_headers(&mut storage_backend_adapter, vec![segment_header(0)]);
-        write_temporary_storage_item_after_log_end(
+        write_storage_item_after_log_end(
             &storage_backend_adapter,
-            StorageItemTemporary::NextPageGroup(StorageItemNextPageGroup { page_group_index }),
+            PageGroupKind::Temporary,
+            StorageItemNextPageGroup { page_group_index },
         );
         drop(storage_backend_adapter);
 

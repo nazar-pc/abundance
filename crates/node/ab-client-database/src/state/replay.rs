@@ -326,9 +326,6 @@ where
                 page_offset,
                 num_pages: _,
             }) => match storage_item {
-                StorageItemPermanent::NextPageGroup(_) => {
-                    unreachable!("Logs handle next page group entries; qed")
-                }
                 StorageItemPermanent::ChainParameters(stored_chain_parameters) => {
                     self.chain_parameters
                         .check_stored(&stored_chain_parameters)?;
@@ -357,9 +354,6 @@ where
                 }
 
                 match storage_item {
-                    StorageItemTemporary::NextPageGroup(_) => {
-                        unreachable!("Logs handle next page group entries; qed")
-                    }
                     StorageItemTemporary::Block(storage_item) => {
                         self.add_block(storage_item, page_offset, num_pages)
                     }
