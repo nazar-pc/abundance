@@ -1,9 +1,11 @@
 mod chain_spec;
+#[cfg(test)]
+mod tests;
 
 use crate::cli::CliCommand;
 use crate::cli::run::chain_spec::ChainSpec;
 use crate::storage_backend::FileStorageBackend;
-use crate::{Error, PAGE_GROUP_SIZE};
+use crate::{DEV_PAGE_GROUP_SIZE, Error, PAGE_GROUP_SIZE};
 use ab_cli_utils::shutdown_signal;
 use ab_client_api::{ChainInfo, ChainSyncStatus};
 use ab_client_archiving::task::{SegmentArchiverTaskError, create_segment_archiver_task};
@@ -60,15 +62,33 @@ use triomphe::Arc;
 const POT_VERIFIER_CACHE_SIZE: u32 = 30_000;
 const INFORMER_INTERVAL: Duration = Duration::from_secs(5);
 /// Number of segments up to the one the archiver resumes from whose blocks are kept in the
-/// database.
+/// database, on chains other than the dev chain.
 ///
 /// Farmer RPC recreates pieces of the last that many segments.
+// TODO: Use it for chains other than the dev chain once they exist
+#[cfg(test)]
 const RETAINED_SEGMENTS: NonZeroU64 = NonZeroU64::new(5).expect("Not zero; qed");
+/// Number of retained segments on the dev chain, see [`ChainKind::retained_segments()`].
+///
+/// Fewer segments than on other chains make the minimum size of the database smaller.
+const DEV_CHAIN_RETAINED_SEGMENTS: NonZeroU64 = NonZeroU64::new(2).expect("Not zero; qed");
 /// Reference value of the max block size of the beacon chain.
 ///
 /// It is hard-coded, since the database needs it before the beacon chain can be queried. Other
 /// shards will use the value from beacon chain state.
 const BEACON_CHAIN_MAX_BLOCK_SIZE: u32 = 5 * 1024 * 1024;
+/// Default of `--upper-bound-history-size`
+const UPPER_BOUND_HISTORY_SIZE: ByteSize = ByteSize::pib(1);
+/// Default of `--upper-bound-history-size` in `--dev` mode
+const DEV_UPPER_BOUND_HISTORY_SIZE: ByteSize = ByteSize::tib(1);
+/// Default of `--upper-bound-global-history-size`
+const UPPER_BOUND_GLOBAL_HISTORY_SIZE: ByteSize = ByteSize::pib(10);
+/// Default of `--upper-bound-global-history-size` in `--dev` mode
+const DEV_UPPER_BOUND_GLOBAL_HISTORY_SIZE: ByteSize = ByteSize::tib(10);
+/// Default of `--orphaned-blocks-budget`
+const ORPHANED_BLOCKS_BUDGET: ByteSize = ByteSize::gib(4);
+/// Default of `--orphaned-blocks-budget` in `--dev` mode
+const DEV_ORPHANED_BLOCKS_BUDGET: ByteSize = ByteSize::mib(256);
 
 type PosTable = ChiaTable;
 
@@ -190,49 +210,115 @@ pub(crate) enum RunError {
 // TODO: Support loading serialized chain spec from a file?
 /// Chain kind
 #[derive(Debug, Copy, Clone, ValueEnum)]
-enum ChainKind {
+pub(crate) enum ChainKind {
     Dev,
 }
 
-/// Options of the client database of `chain_spec`
-fn client_database_options<GBB, StorageBackend>(
-    chain_spec: &ChainSpec,
-    genesis_block_builder: GBB,
-    storage_backend: StorageBackend,
-) -> ClientDatabaseOptions<GBB, StorageBackend> {
-    let consensus_constants = chain_spec.consensus_constants();
+impl ChainKind {
+    /// Chain spec of this chain
+    fn chain_spec(self) -> ChainSpec {
+        match self {
+            Self::Dev => ChainSpec::new(),
+        }
+    }
 
-    ClientDatabaseOptions {
-        block_confirmation_depth: consensus_constants.block_confirmation_depth,
-        shard_confirmation_depth: consensus_constants.shard_confirmation_depth,
-        retarget_interval: consensus_constants.retarget_interval,
-        entropy_injection_interval: consensus_constants.pot.entropy_injection_interval,
-        entropy_injection_lookback_depth: consensus_constants.pot.entropy_injection_lookback_depth,
-        shard_rotation_interval: consensus_constants.shard_rotation_interval,
-        shard_rotation_delay: consensus_constants.shard_rotation_delay,
-        retained_segments: RETAINED_SEGMENTS,
-        max_block_size: BEACON_CHAIN_MAX_BLOCK_SIZE,
-        // TODO: CLI options with smaller defaults for `--dev`
-        upper_bound_history_size: HistorySize::new(
-            NonZeroU64::new(
-                ByteSize::pib(1).as_u64()
-                    / u64::try_from(RecordedHistorySegment::SIZE)
-                        .expect("`usize` is at most 64 bits on supported platforms; qed"),
-            )
-            .expect("Not zero; qed"),
-        ),
-        upper_bound_global_history_size: HistorySize::new(
-            NonZeroU64::new(
-                ByteSize::pib(10).as_u64()
-                    / u64::try_from(RecordedHistorySegment::SIZE)
-                        .expect("`usize` is at most 64 bits on supported platforms; qed"),
-            )
-            .expect("Not zero; qed"),
-        ),
-        orphaned_blocks_budget: ByteSize::gib(4).as_u64(),
-        genesis_block_builder,
-        storage_backend,
-        ..
+    /// Number of segments up to the one the archiver resumes from whose blocks are kept in the
+    /// database of this chain.
+    ///
+    /// Farmer RPC recreates pieces of the last that many segments.
+    pub(crate) fn retained_segments(self) -> NonZeroU64 {
+        match self {
+            Self::Dev => DEV_CHAIN_RETAINED_SEGMENTS,
+        }
+    }
+}
+
+/// History size of `size` bytes of blockchain history, rounded up to whole segments of
+/// [`RecordedHistorySegment::SIZE`] bytes, at least one
+fn history_size(size: ByteSize) -> HistorySize {
+    let segment_size = u64::try_from(RecordedHistorySegment::SIZE)
+        .expect("`usize` is at most 64 bits on supported platforms; qed");
+
+    HistorySize::new(
+        NonZeroU64::new(size.as_u64().div_ceil(segment_size)).unwrap_or(NonZeroU64::MIN),
+    )
+}
+
+/// Options that determine the minimum size of the database
+#[derive(Debug, Parser)]
+pub(crate) struct DatabaseSizeOptions {
+    /// Expected upper bound of the size of blockchain history of each shard, the same value for
+    /// every shard.
+    ///
+    /// The database keeps segment headers of the whole history, so its minimum size depends on
+    /// this. Rounded up to whole segments, at least one. 1 PiB by default, 1 TiB in `--dev` mode.
+    #[arg(long)]
+    upper_bound_history_size: Option<ByteSize>,
+    /// Expected upper bound of the size of blockchain history of all shards together.
+    ///
+    /// Only the beacon chain uses it. Its database keeps super segment headers of the whole
+    /// history and the highest local segment indices of shards, so its minimum size depends on
+    /// this. Rounded up to whole segments, at least one. 10 PiB by default, 10 TiB in `--dev`
+    /// mode.
+    #[arg(long)]
+    upper_bound_global_history_size: Option<ByteSize>,
+    /// Space that blocks orphaned by reorgs may take in the database.
+    ///
+    /// Blocks are written to the database before they are confirmed, unless orphaned blocks take
+    /// more than this. 4 GiB by default, 256 MiB in `--dev` mode.
+    #[arg(long)]
+    orphaned_blocks_budget: Option<ByteSize>,
+}
+
+impl DatabaseSizeOptions {
+    /// Use `--dev` mode defaults for options that are not specified
+    pub(crate) fn set_dev_defaults(&mut self) {
+        self.upper_bound_history_size
+            .get_or_insert(DEV_UPPER_BOUND_HISTORY_SIZE);
+        self.upper_bound_global_history_size
+            .get_or_insert(DEV_UPPER_BOUND_GLOBAL_HISTORY_SIZE);
+        self.orphaned_blocks_budget
+            .get_or_insert(DEV_ORPHANED_BLOCKS_BUDGET);
+    }
+
+    /// Options of the client database of `chain` with these sizes
+    pub(crate) fn client_database_options<GBB, StorageBackend>(
+        &self,
+        chain: ChainKind,
+        genesis_block_builder: GBB,
+        storage_backend: StorageBackend,
+    ) -> ClientDatabaseOptions<GBB, StorageBackend> {
+        let chain_spec = chain.chain_spec();
+        let consensus_constants = chain_spec.consensus_constants();
+
+        ClientDatabaseOptions {
+            block_confirmation_depth: consensus_constants.block_confirmation_depth,
+            shard_confirmation_depth: consensus_constants.shard_confirmation_depth,
+            retarget_interval: consensus_constants.retarget_interval,
+            entropy_injection_interval: consensus_constants.pot.entropy_injection_interval,
+            entropy_injection_lookback_depth: consensus_constants
+                .pot
+                .entropy_injection_lookback_depth,
+            shard_rotation_interval: consensus_constants.shard_rotation_interval,
+            shard_rotation_delay: consensus_constants.shard_rotation_delay,
+            retained_segments: chain.retained_segments(),
+            max_block_size: BEACON_CHAIN_MAX_BLOCK_SIZE,
+            upper_bound_history_size: history_size(
+                self.upper_bound_history_size
+                    .unwrap_or(UPPER_BOUND_HISTORY_SIZE),
+            ),
+            upper_bound_global_history_size: history_size(
+                self.upper_bound_global_history_size
+                    .unwrap_or(UPPER_BOUND_GLOBAL_HISTORY_SIZE),
+            ),
+            orphaned_blocks_budget: self
+                .orphaned_blocks_budget
+                .unwrap_or(ORPHANED_BLOCKS_BUDGET)
+                .as_u64(),
+            genesis_block_builder,
+            storage_backend,
+            ..
+        }
     }
 }
 
@@ -369,6 +455,11 @@ pub(crate) struct Run {
     /// * `--allow-private-ips`
     /// * `--dsn-disable-bootstrap-on-start`
     /// * `--timekeeper`
+    /// * `--upper-bound-history-size 1TiB` (unless specified explicitly)
+    /// * `--upper-bound-global-history-size 10TiB` (unless specified explicitly)
+    /// * `--orphaned-blocks-budget 256MiB` (unless specified explicitly)
+    ///
+    /// A temporary database uses page groups of 64 MiB instead of 256 MiB.
     #[arg(long, verbatim_doc_comment)]
     dev: bool,
     // TODO: This should take database size as an argument like on the farmer
@@ -378,6 +469,9 @@ pub(crate) struct Run {
     /// exits.
     #[arg(long)]
     tmp: bool,
+    /// Database size options
+    #[clap(flatten)]
+    database_size_options: DatabaseSizeOptions,
     // TODO: This is only for farmer, would be nice to have a binary protocol instead of JSON-RPC
     /// IP and port (TCP) on which to listen for farmer RPC requests
     #[arg(long, default_value_t = SocketAddr::new(
@@ -424,6 +518,7 @@ impl Run {
             mut chain,
             dev,
             mut tmp,
+            mut database_size_options,
             farmer_rpc_listen_on,
             prometheus_listen_on,
             mut force_synced,
@@ -438,6 +533,8 @@ impl Run {
         let _: Poll<()> =
             shutdown_signal_fut.poll_unpin(&mut Context::from_waker(noop_waker_ref()));
 
+        let mut page_group_size = PAGE_GROUP_SIZE;
+
         // Development mode handling is limited to this section
         {
             if dev {
@@ -445,6 +542,8 @@ impl Run {
                     chain = Some(ChainKind::Dev);
                 }
                 tmp = true;
+                page_group_size = DEV_PAGE_GROUP_SIZE;
+                database_size_options.set_dev_defaults();
                 force_synced = true;
                 force_authoring = true;
                 // TODO: Un-comment once networking stack is integrated
@@ -453,14 +552,12 @@ impl Run {
             }
         }
 
-        let chain_spec = match chain {
-            Some(ChainKind::Dev) => ChainSpec::new(),
-            None => {
-                return Err(RunError::BadOption {
-                    error: "Chain must be provided unless `--dev` mode is used",
-                });
-            }
+        let Some(chain) = chain else {
+            return Err(RunError::BadOption {
+                error: "Chain must be provided unless `--dev` mode is used",
+            });
         };
+        let chain_spec = chain.chain_spec();
         let genesis_block = chain_spec.genesis_block();
         let genesis_root = *genesis_block.header.root();
         let consensus_constants = *chain_spec.consensus_constants();
@@ -513,8 +610,8 @@ impl Run {
 
         if maybe_tmp_file.is_some() {
             let min_num_pages = ClientDatabase::<OwnedBeaconChainBlock, ()>::min_num_pages(
-                &client_database_options(&chain_spec, (), ()),
-                PAGE_GROUP_SIZE,
+                &database_size_options.client_database_options(chain, (), ()),
+                page_group_size,
             )
             .map_err(|error| RunError::MinDatabaseSize { error })?;
 
@@ -531,7 +628,7 @@ impl Run {
             ClientDatabase::<OwnedBeaconChainBlock, _>::format(
                 &storage_backend,
                 ClientDatabaseFormatOptions {
-                    page_group_size: PAGE_GROUP_SIZE,
+                    page_group_size,
                     force: true,
                 },
             )
@@ -539,15 +636,17 @@ impl Run {
         }
 
         let (client_database, client_database_worker) =
-            ClientDatabase::<OwnedBeaconChainBlock, _>::open(client_database_options(
-                &chain_spec,
-                || GenesisBlockBuilderResult {
-                    block: genesis_block,
-                    // TODO: Fill correct initial state
-                    system_contract_states: Arc::from(Vec::new()),
-                },
-                storage_backend,
-            ))
+            ClientDatabase::<OwnedBeaconChainBlock, _>::open(
+                database_size_options.client_database_options(
+                    chain,
+                    || GenesisBlockBuilderResult {
+                        block: genesis_block,
+                        // TODO: Fill correct initial state
+                        system_contract_states: Arc::from(Vec::new()),
+                    },
+                    storage_backend,
+                ),
+            )
             .await?;
         // TODO: Better thread management, probably move to its own dedicated thread
         let client_database_worker = tokio::spawn(client_database_worker.run());
@@ -724,7 +823,7 @@ impl Run {
             beacon_chain_info: client_database.clone(),
             chain_sync_status: chain_sync_status.clone(),
             erasure_coding: erasure_coding.clone(),
-            retained_segments: RETAINED_SEGMENTS,
+            retained_segments: chain.retained_segments(),
         });
         let farmer_rpc_worker = farmer_rpc_worker_fut
             .await
