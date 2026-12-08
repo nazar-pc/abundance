@@ -644,12 +644,12 @@ fn permanent_writes(storage_backend: &MemoryStorageBackend) -> Vec<(u32, u32)> {
 #[cfg_attr(miri, ignore = "Reopening is safe code, too slow under Miri")]
 fn headers_that_fill_a_page_are_written_to_permanent_page_groups() {
     assert_eq!(
-        StorageItemSlice::<SegmentHeader>::NUM_ENTRIES_PER_PAGE,
-        usize::try_from(NUM_SEGMENT_HEADERS_PER_PAGE).unwrap()
+        u64::from(StorageItemSlice::<SegmentHeader>::NUM_ENTRIES_PER_PAGE),
+        NUM_SEGMENT_HEADERS_PER_PAGE
     );
     assert_eq!(
-        StorageItemSlice::<SuperSegmentHeader>::NUM_ENTRIES_PER_PAGE,
-        usize::try_from(NUM_SUPER_SEGMENT_HEADERS_PER_PAGE).unwrap()
+        u64::from(StorageItemSlice::<SuperSegmentHeader>::NUM_ENTRIES_PER_PAGE),
+        NUM_SUPER_SEGMENT_HEADERS_PER_PAGE
     );
     let storage_backend = MemoryStorageBackend::new();
     let database = open_database(&storage_backend);
@@ -896,9 +896,10 @@ fn headers_that_do_not_follow_pages_are_rejected() {
 
     let segment_page_end = NUM_SEGMENT_HEADERS_PER_PAGE;
     let super_segment_page_end = NUM_SUPER_SEGMENT_HEADERS_PER_PAGE;
-    let num_segment_headers_per_page = StorageItemSlice::<SegmentHeader>::NUM_ENTRIES_PER_PAGE;
+    let num_segment_headers_per_page =
+        usize::from(StorageItemSlice::<SegmentHeader>::NUM_ENTRIES_PER_PAGE);
     let num_super_segment_headers_per_page =
-        StorageItemSlice::<SuperSegmentHeader>::NUM_ENTRIES_PER_PAGE;
+        usize::from(StorageItemSlice::<SuperSegmentHeader>::NUM_ENTRIES_PER_PAGE);
     let segment_header_page = |local_segment_indices| {
         StorageItemPermanent::SegmentHeaders(StorageItemSlice {
             entries: segment_headers(local_segment_indices),

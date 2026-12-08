@@ -330,7 +330,9 @@ where
     Header: PagedHeader,
     StorageBackend: ClientDatabaseStorageBackend,
 {
-    let mut pages = headers.chunks_exact(StorageItemSlice::<Header>::NUM_ENTRIES_PER_PAGE);
+    let mut pages = headers.chunks_exact(usize::from(
+        StorageItemSlice::<Header>::NUM_ENTRIES_PER_PAGE,
+    ));
     for page in pages.by_ref() {
         storage_backend_adapter
             .write_storage_item(Header::permanent_storage_item(StorageItemSlice {

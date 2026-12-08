@@ -49,7 +49,7 @@ impl HeaderPages {
     where
         Header: PagedHeader,
     {
-        let num_headers_per_page = StorageItemSlice::<Header>::NUM_ENTRIES_PER_PAGE;
+        let num_headers_per_page = usize::from(StorageItemSlice::<Header>::NUM_ENTRIES_PER_PAGE);
         if page_group_kind == PageGroupKind::Permanent && headers.len() != num_headers_per_page {
             return Err(InvalidStorageItemError::HeaderPage {
                 num_headers: headers.len(),

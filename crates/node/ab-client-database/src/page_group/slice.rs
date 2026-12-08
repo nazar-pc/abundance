@@ -39,12 +39,12 @@ where
     Entry: TrivialType,
 {
     /// The number of entries that fit into a storage item of a single page
-    pub(crate) const NUM_ENTRIES_PER_PAGE: usize = {
+    pub(crate) const NUM_ENTRIES_PER_PAGE: u16 = {
         let num_entries = (OwnedPages::ALIGN - ENTRIES_OFFSET) / Entry::SIZE;
         assert!(num_entries > 0, "At least one entry fits into a page");
 
-        let Ok(num_entries) = usize::try_from(num_entries) else {
-            panic!("Entries of a page fit into `usize`");
+        let Ok(num_entries) = u16::try_from(num_entries) else {
+            panic!("Entries of a page fit into `u16`");
         };
         num_entries
     };
