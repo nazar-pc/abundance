@@ -8,7 +8,7 @@ use crate::page_group::page_group_header::{
     DatabaseId, DatabaseParameters, StorageItemPageGroupHeader,
 };
 use crate::page_group::permanent::StorageItemPermanent;
-use crate::page_group::temporary::{StorageItemTemporary, StorageItemTemporaryEntry};
+use crate::page_group::temporary::StorageItemTemporary;
 use crate::page_group::{PageGroupKind, UniqueStorageItem};
 use crate::storage_backend::{
     ClientDatabaseStorageBackend, OwnedPages, SharedPages, StorageBackendError,
@@ -400,6 +400,7 @@ where
             layout,
             None::<&StorageItemContainer<StorageItemPageGroupHeader>>,
             StorageItemLink::NONE,
+            StorageItemLink::NONE,
             SessionValue::random().map_err(|error| {
                 ClientDatabaseFormatError::FailedToGenerateSessionValue { error }
             })?,
@@ -465,11 +466,6 @@ where
         &mut self,
         storage_item: StorageItemTemporary,
     ) -> io::Result<WriteLocation> {
-        let storage_item = StorageItemTemporaryEntry {
-            committed_link: self.log_ends[PageGroupKind::Permanent].last_link,
-            storage_item,
-        };
-
         self.write_entry(storage_item).await
     }
 
@@ -647,7 +643,10 @@ where
     }
 
     /// Write `storage_item` with `layout` at the end of the log of `page_group_kind`, with a page
-    /// group header in front of it if the active page group is empty, and return its location
+    /// group header in front of it if the active page group is empty, and return its location.
+    ///
+    /// In the temporary log, the page group header and the storage item both have the link to the
+    /// last permanent storage item as their committed link.
     async fn write_log_entry<SI>(
         &mut self,
         page_group_kind: PageGroupKind,
@@ -660,6 +659,11 @@ where
         let page_group_size = self.database_parameters.page_group_size;
         let log_end = &self.log_ends[page_group_kind];
         let previous_link = log_end.last_link;
+        let committed_link = if page_group_kind == PageGroupKind::Temporary {
+            self.log_ends[PageGroupKind::Permanent].last_link
+        } else {
+            StorageItemLink::NONE
+        };
         let maybe_page_group_header = if log_end.inner_next_page_offset == 0 {
             // Only the first temporary page group can be missing, in a storage backend with a
             // single page group
@@ -742,6 +746,7 @@ where
             layout,
             maybe_page_group_header.as_ref(),
             previous_link,
+            committed_link,
             self.session_value,
             &mut buffer,
         );

@@ -5,8 +5,8 @@ use crate::page_group::page_group_header::{
 };
 use crate::page_group::permanent::StorageItemPermanent;
 use crate::page_group::slice::StorageItemSlice;
+use crate::page_group::temporary::StorageItemTemporary;
 use crate::page_group::temporary::block::StorageItemTemporaryBlock;
-use crate::page_group::temporary::{StorageItemTemporary, StorageItemTemporaryEntry};
 use crate::storage_backend::{ClientDatabaseStorageBackend, OwnedPages};
 use crate::storage_backend_adapter::log_replay::ReplayedStorageItem;
 use crate::storage_backend_adapter::log_stream::LogStream;
@@ -42,11 +42,12 @@ use std::{assert_matches, io};
 use triomphe::Arc;
 
 /// Pages of `storage_item` with `sequence_number` that links to the storage item `previous_link`
-/// links to
+/// links to, with `committed_link`
 fn storage_item_pages<SI>(
     sequence_number: u64,
     storage_item: SI,
     previous_link: StorageItemLink,
+    committed_link: StorageItemLink,
 ) -> OwnedPages
 where
     SI: StorageItem,
@@ -61,6 +62,7 @@ where
             StorageItemLayout::new(&container.storage_item).unwrap(),
             None::<&StorageItemContainer<SI>>,
             previous_link,
+            committed_link,
             SessionValue::random().unwrap(),
             &mut pages,
         )
@@ -70,18 +72,21 @@ where
 }
 
 /// Write `storage_item` with `sequence_number` that links to the storage item `previous_link` links
-/// to at `page_offset`, bypassing the storage backend adapter, and return the link to it
+/// to, with `committed_link`, at `page_offset`, bypassing the storage backend adapter, and return
+/// the link to it
 fn write_storage_item_at<SI>(
     storage_backend: &MemoryStorageBackend,
     page_offset: u32,
     sequence_number: u64,
     storage_item: SI,
     previous_link: StorageItemLink,
+    committed_link: StorageItemLink,
 ) -> StorageItemLink
 where
     SI: StorageItem,
 {
-    let pages = storage_item_pages(sequence_number, storage_item, previous_link).into_shared();
+    let pages = storage_item_pages(sequence_number, storage_item, previous_link, committed_link)
+        .into_shared();
     let link = EncodedStorageItem::read_from_pages(&pages).unwrap().link;
     block_on(storage_backend.write(pages, page_offset))
         .unwrap()
@@ -89,17 +94,6 @@ where
         .unwrap();
 
     link
-}
-
-/// Temporary storage item with `committed_link`
-fn temporary_entry(
-    committed_link: StorageItemLink,
-    storage_item: StorageItemTemporary,
-) -> StorageItemTemporaryEntry {
-    StorageItemTemporaryEntry {
-        committed_link,
-        storage_item,
-    }
 }
 
 /// Page group header at `page_offset` with the link to the storage item in front of it
@@ -135,6 +129,7 @@ fn modify_page_group_header<Modify>(
         container.sequence_number,
         container.storage_item,
         previous_link,
+        StorageItemLink::NONE,
     );
 }
 
@@ -230,9 +225,22 @@ fn first_page_group_header_that_does_not_start_a_log_is_not_a_formatted_database
         // Link to a storage item in front of it, which is the header itself
         |storage_backend| {
             let (container, previous_link) = read_page_group_header(storage_backend, 0);
-            let link =
-                write_storage_item_at(storage_backend, 0, 0, container.storage_item, previous_link);
-            write_storage_item_at(storage_backend, 0, 0, container.storage_item, link);
+            let link = write_storage_item_at(
+                storage_backend,
+                0,
+                0,
+                container.storage_item,
+                previous_link,
+                StorageItemLink::NONE,
+            );
+            write_storage_item_at(
+                storage_backend,
+                0,
+                0,
+                container.storage_item,
+                link,
+                StorageItemLink::NONE,
+            );
         },
     ];
     for (index, modify) in modifications.into_iter().enumerate() {
@@ -272,6 +280,7 @@ fn chain_parameters_that_do_not_link_to_the_first_page_group_header_are_not_acce
             0,
             container.storage_item,
             previous_link,
+            StorageItemLink::NONE,
         );
         let chain_parameters_link = write_storage_item_at(
             &storage_backend,
@@ -283,6 +292,7 @@ fn chain_parameters_that_do_not_link_to_the_first_page_group_header_are_not_acce
             } else {
                 StorageItemLink::NONE
             },
+            StorageItemLink::NONE,
         );
         let mut temporary_header = container.storage_item;
         temporary_header.page_group_kind = PageGroupKind::Temporary;
@@ -292,18 +302,17 @@ fn chain_parameters_that_do_not_link_to_the_first_page_group_header_are_not_acce
             0,
             temporary_header,
             StorageItemLink::NONE,
+            StorageItemLink::NONE,
         );
         write_storage_item_at(
             &storage_backend,
             page_group_size.get() + 1,
             1,
-            temporary_entry(
-                chain_parameters_link,
-                StorageItemTemporary::ShardMaxLocalSegmentIndices(StorageItemSlice {
-                    entries: Vec::new(),
-                }),
-            ),
+            StorageItemTemporary::ShardMaxLocalSegmentIndices(StorageItemSlice {
+                entries: Vec::new(),
+            }),
             temporary_header_link,
+            chain_parameters_link,
         );
 
         let expected_page_offsets: &[u32] = if links_to_header { &[1] } else { &[] };
@@ -334,6 +343,7 @@ fn open_rejects_page_group_size_exceeding_buffer_capacity() {
             0,
         )
         .unwrap(),
+        StorageItemLink::NONE,
         StorageItemLink::NONE,
     );
 
@@ -479,8 +489,9 @@ fn write_one_page_storage_item(
 }
 
 /// Write `storage_item` right after the last storage item of the log of `page_group_kind`,
-/// bypassing `storage_backend_adapter`, whose active page group must have space for it. Returns its
-/// sequence number, page offset and the link to it.
+/// bypassing `storage_backend_adapter`, whose active page group must have space for it. A temporary
+/// storage item gets the link to the last permanent storage item. Returns its sequence number, page
+/// offset and the link to it.
 fn write_storage_item_after_log_end<SI>(
     storage_backend_adapter: &StorageBackendAdapter<MemoryStorageBackend>,
     page_group_kind: PageGroupKind,
@@ -493,31 +504,21 @@ where
     let page_offset = log_end.page_group_index
         * storage_backend_adapter.database_parameters.page_group_size
         + log_end.inner_next_page_offset;
+    let committed_link = if page_group_kind == PageGroupKind::Temporary {
+        storage_backend_adapter.log_ends[PageGroupKind::Permanent].last_link
+    } else {
+        StorageItemLink::NONE
+    };
     let link = write_storage_item_at(
         &storage_backend_adapter.storage_backend,
         page_offset,
         log_end.next_sequence_number,
         storage_item,
         log_end.last_link,
+        committed_link,
     );
 
     (log_end.next_sequence_number, page_offset, link)
-}
-
-/// [`write_storage_item_after_log_end()`] for a temporary storage item, with the link to the last
-/// permanent storage item of `storage_backend_adapter`
-fn write_temporary_storage_item_after_log_end(
-    storage_backend_adapter: &StorageBackendAdapter<MemoryStorageBackend>,
-    storage_item: StorageItemTemporary,
-) -> (u64, u32, StorageItemLink) {
-    write_storage_item_after_log_end(
-        storage_backend_adapter,
-        PageGroupKind::Temporary,
-        temporary_entry(
-            storage_backend_adapter.log_ends[PageGroupKind::Permanent].last_link,
-            storage_item,
-        ),
-    )
 }
 
 /// [`write_storage_item_after_log_end()`] for a permanent storage item of one page, which
@@ -633,8 +634,9 @@ fn invalid_storage_items_that_continue_the_log_are_an_error() {
                     (0..=last_local_segment_index).map(segment_header).collect(),
                 );
             }
-            write_temporary_storage_item_after_log_end(
+            write_storage_item_after_log_end(
                 storage_backend_adapter,
+                PageGroupKind::Temporary,
                 StorageItemTemporary::SegmentHeaders(StorageItemSlice {
                     entries: (0..=4).map(segment_header).collect(),
                 }),
@@ -689,13 +691,11 @@ fn page_group_that_does_not_start_with_a_header_is_an_error() {
         &storage_backend,
         2 * page_group_size.get(),
         sequence_number + 1,
-        temporary_entry(
-            permanent_log_end_link,
-            StorageItemTemporary::SegmentHeaders(StorageItemSlice {
-                entries: vec![segment_header(1)],
-            }),
-        ),
+        StorageItemTemporary::SegmentHeaders(StorageItemSlice {
+            entries: vec![segment_header(1)],
+        }),
         next_page_group_link,
+        permanent_log_end_link,
     );
 
     let result = open_database_with_options(database_options(&storage_backend));
@@ -1406,6 +1406,7 @@ fn freed_page_groups_are_reused_oldest_first() {
             )
             .unwrap(),
             StorageItemLink::NONE,
+            StorageItemLink::NONE,
         );
     }
 
@@ -1644,6 +1645,7 @@ fn newest_temporary_page_group_header_that_does_not_continue_the_log_is_skipped(
         page_group_5_header.sequence_number + 1,
         page_group_5_header.storage_item,
         StorageItemLink::NONE,
+        StorageItemLink::NONE,
     );
 
     assert_eq!(
@@ -1676,6 +1678,7 @@ fn temporary_page_group_header_whose_start_page_group_was_reused_is_skipped_with
             0,
         )
         .unwrap(),
+        StorageItemLink::NONE,
         StorageItemLink::NONE,
     );
 
@@ -1790,13 +1793,11 @@ fn storage_item_that_links_to_the_last_one_out_of_sequence_ends_the_log() {
         &storage_backend,
         6,
         log_ends[PageGroupKind::Temporary].next_sequence_number + 1,
-        temporary_entry(
-            log_ends[PageGroupKind::Permanent].last_link,
-            StorageItemTemporary::SegmentHeaders(StorageItemSlice {
-                entries: vec![segment_header(1)],
-            }),
-        ),
+        StorageItemTemporary::SegmentHeaders(StorageItemSlice {
+            entries: vec![segment_header(1)],
+        }),
         log_ends[PageGroupKind::Temporary].last_link,
+        log_ends[PageGroupKind::Permanent].last_link,
     );
 
     let (_storage_backend_adapter, storage_items) = open_storage_backend_adapter(&storage_backend);
@@ -1817,14 +1818,14 @@ fn read_logs(
     ))
     .unwrap();
     let mut permanent_links = Vec::new();
-    while let Some((_arg, link)) = block_on(permanent_log_stream.next()).unwrap() {
-        permanent_links.push(link);
+    while block_on(permanent_log_stream.next()).unwrap().is_some() {
+        permanent_links.push(permanent_log_stream.log_end().last_link);
     }
     let (first_page_group_header, _previous_link) = read_page_group_header(
         storage_backend,
         PageGroupKind::Temporary.first_page_group_index() * database_parameters.page_group_size,
     );
-    let mut temporary_log_stream = block_on(LogStream::<_, StorageItemTemporaryEntry>::new(
+    let mut temporary_log_stream = block_on(LogStream::<_, StorageItemTemporary>::new(
         storage_backend,
         database_parameters,
         PageGroupKind::Temporary.first_page_group_index(),
@@ -1832,8 +1833,8 @@ fn read_logs(
     ))
     .unwrap();
     let mut committed_links = Vec::new();
-    while let Some((arg, _link)) = block_on(temporary_log_stream.next()).unwrap() {
-        committed_links.push(arg.storage_item.committed_link);
+    while let Some((_arg, committed_link)) = block_on(temporary_log_stream.next()).unwrap() {
+        committed_links.push(committed_link);
     }
 
     (permanent_links, committed_links)

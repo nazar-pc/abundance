@@ -48,6 +48,7 @@ fn read_of_truncated_storage_item_needs_more_bytes() {
             layout,
             None::<&StorageItemContainer<StorageItemTemporary>>,
             StorageItemLink::NONE,
+            StorageItemLink::NONE,
             SessionValue([0; _]),
             &mut pages,
         )
@@ -81,7 +82,13 @@ fn write_zeroes_padding_and_writes_session_value() {
 
     let session_value = SessionValue([1, 2, 3]);
     container
-        .write_to_pages(layout, StorageItemLink::NONE, session_value, &mut page)
+        .write_to_pages(
+            layout,
+            StorageItemLink::NONE,
+            StorageItemLink::NONE,
+            session_value,
+            &mut page,
+        )
         .unwrap();
 
     let bytes = page.as_slice();
@@ -115,6 +122,7 @@ fn read_of_corrupted_storage_item_fails() {
         .write_to_pages(
             layout,
             StorageItemLink::NONE,
+            StorageItemLink::NONE,
             SessionValue([0; _]),
             &mut pages,
         )
@@ -134,6 +142,7 @@ fn read_of_corrupted_storage_item_fails() {
         offset_of!(StorageItemPrefix, descriptor.session_value),
         offset_of!(StorageItemPrefix, descriptor.storage_item_checksum),
         offset_of!(StorageItemPrefix, descriptor.previous_link),
+        offset_of!(StorageItemPrefix, descriptor.committed_link),
         offset_of!(StorageItemPrefix, descriptor_checksum),
         size_of::<StorageItemPrefix>() - 1,
     ] {
@@ -173,7 +182,13 @@ fn storage_item_written_with_another_session_value_has_another_link() {
     let write = |session_value| {
         let mut pages = OwnedPages::EMPTY;
         let link = container
-            .write_to_pages(layout, StorageItemLink::NONE, session_value, &mut pages)
+            .write_to_pages(
+                layout,
+                StorageItemLink::NONE,
+                StorageItemLink::NONE,
+                session_value,
+                &mut pages,
+            )
             .unwrap();
         let storage_item = EncodedStorageItem::read_from_pages(&pages.into_shared()).unwrap();
         assert_eq!(storage_item.link, link);
@@ -204,6 +219,7 @@ fn read_of_torn_storage_item_fails() {
         container
             .write_to_pages(
                 StorageItemLayout::new(&container.storage_item).unwrap(),
+                StorageItemLink::NONE,
                 StorageItemLink::NONE,
                 SessionValue([0; _]),
                 &mut pages,
@@ -359,6 +375,7 @@ fn read_of_storage_item_with_unexpected_fields_fails() {
         .write_to_pages(
             StorageItemLayout::new(&container.storage_item).unwrap(),
             StorageItemLink::NONE,
+            StorageItemLink::NONE,
             SessionValue([0; _]),
             &mut pages,
         )
@@ -378,9 +395,16 @@ fn round_trip(storage_item: StorageItemTemporary) -> (StorageItemTemporary, Shar
     };
     let layout = StorageItemLayout::new(&container.storage_item).unwrap();
     let previous_link = StorageItemLink([1; _]);
+    let committed_link = StorageItemLink([2; _]);
     let mut pages = OwnedPages::EMPTY;
     let link = container
-        .write_to_pages(layout, previous_link, SessionValue([0; _]), &mut pages)
+        .write_to_pages(
+            layout,
+            previous_link,
+            committed_link,
+            SessionValue([0; _]),
+            &mut pages,
+        )
         .unwrap();
     let pages = pages.into_shared();
     assert_eq!(pages.len(), layout.num_pages * OwnedPages::ALIGN);
@@ -388,8 +412,12 @@ fn round_trip(storage_item: StorageItemTemporary) -> (StorageItemTemporary, Shar
     let read_storage_item = EncodedStorageItem::read_from_pages(&pages).unwrap();
     assert_eq!(read_storage_item.sequence_number, 1);
     assert_eq!(
-        (read_storage_item.previous_link, read_storage_item.link),
-        (previous_link, link)
+        (
+            read_storage_item.previous_link,
+            read_storage_item.committed_link,
+            read_storage_item.link
+        ),
+        (previous_link, committed_link, link)
     );
     assert_eq!(read_storage_item.num_pages, layout.num_pages);
 

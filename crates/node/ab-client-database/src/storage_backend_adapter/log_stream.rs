@@ -143,7 +143,8 @@ where
         self.maybe_pages = None;
     }
 
-    /// Read the next storage item and return it with the link to it, `None` once the log ends
+    /// Read the next storage item and return it with its committed link (see
+    /// [`EncodedStorageItem::committed_link`]), `None` once the log ends
     pub(super) async fn next(
         &mut self,
     ) -> Result<Option<(StorageItemHandlerArg<SI>, StorageItemLink)>, ClientDatabaseError> {
@@ -161,6 +162,7 @@ where
                 return Ok(None);
             };
             let link = storage_item.link;
+            let committed_link = storage_item.committed_link;
             let num_pages = storage_item.num_pages;
 
             let log_end_in_front = self.log_end;
@@ -210,7 +212,7 @@ where
                     page_offset,
                     num_pages,
                 },
-                link,
+                committed_link,
             )));
         }
     }

@@ -1,7 +1,7 @@
 use crate::storage_item::fields::{
     CountingFieldsWriter, FieldsReader, FieldsWriter, StorageItemFields, table_size,
 };
-use crate::storage_item::{StorageItemError, StorageItemLink, StorageItemPrefix};
+use crate::storage_item::{StorageItemError, StorageItemPrefix};
 use ab_aligned_buffer::SharedAlignedBuffer;
 use ab_aligned_buffer::alignment::{Align16, Alignment};
 use ab_client_api::ContractSlotState;
@@ -114,13 +114,9 @@ impl StorageItemFields for StorageItemTemporaryBlock {
 }
 
 impl StorageItemTemporaryBlock {
-    /// The number of pages of the storage item with the committed link in front of its fields (see
-    /// [`StorageItemTemporaryEntry`]), `None` if it is too large to be written
-    ///
-    /// [`StorageItemTemporaryEntry`]: crate::page_group::temporary::StorageItemTemporaryEntry
+    /// The number of pages of the storage item, `None` if it is too large to be written
     pub(crate) fn num_pages(&self) -> Option<u32> {
         let mut writer = CountingFieldsWriter::default();
-        writer.write_trivial(&StorageItemLink::NONE).ok()?;
         self.write_fields(&mut writer).ok()?;
 
         writer.num_pages().ok()
@@ -129,23 +125,20 @@ impl StorageItemTemporaryBlock {
     /// The largest size in bytes of a block storage item without system contract states, whose
     /// header and body take `block_size` bytes together.
     ///
-    /// It holds the prefix, the table of five fields, the committed link (see
-    /// [`StorageItemTemporaryEntry`]), the best block number with padding after it, the header and
-    /// the body with up to 15 bytes of padding after each of them, and the MMR.
-    ///
-    /// [`StorageItemTemporaryEntry`]: crate::page_group::temporary::StorageItemTemporaryEntry
+    /// It holds the prefix, the table of four fields, the best block number with padding after it,
+    /// the header and the body with up to 15 bytes of padding after each of them, and the MMR.
     // TODO: System contract states will become roots of changed contracts. Every transaction
     //  declares the slots it reads and writes, so they will be bounded by a multiple of the body
     //  size.
     pub(crate) fn max_size_without_system_contract_states(block_size: u32) -> u64 {
-        let table_size = table_size(5).expect("Small number; qed");
+        let table_size = table_size(4).expect("Small number; qed");
         let best_number_size = <BlockNumber as TrivialType>::SIZE.next_multiple_of(Align16::ALIGN);
         // The MMR is written as its in-memory bytes
         let mmr_size = u64::try_from(size_of::<BlockMerkleMountainRange>())
             .expect("`usize` is at most 64 bits on supported platforms; qed");
 
         // The size of the MMR fits into `isize`, so adding a few `u32` values can't overflow
-        u64::from(StorageItemPrefix::SIZE + table_size + StorageItemLink::SIZE + best_number_size)
+        u64::from(StorageItemPrefix::SIZE + table_size + best_number_size)
             + u64::from(block_size)
             + 2 * u64::from(Align16::ALIGN - 1)
             + mmr_size

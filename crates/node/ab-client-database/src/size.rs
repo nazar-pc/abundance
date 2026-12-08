@@ -1,12 +1,10 @@
 //! Minimum size of the database (see the [size section of the crate documentation](crate#size))
 
-use crate::page_group::slice::StorageItemSlice;
+use crate::page_group::slice::{ENTRIES_OFFSET, StorageItemSlice};
 use crate::page_group::temporary::block::StorageItemTemporaryBlock;
 use crate::page_group::temporary::shard_max_local_segment_indices::ShardMaxLocalSegmentIndex;
 use crate::storage_backend::OwnedPages;
 use crate::storage_backend_adapter::NUM_PAGE_GROUP_OVERHEAD_PAGES;
-use crate::storage_item::fields::table_size;
-use crate::storage_item::{StorageItemLink, StorageItemPrefix};
 use crate::{ClientDatabaseError, ClientDatabaseInnerOptions};
 use ab_core_primitives::block::GenericBlock;
 use ab_core_primitives::block::header::{GenericBlockHeader, IntermediateShardHeader};
@@ -23,33 +21,9 @@ const SEGMENT_HEADERS_PER_PAGE: u64 =
 /// The number of super segment headers in a full page
 const SUPER_SEGMENT_HEADERS_PER_PAGE: u64 =
     u64::from(StorageItemSlice::<SuperSegmentHeader>::NUM_ENTRIES_PER_PAGE);
-/// The number of bytes in front of the entries of a temporary storage item with a slice of entries:
-/// the prefix, the table of two fields and the committed link (see
-/// [`StorageItemTemporaryEntry`])
-///
-/// [`StorageItemTemporaryEntry`]: crate::page_group::temporary::StorageItemTemporaryEntry
-const TEMPORARY_ENTRIES_OFFSET: u64 = u64::from(
-    StorageItemPrefix::SIZE + table_size(2).expect("Small number; qed") + StorageItemLink::SIZE,
-);
-/// The number of the highest local segment indices of shards in a page of a temporary storage item
+/// The number of the highest local segment indices of shards in a full page
 const SHARD_MAX_LOCAL_SEGMENT_INDICES_PER_PAGE: u64 =
-    (PAGE_SIZE - TEMPORARY_ENTRIES_OFFSET) / ShardMaxLocalSegmentIndex::SIZE as u64;
-
-// Headers after the last full page are written to the temporary log, which they must not take more
-// than a page of
-const {
-    assert!(
-        TEMPORARY_ENTRIES_OFFSET + (SEGMENT_HEADERS_PER_PAGE - 1) * SegmentHeader::SIZE as u64
-            <= PAGE_SIZE,
-        "Segment headers after the last full page fit into a page"
-    );
-    assert!(
-        TEMPORARY_ENTRIES_OFFSET
-            + (SUPER_SEGMENT_HEADERS_PER_PAGE - 1) * SuperSegmentHeader::SIZE as u64
-            <= PAGE_SIZE,
-        "Super segment headers after the last full page fit into a page"
-    );
-}
+    u64::from(StorageItemSlice::<ShardMaxLocalSegmentIndex>::NUM_ENTRIES_PER_PAGE);
 /// The number of pages each super segment writes: one page with the highest local segment indices
 /// of shards that changed, and one page with super segment headers after the last full page.
 /// Entries that don't fit into these pages are counted separately.
@@ -305,7 +279,7 @@ impl MinSize {
         // `ShardIndex::MAX_SHARDS` bounds it.
         let num_shard_max_pages = if is_beacon_chain {
             let num_shards = num_global_segments.min(u64::from(ShardIndex::MAX_SHARDS.get()));
-            (TEMPORARY_ENTRIES_OFFSET + num_shards * u64::from(ShardMaxLocalSegmentIndex::SIZE))
+            (u64::from(ENTRIES_OFFSET) + num_shards * u64::from(ShardMaxLocalSegmentIndex::SIZE))
                 .div_ceil(PAGE_SIZE)
         } else {
             0

@@ -6,7 +6,7 @@ use crate::page_group::temporary::block::StorageItemTemporaryBlock;
 use crate::page_group::temporary::shard_max_local_segment_indices::ShardMaxLocalSegmentIndex;
 use crate::page_group::{PageGroupKind, StorageItemVariant, UniqueStorageItem};
 use crate::storage_item::fields::{FieldsReader, FieldsWriter, StorageItemFields};
-use crate::storage_item::{StorageItem, StorageItemError, StorageItemLink};
+use crate::storage_item::{StorageItem, StorageItemError};
 use ab_core_primitives::segments::{SegmentHeader, SuperSegmentHeader};
 
 /// Storage items of temporary page groups, which are freed once outdated
@@ -68,38 +68,6 @@ impl StorageItem for StorageItemTemporary {
     }
 }
 
-/// Temporary storage item as it is written to the temporary log: with the link to the last
-/// permanent storage item written in front of it, which commits permanent storage items up to that
-/// one (see the crate documentation)
-#[derive(Debug)]
-pub(crate) struct StorageItemTemporaryEntry {
-    /// Link to the last permanent storage item written in front of the storage item
-    pub(crate) committed_link: StorageItemLink,
-    pub(crate) storage_item: StorageItemTemporary,
-}
-
-impl StorageItem for StorageItemTemporaryEntry {
-    #[inline(always)]
-    fn write_fields<Writer>(&self, writer: &mut Writer) -> Result<u8, Writer::Error>
-    where
-        Writer: FieldsWriter,
-    {
-        writer.write_trivial(&self.committed_link)?;
-        self.storage_item.write_fields(writer)
-    }
-
-    #[inline(always)]
-    fn read_fields(variant: u8, reader: &mut FieldsReader<'_>) -> Result<Self, StorageItemError> {
-        let committed_link = *reader.read_trivial()?;
-        let storage_item = StorageItemTemporary::read_fields(variant, reader)?;
-
-        Ok(Self {
-            committed_link,
-            storage_item,
-        })
-    }
-}
-
-impl UniqueStorageItem for StorageItemTemporaryEntry {
+impl UniqueStorageItem for StorageItemTemporary {
     const PAGE_GROUP_KIND: PageGroupKind = PageGroupKind::Temporary;
 }

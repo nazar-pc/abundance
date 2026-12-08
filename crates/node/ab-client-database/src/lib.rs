@@ -161,7 +161,6 @@
 //! result in additional overhead and are accounted for.
 
 #![feature(
-    const_block_items,
     const_convert,
     const_trait_impl,
     default_field_values,
@@ -184,8 +183,8 @@ pub mod worker;
 
 use crate::page_group::permanent::StorageItemPermanent;
 use crate::page_group::permanent::chain_parameters::StorageItemPermanentChainParameters;
+use crate::page_group::temporary::StorageItemTemporary;
 use crate::page_group::temporary::block::StorageItemTemporaryBlock;
-use crate::page_group::temporary::{StorageItemTemporary, StorageItemTemporaryEntry};
 use crate::size::MinSize;
 use crate::state::block_tree::FullBlock;
 use crate::state::replay::Replay;
@@ -1043,7 +1042,7 @@ where
         };
 
         // Blocks are only persisted once their writes finished, so the storage backend has them
-        let read_result = StorageBackendAdapter::read_storage_item::<StorageItemTemporaryEntry>(
+        let read_result = StorageBackendAdapter::read_storage_item::<StorageItemTemporary>(
             &self.inner.storage_backend,
             write_location,
         )
@@ -1061,7 +1060,7 @@ where
             .header()
             .clone();
 
-        let StorageItemTemporary::Block(storage_item_block) = read_result?.storage_item else {
+        let StorageItemTemporary::Block(storage_item_block) = read_result? else {
             return Err(ReadBlockError::StorageItemReadError {
                 error: io::Error::other("Storage item is not a block"),
             });

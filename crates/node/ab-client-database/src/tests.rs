@@ -13,9 +13,7 @@ use crate::storage_backend_adapter::log_replay::ReplayedStorageItem;
 use crate::storage_backend_adapter::{
     StorageBackendAdapter, WriteLocation, read_database_parameters, read_storage_item_at,
 };
-use crate::storage_item::{
-    StorageItemContainer, StorageItemError, StorageItemLink, StorageItemPrefix,
-};
+use crate::storage_item::{StorageItemContainer, StorageItemError, StorageItemPrefix};
 use crate::test_utils::{
     CHAIN_PARAMETERS, Database, DatabaseOptions, Fault, IntermediateShardBlockSegments,
     MAX_BLOCK_SIZE, MIN_PAGE_GROUP_SIZE, MemoryStorageBackend, ORPHANED_BLOCKS_BUDGET,
@@ -4346,12 +4344,10 @@ fn page_group_too_small_for_storage_items_is_rejected() {
 #[test]
 fn storage_item_must_fit_into_page_group_with_page_group_header() {
     // With page groups of 7 pages, the largest storage item takes 5 pages next to the page group
-    // header and the next page group entry. Segment headers are a single field next to the
-    // committed link. They are written directly, since the database writes less than a page of them
-    // to temporary page groups.
-    let max_num_segment_headers = u64::from(
-        (5 * OwnedPages::ALIGN - ENTRIES_OFFSET - StorageItemLink::SIZE) / SegmentHeader::SIZE,
-    );
+    // header and the next page group entry. Segment headers are a single field. They are written
+    // directly, since the database writes less than a page of them to temporary page groups.
+    let max_num_segment_headers =
+        u64::from((5 * OwnedPages::ALIGN - ENTRIES_OFFSET) / SegmentHeader::SIZE);
     let new_storage_backend = || {
         let storage_backend = MemoryStorageBackend::with_min_size(NonZeroU32::new(7).unwrap());
         drop(open_database(&storage_backend));

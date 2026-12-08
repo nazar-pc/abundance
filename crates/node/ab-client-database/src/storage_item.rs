@@ -5,9 +5,11 @@
 //!
 //! Storage items of each page group kind form a chain: the prefix of every storage item has a
 //! [`StorageItemLink`] to the previous storage item of its kind, so a storage item is only accepted
-//! in the place where it was written. The prefix also has the [`SessionValue`] of the opening of
-//! the database the storage item was written in, so a storage item written again the same way after
-//! a crash gets a different link.
+//! in the place where it was written. The prefix of a temporary storage item also has the link to
+//! the last permanent storage item written in front of it, which it commits (see the crate
+//! documentation). Every prefix also has the [`SessionValue`] of the opening of the database the
+//! storage item was written in, so a storage item written again the same way after a crash gets a
+//! different link.
 
 pub(crate) mod fields;
 #[cfg(test)]
@@ -47,6 +49,33 @@ impl StorageItemLink {
     }
 }
 
+/// Checksum of a storage item: the first bytes of its BLAKE3 hash
+#[derive(Debug, Copy, Clone, Eq, PartialEq, TrivialType)]
+#[repr(C)]
+pub(crate) struct StorageItemChecksum([u8; 16]);
+
+impl fmt::Display for StorageItemChecksum {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for byte in self.0 {
+            write!(f, "{byte:02x}")?;
+        }
+
+        Ok(())
+    }
+}
+
+impl StorageItemChecksum {
+    /// Checksum of `storage_item` bytes
+    fn new(storage_item: &[u8]) -> Self {
+        Self(
+            *hash(storage_item)
+                .as_bytes()
+                .first_chunk()
+                .expect("Hash is larger than a checksum; qed"),
+        )
+    }
+}
+
 /// Random value chosen when the database is opened or formatted, so a storage item written again
 /// after a crash never equals the one it replaces.
 ///
@@ -79,9 +108,12 @@ struct StorageItemDescriptor {
     /// Session value of the opening of the database the storage item was written in
     session_value: SessionValue,
     /// Checksum of the storage item
-    storage_item_checksum: Blake3Hash,
+    storage_item_checksum: StorageItemChecksum,
     /// Link to the storage item before this one
     previous_link: StorageItemLink,
+    /// Link to the last permanent storage item written in front of a temporary storage item,
+    /// [`StorageItemLink::NONE`] in a permanent storage item
+    committed_link: StorageItemLink,
 }
 
 impl StorageItemDescriptor {
@@ -163,8 +195,8 @@ pub(crate) enum StorageItemError {
     /// Storage item checksum mismatch
     #[error("Storage item checksum mismatch: expected {expected}, actual {actual}")]
     StorageItemChecksumMismatch {
-        expected: Blake3Hash,
-        actual: Blake3Hash,
+        expected: StorageItemChecksum,
+        actual: StorageItemChecksum,
     },
     /// Invalid buffer contents
     #[error("Invalid buffer contents")]
@@ -240,8 +272,8 @@ where
     SI: StorageItem,
 {
     /// Append the storage item with `layout` from [`StorageItemLayout::new()`] to `buffer` as
-    /// `layout.num_pages` whole pages, linked to the storage item `previous_link` links to and
-    /// with `session_value`.
+    /// `layout.num_pages` whole pages, linked to the storage item `previous_link` links to, with
+    /// `committed_link` and `session_value`.
     ///
     /// `buffer` must end at a page boundary. Nothing is reallocated if the capacity of `buffer` is
     /// already sufficient.
@@ -251,6 +283,7 @@ where
         &self,
         layout: StorageItemLayout,
         previous_link: StorageItemLink,
+        committed_link: StorageItemLink,
         session_value: SessionValue,
         buffer: &mut OwnedPages,
     ) -> Result<StorageItemLink, AllocationError> {
@@ -288,8 +321,9 @@ where
             storage_item_size: layout.storage_item_size,
             variant: layout.variant,
             session_value,
-            storage_item_checksum: Blake3Hash::from(hash(storage_item_bytes)),
+            storage_item_checksum: StorageItemChecksum::new(storage_item_bytes),
             previous_link,
+            committed_link,
         };
         let prefix = StorageItemPrefix {
             descriptor,
@@ -317,7 +351,7 @@ where
     /// `buffer`, replacing its contents.
     ///
     /// The first of them links to the storage item `previous_link` links to, both have
-    /// `session_value`.
+    /// `committed_link` and `session_value`.
     ///
     /// Returns the link to the storage item.
     #[inline(always)]
@@ -326,6 +360,7 @@ where
         layout: StorageItemLayout,
         maybe_page_group_header: Option<&StorageItemContainer<PageGroupHeader>>,
         previous_link: StorageItemLink,
+        committed_link: StorageItemLink,
         session_value: SessionValue,
         buffer: &mut OwnedPages,
     ) -> io::Result<StorageItemLink>
@@ -348,14 +383,21 @@ where
                 .write_to_pages(
                     page_group_header_layout,
                     previous_link,
+                    committed_link,
                     session_value,
                     buffer,
                 )
                 .and_then(|page_group_header_link| {
-                    self.write_to_pages(layout, page_group_header_link, session_value, buffer)
+                    self.write_to_pages(
+                        layout,
+                        page_group_header_link,
+                        committed_link,
+                        session_value,
+                        buffer,
+                    )
                 })
         } else {
-            self.write_to_pages(layout, previous_link, session_value, buffer)
+            self.write_to_pages(layout, previous_link, committed_link, session_value, buffer)
         };
 
         result.map_err(|error| io::Error::new(io::ErrorKind::OutOfMemory, error))
@@ -368,6 +410,8 @@ pub(crate) struct EncodedStorageItem {
     pub(crate) sequence_number: u64,
     /// Link to the storage item before this one
     pub(crate) previous_link: StorageItemLink,
+    /// Link to the last permanent storage item written in front of a temporary storage item
+    pub(crate) committed_link: StorageItemLink,
     /// Link to this storage item
     pub(crate) link: StorageItemLink,
     /// Storage item variant, see [`StorageItem::write_fields()`]
@@ -399,10 +443,11 @@ impl EncodedStorageItem {
             session_value: _,
             storage_item_checksum,
             previous_link,
+            committed_link,
         } = prefix.descriptor;
 
         let storage_item = reader.read_buffer::<Align16>(storage_item_size)?;
-        let actual_storage_item_checksum = Blake3Hash::from(hash(&storage_item));
+        let actual_storage_item_checksum = StorageItemChecksum::new(&storage_item);
         if actual_storage_item_checksum != storage_item_checksum {
             return Err(StorageItemError::StorageItemChecksumMismatch {
                 expected: actual_storage_item_checksum,
@@ -413,6 +458,7 @@ impl EncodedStorageItem {
         Ok(Self {
             sequence_number,
             previous_link,
+            committed_link,
             link: StorageItemLink::new(&descriptor_checksum),
             variant,
             storage_item,
