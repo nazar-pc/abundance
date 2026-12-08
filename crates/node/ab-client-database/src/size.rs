@@ -1,7 +1,8 @@
 //! Minimum size of the database (see the [size section of the crate documentation](crate#size))
 
-use crate::page_group::slice::{ENTRIES_OFFSET, StorageItemSlice};
+use crate::page_group::slice::StorageItemSlice;
 use crate::page_group::temporary::block::StorageItemTemporaryBlock;
+use crate::page_group::temporary::segments::SHARD_MAX_LOCAL_SEGMENT_INDICES_OFFSET;
 use crate::page_group::temporary::shard_max_local_segment_indices::ShardMaxLocalSegmentIndex;
 use crate::storage_backend::OwnedPages;
 use crate::storage_backend_adapter::NUM_PAGE_GROUP_OVERHEAD_PAGES;
@@ -24,9 +25,10 @@ const SUPER_SEGMENT_HEADERS_PER_PAGE: u64 =
 /// The number of the highest local segment indices of shards in a full page
 const SHARD_MAX_LOCAL_SEGMENT_INDICES_PER_PAGE: u64 =
     u64::from(StorageItemSlice::<ShardMaxLocalSegmentIndex>::NUM_ENTRIES_PER_PAGE);
-/// The number of pages each super segment writes: one page with the highest local segment indices
-/// of shards that changed, and one page with super segment headers after the last full page.
-/// Entries that don't fit into these pages are counted separately.
+/// The number of pages of the storage item each super segment writes. It takes a page for the
+/// highest local segment indices of shards that changed and a page for the super segment headers
+/// after the last full page. These super segment headers fit into a page with their padding. The
+/// highest local segment indices of shards that don't fit into their page are counted separately.
 const SUPER_SEGMENT_PAGES: u64 = 2;
 
 /// The highest number of pages per byte that blocks of at least `min_block_size` bytes take, with
@@ -279,14 +281,15 @@ impl MinSize {
         // `ShardIndex::MAX_SHARDS` bounds it.
         let num_shard_max_pages = if is_beacon_chain {
             let num_shards = num_global_segments.min(u64::from(ShardIndex::MAX_SHARDS.get()));
-            (u64::from(ENTRIES_OFFSET) + num_shards * u64::from(ShardMaxLocalSegmentIndex::SIZE))
-                .div_ceil(PAGE_SIZE)
+            (u64::from(SHARD_MAX_LOCAL_SEGMENT_INDICES_OFFSET)
+                + num_shards * u64::from(ShardMaxLocalSegmentIndex::SIZE))
+            .div_ceil(PAGE_SIZE)
         } else {
             0
         };
-        // Storage items written again when the base block moves: the highest local segment
-        // indices of shards, and the pages of segment headers and super segment headers after the
-        // last full page
+        // The storage item written again when the base block moves: the pages of the highest local
+        // segment indices of shards, and a page each for segment headers and super segment headers
+        // after the last full page, which fit into a page with padding after them
         let num_pages_written_again = if is_beacon_chain {
             num_shard_max_pages + 2
         } else {
@@ -295,10 +298,10 @@ impl MinSize {
         // Pages of a temporary page group that storage items can't always use:
         // * the overhead pages;
         // * the pages at the end that the next storage item doesn't fit into, fewer than the pages
-        //   of the largest storage item;
-        // * the storage items written again when the base block moves, at most once per page group.
+        //   of the largest storage item, a block or the storage item written again;
+        // * the storage item written again when the base block moves, at most once per page group.
         let num_unusable_pages = u64::from(NUM_PAGE_GROUP_OVERHEAD_PAGES)
-            + num_max_block_pages.max(num_shard_max_pages)
+            + num_max_block_pages.max(num_pages_written_again)
             - 1
             + num_pages_written_again;
         if u64::from(page_group_size) <= num_unusable_pages {

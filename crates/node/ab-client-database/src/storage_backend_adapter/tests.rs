@@ -4,9 +4,9 @@ use crate::page_group::page_group_header::{
     DatabaseId, DatabaseParameters, StorageItemPageGroupHeader,
 };
 use crate::page_group::permanent::StorageItemPermanent;
-use crate::page_group::slice::StorageItemSlice;
 use crate::page_group::temporary::StorageItemTemporary;
 use crate::page_group::temporary::block::StorageItemTemporaryBlock;
+use crate::page_group::temporary::segments::StorageItemTemporarySegments;
 use crate::storage_backend::{ClientDatabaseStorageBackend, OwnedPages};
 use crate::storage_backend_adapter::log_replay::ReplayedStorageItem;
 use crate::storage_backend_adapter::log_stream::LogStream;
@@ -21,7 +21,7 @@ use crate::storage_item::{
 use crate::test_utils::{
     CHAIN_PARAMETERS, Fault, MIN_PAGE_GROUP_SIZE, MemoryStorageBackend, database_options,
     database_parameters, genesis_block_builder, open_database, open_database_with_options,
-    segment_header,
+    segment_header, temporary_segment_headers,
 };
 use crate::{
     ClientDatabase, ClientDatabaseError, ClientDatabaseFormatOptions, ClientDatabaseOptions,
@@ -308,9 +308,7 @@ fn chain_parameters_that_do_not_link_to_the_first_page_group_header_are_not_acce
             &storage_backend,
             page_group_size.get() + 1,
             1,
-            StorageItemTemporary::ShardMaxLocalSegmentIndices(StorageItemSlice {
-                entries: Vec::new(),
-            }),
+            StorageItemTemporary::Segments(StorageItemTemporarySegments::default()),
             temporary_header_link,
             chain_parameters_link,
         );
@@ -403,11 +401,10 @@ fn open_storage_backend_adapter_with_write_buffer_size(
                     has_chain_parameters = true;
                 }
                 ReplayedStorageItem::Temporary(arg) => {
-                    let StorageItemTemporary::SegmentHeaders(storage_item) = arg.storage_item
-                    else {
+                    let StorageItemTemporary::Segments(storage_item) = arg.storage_item else {
                         panic!("Only segment headers are written");
                     };
-                    storage_items.push((arg.page_offset, storage_item.entries));
+                    storage_items.push((arg.page_offset, storage_item.segment_headers));
                 }
             }
             Ok(())
@@ -464,11 +461,10 @@ fn write_segment_headers(
     storage_backend_adapter: &mut StorageBackendAdapter<MemoryStorageBackend>,
     segment_headers: Vec<SegmentHeader>,
 ) -> WriteLocation {
-    block_on(storage_backend_adapter.write_temporary_storage_item(
-        StorageItemTemporary::SegmentHeaders(StorageItemSlice {
-            entries: segment_headers,
-        }),
-    ))
+    block_on(
+        storage_backend_adapter
+            .write_temporary_storage_item(temporary_segment_headers(segment_headers)),
+    )
     .unwrap()
 }
 
@@ -522,8 +518,7 @@ where
 }
 
 /// [`write_storage_item_after_log_end()`] for a permanent storage item of one page, which
-/// `storage_backend_adapter` then commits with an empty storage item of the highest local segment
-/// indices of shards
+/// `storage_backend_adapter` then commits with an empty temporary storage item
 fn write_committed_permanent_storage_item_after_log_end<SI>(
     storage_backend_adapter: &mut StorageBackendAdapter<MemoryStorageBackend>,
     storage_item: SI,
@@ -541,11 +536,11 @@ where
     log_end.next_sequence_number += 1;
     log_end.last_link = link;
     log_end.inner_next_page_offset += 1;
-    block_on(storage_backend_adapter.write_temporary_storage_item(
-        StorageItemTemporary::ShardMaxLocalSegmentIndices(StorageItemSlice {
-            entries: Vec::new(),
-        }),
-    ))
+    block_on(
+        storage_backend_adapter.write_temporary_storage_item(StorageItemTemporary::Segments(
+            StorageItemTemporarySegments::default(),
+        )),
+    )
     .unwrap();
 
     (sequence_number, page_offset, link)
@@ -628,7 +623,8 @@ fn invalid_storage_items_that_continue_the_log_are_an_error() {
         // entry. Page group 1 starts with its header and segment header 0, segment headers after
         // the last full page fill it up to the last page.
         |storage_backend_adapter| {
-            for last_local_segment_index in 1..=3 {
+            let last_page_local_segment_index = u64::from(MIN_PAGE_GROUP_SIZE.get()) - 2;
+            for last_local_segment_index in 1..last_page_local_segment_index {
                 write_segment_headers(
                     storage_backend_adapter,
                     (0..=last_local_segment_index).map(segment_header).collect(),
@@ -637,9 +633,11 @@ fn invalid_storage_items_that_continue_the_log_are_an_error() {
             write_storage_item_after_log_end(
                 storage_backend_adapter,
                 PageGroupKind::Temporary,
-                StorageItemTemporary::SegmentHeaders(StorageItemSlice {
-                    entries: (0..=4).map(segment_header).collect(),
-                }),
+                temporary_segment_headers(
+                    (0..=last_page_local_segment_index)
+                        .map(segment_header)
+                        .collect(),
+                ),
             );
         },
     ];
@@ -691,9 +689,7 @@ fn page_group_that_does_not_start_with_a_header_is_an_error() {
         &storage_backend,
         2 * page_group_size.get(),
         sequence_number + 1,
-        StorageItemTemporary::SegmentHeaders(StorageItemSlice {
-            entries: vec![segment_header(1)],
-        }),
+        temporary_segment_headers(vec![segment_header(1)]),
         next_page_group_link,
         permanent_log_end_link,
     );
@@ -703,8 +699,9 @@ fn page_group_that_does_not_start_with_a_header_is_an_error() {
         result.err(),
         Some(ClientDatabaseError::InvalidLogEntry {
             sequence_number: error_sequence_number,
-            page_offset: 12,
+            page_offset: error_page_offset,
         }) if error_sequence_number == sequence_number + 1
+            && error_page_offset == 2 * page_group_size.get()
     );
 }
 
@@ -990,9 +987,11 @@ fn temporary_storage_item_in_front_of_the_chain_parameters_is_an_error() {
     write_segment_headers(&mut storage_backend_adapter, vec![segment_header(0)]);
     drop(storage_backend_adapter);
 
+    // After the header of page group 1
     assert_matches!(
         open_database_with_options(database_options(&storage_backend)),
-        Err(ClientDatabaseError::TemporaryStorageItemBeforeChainParameters { page_offset: 7 })
+        Err(ClientDatabaseError::TemporaryStorageItemBeforeChainParameters { page_offset })
+            if page_offset == MIN_PAGE_GROUP_SIZE.get() + 1
     );
 }
 
@@ -1496,11 +1495,10 @@ fn freed_page_groups_become_reusable_in_order_once_writes_in_front_of_them_finis
     assert_eq!(waiting_free_page_groups(&storage_backend_adapter), [1, 2]);
 
     {
-        let mut write = pin!(storage_backend_adapter.write_temporary_storage_item(
-            StorageItemTemporary::SegmentHeaders(StorageItemSlice {
-                entries: vec![segment_header(3)],
-            })
-        ));
+        let mut write = pin!(
+            storage_backend_adapter
+                .write_temporary_storage_item(temporary_segment_headers(vec![segment_header(3)]))
+        );
         assert!(
             write
                 .as_mut()
@@ -1561,11 +1559,10 @@ fn page_group_freed_in_front_of_a_lost_write_is_not_reused() {
 
     let mut context = Context::from_waker(Waker::noop());
     assert!(
-        pin!(storage_backend_adapter.write_temporary_storage_item(
-            StorageItemTemporary::SegmentHeaders(StorageItemSlice {
-                entries: vec![segment_header(7)],
-            })
-        ))
+        pin!(
+            storage_backend_adapter
+                .write_temporary_storage_item(temporary_segment_headers(vec![segment_header(7)]))
+        )
         .poll(&mut context)
         .is_ready()
     );
@@ -1580,11 +1577,10 @@ fn page_group_freed_in_front_of_a_lost_write_is_not_reused() {
         );
     }
     assert!(
-        pin!(storage_backend_adapter.write_temporary_storage_item(
-            StorageItemTemporary::SegmentHeaders(StorageItemSlice {
-                entries: vec![segment_header(10)],
-            })
-        ))
+        pin!(
+            storage_backend_adapter
+                .write_temporary_storage_item(temporary_segment_headers(vec![segment_header(10)]))
+        )
         .poll(&mut context)
         .is_pending()
     );
@@ -1737,11 +1733,10 @@ fn writes_are_refused_once_there_is_no_free_page_group() {
         );
     }
     let num_writes = storage_backend.writes().len();
-    let result = block_on(storage_backend_adapter.write_temporary_storage_item(
-        StorageItemTemporary::SegmentHeaders(StorageItemSlice {
-            entries: vec![segment_header(4)],
-        }),
-    ));
+    let result = block_on(
+        storage_backend_adapter
+            .write_temporary_storage_item(temporary_segment_headers(vec![segment_header(4)])),
+    );
     assert_eq!(result.unwrap_err().kind(), io::ErrorKind::StorageFull);
     assert_eq!(storage_backend.writes().len(), num_writes);
     drop(storage_backend_adapter);
@@ -1793,9 +1788,7 @@ fn storage_item_that_links_to_the_last_one_out_of_sequence_ends_the_log() {
         &storage_backend,
         6,
         log_ends[PageGroupKind::Temporary].next_sequence_number + 1,
-        StorageItemTemporary::SegmentHeaders(StorageItemSlice {
-            entries: vec![segment_header(1)],
-        }),
+        temporary_segment_headers(vec![segment_header(1)]),
         log_ends[PageGroupKind::Temporary].last_link,
         log_ends[PageGroupKind::Permanent].last_link,
     );

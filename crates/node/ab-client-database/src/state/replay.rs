@@ -8,6 +8,7 @@ use crate::page_group::permanent::chain_parameters::StorageItemPermanentChainPar
 use crate::page_group::slice::StorageItemSlice;
 use crate::page_group::temporary::StorageItemTemporary;
 use crate::page_group::temporary::block::StorageItemTemporaryBlock;
+use crate::page_group::temporary::segments::StorageItemTemporarySegments;
 use crate::page_group::temporary::shard_max_local_segment_indices::ShardMaxLocalSegmentIndex;
 use crate::page_group::{PageGroupKind, PagedHeader};
 use crate::state::State;
@@ -229,16 +230,16 @@ where
         )
     }
 
-    /// Add segment headers of a storage item of `page_group_kind`, skipping the ones that are
+    /// Add `segment_headers` of a storage item of `page_group_kind`, skipping the ones that are
     /// already present
     fn add_segment_headers(
         &mut self,
-        storage_item: StorageItemSlice<SegmentHeader>,
+        segment_headers: Vec<SegmentHeader>,
         page_offset: u32,
         page_group_kind: PageGroupKind,
     ) -> Result<(), ClientDatabaseError> {
         self.segment_header_pages
-            .check_read(&storage_item.entries, page_group_kind)
+            .check_read(&segment_headers, page_group_kind)
             .map_err(|error| ClientDatabaseError::InvalidStorageItem {
                 storage_item: "segment headers",
                 page_offset,
@@ -246,7 +247,7 @@ where
             })?;
         let segment_headers = self
             .segment_headers_cache
-            .segment_headers_to_add(storage_item.entries)
+            .segment_headers_to_add(segment_headers)
             .map_err(|error| ClientDatabaseError::InvalidStorageItem {
                 storage_item: "segment headers",
                 page_offset,
@@ -258,16 +259,16 @@ where
         Ok(())
     }
 
-    /// Add super segment headers of a storage item of `page_group_kind`, skipping the ones that are
-    /// already present
+    /// Add `super_segment_headers` of a storage item of `page_group_kind`, skipping the ones that
+    /// are already present
     fn add_super_segment_headers(
         &mut self,
-        storage_item: StorageItemSlice<SuperSegmentHeader>,
+        super_segment_headers: Vec<SuperSegmentHeader>,
         page_offset: u32,
         page_group_kind: PageGroupKind,
     ) -> Result<(), ClientDatabaseError> {
         self.super_segment_header_pages
-            .check_read(&storage_item.entries, page_group_kind)
+            .check_read(&super_segment_headers, page_group_kind)
             .map_err(|error| ClientDatabaseError::InvalidStorageItem {
                 storage_item: "super segment headers",
                 page_offset,
@@ -275,7 +276,7 @@ where
             })?;
         let super_segment_headers = self
             .super_segment_headers_cache
-            .super_segment_headers_to_add(storage_item.entries)
+            .super_segment_headers_to_add(super_segment_headers)
             .map_err(|error| ClientDatabaseError::InvalidStorageItem {
                 storage_item: "super segment headers",
                 page_offset,
@@ -290,16 +291,12 @@ where
     /// Add the highest local segment indices of shards of a storage item. Blocks are written behind
     /// the best block, so the confirmed block number at the write of the entries was at least the
     /// best block number replayed so far minus `block_confirmation_depth`.
-    fn add_shard_max_local_segment_indices(
-        &mut self,
-        storage_item: StorageItemSlice<ShardMaxLocalSegmentIndex>,
-    ) {
+    fn add_shard_max_local_segment_indices(&mut self, entries: &[ShardMaxLocalSegmentIndex]) {
         let maybe_confirmed_number = self
             .block_tree
             .confirmed_number(self.options.block_confirmation_depth);
         self.shard_max_local_segment_indices.add_entries(
-            storage_item
-                .entries
+            entries
                 .iter()
                 .map(|entry| (entry.shard_index, entry.local_segment_index.as_inner())),
             maybe_confirmed_number,
@@ -332,11 +329,17 @@ where
                     self.has_chain_parameters = true;
                     Ok(())
                 }
-                StorageItemPermanent::SegmentHeaders(storage_item) => {
-                    self.add_segment_headers(storage_item, page_offset, PageGroupKind::Permanent)
-                }
+                StorageItemPermanent::SegmentHeaders(storage_item) => self.add_segment_headers(
+                    storage_item.entries,
+                    page_offset,
+                    PageGroupKind::Permanent,
+                ),
                 StorageItemPermanent::SuperSegmentHeaders(storage_item) => self
-                    .add_super_segment_headers(storage_item, page_offset, PageGroupKind::Permanent),
+                    .add_super_segment_headers(
+                        storage_item.entries,
+                        page_offset,
+                        PageGroupKind::Permanent,
+                    ),
             },
             ReplayedStorageItem::Temporary(StorageItemHandlerArg {
                 storage_item,
@@ -357,20 +360,22 @@ where
                     StorageItemTemporary::Block(storage_item) => {
                         self.add_block(storage_item, page_offset, num_pages)
                     }
-                    StorageItemTemporary::SegmentHeaders(storage_item) => self.add_segment_headers(
-                        storage_item,
-                        page_offset,
-                        PageGroupKind::Temporary,
-                    ),
-                    StorageItemTemporary::SuperSegmentHeaders(storage_item) => self
-                        .add_super_segment_headers(
-                            storage_item,
+                    StorageItemTemporary::Segments(StorageItemTemporarySegments {
+                        shard_max_local_segment_indices,
+                        segment_headers,
+                        super_segment_headers,
+                    }) => {
+                        self.add_shard_max_local_segment_indices(&shard_max_local_segment_indices);
+                        self.add_segment_headers(
+                            segment_headers,
                             page_offset,
                             PageGroupKind::Temporary,
-                        ),
-                    StorageItemTemporary::ShardMaxLocalSegmentIndices(storage_item) => {
-                        self.add_shard_max_local_segment_indices(storage_item);
-                        Ok(())
+                        )?;
+                        self.add_super_segment_headers(
+                            super_segment_headers,
+                            page_offset,
+                            PageGroupKind::Temporary,
+                        )
                     }
                 }
             }

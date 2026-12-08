@@ -3,9 +3,9 @@ use crate::page_group::page_group_header::{
     DatabaseId, DatabaseParameters, StorageItemPageGroupHeader,
 };
 use crate::page_group::permanent::StorageItemPermanent;
-use crate::page_group::slice::StorageItemSlice;
 use crate::page_group::temporary::StorageItemTemporary;
 use crate::page_group::temporary::block::StorageItemTemporaryBlock;
+use crate::page_group::temporary::segments::StorageItemTemporarySegments;
 use crate::page_group::temporary::shard_max_local_segment_indices::ShardMaxLocalSegmentIndex;
 use crate::page_group::{PageGroupKind, StorageItemVariant};
 use crate::storage_backend::{OwnedPages, SharedPages};
@@ -34,11 +34,12 @@ fn read_of_truncated_storage_item_needs_more_bytes() {
     let num_segment_headers = OwnedPages::ALIGN as usize / size_of::<SegmentHeader>() + 1;
     let container = StorageItemContainer {
         sequence_number: 0,
-        storage_item: StorageItemTemporary::SegmentHeaders(StorageItemSlice {
-            entries: (0..)
+        storage_item: StorageItemTemporary::Segments(StorageItemTemporarySegments {
+            segment_headers: (0..)
                 .map(segment_header)
                 .take(num_segment_headers)
                 .collect(),
+            ..Default::default()
         }),
     };
     let layout = StorageItemLayout::new(&container.storage_item).unwrap();
@@ -71,8 +72,9 @@ fn read_of_truncated_storage_item_needs_more_bytes() {
 fn write_zeroes_padding_and_writes_session_value() {
     let container = StorageItemContainer {
         sequence_number: 0,
-        storage_item: StorageItemTemporary::SegmentHeaders(StorageItemSlice {
-            entries: vec![segment_header(0)],
+        storage_item: StorageItemTemporary::Segments(StorageItemTemporarySegments {
+            segment_headers: vec![segment_header(0)],
+            ..Default::default()
         }),
     };
     let layout = StorageItemLayout::new(&container.storage_item).unwrap();
@@ -112,8 +114,9 @@ fn read_from_bytes(
 fn read_of_corrupted_storage_item_fails() {
     let container = StorageItemContainer {
         sequence_number: 1,
-        storage_item: StorageItemTemporary::SegmentHeaders(StorageItemSlice {
-            entries: vec![segment_header(0)],
+        storage_item: StorageItemTemporary::Segments(StorageItemTemporarySegments {
+            segment_headers: vec![segment_header(0)],
+            ..Default::default()
         }),
     };
     let layout = StorageItemLayout::new(&container.storage_item).unwrap();
@@ -174,8 +177,9 @@ fn read_of_corrupted_storage_item_fails() {
 fn storage_item_written_with_another_session_value_has_another_link() {
     let container = StorageItemContainer {
         sequence_number: 1,
-        storage_item: StorageItemTemporary::SegmentHeaders(StorageItemSlice {
-            entries: vec![segment_header(0)],
+        storage_item: StorageItemTemporary::Segments(StorageItemTemporarySegments {
+            segment_headers: vec![segment_header(0)],
+            ..Default::default()
         }),
     };
     let layout = StorageItemLayout::new(&container.storage_item).unwrap();
@@ -208,11 +212,12 @@ fn read_of_torn_storage_item_fails() {
     let write = |first_segment_index| {
         let container = StorageItemContainer {
             sequence_number: 1,
-            storage_item: StorageItemTemporary::SegmentHeaders(StorageItemSlice {
-                entries: (first_segment_index..)
+            storage_item: StorageItemTemporary::Segments(StorageItemTemporarySegments {
+                segment_headers: (first_segment_index..)
                     .map(segment_header)
                     .take(num_segment_headers)
                     .collect(),
+                ..Default::default()
             }),
         };
         let mut pages = OwnedPages::EMPTY;
@@ -489,45 +494,40 @@ fn temporary_storage_items_are_read_back() {
         }
     }
 
-    for num_headers in [0, 2] {
-        let segment_headers = (0..num_headers).map(segment_header).collect::<Vec<_>>();
-        let (storage_item, _pages) =
-            round_trip(StorageItemTemporary::SegmentHeaders(StorageItemSlice {
-                entries: segment_headers.clone(),
-            }));
-        let StorageItemTemporary::SegmentHeaders(read_storage_item) = storage_item else {
-            panic!("Unexpected storage item: {storage_item:?}");
-        };
-        assert_eq!(read_storage_item.entries, segment_headers);
-
-        let super_segment_headers = (0..num_headers)
-            .map(super_segment_header)
-            .collect::<Vec<_>>();
-        let (storage_item, _pages) = round_trip(StorageItemTemporary::SuperSegmentHeaders(
-            StorageItemSlice {
-                entries: super_segment_headers.clone(),
-            },
-        ));
-        let StorageItemTemporary::SuperSegmentHeaders(read_storage_item) = storage_item else {
-            panic!("Unexpected storage item: {storage_item:?}");
-        };
-        assert_eq!(read_storage_item.entries, super_segment_headers);
-
-        let shard_max_local_segment_indices = (0..num_headers)
+    // Any of the slices may be empty
+    for (num_entries, num_segment_headers, num_super_segment_headers) in
+        [(0, 0, 0), (2, 0, 0), (0, 2, 0), (0, 0, 2), (3, 2, 1)]
+    {
+        let shard_max_local_segment_indices = (0..num_entries)
             .map(|index| ShardMaxLocalSegmentIndex {
                 shard_index: ShardIndex::new(u32::try_from(index).unwrap()).unwrap(),
                 local_segment_index: Unaligned::from(LocalSegmentIndex::from(index * 3)),
             })
             .collect::<Vec<_>>();
-        let (storage_item, _pages) = round_trip(StorageItemTemporary::ShardMaxLocalSegmentIndices(
-            StorageItemSlice {
-                entries: shard_max_local_segment_indices.clone(),
+        let segment_headers = (0..num_segment_headers)
+            .map(segment_header)
+            .collect::<Vec<_>>();
+        let super_segment_headers = (0..num_super_segment_headers)
+            .map(super_segment_header)
+            .collect::<Vec<_>>();
+        let (storage_item, _pages) = round_trip(StorageItemTemporary::Segments(
+            StorageItemTemporarySegments {
+                shard_max_local_segment_indices: shard_max_local_segment_indices.clone(),
+                segment_headers: segment_headers.clone(),
+                super_segment_headers: super_segment_headers.clone(),
             },
         ));
-        let StorageItemTemporary::ShardMaxLocalSegmentIndices(read_storage_item) = storage_item
-        else {
+        let StorageItemTemporary::Segments(read_storage_item) = storage_item else {
             panic!("Unexpected storage item: {storage_item:?}");
         };
-        assert_eq!(read_storage_item.entries, shard_max_local_segment_indices);
+        assert_eq!(
+            read_storage_item.shard_max_local_segment_indices,
+            shard_max_local_segment_indices
+        );
+        assert_eq!(read_storage_item.segment_headers, segment_headers);
+        assert_eq!(
+            read_storage_item.super_segment_headers,
+            super_segment_headers
+        );
     }
 }

@@ -6,6 +6,7 @@ use crate::page_group::PagedHeader;
 use crate::page_group::slice::StorageItemSlice;
 use crate::page_group::temporary::StorageItemTemporary;
 use crate::page_group::temporary::block::StorageItemTemporaryBlock;
+use crate::page_group::temporary::segments::StorageItemTemporarySegments;
 use crate::page_group::temporary::shard_max_local_segment_indices::ShardMaxLocalSegmentIndex;
 use crate::state::State;
 use crate::storage_backend::ClientDatabaseStorageBackend;
@@ -70,15 +71,12 @@ impl BlockToWrite {
     }
 }
 
-/// Base block to set once the storage items that freeing would lose are written again
+/// Base block to set once what freeing would lose is written again
 #[derive(Debug)]
 pub(crate) struct NewBase {
-    /// The highest local segment indices of shards to write again, may be empty
-    pub(crate) shard_max_local_segment_indices: Vec<ShardMaxLocalSegmentIndex>,
-    /// Segment headers after the last page, may be empty
-    pub(crate) segment_headers: Vec<SegmentHeader>,
-    /// Super segment headers after the last page, may be empty
-    pub(crate) super_segment_headers: Vec<SuperSegmentHeader>,
+    /// The highest local segment indices of shards, segment headers and super segment headers to
+    /// write again, see [`State::new_base()`]
+    pub(crate) segments: StorageItemTemporarySegments,
     /// Page offset of the base block
     pub(crate) page_offset: u32,
 }
@@ -88,25 +86,23 @@ pub(crate) struct NewBase {
 /// `scheduled_sender` is notified once all writes of the task are submitted.
 #[derive(Debug)]
 pub(crate) enum Task {
-    /// The new base block with storage items to write again first, then blocks from older to newer
+    /// The new base block with the storage item to write again first, then blocks from older to
+    /// newer
     Blocks {
         maybe_new_base: Option<NewBase>,
         blocks: Vec<BlockToWrite>,
         scheduled_sender: oneshot::Sender<()>,
     },
-    /// New segment headers
-    SegmentHeaders {
-        /// Segment headers from the first one that isn't in a full page yet, including new ones
+    /// New segment headers or new super segments. Full pages of segment headers are written first,
+    /// then full pages of super segment headers, then the rest as one storage item.
+    Segments {
+        /// The highest local segment indices of shards that changed, empty if none changed
+        shard_max_local_segment_indices: Vec<ShardMaxLocalSegmentIndex>,
+        /// Segment headers from the first one that isn't in a full page yet, including new ones.
+        /// Empty without new segment headers.
         segment_headers: Vec<SegmentHeader>,
-        scheduled_sender: oneshot::Sender<()>,
-    },
-    /// New super segments
-    SuperSegments {
-        /// The highest local segment indices of shards that changed, which are written in front of
-        /// super segment headers
-        shard_max_local_segment_indices: Option<Vec<ShardMaxLocalSegmentIndex>>,
         /// Super segment headers from the first one that isn't in a full page yet, including new
-        /// ones
+        /// ones. Empty without new super segments.
         super_segment_headers: Vec<SuperSegmentHeader>,
         scheduled_sender: oneshot::Sender<()>,
     },
@@ -227,26 +223,15 @@ where
                 scheduled_sender,
             } => {
                 if let Some(NewBase {
-                    shard_max_local_segment_indices,
-                    segment_headers,
-                    super_segment_headers,
+                    segments,
                     page_offset,
                 }) = maybe_new_base
                 {
-                    if !shard_max_local_segment_indices.is_empty() {
+                    if !segments.is_empty() {
                         self.storage_backend_adapter
-                            .write_temporary_storage_item(
-                                StorageItemTemporary::ShardMaxLocalSegmentIndices(
-                                    StorageItemSlice {
-                                        entries: shard_max_local_segment_indices,
-                                    },
-                                ),
-                            )
+                            .write_temporary_storage_item(StorageItemTemporary::Segments(segments))
                             .await?;
                     }
-                    write_headers(&mut self.storage_backend_adapter, &segment_headers).await?;
-                    write_headers(&mut self.storage_backend_adapter, &super_segment_headers)
-                        .await?;
                     self.storage_backend_adapter.set_base(page_offset);
                 }
 
@@ -273,39 +258,29 @@ where
 
                 scheduled_sender
             }
-            Task::SegmentHeaders {
-                segment_headers,
-                scheduled_sender,
-            } => {
-                write_headers(&mut self.storage_backend_adapter, &segment_headers).await?;
-
-                scheduled_sender
-            }
-            Task::SuperSegments {
+            Task::Segments {
                 shard_max_local_segment_indices,
+                segment_headers,
                 super_segment_headers,
                 scheduled_sender,
             } => {
-                // Written before super segment headers, so after a crash in between the map can
-                // only be ahead for a super segment that will be persisted again when its block is
-                // imported again. Pages of super segment headers are committed by a temporary
-                // storage item after this one, so they are not replayed without it.
-                // TODO: Every storage item takes at least a page, so combining small storage items
-                //  like this one and the one with super segment headers into a single write would
-                //  reduce write amplification, either as a storage item with more contents or as
-                //  storage items nested in a single one, which could also hold next page group
-                //  entries
-                if let Some(entries) = shard_max_local_segment_indices {
+                let segment_headers_after_pages =
+                    write_header_pages(&mut self.storage_backend_adapter, &segment_headers).await?;
+                let super_segment_headers_after_pages =
+                    write_header_pages(&mut self.storage_backend_adapter, &super_segment_headers)
+                        .await?;
+                // The rest is one storage item, unless it is empty. The next temporary storage item
+                // commits the pages written above.
+                let segments = StorageItemTemporarySegments {
+                    shard_max_local_segment_indices,
+                    segment_headers: segment_headers_after_pages.to_vec(),
+                    super_segment_headers: super_segment_headers_after_pages.to_vec(),
+                };
+                if !segments.is_empty() {
                     self.storage_backend_adapter
-                        .write_temporary_storage_item(
-                            StorageItemTemporary::ShardMaxLocalSegmentIndices(StorageItemSlice {
-                                entries,
-                            }),
-                        )
+                        .write_temporary_storage_item(StorageItemTemporary::Segments(segments))
                         .await?;
                 }
-
-                write_headers(&mut self.storage_backend_adapter, &super_segment_headers).await?;
 
                 scheduled_sender
             }
@@ -354,12 +329,15 @@ where
     }
 }
 
-/// Write segment headers or super segment headers that start at a page boundary: full pages to
-/// permanent page groups, the rest, if there is any, to temporary page groups
-async fn write_headers<Header, StorageBackend>(
+/// Write full pages of segment headers or super segment headers that start at a page boundary to
+/// permanent page groups.
+///
+/// Returns the headers after the last full page. The next temporary storage item commits the
+/// pages.
+async fn write_header_pages<'a, Header, StorageBackend>(
     storage_backend_adapter: &mut StorageBackendAdapter<StorageBackend>,
-    headers: &[Header],
-) -> io::Result<()>
+    headers: &'a [Header],
+) -> io::Result<&'a [Header]>
 where
     Header: PagedHeader,
     StorageBackend: ClientDatabaseStorageBackend,
@@ -375,14 +353,5 @@ where
             .await?;
     }
 
-    let headers_after_pages = pages.remainder();
-    if !headers_after_pages.is_empty() {
-        storage_backend_adapter
-            .write_temporary_storage_item(Header::temporary_storage_item(StorageItemSlice {
-                entries: headers_after_pages.to_vec(),
-            }))
-            .await?;
-    }
-
-    Ok(())
+    Ok(pages.remainder())
 }

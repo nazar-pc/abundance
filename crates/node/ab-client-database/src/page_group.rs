@@ -6,7 +6,6 @@ pub(crate) mod temporary;
 
 use crate::page_group::permanent::StorageItemPermanent;
 use crate::page_group::slice::StorageItemSlice;
-use crate::page_group::temporary::StorageItemTemporary;
 use crate::storage_item::{StorageItem, StorageItemError};
 use ab_core_primitives::segments::{SegmentHeader, SuperSegmentHeader};
 use ab_io_type::trivial_type::{AnyBitPattern, TrivialType};
@@ -20,20 +19,16 @@ use ab_io_type::trivial_type::{AnyBitPattern, TrivialType};
 pub(crate) enum StorageItemVariant {
     /// [`page_group_header::StorageItemPageGroupHeader`], in page groups of both kinds
     PageGroupHeader = 0,
-    /// [`StorageItemPermanent::ChainParameters`]
+    /// [`permanent::StorageItemPermanent::ChainParameters`]
     ChainParameters = 1,
-    /// [`StorageItemPermanent::SegmentHeaders`]
+    /// [`permanent::StorageItemPermanent::SegmentHeaders`]
     SegmentHeaders = 2,
-    /// [`StorageItemPermanent::SuperSegmentHeaders`]
+    /// [`permanent::StorageItemPermanent::SuperSegmentHeaders`]
     SuperSegmentHeaders = 3,
-    /// [`StorageItemTemporary::Block`]
+    /// [`temporary::StorageItemTemporary::Block`]
     Block = 4,
-    /// [`StorageItemTemporary::SegmentHeaders`]
-    SegmentHeadersAfterPages = 5,
-    /// [`StorageItemTemporary::SuperSegmentHeaders`]
-    SuperSegmentHeadersAfterPages = 6,
-    /// [`StorageItemTemporary::ShardMaxLocalSegmentIndices`]
-    ShardMaxLocalSegmentIndices = 7,
+    /// [`temporary::StorageItemTemporary::Segments`]
+    Segments = 5,
     /// [`next_page_group::StorageItemNextPageGroup`], in page groups of both kinds
     NextPageGroup = u8::MAX,
 }
@@ -49,9 +44,7 @@ const impl TryFrom<u8> for StorageItemVariant {
             2 => Self::SegmentHeaders,
             3 => Self::SuperSegmentHeaders,
             4 => Self::Block,
-            5 => Self::SegmentHeadersAfterPages,
-            6 => Self::SuperSegmentHeadersAfterPages,
-            7 => Self::ShardMaxLocalSegmentIndices,
+            5 => Self::Segments,
             u8::MAX => Self::NextPageGroup,
             _ => return Err(StorageItemError::UnknownStorageItemVariant(variant)),
         })
@@ -91,9 +84,6 @@ pub(crate) trait PagedHeader: AnyBitPattern {
 
     /// Permanent storage item with a page of `headers`
     fn permanent_storage_item(headers: StorageItemSlice<Self>) -> StorageItemPermanent;
-
-    /// Temporary storage item with `headers` after the last page
-    fn temporary_storage_item(headers: StorageItemSlice<Self>) -> StorageItemTemporary;
 }
 
 impl PagedHeader for SegmentHeader {
@@ -106,11 +96,6 @@ impl PagedHeader for SegmentHeader {
     fn permanent_storage_item(headers: StorageItemSlice<Self>) -> StorageItemPermanent {
         StorageItemPermanent::SegmentHeaders(headers)
     }
-
-    #[inline(always)]
-    fn temporary_storage_item(headers: StorageItemSlice<Self>) -> StorageItemTemporary {
-        StorageItemTemporary::SegmentHeaders(headers)
-    }
 }
 
 impl PagedHeader for SuperSegmentHeader {
@@ -122,10 +107,5 @@ impl PagedHeader for SuperSegmentHeader {
     #[inline(always)]
     fn permanent_storage_item(headers: StorageItemSlice<Self>) -> StorageItemPermanent {
         StorageItemPermanent::SuperSegmentHeaders(headers)
-    }
-
-    #[inline(always)]
-    fn temporary_storage_item(headers: StorageItemSlice<Self>) -> StorageItemTemporary {
-        StorageItemTemporary::SuperSegmentHeaders(headers)
     }
 }
