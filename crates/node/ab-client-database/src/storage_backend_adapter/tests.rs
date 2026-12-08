@@ -21,8 +21,8 @@ use crate::storage_item::{
     StorageItemLayout, StorageItemLink,
 };
 use crate::test_utils::{
-    CHAIN_PARAMETERS, Fault, HugeStorageBackend, MemoryStorageBackend, database_options,
-    genesis_block_builder, open_database, open_database_with_options, segment_header,
+    CHAIN_PARAMETERS, Fault, MemoryStorageBackend, database_options, genesis_block_builder,
+    open_database, open_database_with_options, segment_header,
 };
 use crate::{
     ClientDatabase, ClientDatabaseError, ClientDatabaseFormatOptions, ClientDatabaseOptions,
@@ -379,7 +379,10 @@ fn chain_parameters_that_do_not_link_to_the_first_page_group_header_are_not_acce
 #[test]
 fn open_rejects_page_group_size_exceeding_buffer_capacity() {
     // Storage backend is large enough, but the page group doesn't fit into a buffer for reading it
-    let first_page = storage_item_pages(
+    let storage_backend = MemoryStorageBackend::new_unformatted(u32::MAX);
+    write_storage_item_at(
+        &storage_backend,
+        0,
         0,
         StorageItemPermanent::PageGroupHeader(StorageItemPageGroupHeader {
             database_id: DatabaseId::new([1; _]),
@@ -403,9 +406,7 @@ fn open_rejects_page_group_size_exceeding_buffer_capacity() {
             shard_rotation_delay: BlockNumber::ONE,
             retained_segments: NonZeroU64::MIN,
             genesis_block_builder,
-            storage_backend: HugeStorageBackend {
-                first_page: first_page.into_shared(),
-            },
+            storage_backend,
             ..
         },
     ));

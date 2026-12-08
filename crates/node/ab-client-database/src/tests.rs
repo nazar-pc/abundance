@@ -7,15 +7,15 @@ use crate::page_group::temporary::block::StorageItemTemporaryBlock;
 use crate::page_group::temporary::page_group_header::StorageItemTemporaryPageGroupHeader;
 use crate::page_group::temporary::shard_max_local_segment_indices::ShardMaxLocalSegmentIndex;
 use crate::state::block_tree::{BeaconChainBlockDetails, ClientDatabaseBlock, FullBlock};
-use crate::storage_backend::{ClientDatabaseStorageBackend, OwnedPages, SharedPages};
+use crate::storage_backend::{ClientDatabaseStorageBackend, OwnedPages};
 use crate::storage_backend_adapter::log_replay::ReplayedStorageItem;
 use crate::storage_backend_adapter::{
     StorageBackendAdapter, WriteLocation, read_database_parameters, read_storage_item_at,
 };
 use crate::storage_item::{StorageItemContainer, StorageItemError, StorageItemPrefix};
 use crate::test_utils::{
-    CHAIN_PARAMETERS, Database, DatabaseOptions, Fault, HugeStorageBackend,
-    IntermediateShardBlockSegments, MemoryStorageBackend, PAGE_GROUP_SIZE, beacon_chain_block,
+    CHAIN_PARAMETERS, Database, DatabaseOptions, Fault, IntermediateShardBlockSegments,
+    MemoryStorageBackend, PAGE_GROUP_SIZE, beacon_chain_block,
     beacon_chain_block_with_shard_segments, block_confirmation_depth, block_on, database_options,
     genesis_block_builder, highest_persisted_number, open_database, open_database_with_options,
     persist_beacon_chain_block, persist_block, persist_chain, reopen, run_workers, segment_header,
@@ -3603,9 +3603,7 @@ fn format_rejects_invalid_page_group_size() {
 
     // Storage backend is large enough, but the page group doesn't fit into a buffer for reading it
     let result = block_on(ClientDatabase::<OwnedBeaconChainBlock, _>::format(
-        &HugeStorageBackend {
-            first_page: SharedPages::EMPTY,
-        },
+        &MemoryStorageBackend::new_unformatted(u32::MAX),
         ClientDatabaseFormatOptions {
             page_group_size: NonZeroU32::MAX,
             force: true,

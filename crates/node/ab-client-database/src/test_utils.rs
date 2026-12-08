@@ -40,6 +40,7 @@ use ab_core_primitives::trees::BlockMerkleMountainRange;
 use futures::channel::oneshot;
 use futures::executor;
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::num::{NonZeroU8, NonZeroU16, NonZeroU32, NonZeroU64, NonZeroUsize};
 use std::ops::RangeInclusive;
 use std::pin::{Pin, pin};
@@ -160,10 +161,16 @@ struct HeldRead {
 }
 
 /// In-memory storage backend, clones share the same pages, so a database can be reopened on them
-/// after the previous instance was dropped
+/// after the previous instance was dropped.
+///
+/// Only pages that were written are stored, other pages read as zeroes. So a storage backend can be
+/// much larger than what tests write to it.
 #[derive(Clone)]
 pub(crate) struct MemoryStorageBackend {
-    bytes: Arc<Mutex<Vec<u8>>>,
+    /// The number of pages of the storage backend
+    num_pages: u32,
+    /// Contents of the pages that were written, keyed by page offset
+    pages: Arc<Mutex<BTreeMap<u32, Box<[u8; OwnedPages::ALIGN as usize]>>>>,
     /// Page offset and number of pages of each write so far, see [`Self::writes()`]
     writes: Arc<Mutex<Vec<(u32, u32)>>>,
     /// Number of writes that still reach the pages, `None` means unlimited
@@ -189,7 +196,7 @@ impl fmt::Debug for MemoryStorageBackend {
 
 impl ClientDatabaseStorageBackend for MemoryStorageBackend {
     fn num_pages(&self) -> u32 {
-        u32::try_from(self.bytes.lock().unwrap().len()).unwrap() / OwnedPages::ALIGN
+        self.num_pages
     }
 
     fn read(
@@ -280,16 +287,11 @@ impl MemoryStorageBackend {
         Self::with_size(NUM_PAGES, PAGE_GROUP_SIZE)
     }
 
-    /// Create a new storage backend of `num_pages` pages formatted with `page_group_size`.
-    ///
-    /// With page groups of a few pages, a few storage items are enough to start new page groups and
-    /// to run out of them.
-    pub(crate) fn with_size(num_pages: u32, page_group_size: NonZeroU32) -> Self {
-        let storage_backend = Self {
-            bytes: Arc::new(Mutex::new(vec![
-                0;
-                (num_pages * OwnedPages::ALIGN) as usize
-            ])),
+    /// Create a new storage backend of `num_pages` pages that is not formatted
+    pub(crate) fn new_unformatted(num_pages: u32) -> Self {
+        Self {
+            num_pages,
+            pages: Arc::default(),
             writes: Arc::default(),
             remaining_writes: Arc::default(),
             held_writes: Arc::default(),
@@ -297,7 +299,15 @@ impl MemoryStorageBackend {
             held_reads: Arc::default(),
             read_fault: ScheduledFault::default(),
             write_fault: ScheduledFault::default(),
-        };
+        }
+    }
+
+    /// Create a new storage backend of `num_pages` pages formatted with `page_group_size`.
+    ///
+    /// With page groups of a few pages, a few storage items are enough to start new page groups and
+    /// to run out of them.
+    pub(crate) fn with_size(num_pages: u32, page_group_size: NonZeroU32) -> Self {
+        let storage_backend = Self::new_unformatted(num_pages);
 
         block_on(ClientDatabase::<OwnedBeaconChainBlock, Self>::format(
             &storage_backend,
@@ -329,8 +339,10 @@ impl MemoryStorageBackend {
 
     /// Flip all bits of the byte at `byte_offset` in the page at `page_offset`
     pub(crate) fn flip_byte(&self, page_offset: u32, byte_offset: u32) {
-        let offset = page_offset * OwnedPages::ALIGN + byte_offset;
-        self.bytes.lock().unwrap()[offset as usize] ^= u8::MAX;
+        assert!(page_offset < self.num_pages);
+        let mut pages = self.pages.lock().unwrap();
+        let page = pages.entry(page_offset).or_insert_with(|| Box::new([0; _]));
+        page[byte_offset as usize] ^= u8::MAX;
     }
 
     /// Only let `num_writes` more writes reach the pages and silently drop the rest, `None` lets
@@ -405,17 +417,21 @@ impl MemoryStorageBackend {
         num_pages: u32,
         offset: u32,
     ) -> (Result<(), StorageBackendError>, OwnedPages) {
-        let offset = (offset * OwnedPages::ALIGN) as usize;
-        let length = (num_pages * OwnedPages::ALIGN) as usize;
-
         buffer.truncate(0);
-        let result = match self.bytes.lock().unwrap().get(offset..offset + length) {
-            Some(bytes) => buffer
-                .try_ensure_capacity(num_pages * OwnedPages::ALIGN)
-                .and_then(|()| buffer.append(bytes))
-                .map_err(StorageBackendError::from),
-            None => Err(io::Error::other("Read out of bounds").into()),
-        };
+        if u64::from(offset) + u64::from(num_pages) > u64::from(self.num_pages) {
+            return (Err(io::Error::other("Read out of bounds").into()), buffer);
+        }
+
+        let pages = self.pages.lock().unwrap();
+        let result = buffer
+            .try_ensure_capacity(num_pages * OwnedPages::ALIGN)
+            .and_then(|()| {
+                (offset..offset + num_pages).try_for_each(|page_offset| {
+                    let page = pages.get(&page_offset).map_or(&[0; _], |page| &**page);
+                    buffer.append(page)
+                })
+            })
+            .map_err(StorageBackendError::from);
 
         (result, buffer)
     }
@@ -427,10 +443,6 @@ impl MemoryStorageBackend {
         offset: u32,
         num_pages: u32,
     ) -> (Result<(), StorageBackendError>, SharedPages) {
-        let offset = (offset * SharedPages::ALIGN) as usize;
-        let length =
-            (num_pages.min(buffer.len() / SharedPages::ALIGN) * SharedPages::ALIGN) as usize;
-
         if let Some(remaining_writes) = self.remaining_writes.lock().unwrap().as_mut() {
             let Some(new_remaining_writes) = remaining_writes.checked_sub(1) else {
                 // Lost as if the process was killed before the write reached the disk
@@ -439,60 +451,18 @@ impl MemoryStorageBackend {
             *remaining_writes = new_remaining_writes;
         }
 
-        let result = match self
-            .bytes
-            .lock()
-            .unwrap()
-            .get_mut(offset..offset + buffer.len() as usize)
-        {
-            Some(bytes) => {
-                bytes[..length].copy_from_slice(&buffer[..length]);
-                Ok(())
-            }
-            None => Err(io::Error::other("Write out of bounds").into()),
-        };
+        let buffer_num_pages = buffer.len() / SharedPages::ALIGN;
+        if u64::from(offset) + u64::from(buffer_num_pages) > u64::from(self.num_pages) {
+            return (Err(io::Error::other("Write out of bounds").into()), buffer);
+        }
 
-        (result, buffer)
-    }
-}
+        let mut pages = self.pages.lock().unwrap();
+        let (buffer_pages, _remainder) = buffer.as_chunks();
+        for (page_offset, page) in (offset..).zip(buffer_pages.iter().take(num_pages as usize)) {
+            pages.insert(page_offset, Box::new(*page));
+        }
 
-/// Storage backend with the max number of pages, only the first page can be read and nothing can be
-/// written
-#[derive(Debug, Clone)]
-pub(crate) struct HugeStorageBackend {
-    /// Contents of the first page
-    pub(crate) first_page: SharedPages,
-}
-
-impl ClientDatabaseStorageBackend for HugeStorageBackend {
-    fn num_pages(&self) -> u32 {
-        u32::MAX
-    }
-
-    fn read(
-        &self,
-        mut buffer: OwnedPages,
-        num_pages: u32,
-        offset: u32,
-    ) -> oneshot::Receiver<(Result<(), StorageBackendError>, OwnedPages)> {
-        assert_eq!((num_pages, offset), (1, 0), "Only the first page is read");
-        let (sender, receiver) = oneshot::channel();
-
-        buffer.truncate(0);
-        let result = buffer
-            .append(&self.first_page)
-            .map_err(StorageBackendError::from);
-        sender.send((result, buffer)).unwrap();
-
-        receiver
-    }
-
-    fn write(
-        &self,
-        _buffer: SharedPages,
-        _offset: u32,
-    ) -> oneshot::Receiver<(Result<(), StorageBackendError>, SharedPages)> {
-        unreachable!("Not written to")
+        (Ok(()), buffer)
     }
 }
 
