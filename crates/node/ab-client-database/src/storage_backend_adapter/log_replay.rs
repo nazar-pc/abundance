@@ -2,9 +2,8 @@
 
 use crate::ClientDatabaseError;
 use crate::page_group::PageGroupKind;
-use crate::page_group::page_group_header::DatabaseParameters;
+use crate::page_group::page_group_header::{DatabaseParameters, StorageItemPageGroupHeader};
 use crate::page_group::permanent::StorageItemPermanent;
-use crate::page_group::temporary::page_group_header::StorageItemTemporaryPageGroupHeader;
 use crate::page_group::temporary::{StorageItemTemporary, StorageItemTemporaryEntry};
 use crate::storage_backend::ClientDatabaseStorageBackend;
 use crate::storage_backend_adapter::log_stream::{LogEnd, LogStream, StorageItemHandlerArg};
@@ -102,10 +101,7 @@ where
 pub(super) async fn replay_logs<StorageBackend, StorageItemHandler>(
     storage_backend: &StorageBackend,
     database_parameters: DatabaseParameters,
-    temporary_page_group_headers: &BTreeMap<
-        u32,
-        StorageItemContainer<StorageItemTemporaryPageGroupHeader>,
-    >,
+    temporary_page_group_headers: &BTreeMap<u32, StorageItemContainer<StorageItemPageGroupHeader>>,
     tried_page_group_index: u32,
     storage_item_handler: &mut StorageItemHandler,
 ) -> Result<Option<ReplayedLogs>, ClientDatabaseError>

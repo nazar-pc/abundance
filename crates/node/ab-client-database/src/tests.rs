@@ -1,10 +1,11 @@
+use crate::page_group::PageGroupKind;
+use crate::page_group::page_group_header::StorageItemPageGroupHeader;
 use crate::page_group::permanent::StorageItemPermanent;
 use crate::page_group::permanent::chain_parameters::StorageItemPermanentChainParameters;
 use crate::page_group::slice::{ENTRIES_OFFSET, StorageItemSlice};
+use crate::page_group::temporary::StorageItemTemporary;
 use crate::page_group::temporary::block::StorageItemTemporaryBlock;
-use crate::page_group::temporary::page_group_header::StorageItemTemporaryPageGroupHeader;
 use crate::page_group::temporary::shard_max_local_segment_indices::ShardMaxLocalSegmentIndex;
-use crate::page_group::temporary::{StorageItemTemporary, StorageItemTemporaryEntry};
 use crate::size::MinSize;
 use crate::state::block_tree::{BeaconChainBlockDetails, ClientDatabaseBlock, FullBlock};
 use crate::storage_backend::{ClientDatabaseStorageBackend, OwnedPages};
@@ -544,8 +545,7 @@ impl WrittenHeaders {
                             StorageItemPermanent::SuperSegmentHeaders(storage_item) => {
                                 permanent_super_segment_headers.push(storage_item.entries);
                             }
-                            StorageItemPermanent::PageGroupHeader(_)
-                            | StorageItemPermanent::NextPageGroup(_) => {
+                            StorageItemPermanent::NextPageGroup(_) => {
                                 unreachable!("Storage backend adapter handles these")
                             }
                         }
@@ -561,8 +561,7 @@ impl WrittenHeaders {
                             }
                             StorageItemTemporary::Block(_)
                             | StorageItemTemporary::ShardMaxLocalSegmentIndices(_) => {}
-                            StorageItemTemporary::PageGroupHeader(_)
-                            | StorageItemTemporary::NextPageGroup(_) => {
+                            StorageItemTemporary::NextPageGroup(_) => {
                                 unreachable!("Storage backend adapter handles these")
                             }
                         }
@@ -622,8 +621,7 @@ fn num_headers_in_pages(storage_backend: &MemoryStorageBackend) -> (u64, u64) {
                     StorageItemPermanent::SuperSegmentHeaders(storage_item) => {
                         num_super_segment_headers += storage_item.entries.len();
                     }
-                    StorageItemPermanent::PageGroupHeader(_)
-                    | StorageItemPermanent::NextPageGroup(_)
+                    StorageItemPermanent::NextPageGroup(_)
                     | StorageItemPermanent::ChainParameters(_) => {}
                 }
             }
@@ -1877,26 +1875,18 @@ impl ReadStorageItems {
 fn temporary_page_group_header(
     storage_backend: &MemoryStorageBackend,
     page_group_index: u32,
-) -> Option<StorageItemContainer<StorageItemTemporaryPageGroupHeader>> {
+) -> Option<StorageItemContainer<StorageItemPageGroupHeader>> {
     let page_group_size = block_on(read_database_parameters(storage_backend))
         .unwrap()
         .page_group_size;
-    let container = block_on(read_storage_item_at::<_, StorageItemTemporaryEntry>(
+
+    block_on(read_storage_item_at::<_, StorageItemPageGroupHeader>(
         storage_backend,
         &mut OwnedPages::default(),
         page_group_index * page_group_size,
     ))
-    .unwrap()?;
-    let StorageItemTemporary::PageGroupHeader(page_group_header) =
-        container.storage_item.storage_item
-    else {
-        return None;
-    };
-
-    Some(StorageItemContainer {
-        sequence_number: container.sequence_number,
-        storage_item: page_group_header,
-    })
+    .unwrap()
+    .filter(|container| container.storage_item.page_group_kind == PageGroupKind::Temporary)
 }
 
 /// Base block page offset recorded in the temporary page group header of the page group of

@@ -5,27 +5,58 @@ pub(crate) mod slice;
 pub(crate) mod temporary;
 
 use crate::page_group::next_page_group::StorageItemNextPageGroup;
-use crate::page_group::page_group_header::StorageItemPageGroupHeader;
-use crate::page_group::permanent::{StorageItemPermanent, StorageItemPermanentVariant};
+use crate::page_group::permanent::StorageItemPermanent;
 use crate::page_group::slice::StorageItemSlice;
-use crate::page_group::temporary::{StorageItemTemporary, StorageItemTemporaryVariant};
-use crate::storage_item::StorageItem;
+use crate::page_group::temporary::StorageItemTemporary;
+use crate::storage_item::{StorageItem, StorageItemError};
 use ab_core_primitives::segments::{SegmentHeader, SuperSegmentHeader};
 use ab_io_type::trivial_type::{AnyBitPattern, TrivialType};
 
-// Page group headers and next page group entries are shared by page groups of both kinds, a header
-// is read before its page group kind is known
-const {
-    assert!(
-        StorageItemPermanentVariant::PageGroupHeader as u8
-            == StorageItemTemporaryVariant::PageGroupHeader as u8,
-        "Page group headers have the same variant in page groups of both kinds"
-    );
-    assert!(
-        StorageItemPermanentVariant::NextPageGroup as u8
-            == StorageItemTemporaryVariant::NextPageGroup as u8,
-        "Next page group entries have the same variant in page groups of both kinds"
-    );
+/// Variant of a storage item, see [`StorageItem::write_fields()`].
+///
+/// This is one list for storage items of all kinds. So numbers are unique across kinds, and a
+/// storage item of one kind never decodes as another.
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+#[repr(u8)]
+pub(crate) enum StorageItemVariant {
+    /// [`page_group_header::StorageItemPageGroupHeader`], in page groups of both kinds
+    PageGroupHeader = 0,
+    /// [`StorageItemPermanent::ChainParameters`]
+    ChainParameters = 1,
+    /// [`StorageItemPermanent::SegmentHeaders`]
+    SegmentHeaders = 2,
+    /// [`StorageItemPermanent::SuperSegmentHeaders`]
+    SuperSegmentHeaders = 3,
+    /// [`StorageItemTemporary::Block`]
+    Block = 4,
+    /// [`StorageItemTemporary::SegmentHeaders`]
+    SegmentHeadersAfterPages = 5,
+    /// [`StorageItemTemporary::SuperSegmentHeaders`]
+    SuperSegmentHeadersAfterPages = 6,
+    /// [`StorageItemTemporary::ShardMaxLocalSegmentIndices`]
+    ShardMaxLocalSegmentIndices = 7,
+    /// [`StorageItemPermanent::NextPageGroup`] and [`StorageItemTemporary::NextPageGroup`]
+    NextPageGroup = u8::MAX,
+}
+
+const impl TryFrom<u8> for StorageItemVariant {
+    type Error = StorageItemError;
+
+    #[inline(always)]
+    fn try_from(variant: u8) -> Result<Self, Self::Error> {
+        Ok(match variant {
+            0 => Self::PageGroupHeader,
+            1 => Self::ChainParameters,
+            2 => Self::SegmentHeaders,
+            3 => Self::SuperSegmentHeaders,
+            4 => Self::Block,
+            5 => Self::SegmentHeadersAfterPages,
+            6 => Self::SuperSegmentHeadersAfterPages,
+            7 => Self::ShardMaxLocalSegmentIndices,
+            u8::MAX => Self::NextPageGroup,
+            _ => return Err(StorageItemError::UnknownStorageItemVariant(variant)),
+        })
+    }
 }
 
 #[derive(Debug, Copy, Clone, Eq, PartialEq, TrivialType, enum_map::Enum)]
@@ -55,9 +86,6 @@ pub(crate) trait UniqueStorageItem: StorageItem {
 
     /// Next page group entry to write in front of this storage item
     fn next_page_group_in_front(&self, next_page_group: StorageItemNextPageGroup) -> Self;
-
-    /// Page group header if this storage item is one
-    fn as_page_group_header(&self) -> Option<&StorageItemPageGroupHeader>;
 
     /// Next page group entry if this storage item is one
     fn as_next_page_group(&self) -> Option<&StorageItemNextPageGroup>;
