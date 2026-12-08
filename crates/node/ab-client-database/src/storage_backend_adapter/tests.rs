@@ -5,10 +5,9 @@ use crate::page_group::page_group_header::{
 };
 use crate::page_group::permanent::StorageItemPermanent;
 use crate::page_group::slice::StorageItemSlice;
-use crate::page_group::temporary::StorageItemTemporary;
 use crate::page_group::temporary::block::StorageItemTemporaryBlock;
-use crate::page_group::temporary::commit::StorageItemTemporaryCommit;
 use crate::page_group::temporary::page_group_header::StorageItemTemporaryPageGroupHeader;
+use crate::page_group::temporary::{StorageItemTemporary, StorageItemTemporaryEntry};
 use crate::storage_backend::{ClientDatabaseStorageBackend, OwnedPages};
 use crate::storage_backend_adapter::log_replay::ReplayedStorageItem;
 use crate::storage_backend_adapter::log_stream::LogStream;
@@ -92,13 +91,25 @@ where
     link
 }
 
-/// Temporary page group header at `page_offset` with the link to the storage item in front of it,
-/// `None` if it is not one
+/// Temporary storage item with `committed_link`
+fn temporary_entry(
+    committed_link: StorageItemLink,
+    storage_item: StorageItemTemporary,
+) -> StorageItemTemporaryEntry {
+    StorageItemTemporaryEntry {
+        committed_link,
+        storage_item,
+    }
+}
+
+/// Temporary page group header at `page_offset` with its committed link and the link to the
+/// storage item in front of it, `None` if it is not one
 fn read_temporary_page_group_header(
     storage_backend: &MemoryStorageBackend,
     page_offset: u32,
 ) -> Option<(
     StorageItemContainer<StorageItemTemporaryPageGroupHeader>,
+    StorageItemLink,
     StorageItemLink,
 )> {
     let (result, page) = block_on(storage_backend.read(OwnedPages::EMPTY, 1, page_offset)).unwrap();
@@ -107,7 +118,11 @@ fn read_temporary_page_group_header(
     let previous_link = storage_item.previous_link;
     let StorageItemContainer {
         sequence_number,
-        storage_item: StorageItemTemporary::PageGroupHeader(page_group_header),
+        storage_item:
+            StorageItemTemporaryEntry {
+                committed_link,
+                storage_item: StorageItemTemporary::PageGroupHeader(page_group_header),
+            },
     } = storage_item.decode().ok()?
     else {
         return None;
@@ -118,6 +133,7 @@ fn read_temporary_page_group_header(
             sequence_number,
             storage_item: page_group_header,
         },
+        committed_link,
         previous_link,
     ))
 }
@@ -176,7 +192,7 @@ fn modify_page_group_header<Modify>(
             );
         }
         PageGroupKind::Temporary => {
-            let (temporary_container, previous_link) =
+            let (temporary_container, committed_link, previous_link) =
                 read_temporary_page_group_header(storage_backend, page_offset).unwrap();
             let mut temporary_page_group_header = temporary_container.storage_item;
             let mut container = StorageItemContainer {
@@ -189,7 +205,10 @@ fn modify_page_group_header<Modify>(
                 storage_backend,
                 page_offset,
                 container.sequence_number,
-                StorageItemTemporary::PageGroupHeader(temporary_page_group_header),
+                temporary_entry(
+                    committed_link,
+                    StorageItemTemporary::PageGroupHeader(temporary_page_group_header),
+                ),
                 previous_link,
             );
         }
@@ -320,7 +339,7 @@ fn first_page_group_header_that_does_not_start_a_log_is_not_a_formatted_database
 #[test]
 fn chain_parameters_that_do_not_link_to_the_first_page_group_header_are_not_accepted() {
     // The chain parameters at page 1 link either to the header in front of them or to nothing, and
-    // their commit follows the header of the first temporary page group
+    // the storage item after the header of the first temporary page group commits them
     for links_to_header in [true, false] {
         let page_group_size = NonZeroU32::new(4).unwrap();
         let storage_backend =
@@ -350,20 +369,25 @@ fn chain_parameters_that_do_not_link_to_the_first_page_group_header_are_not_acce
             &storage_backend,
             page_group_size.get(),
             0,
-            StorageItemTemporary::PageGroupHeader(StorageItemTemporaryPageGroupHeader::new(
-                temporary_header,
-                StorageItemLink::NONE,
-                None,
-            )),
+            temporary_entry(
+                chain_parameters_link,
+                StorageItemTemporary::PageGroupHeader(StorageItemTemporaryPageGroupHeader::new(
+                    temporary_header,
+                    None,
+                )),
+            ),
             StorageItemLink::NONE,
         );
         write_storage_item_at(
             &storage_backend,
             page_group_size.get() + 1,
             1,
-            StorageItemTemporary::Commit(StorageItemTemporaryCommit {
-                link: chain_parameters_link,
-            }),
+            temporary_entry(
+                chain_parameters_link,
+                StorageItemTemporary::ShardMaxLocalSegmentIndices(StorageItemSlice {
+                    entries: Vec::new(),
+                }),
+            ),
             temporary_header_link,
         );
 
@@ -459,10 +483,9 @@ fn open_storage_backend_adapter_with_write_buffer_size(
     ))
     .unwrap();
     if !has_chain_parameters {
-        block_on(
-            storage_backend_adapter
-                .write_storage_item(StorageItemPermanent::ChainParameters(*CHAIN_PARAMETERS)),
-        )
+        block_on(storage_backend_adapter.write_permanent_storage_item(
+            StorageItemPermanent::ChainParameters(*CHAIN_PARAMETERS),
+        ))
         .unwrap();
     }
 
@@ -507,13 +530,11 @@ fn write_segment_headers(
     storage_backend_adapter: &mut StorageBackendAdapter<MemoryStorageBackend>,
     segment_headers: Vec<SegmentHeader>,
 ) -> WriteLocation {
-    block_on(
-        storage_backend_adapter.write_storage_item(StorageItemTemporary::SegmentHeaders(
-            StorageItemSlice {
-                entries: segment_headers,
-            },
-        )),
-    )
+    block_on(storage_backend_adapter.write_temporary_storage_item(
+        StorageItemTemporary::SegmentHeaders(StorageItemSlice {
+            entries: segment_headers,
+        }),
+    ))
     .unwrap()
 }
 
@@ -523,10 +544,9 @@ fn write_one_page_storage_item(
     page_group_kind: PageGroupKind,
 ) -> WriteLocation {
     match page_group_kind {
-        PageGroupKind::Permanent => block_on(
-            storage_backend_adapter
-                .write_storage_item(StorageItemPermanent::ChainParameters(*CHAIN_PARAMETERS)),
-        )
+        PageGroupKind::Permanent => block_on(storage_backend_adapter.write_permanent_storage_item(
+            StorageItemPermanent::ChainParameters(*CHAIN_PARAMETERS),
+        ))
         .unwrap(),
         PageGroupKind::Temporary => {
             write_segment_headers(storage_backend_adapter, vec![segment_header(0)])
@@ -535,11 +555,10 @@ fn write_one_page_storage_item(
 }
 
 /// Write `storage_item` right after the last storage item of the log of `page_group_kind`,
-/// bypassing `storage_backend_adapter`, whose active page group must have space for it. A
-/// permanent storage item is committed through `storage_backend_adapter`. Returns its sequence
-/// number, page offset and the link to it.
+/// bypassing `storage_backend_adapter`, whose active page group must have space for it. Returns its
+/// sequence number, page offset and the link to it.
 fn write_storage_item_after_log_end<SI>(
-    storage_backend_adapter: &mut StorageBackendAdapter<MemoryStorageBackend>,
+    storage_backend_adapter: &StorageBackendAdapter<MemoryStorageBackend>,
     page_group_kind: PageGroupKind,
     storage_item: SI,
 ) -> (u64, u32, StorageItemLink)
@@ -557,16 +576,54 @@ where
         storage_item,
         log_end.last_link,
     );
-    if page_group_kind == PageGroupKind::Permanent {
-        block_on(
-            storage_backend_adapter.write_entry(StorageItemTemporary::Commit(
-                StorageItemTemporaryCommit { link },
-            )),
-        )
-        .unwrap();
-    }
 
     (log_end.next_sequence_number, page_offset, link)
+}
+
+/// [`write_storage_item_after_log_end()`] for a temporary storage item, with the link to the last
+/// permanent storage item of `storage_backend_adapter`
+fn write_temporary_storage_item_after_log_end(
+    storage_backend_adapter: &StorageBackendAdapter<MemoryStorageBackend>,
+    storage_item: StorageItemTemporary,
+) -> (u64, u32, StorageItemLink) {
+    write_storage_item_after_log_end(
+        storage_backend_adapter,
+        PageGroupKind::Temporary,
+        temporary_entry(
+            storage_backend_adapter.log_ends[PageGroupKind::Permanent].last_link,
+            storage_item,
+        ),
+    )
+}
+
+/// [`write_storage_item_after_log_end()`] for a permanent storage item of one page, which
+/// `storage_backend_adapter` then commits with an empty storage item of the highest local segment
+/// indices of shards
+fn write_committed_permanent_storage_item_after_log_end<SI>(
+    storage_backend_adapter: &mut StorageBackendAdapter<MemoryStorageBackend>,
+    storage_item: SI,
+) -> (u64, u32, StorageItemLink)
+where
+    SI: StorageItem,
+{
+    let (sequence_number, page_offset, link) = write_storage_item_after_log_end(
+        storage_backend_adapter,
+        PageGroupKind::Permanent,
+        storage_item,
+    );
+    // The permanent log continues after it, as if `storage_backend_adapter` wrote it
+    let log_end = &mut storage_backend_adapter.log_ends[PageGroupKind::Permanent];
+    log_end.next_sequence_number += 1;
+    log_end.last_link = link;
+    log_end.inner_next_page_offset += 1;
+    block_on(storage_backend_adapter.write_temporary_storage_item(
+        StorageItemTemporary::ShardMaxLocalSegmentIndices(StorageItemSlice {
+            entries: Vec::new(),
+        }),
+    ))
+    .unwrap();
+
+    (sequence_number, page_offset, link)
 }
 
 /// Permanent storage item that [`StorageItemPermanent`] doesn't have, as if it was written by a
@@ -599,9 +656,8 @@ fn storage_item_that_continues_the_log_but_cannot_be_decoded_is_an_error() {
         open_storage_backend_adapter(&storage_backend);
     // Follows the chain parameters
     assert_matches!(
-        write_storage_item_after_log_end(
+        write_committed_permanent_storage_item_after_log_end(
             &mut storage_backend_adapter,
-            PageGroupKind::Permanent,
             UnknownPermanentStorageItem
         ),
         (2, 2, _)
@@ -630,7 +686,7 @@ fn invalid_storage_items_that_continue_the_log_are_an_error() {
         },
         // Page group header in the middle of a page group
         |storage_backend_adapter| {
-            let (container, _previous_link) = read_temporary_page_group_header(
+            let (container, _committed_link, _previous_link) = read_temporary_page_group_header(
                 &storage_backend_adapter.storage_backend,
                 storage_backend_adapter.database_parameters.page_group_size,
             )
@@ -639,9 +695,12 @@ fn invalid_storage_items_that_continue_the_log_are_an_error() {
         },
         // Storage item in the last page of a page group, which is left for a next page group entry
         |storage_backend_adapter| {
-            write_segment_headers(storage_backend_adapter, vec![segment_header(0)]);
+            write_segment_headers(
+                storage_backend_adapter,
+                (0..=1).map(segment_header).collect(),
+            );
             StorageItemTemporary::SegmentHeaders(StorageItemSlice {
-                entries: vec![segment_header(1)],
+                entries: (0..=2).map(segment_header).collect(),
             })
         },
     ];
@@ -651,10 +710,11 @@ fn invalid_storage_items_that_continue_the_log_are_an_error() {
             MemoryStorageBackend::with_size(5 * page_group_size.get(), page_group_size);
         let (mut storage_backend_adapter, _storage_items) =
             open_storage_backend_adapter(&storage_backend);
+        // Starts the temporary log
+        write_segment_headers(&mut storage_backend_adapter, vec![segment_header(0)]);
         let invalid_storage_item = invalid_storage_item(&mut storage_backend_adapter);
-        let (sequence_number, page_offset, _link) = write_storage_item_after_log_end(
-            &mut storage_backend_adapter,
-            PageGroupKind::Temporary,
+        let (sequence_number, page_offset, _link) = write_temporary_storage_item_after_log_end(
+            &storage_backend_adapter,
             invalid_storage_item,
         );
         drop(storage_backend_adapter);
@@ -681,21 +741,26 @@ fn page_group_that_does_not_start_with_a_header_is_an_error() {
     let (mut storage_backend_adapter, _storage_items) =
         open_storage_backend_adapter(&storage_backend);
     write_segment_headers(&mut storage_backend_adapter, vec![segment_header(0)]);
-    let (sequence_number, _page_offset, next_page_group_link) = write_storage_item_after_log_end(
-        &mut storage_backend_adapter,
-        PageGroupKind::Temporary,
-        StorageItemTemporary::NextPageGroup(StorageItemNextPageGroup {
-            page_group_index: 2,
-        }),
-    );
+    let permanent_log_end_link =
+        storage_backend_adapter.log_ends[PageGroupKind::Permanent].last_link;
+    let (sequence_number, _page_offset, next_page_group_link) =
+        write_temporary_storage_item_after_log_end(
+            &storage_backend_adapter,
+            StorageItemTemporary::NextPageGroup(StorageItemNextPageGroup {
+                page_group_index: 2,
+            }),
+        );
     drop(storage_backend_adapter);
     write_storage_item_at(
         &storage_backend,
         2 * page_group_size.get(),
         sequence_number + 1,
-        StorageItemTemporary::SegmentHeaders(StorageItemSlice {
-            entries: vec![segment_header(1)],
-        }),
+        temporary_entry(
+            permanent_log_end_link,
+            StorageItemTemporary::SegmentHeaders(StorageItemSlice {
+                entries: vec![segment_header(1)],
+            }),
+        ),
         next_page_group_link,
     );
 
@@ -711,38 +776,43 @@ fn page_group_that_does_not_start_with_a_header_is_an_error() {
 
 #[test]
 fn next_page_group_entry_that_names_a_page_group_of_the_logs_ends_the_log_in_front_of_it() {
-    // A next page group entry of the temporary log names page group 0 of the permanent log or page
-    // group 1 of its own. The page group header there doesn't continue the log, so the log ends in
-    // front of the next page group entry, and the next storage item is written in its place.
+    // A next page group entry of the temporary log after segment header 0 names page group 0 of
+    // the permanent log or page group 1 of its own. The page group header there doesn't continue
+    // the log, so the log ends in front of the next page group entry, and the next storage item is
+    // written in its place.
     let page_group_size = NonZeroU32::new(4).unwrap();
     for page_group_index in [0, 1] {
         let storage_backend =
             MemoryStorageBackend::with_size(3 * page_group_size.get(), page_group_size);
         let (mut storage_backend_adapter, _storage_items) =
             open_storage_backend_adapter(&storage_backend);
-        write_storage_item_after_log_end(
-            &mut storage_backend_adapter,
-            PageGroupKind::Temporary,
+        write_segment_headers(&mut storage_backend_adapter, vec![segment_header(0)]);
+        write_temporary_storage_item_after_log_end(
+            &storage_backend_adapter,
             StorageItemTemporary::NextPageGroup(StorageItemNextPageGroup { page_group_index }),
         );
         drop(storage_backend_adapter);
 
         let (mut storage_backend_adapter, storage_items) =
             open_storage_backend_adapter(&storage_backend);
-        assert_eq!(storage_items, [], "Page group {page_group_index}");
+        assert_eq!(
+            storage_items,
+            single_segment_headers(&[(5, 0)]),
+            "Page group {page_group_index}"
+        );
         assert_eq!(
             reusable_free_page_groups(&storage_backend_adapter),
             [2],
             "Page group {page_group_index}"
         );
-        write_segment_headers(&mut storage_backend_adapter, vec![segment_header(0)]);
+        write_segment_headers(&mut storage_backend_adapter, vec![segment_header(1)]);
         drop(storage_backend_adapter);
 
         let (_storage_backend_adapter, storage_items) =
             open_storage_backend_adapter(&storage_backend);
         assert_eq!(
             storage_items,
-            single_segment_headers(&[(6, 0)]),
+            single_segment_headers(&[(5, 0), (6, 1)]),
             "Page group {page_group_index}"
         );
         assert_eq!(
@@ -756,13 +826,13 @@ fn next_page_group_entry_that_names_a_page_group_of_the_logs_ends_the_log_in_fro
 #[test]
 fn page_groups_of_three_pages_hold_storage_items_of_one_page() {
     // Every page group of three pages holds a page group header, a storage item of one page and a
-    // next page group entry. Page group 1 holds the commit of the chain parameters.
+    // next page group entry
     let page_group_size = NonZeroU32::new(3).unwrap();
     let storage_backend =
         MemoryStorageBackend::with_size(4 * page_group_size.get(), page_group_size);
     let (mut storage_backend_adapter, _storage_items) =
         open_storage_backend_adapter(&storage_backend);
-    for local_segment_index in 0..2 {
+    for local_segment_index in 0..3 {
         write_segment_headers(
             &mut storage_backend_adapter,
             vec![segment_header(local_segment_index)],
@@ -771,7 +841,10 @@ fn page_groups_of_three_pages_hold_storage_items_of_one_page() {
     drop(storage_backend_adapter);
 
     let (storage_backend_adapter, storage_items) = open_storage_backend_adapter(&storage_backend);
-    assert_eq!(storage_items, single_segment_headers(&[(7, 0), (10, 1)]));
+    assert_eq!(
+        storage_items,
+        single_segment_headers(&[(4, 0), (7, 1), (10, 2)])
+    );
     assert!(reusable_free_page_groups(&storage_backend_adapter).is_empty());
 }
 
@@ -814,7 +887,7 @@ fn page_group_header_that_does_not_continue_the_log_or_is_foreign_ends_the_log()
         }
         drop(storage_backend_adapter);
         let page_offset = 2 * page_group_size.get();
-        let (expected_container, _previous_link) =
+        let (expected_container, expected_committed_link, _previous_link) =
             read_temporary_page_group_header(&storage_backend, page_offset).unwrap();
         modify_page_group_header(
             &storage_backend,
@@ -827,7 +900,7 @@ fn page_group_header_that_does_not_continue_the_log_or_is_foreign_ends_the_log()
             open_storage_backend_adapter(&storage_backend);
         assert_eq!(
             storage_items,
-            single_segment_headers(&[(6, 0)]),
+            single_segment_headers(&[(5, 0), (6, 1)]),
             "Modification {index}"
         );
         assert_eq!(
@@ -846,10 +919,11 @@ fn page_group_header_that_does_not_continue_the_log_or_is_foreign_ends_the_log()
         drop(storage_backend_adapter);
 
         // A new header was written, which only differs in its nonce
-        let (container, _previous_link) =
+        let (container, committed_link, _previous_link) =
             read_temporary_page_group_header(&storage_backend, page_offset).unwrap();
         assert_eq!(
-            container.sequence_number, expected_container.sequence_number,
+            (container.sequence_number, committed_link),
+            (expected_container.sequence_number, expected_committed_link),
             "Modification {index}"
         );
         let mut temporary_page_group_header = container.storage_item;
@@ -868,12 +942,11 @@ fn page_group_header_that_does_not_continue_the_log_or_is_foreign_ends_the_log()
 /// writes were in flight.
 ///
 /// A storage item with a page group header in front of it is a single write, so storage items are
-/// written at these page offsets (`H` is the page group header, `C` is the commit of the chain
-/// parameters, `N` is the next page group entry):
+/// written at these page offsets (`H` is the page group header, `N` is the next page group entry):
 ///
-/// page group 1: H, C, 0 (write 0), N (write 1)
-/// page group 2: H, 1 (write 2), 2 (write 3), N (write 4)
-/// page group 3: H, 3 (write 5), 4 (write 6), N (write 7)
+/// page group 1: H, 0 (write 0), 1 (write 1), N (write 2)
+/// page group 2: H, 2 (write 3), 3 (write 4), N (write 5)
+/// page group 3: H, 4 (write 6), 5 (write 7), N (write 8)
 fn storage_backend_with_lost_write(
     local_segment_indices: Range<u64>,
     lost_write: usize,
@@ -908,11 +981,11 @@ fn single_segment_headers(storage_items: &[(u32, u64)]) -> Vec<(u32, Vec<Segment
 #[test]
 fn log_ends_at_lost_next_page_group_entry() {
     // The write of the next page group entry of page group 1 is lost, while page group 2 with
-    // segment headers 1 and 2 reaches the pages
-    let storage_backend = storage_backend_with_lost_write(0..5, 1);
+    // segment headers 2 and 3 reaches the pages
+    let storage_backend = storage_backend_with_lost_write(0..5, 2);
 
     let (storage_backend_adapter, storage_items) = open_storage_backend_adapter(&storage_backend);
-    assert_eq!(storage_items, single_segment_headers(&[(6, 0)]));
+    assert_eq!(storage_items, single_segment_headers(&[(5, 0), (6, 1)]));
     assert_eq!(
         reusable_free_page_groups(&storage_backend_adapter),
         [2, 3, 4]
@@ -922,7 +995,7 @@ fn log_ends_at_lost_next_page_group_entry() {
 #[test]
 fn log_ends_at_write_lost_while_later_writes_are_in_flight() {
     // The write of the next page group entry of page group 1 is lost, while page group 2 with
-    // segment headers 1 and 2 reaches the pages, but storage items are written to the write buffer
+    // segment headers 2 and 3 reaches the pages, but storage items are written to the write buffer
     // and all writes are in flight at once
     let page_group_size = NonZeroU32::new(4).unwrap();
     let storage_backend =
@@ -931,7 +1004,7 @@ fn log_ends_at_write_lost_while_later_writes_are_in_flight() {
     let (mut storage_backend_adapter, _storage_items) =
         open_storage_backend_adapter_with_write_buffer_size(&storage_backend, 16);
     storage_backend.hold_writes();
-    storage_backend.fail_write(1, Fault::Tear { num_pages: 0 });
+    storage_backend.fail_write(2, Fault::Tear { num_pages: 0 });
     for local_segment_index in 0..5 {
         write_segment_headers(
             &mut storage_backend_adapter,
@@ -942,7 +1015,7 @@ fn log_ends_at_write_lost_while_later_writes_are_in_flight() {
     drop(storage_backend_adapter);
 
     let (storage_backend_adapter, storage_items) = open_storage_backend_adapter(&storage_backend);
-    assert_eq!(storage_items, single_segment_headers(&[(6, 0)]));
+    assert_eq!(storage_items, single_segment_headers(&[(5, 0), (6, 1)]));
     assert_eq!(
         reusable_free_page_groups(&storage_backend_adapter),
         [2, 3, 4]
@@ -951,8 +1024,8 @@ fn log_ends_at_write_lost_while_later_writes_are_in_flight() {
 
 #[test]
 fn log_starts_with_its_first_page_group() {
-    // The write of page group 1 with its header and the commit of the chain parameters is lost, so
-    // page group 2 can't continue the log, even though its storage items reached the pages. Page
+    // The write of page group 1 with its header and segment header 0 is lost, so page group 2 can't
+    // continue the log, even though its storage items reached the pages. Page
     // groups 2 and 3 are reused after page group 4, in the order of the sequence numbers of their
     // temporary page group headers.
     let page_group_size = NonZeroU32::new(4).unwrap();
@@ -1000,10 +1073,10 @@ fn temporary_storage_item_in_front_of_the_chain_parameters_is_an_error() {
 
 #[test]
 fn writes_continue_at_the_end_of_the_log() {
-    // The write of segment header 2 is lost, so the log ends before it, and the next page group
+    // The write of segment header 3 is lost, so the log ends before it, and the next page group
     // entry after it doesn't continue the log even once a storage item is written in its place,
-    // since it links to segment header 2, which is not the storage item written there
-    let storage_backend = storage_backend_with_lost_write(0..5, 3);
+    // since it links to segment header 3, which is not the storage item written there
+    let storage_backend = storage_backend_with_lost_write(0..5, 4);
     let (mut storage_backend_adapter, _storage_items) =
         open_storage_backend_adapter(&storage_backend);
     assert_eq!(
@@ -1018,7 +1091,7 @@ fn writes_continue_at_the_end_of_the_log() {
     let (storage_backend_adapter, storage_items) = open_storage_backend_adapter(&storage_backend);
     assert_eq!(
         storage_items,
-        single_segment_headers(&[(6, 0), (9, 1), (10, 100)])
+        single_segment_headers(&[(5, 0), (6, 1), (9, 2), (10, 100)])
     );
     assert_eq!(reusable_free_page_groups(&storage_backend_adapter), [3, 4]);
 }
@@ -1031,12 +1104,13 @@ fn stale_entry_right_after_the_end_of_the_log_is_overwritten() {
     // reopening, so after reopening again `N` is right after the end of the log, linking to the
     // lost `A`. The next storage item `C` doesn't fit, so a new next page group entry is written
     // in place of `N` rather than after it, and page group 2 is reused (`H` is the page group
-    // header, `X` is the chain parameters, `B` is the storage item after `N`):
+    // header, `B` is the storage item after `N`):
     //
     // first page group: H, X, A, N
     // page group 2:     H, B (left from before the first reopening), then H, C
     //
-    // In the temporary log, `X` is the commit of the chain parameters.
+    // In the permanent log, `X` is the chain parameters, in the temporary log a segment header
+    // written first. A segment header is written after each permanent storage item to commit it.
     for page_group_kind in [PageGroupKind::Permanent, PageGroupKind::Temporary] {
         let page_group_size = NonZeroU32::new(4).unwrap();
         let storage_backend =
@@ -1049,28 +1123,33 @@ fn stale_entry_right_after_the_end_of_the_log_is_overwritten() {
                 .map(|(page_offset, _segment_headers)| page_offset)
                 .collect(),
         };
-        let a_page_offset = page_group_kind.first_page_group_index() * page_group_size.get() + 2;
-        // The chain parameters are in front of `A` in the permanent log
-        let page_offsets_in_front = match page_group_kind {
-            PageGroupKind::Permanent => vec![1],
-            PageGroupKind::Temporary => vec![],
+        let write = |storage_backend_adapter: &mut StorageBackendAdapter<MemoryStorageBackend>| {
+            let location = write_one_page_storage_item(storage_backend_adapter, page_group_kind);
+            if page_group_kind == PageGroupKind::Permanent {
+                write_one_page_storage_item(storage_backend_adapter, PageGroupKind::Temporary);
+            }
+            location
         };
+        let a_page_offset = page_group_kind.first_page_group_index() * page_group_size.get() + 2;
+        let page_offset_in_front =
+            page_group_kind.first_page_group_index() * page_group_size.get() + 1;
 
         let (mut storage_backend_adapter, _storage_items) =
             open_storage_backend_adapter(&storage_backend);
+        write_one_page_storage_item(&mut storage_backend_adapter, PageGroupKind::Temporary);
         storage_backend.fail_write(0, Fault::Tear { num_pages: 0 });
         for _ in 0..2 {
-            write_one_page_storage_item(&mut storage_backend_adapter, page_group_kind);
+            write(&mut storage_backend_adapter);
         }
         drop(storage_backend_adapter);
 
         let (mut storage_backend_adapter, _storage_items) =
             open_storage_backend_adapter(&storage_backend);
-        write_one_page_storage_item(&mut storage_backend_adapter, page_group_kind);
+        write(&mut storage_backend_adapter);
         drop(storage_backend_adapter);
         assert_eq!(
             page_offsets(),
-            [page_offsets_in_front.as_slice(), &[a_page_offset]].concat(),
+            [page_offset_in_front, a_page_offset],
             "{page_group_kind:?}"
         );
 
@@ -1082,7 +1161,7 @@ fn stale_entry_right_after_the_end_of_the_log_is_overwritten() {
             "{page_group_kind:?}"
         );
         assert_eq!(
-            write_one_page_storage_item(&mut storage_backend_adapter, page_group_kind),
+            write(&mut storage_backend_adapter),
             WriteLocation {
                 page_offset: 9,
                 num_pages: 1,
@@ -1093,7 +1172,7 @@ fn stale_entry_right_after_the_end_of_the_log_is_overwritten() {
 
         assert_eq!(
             page_offsets(),
-            [page_offsets_in_front.as_slice(), &[a_page_offset, 9]].concat(),
+            [page_offset_in_front, a_page_offset, 9],
             "{page_group_kind:?}"
         );
     }
@@ -1101,18 +1180,18 @@ fn stale_entry_right_after_the_end_of_the_log_is_overwritten() {
 
 #[test]
 fn page_group_whose_header_was_not_written_again_does_not_continue_the_log() {
-    // The write of segment header 0 is lost, while the next page group entry `N1` after it and
-    // page group 2 with segment headers 1 and 2 reach the pages. After reopening, segment headers
-    // 0 and 1 are written again, with a new next page group entry `N2` that names page group 2
+    // The write of segment header 1 is lost, while the next page group entry `N1` after it and
+    // page group 2 with segment headers 2 and 3 reach the pages. After reopening, segment headers
+    // 1 and 2 are written again, with a new next page group entry `N2` that names page group 2
     // again, but the write of page group 2 with its new header is lost. The old header of page
     // group 2 has the next sequence number, but links to `N1` rather than `N2`, so neither it nor
     // the storage items after it are accepted.
-    let storage_backend = storage_backend_with_lost_write(0..4, 0);
+    let storage_backend = storage_backend_with_lost_write(0..4, 1);
     let (mut storage_backend_adapter, storage_items) =
         open_storage_backend_adapter(&storage_backend);
-    assert_eq!(storage_items, []);
+    assert_eq!(storage_items, single_segment_headers(&[(5, 0)]));
     storage_backend.fail_write(2, Fault::Tear { num_pages: 0 });
-    for local_segment_index in 0..=1 {
+    for local_segment_index in 1..=2 {
         write_segment_headers(
             &mut storage_backend_adapter,
             vec![segment_header(local_segment_index)],
@@ -1122,7 +1201,7 @@ fn page_group_whose_header_was_not_written_again_does_not_continue_the_log() {
 
     let (mut storage_backend_adapter, storage_items) =
         open_storage_backend_adapter(&storage_backend);
-    assert_eq!(storage_items, single_segment_headers(&[(6, 0)]));
+    assert_eq!(storage_items, single_segment_headers(&[(5, 0), (6, 1)]));
     assert_eq!(
         reusable_free_page_groups(&storage_backend_adapter),
         [2, 3, 4]
@@ -1137,39 +1216,48 @@ fn page_group_whose_header_was_not_written_again_does_not_continue_the_log() {
     drop(storage_backend_adapter);
 
     let (_storage_backend_adapter, storage_items) = open_storage_backend_adapter(&storage_backend);
-    assert_eq!(storage_items, single_segment_headers(&[(6, 0), (9, 100)]));
+    assert_eq!(
+        storage_items,
+        single_segment_headers(&[(5, 0), (6, 1), (9, 100)])
+    );
 }
 
 #[test]
 fn log_follows_next_page_group_entries_rather_than_page_offsets() {
-    // Only the header of page group 3 reaches the pages from the write of the commit of the second
-    // chain parameters, so they are not committed and page group 2, which the permanent log moved
-    // to for them, is free after reopening. The temporary log continues in page group 3 and takes
-    // page group 2 after that (`H` is the page group header, `C` is the commit of chain parameters,
-    // `N` is the next page group entry):
+    // Only the header of page group 3 reaches the pages from the write of segment header 2, which
+    // would commit chain parameters `B`, so they are not committed and page group 2, which the
+    // permanent log moved to for them, is free after reopening. The temporary log continues in
+    // page group 3 and takes page group 2 after that (`H` is the page group header, `N` is the next
+    // page group entry):
     //
-    // page group 0: H, chain parameters, chain parameters, N
-    // page group 1: H, C, C, N
-    // page group 2: H, chain parameters (not committed), then H, segment header 2
-    // page group 3: H, segment header 0, segment header 1, N
+    // page group 0: H, chain parameters, chain parameters `A`, N
+    // page group 1: H, segment header 0, segment header 1, N
+    // page group 2: H, chain parameters `B` (not committed), then H, segment header 4
+    // page group 3: H, segment header 2, segment header 3, N
     let page_group_size = NonZeroU32::new(4).unwrap();
     let storage_backend =
         MemoryStorageBackend::with_size(5 * page_group_size.get(), page_group_size);
     let (mut storage_backend_adapter, _storage_items) =
         open_storage_backend_adapter(&storage_backend);
-    // Writes are the first chain parameters, their commit, then a next page group entry and page
-    // group 2 with the second chain parameters, and a next page group entry and page group 3 with
-    // their commit
-    storage_backend.fail_write(5, Fault::Tear { num_pages: 1 });
-    for _ in 0..2 {
-        write_one_page_storage_item(&mut storage_backend_adapter, PageGroupKind::Permanent);
+    // Writes are `A`, page group 1 with segment header 0, segment header 1, then a next page group
+    // entry and page group 2 with `B`, and a next page group entry and page group 3 with segment
+    // header 2
+    storage_backend.fail_write(6, Fault::Tear { num_pages: 1 });
+    write_one_page_storage_item(&mut storage_backend_adapter, PageGroupKind::Permanent);
+    for local_segment_index in 0..=1 {
+        write_segment_headers(
+            &mut storage_backend_adapter,
+            vec![segment_header(local_segment_index)],
+        );
     }
+    write_one_page_storage_item(&mut storage_backend_adapter, PageGroupKind::Permanent);
+    write_segment_headers(&mut storage_backend_adapter, vec![segment_header(2)]);
     drop(storage_backend_adapter);
 
     let (mut storage_backend_adapter, _storage_items) =
         open_storage_backend_adapter(&storage_backend);
     assert_eq!(reusable_free_page_groups(&storage_backend_adapter), [2, 4]);
-    for local_segment_index in 0..3 {
+    for local_segment_index in 2..=4 {
         write_segment_headers(
             &mut storage_backend_adapter,
             vec![segment_header(local_segment_index)],
@@ -1180,7 +1268,7 @@ fn log_follows_next_page_group_entries_rather_than_page_offsets() {
     let (storage_backend_adapter, storage_items) = open_storage_backend_adapter(&storage_backend);
     assert_eq!(
         storage_items,
-        single_segment_headers(&[(13, 0), (14, 1), (9, 2)])
+        single_segment_headers(&[(5, 0), (6, 1), (13, 2), (14, 3), (9, 4)])
     );
     assert_eq!(permanent_page_offsets(&storage_backend), [1, 2]);
     assert_eq!(reusable_free_page_groups(&storage_backend_adapter), [4]);
@@ -1188,20 +1276,20 @@ fn log_follows_next_page_group_entries_rather_than_page_offsets() {
 
 #[test]
 fn storage_items_left_in_reused_page_group_are_not_accepted() {
-    // The write of page group 2 with its header and segment header 1 is lost, while segment header
-    // 2 and the next page group entry after it reach the pages. After reopening, page group 2
-    // is reused for the same storage item, but with a new page group header, so segment header 2
+    // The write of page group 2 with its header and segment header 2 is lost, while segment header
+    // 3 and the next page group entry after it reach the pages. After reopening, page group 2
+    // is reused for the same storage item, but with a new page group header, so segment header 3
     // links to a storage item that is not in front of it.
-    let storage_backend = storage_backend_with_lost_write(0..5, 2);
+    let storage_backend = storage_backend_with_lost_write(0..5, 3);
     let (mut storage_backend_adapter, storage_items) =
         open_storage_backend_adapter(&storage_backend);
-    assert_eq!(storage_items, single_segment_headers(&[(6, 0)]));
+    assert_eq!(storage_items, single_segment_headers(&[(5, 0), (6, 1)]));
     assert_eq!(
         reusable_free_page_groups(&storage_backend_adapter),
         [2, 3, 4]
     );
     assert_eq!(
-        write_segment_headers(&mut storage_backend_adapter, vec![segment_header(1)]),
+        write_segment_headers(&mut storage_backend_adapter, vec![segment_header(2)]),
         WriteLocation {
             page_offset: 9,
             num_pages: 1,
@@ -1210,7 +1298,10 @@ fn storage_items_left_in_reused_page_group_are_not_accepted() {
     drop(storage_backend_adapter);
 
     let (_storage_backend_adapter, storage_items) = open_storage_backend_adapter(&storage_backend);
-    assert_eq!(storage_items, single_segment_headers(&[(6, 0), (9, 1)]));
+    assert_eq!(
+        storage_items,
+        single_segment_headers(&[(5, 0), (6, 1), (9, 2)])
+    );
 }
 
 /// Write a block storage item with empty contents, which the storage backend adapter doesn't
@@ -1219,7 +1310,7 @@ fn write_block(
     storage_backend_adapter: &mut StorageBackendAdapter<MemoryStorageBackend>,
 ) -> WriteLocation {
     block_on(
-        storage_backend_adapter.write_storage_item(StorageItemTemporary::Block(
+        storage_backend_adapter.write_temporary_storage_item(StorageItemTemporary::Block(
             StorageItemTemporaryBlock {
                 header: SharedAlignedBuffer::EMPTY,
                 body: SharedAlignedBuffer::EMPTY,
@@ -1259,17 +1350,16 @@ fn waiting_free_page_groups(
         .collect()
 }
 
-/// Write segment headers 0 to 4, block `W`, segment header 5, block `Y` and segment header 6 into
+/// Write segment headers 0 to 5, block `W`, segment header 6, block `Y` and segment header 7 into
 /// a storage backend with 9 page groups of 5 pages, making `Y` the base block once it is written.
 /// With `lost_write`, the write at that index (counted from segment header 0) is lost while later
-/// ones reach the pages. Writes are (`H` is the page group header, `C` is the commit of the chain
-/// parameters, `N` is the next page group entry, `sN` is segment header `N`, the number in
-/// parentheses is the index of the write):
+/// ones reach the pages. Writes are (`H` is the page group header, `N` is the next page group
+/// entry, `sN` is segment header `N`, the number in parentheses is the index of the write):
 ///
-/// page group 1: H, C, s0 (0), s1 (1), N (2)
-/// page group 2: H, s2 (3), s3 (4), s4 (5), N (6)
-/// page group 3: H, W (7), s5 (8), Y (9), N (10)
-/// page group 4: H (records `Y` as the base block, frees page groups 1 and 2), s6 (11)
+/// page group 1: H, s0 (0), s1 (1), s2 (2), N (3)
+/// page group 2: H, s3 (4), s4 (5), s5 (6), N (7)
+/// page group 3: H, W (8), s6 (9), Y (10), N (11)
+/// page group 4: H (records `Y` as the base block, frees page groups 1 and 2), s7 (12)
 ///
 /// Returns the storage backend and free page groups.
 fn write_with_base(lost_write: Option<usize>) -> (MemoryStorageBackend, VecDeque<u32>) {
@@ -1281,17 +1371,17 @@ fn write_with_base(lost_write: Option<usize>) -> (MemoryStorageBackend, VecDeque
     if let Some(lost_write) = lost_write {
         storage_backend.fail_write(lost_write, Fault::Tear { num_pages: 0 });
     }
-    for local_segment_index in 0..5 {
+    for local_segment_index in 0..6 {
         write_segment_headers(
             &mut storage_backend_adapter,
             vec![segment_header(local_segment_index)],
         );
     }
     write_block(&mut storage_backend_adapter);
-    write_segment_headers(&mut storage_backend_adapter, vec![segment_header(5)]);
+    write_segment_headers(&mut storage_backend_adapter, vec![segment_header(6)]);
     let y_location = write_block(&mut storage_backend_adapter);
     storage_backend_adapter.set_base(y_location.page_offset);
-    write_segment_headers(&mut storage_backend_adapter, vec![segment_header(6)]);
+    write_segment_headers(&mut storage_backend_adapter, vec![segment_header(7)]);
 
     (
         storage_backend,
@@ -1359,9 +1449,9 @@ fn freed_page_groups_are_reused_oldest_first() {
     //               reused between them
     let (storage_backend, _free_page_groups) = write_with_base(None);
     let database_parameters = block_on(read_database_parameters(&storage_backend)).unwrap();
-    let (page_group_1_header, _previous_link) =
+    let (page_group_1_header, _committed_link, _previous_link) =
         read_temporary_page_group_header(&storage_backend, 5).unwrap();
-    let (page_group_3_header, _previous_link) =
+    let (page_group_3_header, _committed_link, _previous_link) =
         read_temporary_page_group_header(&storage_backend, 15).unwrap();
     for (page_group_index, database_id, sequence_number) in [
         (5, DatabaseId::new([1; _]), 1),
@@ -1380,18 +1470,20 @@ fn freed_page_groups_are_reused_oldest_first() {
             &storage_backend,
             page_group_index * 5,
             sequence_number,
-            StorageItemTemporary::PageGroupHeader(StorageItemTemporaryPageGroupHeader::new(
-                StorageItemPageGroupHeader::new(
-                    DatabaseParameters {
-                        database_id,
-                        ..database_parameters
-                    },
-                    PageGroupKind::Temporary,
-                )
-                .unwrap(),
+            temporary_entry(
                 StorageItemLink::NONE,
-                None,
-            )),
+                StorageItemTemporary::PageGroupHeader(StorageItemTemporaryPageGroupHeader::new(
+                    StorageItemPageGroupHeader::new(
+                        DatabaseParameters {
+                            database_id,
+                            ..database_parameters
+                        },
+                        PageGroupKind::Temporary,
+                    )
+                    .unwrap(),
+                    None,
+                )),
+            ),
             StorageItemLink::NONE,
         );
     }
@@ -1403,15 +1495,15 @@ fn freed_page_groups_are_reused_oldest_first() {
 
 #[test]
 fn page_groups_are_freed_once_a_temporary_page_group_header_records_the_base_block() {
-    // Writes in a storage backend with 6 page groups of 4 pages (`H` is the page group header, `C`
-    // is the commit of the chain parameters, `N` is the next page group entry, `P` is a permanent
-    // storage item without a commit, `sN` is segment header `N`):
+    // Writes in a storage backend with 6 page groups of 4 pages (`H` is the page group header, `N`
+    // is the next page group entry, `P` is chain parameters written again, `sN` is segment header
+    // `N`):
     //
     // page group 0: H, chain parameters, P, N
-    // page group 1: H, C, s0, N
-    // page group 2: H, Y, s1, N
+    // page group 1: H, s0, s1, N
+    // page group 2: H, Y, s2, N
     // page group 3: H, P
-    // page group 4: H (records `Y` as the base block), s2
+    // page group 4: H (records `Y` as the base block), s3
     //
     // `Y` becomes the base block once it is written. Page group 1 in front of it is not freed then,
     // nor with the permanent page group header of page group 3, only with the temporary page group
@@ -1421,7 +1513,12 @@ fn page_groups_are_freed_once_a_temporary_page_group_header_records_the_base_blo
         MemoryStorageBackend::with_size(6 * page_group_size.get(), page_group_size);
     let (mut storage_backend_adapter, _storage_items) =
         open_storage_backend_adapter(&storage_backend);
-    write_segment_headers(&mut storage_backend_adapter, vec![segment_header(0)]);
+    for local_segment_index in 0..=1 {
+        write_segment_headers(
+            &mut storage_backend_adapter,
+            vec![segment_header(local_segment_index)],
+        );
+    }
     let y_location = write_block(&mut storage_backend_adapter);
     storage_backend_adapter.set_base(y_location.page_offset);
     assert_eq!(
@@ -1429,14 +1526,10 @@ fn page_groups_are_freed_once_a_temporary_page_group_header_records_the_base_blo
         [3, 4, 5]
     );
     for _ in 0..2 {
-        block_on(
-            storage_backend_adapter
-                .write_entry(StorageItemPermanent::ChainParameters(*CHAIN_PARAMETERS)),
-        )
-        .unwrap();
+        write_one_page_storage_item(&mut storage_backend_adapter, PageGroupKind::Permanent);
     }
     assert_eq!(reusable_free_page_groups(&storage_backend_adapter), [4, 5]);
-    for local_segment_index in 1..=2 {
+    for local_segment_index in 2..=3 {
         write_segment_headers(
             &mut storage_backend_adapter,
             vec![segment_header(local_segment_index)],
@@ -1447,38 +1540,43 @@ fn page_groups_are_freed_once_a_temporary_page_group_header_records_the_base_blo
 
 #[test]
 fn freed_page_groups_become_reusable_in_order_once_writes_in_front_of_them_finished() {
-    // Writes in a storage backend with 5 page groups of 3 pages (`H` is the page group header, `C`
-    // is the commit of the chain parameters, `N` is the next page group entry, `sN` is segment
-    // header `N`, the number in parentheses is the index of the write):
+    // Writes in a storage backend with 5 page groups of 3 pages (`H` is the page group header, `N`
+    // is the next page group entry, `sN` is segment header `N`, the number in parentheses is the
+    // index of the write):
     //
-    // page group 1: H, C, N (0)
-    // page group 2: H, s0 (1, held), N (2)
-    // page group 3: H, Y (3), N (4)
-    // page group 4: H (records `Y` as the base block, frees page groups 1 and 2), s1 (5), N (6)
-    // page group 1: H, s2 (7), N (8)
-    // page group 2: H, s3 (9)
+    // page group 1: H, s0 (0), N (1)
+    // page group 2: H, s1 (2, held), N (3)
+    // page group 3: H, Y (4), N (5)
+    // page group 4: H (records `Y` as the base block, frees page groups 1 and 2), s2 (6), N (7)
+    // page group 1: H, s3 (8), N (9)
+    // page group 2: H, s4 (10)
     //
     // Page groups 1 and 2 become reusable only once the held write in front of the temporary page
     // group header that freed them finished, in the order they were freed. No other page group is
-    // free, so writing segment header 2 waits for that.
+    // free, so writing segment header 3 waits for that.
     let page_group_size = NonZeroU32::new(3).unwrap();
     let storage_backend =
         MemoryStorageBackend::with_size(5 * page_group_size.get(), page_group_size);
     // More write buffer entries than writes, so no write has to finish before the next one
     let (mut storage_backend_adapter, _storage_items) =
         open_storage_backend_adapter_with_write_buffer_size(&storage_backend, 16);
-    storage_backend.fail_write(1, Fault::Hold);
-    write_segment_headers(&mut storage_backend_adapter, vec![segment_header(0)]);
+    storage_backend.fail_write(2, Fault::Hold);
+    for local_segment_index in 0..=1 {
+        write_segment_headers(
+            &mut storage_backend_adapter,
+            vec![segment_header(local_segment_index)],
+        );
+    }
     let y_location = write_block(&mut storage_backend_adapter);
     storage_backend_adapter.set_base(y_location.page_offset);
-    write_segment_headers(&mut storage_backend_adapter, vec![segment_header(1)]);
+    write_segment_headers(&mut storage_backend_adapter, vec![segment_header(2)]);
     assert!(reusable_free_page_groups(&storage_backend_adapter).is_empty());
     assert_eq!(waiting_free_page_groups(&storage_backend_adapter), [1, 2]);
 
     {
-        let mut write = pin!(storage_backend_adapter.write_storage_item(
+        let mut write = pin!(storage_backend_adapter.write_temporary_storage_item(
             StorageItemTemporary::SegmentHeaders(StorageItemSlice {
-                entries: vec![segment_header(2)],
+                entries: vec![segment_header(3)],
             })
         ));
         assert!(
@@ -1491,7 +1589,7 @@ fn freed_page_groups_become_reusable_in_order_once_writes_in_front_of_them_finis
         block_on(write).unwrap();
     }
     assert_eq!(reusable_free_page_groups(&storage_backend_adapter), [2]);
-    write_segment_headers(&mut storage_backend_adapter, vec![segment_header(3)]);
+    write_segment_headers(&mut storage_backend_adapter, vec![segment_header(4)]);
 
     let (page_offsets, _free_page_groups, _num_tries) =
         replay_temporary_page_offsets(&storage_backend);
@@ -1501,35 +1599,36 @@ fn freed_page_groups_become_reusable_in_order_once_writes_in_front_of_them_finis
 #[test]
 #[cfg_attr(miri, ignore = "Reopening is safe code, too slow under Miri")]
 fn page_group_freed_in_front_of_a_lost_write_is_not_reused() {
-    // Writes in a storage backend with 5 page groups of 5 pages (`H` is the page group header, `C`
-    // is the commit of the chain parameters, `N` is the next page group entry, `sN` is segment
-    // header `N`, the number in parentheses is the index of the write):
+    // Writes in a storage backend with 5 page groups of 5 pages (`H` is the page group header, `N`
+    // is the next page group entry, `sN` is segment header `N`, the number in parentheses is the
+    // index of the write):
     //
-    // page group 1: H, C, Y0 (0), s0 (1), N (2)
-    // page group 2: H (records `Y0` as the base block), s1 (3), Y1 (4), s2 (5, held), N (6)
-    // page group 3: H (records `Y1` as the base block, frees page group 1), s3 (7), s4 (8), s5 (9),
-    //               N (10)
-    // page group 4: H, s6 (11), s7 (12), s8 (13), then N (14) for s9 waits
+    // page group 1: H, s0 (0), Y0 (1), s1 (2), N (3)
+    // page group 2: H (records `Y0` as the base block), s2 (4), Y1 (5), s3 (6, held), N (7)
+    // page group 3: H (records `Y1` as the base block, frees page group 1), s4 (8), s5 (9), s6
+    // (10),               N (11)
+    // page group 4: H, s7 (12), s8 (13), s9 (14), then N (15) for s10 waits
     //
     // Page group 4 is free from the start, so the log moves on to it without waiting. Page group 1
-    // waits for s2 to finish, so the log waits for s2 before it reuses page group 1. s2 is then
+    // waits for s3 to finish, so the log waits for s3 before it reuses page group 1. s3 is then
     // lost, so the temporary log doesn't reach the temporary page group header of page group 3 and
     // starts at `Y0` in page group 1, as recorded in the temporary page group header of page group
-    // 2.
+    // 2. s0 in front of `Y0` is replayed too, only blocks in front of the base block are skipped.
     let page_group_size = NonZeroU32::new(5).unwrap();
     let storage_backend =
         MemoryStorageBackend::with_size(5 * page_group_size.get(), page_group_size);
     // More write buffer entries than writes, so no write has to finish before the next one
     let (mut storage_backend_adapter, _storage_items) =
         open_storage_backend_adapter_with_write_buffer_size(&storage_backend, 16);
-    storage_backend.fail_write(5, Fault::Hold);
+    storage_backend.fail_write(6, Fault::Hold);
+    write_segment_headers(&mut storage_backend_adapter, vec![segment_header(0)]);
     let y0_location = write_block(&mut storage_backend_adapter);
     storage_backend_adapter.set_base(y0_location.page_offset);
-    write_segment_headers(&mut storage_backend_adapter, vec![segment_header(0)]);
     write_segment_headers(&mut storage_backend_adapter, vec![segment_header(1)]);
+    write_segment_headers(&mut storage_backend_adapter, vec![segment_header(2)]);
     let y1_location = write_block(&mut storage_backend_adapter);
     storage_backend_adapter.set_base(y1_location.page_offset);
-    for local_segment_index in 2..=5 {
+    for local_segment_index in 3..=6 {
         write_segment_headers(
             &mut storage_backend_adapter,
             vec![segment_header(local_segment_index)],
@@ -1540,13 +1639,11 @@ fn page_group_freed_in_front_of_a_lost_write_is_not_reused() {
 
     let mut context = Context::from_waker(Waker::noop());
     assert!(
-        pin!(
-            storage_backend_adapter.write_storage_item(StorageItemTemporary::SegmentHeaders(
-                StorageItemSlice {
-                    entries: vec![segment_header(6)],
-                }
-            ))
-        )
+        pin!(storage_backend_adapter.write_temporary_storage_item(
+            StorageItemTemporary::SegmentHeaders(StorageItemSlice {
+                entries: vec![segment_header(7)],
+            })
+        ))
         .poll(&mut context)
         .is_ready()
     );
@@ -1554,20 +1651,18 @@ fn page_group_freed_in_front_of_a_lost_write_is_not_reused() {
         storage_backend_adapter.log_ends[PageGroupKind::Temporary].page_group_index,
         4
     );
-    for local_segment_index in 7..=8 {
+    for local_segment_index in 8..=9 {
         write_segment_headers(
             &mut storage_backend_adapter,
             vec![segment_header(local_segment_index)],
         );
     }
     assert!(
-        pin!(
-            storage_backend_adapter.write_storage_item(StorageItemTemporary::SegmentHeaders(
-                StorageItemSlice {
-                    entries: vec![segment_header(9)],
-                }
-            ))
-        )
+        pin!(storage_backend_adapter.write_temporary_storage_item(
+            StorageItemTemporary::SegmentHeaders(StorageItemSlice {
+                entries: vec![segment_header(10)],
+            })
+        ))
         .poll(&mut context)
         .is_pending()
     );
@@ -1576,22 +1671,22 @@ fn page_group_freed_in_front_of_a_lost_write_is_not_reused() {
 
     assert_eq!(
         replay_temporary_page_offsets(&storage_backend),
-        (vec![7, 8, 11, 12], VecDeque::from([3, 4]), 3)
+        (vec![6, 7, 8, 11, 12], VecDeque::from([3, 4]), 3)
     );
 }
 
 #[test]
 fn newest_temporary_page_group_header_the_log_does_not_reach_is_skipped() {
-    // The write of segment header 5 is lost, so the log doesn't reach the temporary page group
+    // The write of segment header 6 is lost, so the log doesn't reach the temporary page group
     // header of page group 4. The one of page group 3 is the next one, it records no base block,
     // so the log starts in the first temporary page group. Page group 4 is left over from a log cut
     // off by a crash.
-    let (storage_backend, _free_page_groups) = write_with_base(Some(8));
+    let (storage_backend, _free_page_groups) = write_with_base(Some(9));
 
     assert_eq!(
         replay_temporary_page_offsets(&storage_backend),
         (
-            vec![7, 8, 11, 12, 13, 16],
+            vec![6, 7, 8, 11, 12, 13, 16],
             VecDeque::from([4, 5, 6, 7, 8]),
             2
         )
@@ -1620,13 +1715,16 @@ fn newest_temporary_page_group_header_that_does_not_continue_the_log_is_skipped(
         );
     }
     drop(storage_backend_adapter);
-    let (page_group_5_header, _previous_link) =
+    let (page_group_5_header, committed_link, _previous_link) =
         read_temporary_page_group_header(&storage_backend, 25).unwrap();
     write_storage_item_at(
         &storage_backend,
         25,
         page_group_5_header.sequence_number + 1,
-        StorageItemTemporary::PageGroupHeader(page_group_5_header.storage_item),
+        temporary_entry(
+            committed_link,
+            StorageItemTemporary::PageGroupHeader(page_group_5_header.storage_item),
+        ),
         StorageItemLink::NONE,
     );
 
@@ -1647,25 +1745,27 @@ fn temporary_page_group_header_whose_start_page_group_was_reused_is_skipped_with
     // 4 that records a base block in page group 4. So page group 4 was reused since, and the
     // temporary log can't start there. The temporary page group header of page group 5 is skipped
     // without replaying anything, only the ones of page groups 4 and 3 are tried.
-    let (storage_backend, _free_page_groups) = write_with_base(Some(8));
-    let (page_group_4_header, _previous_link) =
+    let (storage_backend, _free_page_groups) = write_with_base(Some(9));
+    let (page_group_4_header, committed_link, _previous_link) =
         read_temporary_page_group_header(&storage_backend, 20).unwrap();
     write_storage_item_at(
         &storage_backend,
         25,
         page_group_4_header.sequence_number,
-        StorageItemTemporary::PageGroupHeader(StorageItemTemporaryPageGroupHeader::new(
-            page_group_4_header.storage_item.page_group_header,
-            StorageItemLink::NONE,
-            Some(21),
-        )),
+        temporary_entry(
+            committed_link,
+            StorageItemTemporary::PageGroupHeader(StorageItemTemporaryPageGroupHeader::new(
+                page_group_4_header.storage_item.page_group_header,
+                Some(21),
+            )),
+        ),
         StorageItemLink::NONE,
     );
 
     assert_eq!(
         replay_temporary_page_offsets(&storage_backend),
         (
-            vec![7, 8, 11, 12, 13, 16],
+            vec![6, 7, 8, 11, 12, 13, 16],
             VecDeque::from([4, 5, 6, 7, 8]),
             2
         )
@@ -1674,14 +1774,14 @@ fn temporary_page_group_header_whose_start_page_group_was_reused_is_skipped_with
 
 #[test]
 fn database_whose_temporary_log_can_not_start_anywhere_starts_empty() {
-    // The write of segment header 5 is lost and the temporary page group header of page group 1 is
+    // The write of segment header 6 is lost and the temporary page group header of page group 1 is
     // corrupted, as if page group 1 was reused before the writes in front of the temporary page
     // group header that freed it reached the disk. No temporary page group header is where the log
     // can start, so both logs start empty, the chain parameters are written again, and the
     // sequence numbers of the temporary log continue above all temporary page group headers, whose
     // page groups then go to free page groups in the order of their sequence numbers. Storage items
     // left after the end of the new log don't continue it.
-    let (storage_backend, _free_page_groups) = write_with_base(Some(8));
+    let (storage_backend, _free_page_groups) = write_with_base(Some(9));
     storage_backend.flip_byte(5, 0);
 
     let (mut storage_backend_adapter, storage_items) =
@@ -1697,30 +1797,29 @@ fn database_whose_temporary_log_can_not_start_anywhere_starts_empty() {
     assert_eq!(permanent_page_offsets(&storage_backend), [1]);
     assert_eq!(
         replay_temporary_page_offsets(&storage_backend),
-        (vec![7], VecDeque::from([5, 6, 7, 8, 2, 3, 4]), 1)
+        (vec![6], VecDeque::from([5, 6, 7, 8, 2, 3, 4]), 1)
     );
 }
 
 #[test]
 fn writes_are_refused_once_there_is_no_free_page_group() {
-    // Page groups 1 and 2 hold the commit of the chain parameters and three storage items of one
-    // page, the fourth one needs a next page group entry, which isn't written without a free page
-    // group to name
+    // Page groups 1 and 2 hold four storage items of one page, the fifth one needs a next page
+    // group entry, which isn't written without a free page group to name
     let page_group_size = NonZeroU32::new(4).unwrap();
     let storage_backend =
         MemoryStorageBackend::with_size(3 * page_group_size.get(), page_group_size);
     let (mut storage_backend_adapter, _storage_items) =
         open_storage_backend_adapter(&storage_backend);
-    for local_segment_index in 0..3 {
+    for local_segment_index in 0..4 {
         write_segment_headers(
             &mut storage_backend_adapter,
             vec![segment_header(local_segment_index)],
         );
     }
     let num_writes = storage_backend.writes().len();
-    let result = block_on(storage_backend_adapter.write_storage_item(
+    let result = block_on(storage_backend_adapter.write_temporary_storage_item(
         StorageItemTemporary::SegmentHeaders(StorageItemSlice {
-            entries: vec![segment_header(3)],
+            entries: vec![segment_header(4)],
         }),
     ));
     assert_eq!(result.unwrap_err().kind(), io::ErrorKind::StorageFull);
@@ -1730,7 +1829,7 @@ fn writes_are_refused_once_there_is_no_free_page_group() {
     let (_storage_backend_adapter, storage_items) = open_storage_backend_adapter(&storage_backend);
     assert_eq!(
         storage_items,
-        single_segment_headers(&[(6, 0), (9, 1), (10, 2)])
+        single_segment_headers(&[(5, 0), (6, 1), (9, 2), (10, 3)])
     );
 }
 
@@ -1742,9 +1841,8 @@ fn storage_items_from_before_forced_formatting_are_not_accepted() {
         MemoryStorageBackend::with_size(2 * page_group_size.get(), page_group_size);
     let (mut storage_backend_adapter, _storage_items) =
         open_storage_backend_adapter(&storage_backend);
-    write_storage_item_after_log_end(
+    write_committed_permanent_storage_item_after_log_end(
         &mut storage_backend_adapter,
-        PageGroupKind::Permanent,
         UnknownPermanentStorageItem,
     );
     drop(storage_backend_adapter);
@@ -1763,34 +1861,37 @@ fn storage_items_from_before_forced_formatting_are_not_accepted() {
 
 #[test]
 fn storage_item_that_links_to_the_last_one_out_of_sequence_ends_the_log() {
-    // Segment header 0 links to the commit of the chain parameters in front of it, but skips
-    // sequence numbers
+    // Segment header 1 links to segment header 0 in front of it, but skips sequence numbers
     let page_group_size = NonZeroU32::new(4).unwrap();
     let storage_backend =
         MemoryStorageBackend::with_size(2 * page_group_size.get(), page_group_size);
-    let (storage_backend_adapter, _storage_items) = open_storage_backend_adapter(&storage_backend);
-    let previous_link = storage_backend_adapter.log_ends[PageGroupKind::Temporary].last_link;
+    let (mut storage_backend_adapter, _storage_items) =
+        open_storage_backend_adapter(&storage_backend);
+    write_segment_headers(&mut storage_backend_adapter, vec![segment_header(0)]);
+    let log_ends = storage_backend_adapter.log_ends;
     drop(storage_backend_adapter);
     write_storage_item_at(
         &storage_backend,
         6,
-        5,
-        StorageItemTemporary::SegmentHeaders(StorageItemSlice {
-            entries: vec![segment_header(0)],
-        }),
-        previous_link,
+        log_ends[PageGroupKind::Temporary].next_sequence_number + 1,
+        temporary_entry(
+            log_ends[PageGroupKind::Permanent].last_link,
+            StorageItemTemporary::SegmentHeaders(StorageItemSlice {
+                entries: vec![segment_header(1)],
+            }),
+        ),
+        log_ends[PageGroupKind::Temporary].last_link,
     );
 
     let (_storage_backend_adapter, storage_items) = open_storage_backend_adapter(&storage_backend);
-    assert_eq!(storage_items, []);
+    assert_eq!(storage_items, single_segment_headers(&[(5, 0)]));
 }
 
 /// Links of permanent storage items in the log of the database on `storage_backend`, whether they
-/// are committed or not, and storage items of its temporary log: the link of a commit or `None`
-/// for anything else
+/// are committed or not, and committed links of storage items of its temporary log
 fn read_logs(
     storage_backend: &MemoryStorageBackend,
-) -> (Vec<StorageItemLink>, Vec<Option<StorageItemLink>>) {
+) -> (Vec<StorageItemLink>, Vec<StorageItemLink>) {
     let database_parameters = block_on(read_database_parameters(storage_backend)).unwrap();
     let mut permanent_log_stream = block_on(LogStream::<_, StorageItemPermanent>::new(
         storage_backend,
@@ -1803,87 +1904,110 @@ fn read_logs(
     while let Some((_arg, link)) = block_on(permanent_log_stream.next()).unwrap() {
         permanent_links.push(link);
     }
-    let (first_page_group_header, _previous_link) = read_temporary_page_group_header(
-        storage_backend,
-        PageGroupKind::Temporary.first_page_group_index() * database_parameters.page_group_size,
-    )
-    .unwrap();
-    let mut temporary_log_stream = block_on(LogStream::<_, StorageItemTemporary>::new(
+    let (first_page_group_header, _committed_link, _previous_link) =
+        read_temporary_page_group_header(
+            storage_backend,
+            PageGroupKind::Temporary.first_page_group_index() * database_parameters.page_group_size,
+        )
+        .unwrap();
+    let mut temporary_log_stream = block_on(LogStream::<_, StorageItemTemporaryEntry>::new(
         storage_backend,
         database_parameters,
         PageGroupKind::Temporary.first_page_group_index(),
         first_page_group_header.sequence_number,
     ))
     .unwrap();
-    let mut temporary_storage_items = Vec::new();
+    let mut committed_links = Vec::new();
     while let Some((arg, _link)) = block_on(temporary_log_stream.next()).unwrap() {
-        temporary_storage_items.push(
-            if let StorageItemTemporary::Commit(commit) = arg.storage_item {
-                Some(commit.link)
-            } else {
-                None
-            },
-        );
+        committed_links.push(arg.storage_item.committed_link);
     }
 
-    (permanent_links, temporary_storage_items)
+    (permanent_links, committed_links)
 }
 
 #[test]
-fn every_permanent_storage_item_is_followed_by_its_commit() {
+fn temporary_storage_items_record_the_last_permanent_storage_item() {
+    // Storage items are written in this order: the chain parameters `C`, temporary storage item
+    // `T0`, permanent storage item `P1`, `T1`, `P2`, `P3`, `T2`
     let page_group_size = NonZeroU32::new(4).unwrap();
     let storage_backend =
         MemoryStorageBackend::with_size(5 * page_group_size.get(), page_group_size);
     let (mut storage_backend_adapter, _storage_items) =
         open_storage_backend_adapter(&storage_backend);
-    write_one_page_storage_item(&mut storage_backend_adapter, PageGroupKind::Permanent);
-    write_one_page_storage_item(&mut storage_backend_adapter, PageGroupKind::Temporary);
-    write_one_page_storage_item(&mut storage_backend_adapter, PageGroupKind::Permanent);
+    for page_group_kind in [
+        PageGroupKind::Temporary,
+        PageGroupKind::Permanent,
+        PageGroupKind::Temporary,
+        PageGroupKind::Permanent,
+        PageGroupKind::Permanent,
+        PageGroupKind::Temporary,
+    ] {
+        write_one_page_storage_item(&mut storage_backend_adapter, page_group_kind);
+    }
     drop(storage_backend_adapter);
 
-    let (permanent_links, temporary_storage_items) = read_logs(&storage_backend);
-    assert_eq!(permanent_links.len(), 3);
+    let (permanent_links, committed_links) = read_logs(&storage_backend);
+    assert_eq!(permanent_links.len(), 4);
     assert_eq!(
-        temporary_storage_items,
-        [
-            Some(permanent_links[0]),
-            Some(permanent_links[1]),
-            None,
-            Some(permanent_links[2])
-        ]
+        committed_links,
+        [permanent_links[0], permanent_links[1], permanent_links[3]]
     );
 }
 
 #[test]
-fn commit_of_a_lost_permanent_storage_item_ends_the_temporary_log() {
-    // The write of chain parameters `P` is lost, while their commit and segment header 0 after it
-    // reach the pages, so neither of them is accepted (`H` is the page group header, `C` is a
-    // commit, `N` is the next page group entry):
+fn permanent_storage_items_are_committed_by_the_next_temporary_storage_item() {
+    // The chain parameters and chain parameters `P` after them are only replayed once a temporary
+    // storage item is written after them
+    for is_committed in [false, true] {
+        let page_group_size = NonZeroU32::new(4).unwrap();
+        let storage_backend =
+            MemoryStorageBackend::with_size(3 * page_group_size.get(), page_group_size);
+        let (mut storage_backend_adapter, _storage_items) =
+            open_storage_backend_adapter(&storage_backend);
+        write_one_page_storage_item(&mut storage_backend_adapter, PageGroupKind::Permanent);
+        if is_committed {
+            write_one_page_storage_item(&mut storage_backend_adapter, PageGroupKind::Temporary);
+        }
+        drop(storage_backend_adapter);
+
+        let expected_page_offsets: &[u32] = if is_committed { &[1, 2] } else { &[] };
+        assert_eq!(
+            permanent_page_offsets(&storage_backend),
+            expected_page_offsets,
+            "Committed: {is_committed}"
+        );
+    }
+}
+
+#[test]
+fn temporary_storage_item_that_links_to_a_lost_permanent_storage_item_ends_both_logs() {
+    // The write of chain parameters `P` is lost, while segment header 1 after it reaches the pages,
+    // so it is not accepted (`H` is the page group header, `N` is the next page group entry):
     //
-    // page group 1: H, C (first chain parameters), C (P), N
-    // page group 2: H, segment header 0
+    // page group 1: H, segment header 0, segment header 1 (links to `P`), N
     //
-    // Segment headers 1 to 48 take two pages and don't fit in place of the commit of `P`, so a
-    // next page group entry is written there and page group 2 is reused.
+    // Segment headers 2 to 49 take two pages and don't fit in place of segment header 1, so a next
+    // page group entry is written there and page group 2 is reused.
     let page_group_size = NonZeroU32::new(4).unwrap();
     let storage_backend =
         MemoryStorageBackend::with_size(5 * page_group_size.get(), page_group_size);
     let (mut storage_backend_adapter, _storage_items) =
         open_storage_backend_adapter(&storage_backend);
+    write_segment_headers(&mut storage_backend_adapter, vec![segment_header(0)]);
     storage_backend.fail_write(0, Fault::Tear { num_pages: 0 });
     write_one_page_storage_item(&mut storage_backend_adapter, PageGroupKind::Permanent);
-    write_segment_headers(&mut storage_backend_adapter, vec![segment_header(0)]);
+    write_segment_headers(&mut storage_backend_adapter, vec![segment_header(1)]);
     drop(storage_backend_adapter);
 
     let (mut storage_backend_adapter, storage_items) =
         open_storage_backend_adapter(&storage_backend);
-    assert_eq!(storage_items, []);
+    assert_eq!(storage_items, single_segment_headers(&[(5, 0)]));
     assert_eq!(permanent_page_offsets(&storage_backend), [1]);
     assert_eq!(
         reusable_free_page_groups(&storage_backend_adapter),
         [2, 3, 4]
     );
-    let segment_headers = (1..=48).map(segment_header).collect::<Vec<_>>();
+    let segment_headers = (2..=49).map(segment_header).collect::<Vec<_>>();
     assert_eq!(
         write_segment_headers(&mut storage_backend_adapter, segment_headers.clone()),
         WriteLocation {
@@ -1894,31 +2018,34 @@ fn commit_of_a_lost_permanent_storage_item_ends_the_temporary_log() {
     drop(storage_backend_adapter);
 
     let (_storage_backend_adapter, storage_items) = open_storage_backend_adapter(&storage_backend);
-    assert_eq!(storage_items, [(9, segment_headers)]);
+    assert_eq!(
+        storage_items,
+        [(5, vec![segment_header(0)]), (9, segment_headers)]
+    );
 }
 
 #[test]
-fn commit_of_another_permanent_storage_item_ends_both_logs() {
-    // The commit of chain parameters `A` is lost, so `A` is not committed and chain parameters `B`
-    // are written in their place after reopening, between segment headers 0 and 1. The write of
-    // `B` is lost, while their commit in page group 2 and segment header 1 reach the pages. The
-    // commit takes `A`, which is not the permanent storage item it links to, so both logs end in
-    // front of them and page group 2 is free. Chain parameters `D` are written in place of `A`
-    // after reopening again.
+fn temporary_storage_item_that_links_to_another_permanent_storage_item_ends_both_logs() {
+    // The write of segment header 1 is lost, so chain parameters `A` in front of it are not
+    // committed, and chain parameters `B` are written in their place after reopening. The write of
+    // `B` is lost, while segment header 2 after it reaches the pages. The permanent log has `A`
+    // where segment header 2 expects `B`, so both logs end in front of segment header 2 without
+    // replaying `A`. Chain parameters `D` are written in place of `A` after reopening again.
     let page_group_size = NonZeroU32::new(4).unwrap();
     let storage_backend =
         MemoryStorageBackend::with_size(5 * page_group_size.get(), page_group_size);
     let (mut storage_backend_adapter, _storage_items) =
         open_storage_backend_adapter(&storage_backend);
+    write_segment_headers(&mut storage_backend_adapter, vec![segment_header(0)]);
     storage_backend.fail_write(1, Fault::Tear { num_pages: 0 });
     write_one_page_storage_item(&mut storage_backend_adapter, PageGroupKind::Permanent);
+    write_segment_headers(&mut storage_backend_adapter, vec![segment_header(1)]);
     drop(storage_backend_adapter);
     assert_eq!(permanent_page_offsets(&storage_backend), [1]);
 
     let (mut storage_backend_adapter, _storage_items) =
         open_storage_backend_adapter(&storage_backend);
-    storage_backend.fail_write(1, Fault::Tear { num_pages: 0 });
-    write_segment_headers(&mut storage_backend_adapter, vec![segment_header(0)]);
+    storage_backend.fail_write(0, Fault::Tear { num_pages: 0 });
     assert_eq!(
         write_one_page_storage_item(&mut storage_backend_adapter, PageGroupKind::Permanent),
         WriteLocation {
@@ -1926,16 +2053,13 @@ fn commit_of_another_permanent_storage_item_ends_both_logs() {
             num_pages: 1,
         }
     );
-    write_segment_headers(&mut storage_backend_adapter, vec![segment_header(1)]);
+    write_segment_headers(&mut storage_backend_adapter, vec![segment_header(2)]);
     drop(storage_backend_adapter);
 
     let (mut storage_backend_adapter, storage_items) =
         open_storage_backend_adapter(&storage_backend);
-    assert_eq!(storage_items, single_segment_headers(&[(6, 0)]));
-    assert_eq!(
-        reusable_free_page_groups(&storage_backend_adapter),
-        [2, 3, 4]
-    );
+    assert_eq!(storage_items, single_segment_headers(&[(5, 0)]));
+    assert_eq!(permanent_page_offsets(&storage_backend), [1]);
     assert_eq!(
         write_one_page_storage_item(&mut storage_backend_adapter, PageGroupKind::Permanent),
         WriteLocation {
@@ -1943,27 +2067,30 @@ fn commit_of_another_permanent_storage_item_ends_both_logs() {
             num_pages: 1,
         }
     );
+    write_segment_headers(&mut storage_backend_adapter, vec![segment_header(3)]);
     drop(storage_backend_adapter);
 
     assert_eq!(permanent_page_offsets(&storage_backend), [1, 2]);
+    let (_storage_backend_adapter, storage_items) = open_storage_backend_adapter(&storage_backend);
+    assert_eq!(storage_items, single_segment_headers(&[(5, 0), (6, 3)]));
 }
 
 #[test]
-fn commit_of_a_permanent_storage_item_in_a_lost_page_group_ends_both_logs() {
+fn temporary_storage_item_that_links_into_a_lost_page_group_ends_both_logs() {
     // Chain parameters `A` follow the first chain parameters. The write of page group 2 with its
-    // header and chain parameters `B` is lost, while the commit of `B` in page group 3 reaches the
-    // pages. The commit takes nothing, so both logs end in front of it, and page groups 2 and 3 are
-    // free (`H` is the page group header, `C` is a commit, `N` is the next page group entry):
+    // header and chain parameters `B` is lost, while segment header 1 after them reaches the
+    // pages. The permanent log doesn't reach `B`, so both logs end in front of segment header 1,
+    // and page group 2 is free (`H` is the page group header, `N` is the next page group entry):
     //
     // page group 0: H, first chain parameters, A, N
-    // page group 1: H, C (first chain parameters), C (A), N
-    // page group 3: H, C (B)
+    // page group 1: H, segment header 0, segment header 1 (links to `B`)
     let page_group_size = NonZeroU32::new(4).unwrap();
     let storage_backend =
         MemoryStorageBackend::with_size(5 * page_group_size.get(), page_group_size);
     let (mut storage_backend_adapter, _storage_items) =
         open_storage_backend_adapter(&storage_backend);
     write_one_page_storage_item(&mut storage_backend_adapter, PageGroupKind::Permanent);
+    write_segment_headers(&mut storage_backend_adapter, vec![segment_header(0)]);
     // Page group 2 is written after the permanent next page group entry
     storage_backend.fail_write(1, Fault::Tear { num_pages: 0 });
     assert_eq!(
@@ -1973,10 +2100,12 @@ fn commit_of_a_permanent_storage_item_in_a_lost_page_group_ends_both_logs() {
             num_pages: 1,
         }
     );
+    write_segment_headers(&mut storage_backend_adapter, vec![segment_header(1)]);
     drop(storage_backend_adapter);
 
-    let (mut storage_backend_adapter, _storage_items) =
+    let (mut storage_backend_adapter, storage_items) =
         open_storage_backend_adapter(&storage_backend);
+    assert_eq!(storage_items, single_segment_headers(&[(5, 0)]));
     assert_eq!(
         reusable_free_page_groups(&storage_backend_adapter),
         [2, 3, 4]
@@ -1988,6 +2117,7 @@ fn commit_of_a_permanent_storage_item_in_a_lost_page_group_ends_both_logs() {
             num_pages: 1,
         }
     );
+    write_segment_headers(&mut storage_backend_adapter, vec![segment_header(2)]);
     drop(storage_backend_adapter);
 
     assert_eq!(permanent_page_offsets(&storage_backend), [1, 2, 9]);

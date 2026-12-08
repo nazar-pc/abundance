@@ -23,9 +23,11 @@
 //! the log continues in. Every storage item holds its sequence number and a link to the previous
 //! storage item of the log, so the log can only be read in the order it was written.
 //!
-//! Right after each permanent storage item, a commit entry that links to it is written to the
-//! temporary log, which effectively determines the end of the permanent log. This allows replaying
-//! both in the original write order without extra complexity.
+//! Every temporary storage item records the link to the last permanent storage item written in
+//! front of it, which commits that permanent storage item and the ones before it. This effectively
+//! determines the end of the permanent log and allows replaying both in the original write order
+//! without extra complexity. Permanent storage items written after the last temporary storage item
+//! are not committed: [`ClientDatabase::open()`] ignores them, and later writes overwrite them.
 //!
 //! The first permanent storage item after the header holds the chain parameters of the database:
 //! the root of the genesis block of the chain it stores and the block confirmation depth, which
@@ -42,26 +44,26 @@
 //! every new best block, but the worker is only notified of it once it is persisted and then each
 //! time it moves to another page group, so about once per page group. The new base block takes
 //! effect when the next temporary page group header is written.
-//! Each temporary page group header records the base block and the last committed permanent storage
-//! item at that time. Writing it frees the temporary page groups in front of the page group of the
-//! base block. Some storage items in them are still needed, so the worker writes them again before
-//! it sets the new base block: the highest local segment indices of shards last written in front of
-//! the base block, and the segment headers and super segment headers after the last page. The
-//! latter take less than a page each, so they are simply written again every time.
+//! Each temporary page group header records the base block at that time. Writing it frees the
+//! temporary page groups in front of the page group of the base block. Some storage items in them
+//! are still needed, so the worker writes them again before it sets the new base block: the highest
+//! local segment indices of shards last written in front of the base block, and the segment headers
+//! and super segment headers after the last page. The latter take less than a page each, so they
+//! are simply written again every time.
 //!
 //! The permanent log always starts with the first page group, since permanent page groups are never
 //! freed. The temporary log starts in the page group of the base block recorded in a temporary page
 //! group header, or in the first temporary page group if it records none.
 //! [`ClientDatabase::open()`] reads the first page of every page group and tries temporary page
 //! group headers newest first: it replays from the base block each one records, and accepts the
-//! first one the temporary log reaches. The permanent log is replayed up to the permanent storage
-//! item recorded in the first temporary page group header of the temporary log. Then both logs are
-//! replayed together, one page group of each at a time, and the state in memory is reconstructed
-//! from their storage items. Page groups on neither log are free. Writing continues after the last
-//! storage item of the temporary log and the last committed permanent storage item, overwriting
-//! whatever is left there. The base block recorded in the accepted temporary page group header
-//! counts as the last one the worker was notified of. Replay starts at it, and the storage items
-//! written again when it was set come after it in the log.
+//! first one the temporary log reaches. Both logs are replayed together: every temporary storage
+//! item comes after the permanent storage items it commits. If the permanent log doesn't reach the
+//! one it records, both logs end in front of it. The state in memory is reconstructed from their
+//! storage items. Page groups on neither log are free. Writing continues after the last storage
+//! item of the temporary log and the last committed permanent storage item, overwriting whatever is
+//! left there. The base block recorded in the accepted temporary page group header counts as the
+//! last one the worker was notified of. Replay starts at it, and the storage items written again
+//! when it was set come after it in the log.
 //!
 //! ## Worker
 //!
@@ -148,8 +150,8 @@ pub mod worker;
 
 use crate::page_group::permanent::StorageItemPermanent;
 use crate::page_group::permanent::chain_parameters::StorageItemPermanentChainParameters;
-use crate::page_group::temporary::StorageItemTemporary;
 use crate::page_group::temporary::block::StorageItemTemporaryBlock;
+use crate::page_group::temporary::{StorageItemTemporary, StorageItemTemporaryEntry};
 use crate::state::block_tree::FullBlock;
 use crate::state::replay::Replay;
 use crate::state::{State, SuperSegmentsToWrite};
@@ -920,7 +922,7 @@ where
         };
 
         // Blocks are only persisted once their writes finished, so the storage backend has them
-        let read_result = StorageBackendAdapter::read_storage_item::<StorageItemTemporary>(
+        let read_result = StorageBackendAdapter::read_storage_item::<StorageItemTemporaryEntry>(
             &self.inner.storage_backend,
             write_location,
         )
@@ -938,7 +940,7 @@ where
             .header()
             .clone();
 
-        let StorageItemTemporary::Block(storage_item_block) = read_result? else {
+        let StorageItemTemporary::Block(storage_item_block) = read_result?.storage_item else {
             return Err(ReadBlockError::StorageItemReadError {
                 error: io::Error::other("Storage item is not a block"),
             });
@@ -1366,7 +1368,9 @@ where
         // A database without chain parameters is empty and starts with the genesis block below
         if !replay.has_chain_parameters() {
             storage_backend_adapter
-                .write_storage_item(StorageItemPermanent::ChainParameters(chain_parameters))
+                .write_permanent_storage_item(StorageItemPermanent::ChainParameters(
+                    chain_parameters,
+                ))
                 .await
                 .map_err(|error| ClientDatabaseError::FailedToWriteChainParameters { error })?;
         }

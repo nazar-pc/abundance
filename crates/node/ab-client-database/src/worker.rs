@@ -215,11 +215,13 @@ where
                 {
                     if !shard_max_local_segment_indices.is_empty() {
                         self.storage_backend_adapter
-                            .write_storage_item(StorageItemTemporary::ShardMaxLocalSegmentIndices(
-                                StorageItemSlice {
-                                    entries: shard_max_local_segment_indices,
-                                },
-                            ))
+                            .write_temporary_storage_item(
+                                StorageItemTemporary::ShardMaxLocalSegmentIndices(
+                                    StorageItemSlice {
+                                        entries: shard_max_local_segment_indices,
+                                    },
+                                ),
+                            )
                             .await?;
                     }
                     write_headers(&mut self.storage_backend_adapter, &segment_headers).await?;
@@ -237,7 +239,7 @@ where
 
                     let write_location = self
                         .storage_backend_adapter
-                        .write_storage_item(StorageItemTemporary::Block(storage_item))
+                        .write_temporary_storage_item(StorageItemTemporary::Block(storage_item))
                         .await?;
                     self.blocks_in_flight.push(BlockInFlight {
                         root,
@@ -263,18 +265,20 @@ where
             } => {
                 // Written before super segment headers, so after a crash in between the map can
                 // only be ahead for a super segment that will be persisted again when its block is
-                // imported again. Pages of super segment headers are committed in the temporary log
-                // after this storage item, so they are not replayed without it.
+                // imported again. Pages of super segment headers are committed by a temporary
+                // storage item after this one, so they are not replayed without it.
                 // TODO: Every storage item takes at least a page, so combining small storage items
                 //  like this one and the one with super segment headers into a single write would
                 //  reduce write amplification, either as a storage item with more contents or as
                 //  storage items nested in a single one, which could also hold next page group
-                //  entries and commits
+                //  entries
                 if let Some(entries) = shard_max_local_segment_indices {
                     self.storage_backend_adapter
-                        .write_storage_item(StorageItemTemporary::ShardMaxLocalSegmentIndices(
-                            StorageItemSlice { entries },
-                        ))
+                        .write_temporary_storage_item(
+                            StorageItemTemporary::ShardMaxLocalSegmentIndices(StorageItemSlice {
+                                entries,
+                            }),
+                        )
                         .await?;
                 }
 
@@ -335,7 +339,7 @@ where
     ));
     for page in pages.by_ref() {
         storage_backend_adapter
-            .write_storage_item(Header::permanent_storage_item(StorageItemSlice {
+            .write_permanent_storage_item(Header::permanent_storage_item(StorageItemSlice {
                 entries: page.to_vec(),
             }))
             .await?;
@@ -344,7 +348,7 @@ where
     let headers_after_pages = pages.remainder();
     if !headers_after_pages.is_empty() {
         storage_backend_adapter
-            .write_storage_item(Header::temporary_storage_item(StorageItemSlice {
+            .write_temporary_storage_item(Header::temporary_storage_item(StorageItemSlice {
                 entries: headers_after_pages.to_vec(),
             }))
             .await?;

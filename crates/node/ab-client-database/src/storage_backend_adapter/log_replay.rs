@@ -4,9 +4,8 @@ use crate::ClientDatabaseError;
 use crate::page_group::PageGroupKind;
 use crate::page_group::page_group_header::DatabaseParameters;
 use crate::page_group::permanent::StorageItemPermanent;
-use crate::page_group::temporary::StorageItemTemporary;
-use crate::page_group::temporary::commit::StorageItemTemporaryCommit;
 use crate::page_group::temporary::page_group_header::StorageItemTemporaryPageGroupHeader;
+use crate::page_group::temporary::{StorageItemTemporary, StorageItemTemporaryEntry};
 use crate::storage_backend::ClientDatabaseStorageBackend;
 use crate::storage_backend_adapter::log_stream::{LogEnd, LogStream, StorageItemHandlerArg};
 use crate::storage_item::{StorageItemContainer, StorageItemLink};
@@ -36,8 +35,6 @@ pub(super) struct ReplayedLogs {
     pub(super) start_sequence_number: u64,
     /// Page offset of the base block, `None` without one
     pub(super) maybe_base_page_offset: Option<u32>,
-    /// Link to the permanent storage item of the last commit
-    pub(super) last_committed_link: StorageItemLink,
 }
 
 impl ReplayedLogs {
@@ -72,34 +69,28 @@ impl ReplayedLogs {
             temporary_page_groups: vec![first_page_group_index],
             start_sequence_number: next_sequence_number,
             maybe_base_page_offset: None,
-            last_committed_link: StorageItemLink::NONE,
         })
     }
 }
 
-/// Replay permanent storage items of `permanent_log_stream` up to the one `committed_link` links
-/// to, none for [`StorageItemLink::NONE`]. Returns whether the log reaches it.
-async fn replay_permanent_log_up_to<StorageBackend, StorageItemHandler>(
+/// Skip permanent storage items of `permanent_log_stream` up to the one `committed_link` links to,
+/// none if the log is already there.
+///
+/// Returns whether the log reaches that storage item.
+async fn skip_permanent_log_up_to<StorageBackend>(
     permanent_log_stream: &mut LogStream<'_, StorageBackend, StorageItemPermanent>,
     committed_link: StorageItemLink,
-    storage_item_handler: &mut StorageItemHandler,
 ) -> Result<bool, ClientDatabaseError>
 where
     StorageBackend: ClientDatabaseStorageBackend,
-    StorageItemHandler: FnMut(ReplayedStorageItem) -> Result<(), ClientDatabaseError>,
 {
-    if committed_link == StorageItemLink::NONE {
-        return Ok(true);
-    }
-
-    while let Some((arg, link)) = permanent_log_stream.next().await? {
-        storage_item_handler(ReplayedStorageItem::Permanent(arg))?;
-        if link == committed_link {
-            return Ok(true);
+    while permanent_log_stream.log_end().last_link != committed_link {
+        if permanent_log_stream.next().await?.is_none() {
+            return Ok(false);
         }
     }
 
-    Ok(false)
+    Ok(true)
 }
 
 /// Replay both logs from the base block recorded in the temporary page group header of
@@ -161,19 +152,17 @@ where
         0,
     )
     .await?;
-    let committed_link = start_page_group_header.storage_item.committed_link;
-    if !replay_permanent_log_up_to(
-        &mut permanent_log_stream,
-        committed_link,
-        storage_item_handler,
+    // Reads ahead of `permanent_log_stream`, so permanent storage items are replayed only once the
+    // permanent log reaches the one a temporary storage item links to. This reads the permanent log
+    // twice and holds one more page group buffer.
+    let mut permanent_log_probe = LogStream::<_, StorageItemPermanent>::new(
+        storage_backend,
+        database_parameters,
+        PageGroupKind::Permanent.first_page_group_index(),
+        0,
     )
-    .await?
-    {
-        return Ok(None);
-    }
-    let mut last_committed_link = committed_link;
-
-    let mut temporary_log_stream = LogStream::<_, StorageItemTemporary>::new(
+    .await?;
+    let mut temporary_log_stream = LogStream::<_, StorageItemTemporaryEntry>::new(
         storage_backend,
         database_parameters,
         start_page_group_index,
@@ -183,33 +172,47 @@ where
     let skipped_page_offsets = maybe_base_page_offset.map_or(0..0, |base_page_offset| {
         base_page_offset / page_group_size * page_group_size..base_page_offset
     });
-    // Every commit takes the next storage item of the permanent log, which must be the one it
-    // links to. Blocks in front of the base block are skipped.
-    while let Some((arg, _link)) = temporary_log_stream.next().await? {
-        let link = match arg.storage_item {
-            StorageItemTemporary::Commit(StorageItemTemporaryCommit { link }) => link,
-            StorageItemTemporary::Block(_) if skipped_page_offsets.contains(&arg.page_offset) => {
-                continue;
-            }
-            _ => {
-                storage_item_handler(ReplayedStorageItem::Temporary(arg))?;
-                continue;
-            }
+    // Every temporary storage item is replayed after the permanent storage items it commits. Blocks
+    // in front of the base block are skipped.
+    loop {
+        let temporary_log_end = temporary_log_stream.log_end();
+        let Some((arg, _link)) = temporary_log_stream.next().await? else {
+            break;
         };
+        let StorageItemHandlerArg {
+            storage_item:
+                StorageItemTemporaryEntry {
+                    committed_link,
+                    storage_item,
+                },
+            page_offset,
+            num_pages,
+        } = arg;
 
-        if let Some((permanent_arg, permanent_link)) = permanent_log_stream.next().await?
-            && permanent_link == link
-        {
+        if !skip_permanent_log_up_to(&mut permanent_log_probe, committed_link).await? {
+            // The permanent log doesn't reach the permanent storage item the temporary storage item
+            // links to, like when that one was lost in a crash while the temporary storage item
+            // reached the disk. `permanent_log_stream` hasn't read past the last committed one.
+            temporary_log_stream.end_at(temporary_log_end);
+            break;
+        }
+        while permanent_log_stream.log_end().last_link != committed_link {
+            let (permanent_arg, _link) = permanent_log_stream.next().await?.expect(
+                "Reads the same storage items as the probe, which reached the linked one; qed",
+            );
             storage_item_handler(ReplayedStorageItem::Permanent(permanent_arg))?;
-            last_committed_link = link;
-            continue;
         }
 
-        // The commit doesn't link to the next permanent storage item, like when that one was lost
-        // in a crash while its commit reached the disk
-        permanent_log_stream.end_before_last_entry();
-        temporary_log_stream.end_before_last_entry();
-        break;
+        if matches!(storage_item, StorageItemTemporary::Block(_))
+            && skipped_page_offsets.contains(&page_offset)
+        {
+            continue;
+        }
+        storage_item_handler(ReplayedStorageItem::Temporary(StorageItemHandlerArg {
+            storage_item,
+            page_offset,
+            num_pages,
+        }))?;
     }
 
     let (temporary_log_end, temporary_page_groups) = temporary_log_stream.finish();
@@ -229,6 +232,5 @@ where
         temporary_page_groups,
         start_sequence_number: start_page_group_header.sequence_number,
         maybe_base_page_offset,
-        last_committed_link,
     }))
 }

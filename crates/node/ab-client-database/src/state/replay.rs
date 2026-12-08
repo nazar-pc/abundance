@@ -313,9 +313,6 @@ where
                             "Logs handle page group headers and next page group entries; qed"
                         )
                     }
-                    StorageItemTemporary::Commit(_) => {
-                        unreachable!("Storage backend adapter handles commits; qed")
-                    }
                     StorageItemTemporary::Block(storage_item) => {
                         self.add_block(storage_item, page_offset, num_pages)
                     }

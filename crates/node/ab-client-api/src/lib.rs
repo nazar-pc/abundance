@@ -247,7 +247,9 @@ where
 
     /// Persist segment headers.
     ///
-    /// Multiple can be inserted for efficiency purposes.
+    /// Multiple can be inserted for efficiency purposes. Segment headers stored ahead of blocks,
+    /// like during Snap sync, should be passed in large batches, since each call may write some of
+    /// them to storage that is only freed once blocks are written.
     fn persist_segment_headers(
         &self,
         segment_headers: Vec<SegmentHeader>,
@@ -301,6 +303,10 @@ pub trait BeaconChainInfo: ChainInfo<OwnedBeaconChainBlock> {
 /// [`BeaconChainInfo`] extension for writing information
 pub trait BeaconChainInfoWrite: BeaconChainInfo + ChainInfoWrite<OwnedBeaconChainBlock> {
     /// Persist super segments.
+    ///
+    /// Super segments stored ahead of blocks, like during Snap sync, should be passed in large
+    /// batches, since each call may write some of them to storage that is only freed once blocks
+    /// are written.
     ///
     /// Returns `Ok(true)` if at least one super segment was inserted, `Ok(false)` if all of them
     /// were already present.

@@ -1,8 +1,12 @@
-use crate::page_group::UniqueStorageItem;
+use crate::page_group::permanent::StorageItemPermanent;
 use crate::page_group::permanent::chain_parameters::StorageItemPermanentChainParameters;
+use crate::page_group::slice::StorageItemSlice;
+use crate::page_group::temporary::StorageItemTemporary;
 use crate::storage_backend::{
     ClientDatabaseStorageBackend, OwnedPages, SharedPages, StorageBackendError,
 };
+use crate::storage_backend_adapter::log_replay::ReplayedStorageItem;
+use crate::storage_backend_adapter::log_stream::StorageItemHandlerArg;
 use crate::storage_backend_adapter::{StorageBackendAdapter, WriteLocation};
 use crate::storage_item::fields::{AppendingFieldsWriter, FieldsWriter};
 use crate::worker::ClientDatabaseWorkerError;
@@ -731,23 +735,71 @@ pub(crate) fn reopen(database: Database, storage_backend: &MemoryStorageBackend)
     .unwrap()
 }
 
-/// Write `storage_item` at the end of its log in the database on `storage_backend`, which must not
-/// be open, and return its location
-pub(crate) fn write_storage_item<SI>(
+/// Storage backend adapter of the database on `storage_backend`, which must not be open. Writes
+/// [`CHAIN_PARAMETERS`] if the database doesn't have chain parameters, like
+/// [`ClientDatabase::open()`] does.
+pub(crate) fn open_storage_backend_adapter(
     storage_backend: &MemoryStorageBackend,
-    storage_item: SI,
-) -> io::Result<WriteLocation>
-where
-    SI: UniqueStorageItem,
-{
+) -> StorageBackendAdapter<MemoryStorageBackend> {
+    let mut has_chain_parameters = false;
     let mut storage_backend_adapter = block_on(StorageBackendAdapter::open(
         0,
-        |_storage_item| Ok(()),
+        |storage_item| {
+            match storage_item {
+                ReplayedStorageItem::Start => {
+                    has_chain_parameters = false;
+                }
+                ReplayedStorageItem::Permanent(StorageItemHandlerArg {
+                    storage_item: StorageItemPermanent::ChainParameters(_),
+                    page_offset: _,
+                    num_pages: _,
+                }) => {
+                    has_chain_parameters = true;
+                }
+                ReplayedStorageItem::Permanent(_) | ReplayedStorageItem::Temporary(_) => {}
+            }
+            Ok(())
+        },
         storage_backend.clone(),
     ))
     .unwrap();
+    if !has_chain_parameters {
+        block_on(storage_backend_adapter.write_permanent_storage_item(
+            StorageItemPermanent::ChainParameters(*CHAIN_PARAMETERS),
+        ))
+        .unwrap();
+    }
 
-    block_on(storage_backend_adapter.write_storage_item(storage_item))
+    storage_backend_adapter
+}
+
+/// Write temporary `storage_item` at the end of its log in the database on `storage_backend`, which
+/// must not be open, and return its location
+pub(crate) fn write_temporary_storage_item(
+    storage_backend: &MemoryStorageBackend,
+    storage_item: StorageItemTemporary,
+) -> io::Result<WriteLocation> {
+    block_on(
+        open_storage_backend_adapter(storage_backend).write_temporary_storage_item(storage_item),
+    )
+}
+
+/// Write permanent `storage_item` at the end of its log in the database on `storage_backend`, which
+/// must not be open, and commit it with an empty storage item of the highest local segment indices
+/// of shards. Returns its location.
+pub(crate) fn write_permanent_storage_item(
+    storage_backend: &MemoryStorageBackend,
+    storage_item: StorageItemPermanent,
+) -> io::Result<WriteLocation> {
+    let mut storage_backend_adapter = open_storage_backend_adapter(storage_backend);
+    let location = block_on(storage_backend_adapter.write_permanent_storage_item(storage_item))?;
+    block_on(storage_backend_adapter.write_temporary_storage_item(
+        StorageItemTemporary::ShardMaxLocalSegmentIndices(StorageItemSlice {
+            entries: Vec::new(),
+        }),
+    ))?;
+
+    Ok(location)
 }
 
 /// Block confirmation depth of `database`

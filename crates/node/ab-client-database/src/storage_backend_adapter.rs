@@ -8,9 +8,8 @@ use crate::page_group::page_group_header::{
     DatabaseId, DatabaseParameters, StorageItemPageGroupHeader,
 };
 use crate::page_group::permanent::StorageItemPermanent;
-use crate::page_group::temporary::StorageItemTemporary;
-use crate::page_group::temporary::commit::StorageItemTemporaryCommit;
 use crate::page_group::temporary::page_group_header::StorageItemTemporaryPageGroupHeader;
+use crate::page_group::temporary::{StorageItemTemporary, StorageItemTemporaryEntry};
 use crate::page_group::{PageGroupKind, UniqueStorageItem};
 use crate::storage_backend::{
     ClientDatabaseStorageBackend, OwnedPages, SharedPages, StorageBackendError,
@@ -182,9 +181,6 @@ pub(crate) struct StorageBackendAdapter<StorageBackend> {
     /// Page offset of the base block that temporary page group headers record, see
     /// [`Self::set_base()`]
     maybe_base_page_offset: Option<u32>,
-    /// Link to the permanent storage item of the last commit, which temporary page group headers
-    /// record
-    last_committed_link: StorageItemLink,
     /// Free page groups, oldest freed at the front.
     ///
     /// Each page group index comes with the next submission index at the time it was freed. It is
@@ -225,14 +221,14 @@ where
         let mut temporary_page_group_headers = BTreeMap::new();
         let mut buffer = OwnedPages::EMPTY;
         for page_group_index in 0..num_page_groups {
-            if let Some(container) = read_storage_item_at::<_, StorageItemTemporary>(
+            if let Some(container) = read_storage_item_at::<_, StorageItemTemporaryEntry>(
                 &storage_backend,
                 &mut buffer,
                 page_group_index * page_group_size,
             )
             .await?
                 && let StorageItemTemporary::PageGroupHeader(page_group_header) =
-                    container.storage_item
+                    container.storage_item.storage_item
                 && page_group_header.page_group_header.database_parameters() == database_parameters
                 && page_group_header.page_group_header.page_group_kind == PageGroupKind::Temporary
             {
@@ -296,7 +292,6 @@ where
             temporary_page_groups,
             start_sequence_number,
             maybe_base_page_offset,
-            last_committed_link,
         } = replayed_logs;
         used_page_groups.extend_from_slice(&temporary_page_groups);
         used_page_groups.sort_unstable();
@@ -331,7 +326,6 @@ where
             },
             temporary_page_groups: VecDeque::from(temporary_page_groups),
             maybe_base_page_offset,
-            last_committed_link,
             free_page_groups: free_page_groups
                 .into_iter()
                 .map(|page_group_index| (0, page_group_index))
@@ -436,36 +430,42 @@ where
         Ok(container.storage_item)
     }
 
-    /// Write `storage_item` at the end of the log of its page group kind, followed by its commit if
-    /// it is permanent, and return its location once its writes are submitted
-    pub(crate) async fn write_storage_item<SI>(
+    /// Write `storage_item` at the end of the permanent log and return its location once its
+    /// writes are submitted.
+    ///
+    /// It is committed by the next temporary storage item, see
+    /// [`Self::write_temporary_storage_item()`].
+    pub(crate) async fn write_permanent_storage_item(
         &mut self,
-        storage_item: SI,
-    ) -> io::Result<WriteLocation>
-    where
-        SI: UniqueStorageItem,
-    {
+        storage_item: StorageItemPermanent,
+    ) -> io::Result<WriteLocation> {
         debug_assert!(
             storage_item.as_page_group_header().is_none()
-                && storage_item.as_next_page_group().is_none()
-                && !storage_item.is_commit(),
-            "Page group headers, next page group entries and commits are written by the adapter \
-            itself"
+                && storage_item.as_next_page_group().is_none(),
+            "Page group headers and next page group entries are written by the adapter itself"
         );
 
-        let write_location = self.write_entry(storage_item).await?;
-        if SI::PAGE_GROUP_KIND == PageGroupKind::Permanent {
-            let link = self.log_ends[PageGroupKind::Permanent].last_link;
-            self.write_entry(StorageItemTemporary::Commit(StorageItemTemporaryCommit {
-                link,
-            }))
-            .await?;
-            // Updated only after the commit is written: a temporary page group header written in
-            // front of it must record the previous commit
-            self.last_committed_link = link;
-        }
+        self.write_entry(storage_item).await
+    }
 
-        Ok(write_location)
+    /// Write `storage_item` at the end of the temporary log with the link to the last permanent
+    /// storage item, which commits it and permanent storage items in front of it, and return its
+    /// location once its writes are submitted
+    pub(crate) async fn write_temporary_storage_item(
+        &mut self,
+        storage_item: StorageItemTemporary,
+    ) -> io::Result<WriteLocation> {
+        let storage_item = StorageItemTemporaryEntry {
+            committed_link: self.log_ends[PageGroupKind::Permanent].last_link,
+            storage_item,
+        };
+        debug_assert!(
+            storage_item.as_page_group_header().is_none()
+                && storage_item.as_next_page_group().is_none(),
+            "Page group headers and next page group entries are written by the adapter itself"
+        );
+
+        self.write_entry(storage_item).await
     }
 
     /// Number of pages in a page group
@@ -592,8 +592,8 @@ where
                 }
             })
             .await?;
-            let next_page_group =
-                SI::from_next_page_group(StorageItemNextPageGroup { page_group_index });
+            let next_page_group = storage_item
+                .next_page_group_in_front(StorageItemNextPageGroup { page_group_index });
             let next_page_group_layout =
                 StorageItemLayout::new(&next_page_group).map_err(io::Error::other)?;
             self.write_log_entry(next_page_group, next_page_group_layout)
@@ -701,19 +701,22 @@ where
                 self.session_value,
                 &mut buffer,
             ),
-            // Only temporary page group headers record the base block and the last commit
+            // Only temporary page group headers record the base block. Their committed link is the
+            // one of the storage item they are written with.
             PageGroupKind::Temporary => container.write_pages_to_buffer(
                 layout,
                 maybe_page_group_header
                     .map(|page_group_header| StorageItemContainer {
                         sequence_number: page_group_header_sequence_number,
-                        storage_item: StorageItemTemporary::PageGroupHeader(
-                            StorageItemTemporaryPageGroupHeader::new(
-                                page_group_header,
-                                self.last_committed_link,
-                                self.maybe_base_page_offset,
+                        storage_item: StorageItemTemporaryEntry {
+                            committed_link: self.log_ends[PageGroupKind::Permanent].last_link,
+                            storage_item: StorageItemTemporary::PageGroupHeader(
+                                StorageItemTemporaryPageGroupHeader::new(
+                                    page_group_header,
+                                    self.maybe_base_page_offset,
+                                ),
                             ),
-                        ),
+                        },
                     })
                     .as_ref(),
                 previous_link,
