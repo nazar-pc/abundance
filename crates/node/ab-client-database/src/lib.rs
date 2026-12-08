@@ -36,9 +36,12 @@
 //! before anything else is replayed.
 //!
 //! Segment headers and super segment headers are all kept in memory. Each page they fill is written
-//! to permanent page groups once. The headers after the last page go to a temporary storage item,
-//! together with the highest local segment indices of shards that changed. The next temporary
-//! storage item, usually that one, commits the pages written in front of it.
+//! to permanent page groups once. Full pages from one persist go into as few storage items as
+//! possible. Each storage item takes the rest of the permanent page group, or fewer pages if fewer
+//! are left. So no page is left unused at the end of a permanent page group. The headers after the
+//! last page go to a temporary storage item, together with the highest local segment indices of
+//! shards that changed. The next temporary storage item, usually that one, commits the pages
+//! written in front of it.
 //!
 //! The block lifecycle in [`ClientDatabaseOptions`] describes which blocks are kept in memory and
 //! when they are written to disk. The oldest block in memory is the base block. It is checked with
@@ -507,10 +510,10 @@ pub enum InvalidStorageItemError {
         /// Low-level error
         error: PersistSuperSegmentsError,
     },
-    /// Page of headers is not full
-    #[error("Page of {num_headers} headers must hold {num_headers_per_page} headers")]
+    /// A permanent storage item of headers doesn't hold one or more full pages
+    #[error("{num_headers} headers must fill one or more pages of {num_headers_per_page} headers")]
     HeaderPage {
-        /// The number of headers in the page
+        /// The number of headers in the storage item
         num_headers: usize,
         /// The number of headers that fit into a page
         num_headers_per_page: usize,

@@ -313,7 +313,8 @@ impl MinSize {
                 ),
             });
         }
-        // Permanent storage items take a single page each, so only overhead pages are not usable
+        // Permanent storage items of headers are split where a page group ends, so only overhead
+        // pages are not usable
         let num_usable_permanent_pages = u64::from(page_group_size - NUM_PAGE_GROUP_OVERHEAD_PAGES);
         let num_usable_temporary_pages = u64::from(page_group_size) - num_unusable_pages;
 

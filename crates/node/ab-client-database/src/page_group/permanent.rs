@@ -12,9 +12,9 @@ use ab_core_primitives::segments::{SegmentHeader, SuperSegmentHeader};
 pub(crate) enum StorageItemPermanent {
     /// Chain parameters, the first storage item after the header of the first page group
     ChainParameters(StorageItemPermanentChainParameters),
-    /// A page of segment headers
+    /// One or more full pages of segment headers
     SegmentHeaders(StorageItemSlice<SegmentHeader>),
-    /// A page of super segment headers
+    /// One or more full pages of super segment headers
     SuperSegmentHeaders(StorageItemSlice<SuperSegmentHeader>),
 }
 

@@ -82,7 +82,7 @@ pub(crate) trait PagedHeader: AnyBitPattern {
     /// Position among headers of this kind, from the first one
     fn position(&self) -> u64;
 
-    /// Permanent storage item with a page of `headers`
+    /// Permanent storage item with full pages of `headers`
     fn permanent_storage_item(headers: StorageItemSlice<Self>) -> StorageItemPermanent;
 }
 

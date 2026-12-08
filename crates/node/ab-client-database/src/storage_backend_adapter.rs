@@ -459,6 +459,22 @@ where
         self.write_entry(storage_item).await
     }
 
+    /// The number of pages the next permanent storage item can take without a switch to another
+    /// page group. When the active permanent page group has no room left, it is the number of pages
+    /// a storage item can take in an empty page group.
+    pub(crate) fn num_permanent_pages_left(&self) -> u32 {
+        let page_group_size = self.database_parameters.page_group_size;
+        let inner_next_page_offset = self.log_ends[PageGroupKind::Permanent].inner_next_page_offset;
+        // The last page is left for a next page group entry
+        let num_pages_left = page_group_size - 1 - inner_next_page_offset;
+        // An empty page group still needs a page for its page group header
+        if inner_next_page_offset == 0 || num_pages_left == 0 {
+            page_group_size - NUM_PAGE_GROUP_OVERHEAD_PAGES
+        } else {
+            num_pages_left
+        }
+    }
+
     /// Write `storage_item` at the end of the temporary log with the link to the last permanent
     /// storage item, which commits it and permanent storage items in front of it, and return its
     /// location once its writes are submitted

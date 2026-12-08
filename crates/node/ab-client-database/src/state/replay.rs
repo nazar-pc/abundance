@@ -42,8 +42,8 @@ struct HeaderPages {
 
 impl HeaderPages {
     /// Check `headers` of a replayed storage item of `page_group_kind`, which must start right
-    /// after the headers in pages. A permanent storage item must be a full page, its headers are in
-    /// pages afterwards.
+    /// after the headers in pages. A permanent storage item must hold one or more full pages of
+    /// headers, which then count as headers in pages.
     fn check_read<Header>(
         &mut self,
         headers: &[Header],
@@ -53,7 +53,9 @@ impl HeaderPages {
         Header: PagedHeader,
     {
         let num_headers_per_page = usize::from(StorageItemSlice::<Header>::NUM_ENTRIES_PER_PAGE);
-        if page_group_kind == PageGroupKind::Permanent && headers.len() != num_headers_per_page {
+        if page_group_kind == PageGroupKind::Permanent
+            && (headers.is_empty() || !headers.len().is_multiple_of(num_headers_per_page))
+        {
             return Err(InvalidStorageItemError::HeaderPage {
                 num_headers: headers.len(),
                 num_headers_per_page,
@@ -68,7 +70,7 @@ impl HeaderPages {
             });
         }
         if page_group_kind == PageGroupKind::Permanent {
-            self.num_headers += num_headers_per_page;
+            self.num_headers += headers.len();
         }
 
         Ok(())

@@ -332,8 +332,9 @@ where
 /// Write full pages of segment headers or super segment headers that start at a page boundary to
 /// permanent page groups.
 ///
-/// Returns the headers after the last full page. The next temporary storage item commits the
-/// pages.
+/// Each storage item takes the rest of the permanent page group, or fewer pages if fewer are left.
+/// So no page is left unused at the end of a permanent page group. Returns the headers after the
+/// last full page. The next temporary storage item commits the pages.
 async fn write_header_pages<'a, Header, StorageBackend>(
     storage_backend_adapter: &mut StorageBackendAdapter<StorageBackend>,
     headers: &'a [Header],
@@ -342,16 +343,21 @@ where
     Header: PagedHeader,
     StorageBackend: ClientDatabaseStorageBackend,
 {
-    let mut pages = headers.chunks_exact(usize::from(
-        StorageItemSlice::<Header>::NUM_ENTRIES_PER_PAGE,
-    ));
-    for page in pages.by_ref() {
+    let num_headers_per_page = usize::from(StorageItemSlice::<Header>::NUM_ENTRIES_PER_PAGE);
+    let (mut headers_in_pages, headers_after_pages) =
+        headers.split_at(headers.len() - headers.len() % num_headers_per_page);
+    while !headers_in_pages.is_empty() {
+        let num_pages = usize::try_from(storage_backend_adapter.num_permanent_pages_left())
+            .expect("`u32` always fits into `usize`; qed");
+        let (storage_item_headers, rest) = headers_in_pages
+            .split_at((num_pages * num_headers_per_page).min(headers_in_pages.len()));
         storage_backend_adapter
             .write_permanent_storage_item(Header::permanent_storage_item(StorageItemSlice {
-                entries: page.to_vec(),
+                entries: storage_item_headers.to_vec(),
             }))
             .await?;
+        headers_in_pages = rest;
     }
 
-    Ok(pages.remainder())
+    Ok(headers_after_pages)
 }

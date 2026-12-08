@@ -924,7 +924,7 @@ pub(crate) fn highest_persisted_number(database: &Database, best_number: u64) ->
 pub(crate) fn segment_header(local_segment_index: u64) -> SegmentHeader {
     SegmentHeader {
         index: LocalSegmentIndex::from(local_segment_index).into(),
-        root: SegmentRoot::from([u8::try_from(local_segment_index).unwrap(); _]),
+        root: SegmentRoot::from([local_segment_index.to_le_bytes()[0]; _]),
         prev_segment_header_hash: Blake3Hash::default(),
         last_archived_block: LastArchivedBlock {
             number: BlockNumber::from(local_segment_index).into(),
@@ -936,7 +936,7 @@ pub(crate) fn segment_header(local_segment_index: u64) -> SegmentHeader {
 pub(crate) fn super_segment_header(super_segment_index: u64) -> SuperSegmentHeader {
     SuperSegmentHeader {
         index: SuperSegmentIndex::from(super_segment_index).into(),
-        root: SuperSegmentRoot::from([u8::try_from(super_segment_index).unwrap(); _]),
+        root: SuperSegmentRoot::from([super_segment_index.to_le_bytes()[0]; _]),
         prev_super_segment_header_hash: Blake3Hash::default(),
         max_segment_index: SegmentIndex::from(super_segment_index).into(),
         target_beacon_chain_block_number: BlockNumber::from(super_segment_index).into(),

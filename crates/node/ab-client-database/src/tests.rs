@@ -519,8 +519,8 @@ struct WrittenHeaders {
 }
 
 impl WrittenHeaders {
-    /// Read storage items of the database on `storage_backend`, checking that each of them takes a
-    /// single page
+    /// Read storage items of the database on `storage_backend`, checking that each permanent one
+    /// with headers takes a page per page of headers and every other one takes a single page
     fn read(storage_backend: &MemoryStorageBackend) -> Self {
         let mut permanent_segment_headers = Vec::new();
         let mut permanent_super_segment_headers = Vec::new();
@@ -530,7 +530,7 @@ impl WrittenHeaders {
             database_parameters(storage_backend),
             0,
             |storage_item| {
-                let num_pages = match storage_item {
+                let (num_pages, expected_num_pages) = match storage_item {
                     ReplayedStorageItem::Start => {
                         permanent_segment_headers.clear();
                         permanent_super_segment_headers.clear();
@@ -539,16 +539,21 @@ impl WrittenHeaders {
                         return Ok(());
                     }
                     ReplayedStorageItem::Permanent(arg) => {
-                        match arg.storage_item {
-                            StorageItemPermanent::ChainParameters(_chain_parameters) => {}
+                        let expected_num_pages = match arg.storage_item {
+                            StorageItemPermanent::ChainParameters(_chain_parameters) => 1,
                             StorageItemPermanent::SegmentHeaders(storage_item) => {
+                                let num_headers = storage_item.entries.len();
                                 permanent_segment_headers.push(storage_item.entries);
+                                u64::try_from(num_headers).unwrap() / NUM_SEGMENT_HEADERS_PER_PAGE
                             }
                             StorageItemPermanent::SuperSegmentHeaders(storage_item) => {
+                                let num_headers = storage_item.entries.len();
                                 permanent_super_segment_headers.push(storage_item.entries);
+                                u64::try_from(num_headers).unwrap()
+                                    / NUM_SUPER_SEGMENT_HEADERS_PER_PAGE
                             }
-                        }
-                        arg.num_pages
+                        };
+                        (arg.num_pages, expected_num_pages)
                     }
                     ReplayedStorageItem::Temporary(arg) => {
                         if let StorageItemTemporary::Segments(storage_item) = arg.storage_item {
@@ -560,10 +565,10 @@ impl WrittenHeaders {
                                     .push(storage_item.super_segment_headers);
                             }
                         }
-                        arg.num_pages
+                        (arg.num_pages, 1)
                     }
                 };
-                assert_eq!(num_pages, 1);
+                assert_eq!(u64::from(num_pages), expected_num_pages);
                 Ok(())
             },
             storage_backend.clone(),
@@ -753,20 +758,87 @@ fn many_headers_are_written_in_pages_and_the_rest() {
     );
     drop(database);
 
+    // The pages of each kind are a single storage item
     let written_headers = WrittenHeaders::read(&storage_backend);
     assert_eq!(
         written_headers.permanent_segment_headers,
-        (0..3)
-            .map(|page| segment_headers(
-                page * NUM_SEGMENT_HEADERS_PER_PAGE..(page + 1) * NUM_SEGMENT_HEADERS_PER_PAGE
-            ))
-            .collect::<Vec<_>>()
+        [segment_headers(0..3 * NUM_SEGMENT_HEADERS_PER_PAGE)]
     );
     assert_eq!(
         written_headers.temporary_segment_headers,
         [segment_headers(
             3 * NUM_SEGMENT_HEADERS_PER_PAGE..num_segment_headers
         )]
+    );
+    assert_eq!(
+        written_headers.permanent_super_segment_headers,
+        [super_segment_headers(
+            0..2 * NUM_SUPER_SEGMENT_HEADERS_PER_PAGE
+        )]
+    );
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "Reopening is safe code, too slow under Miri")]
+fn pages_of_headers_are_split_where_permanent_page_groups_end() {
+    // Permanent storage items in page groups of 8 pages, `H` is the page group header, `P` is the
+    // chain parameters, `N` is the next page group entry, `s×N` and `ss×N` are storage items of N
+    // pages of segment headers and super segment headers. Page group 1 is temporary.
+    //
+    // page group 0: H, P, s×3, s×2, N
+    // page group 2: H, s×2, ss×4, N
+    // page group 3: H, ss×6, N
+    // page group 4: H, ss×3, -, -, -, -
+    //
+    // A batch of four pages of segment headers is split where the first page group ends, and a
+    // batch of 13 pages of super segment headers, more than a page group holds, is split into
+    // three storage items
+    let storage_backend = MemoryStorageBackend::with_min_size(MIN_PAGE_GROUP_SIZE);
+    let database = open_database(&storage_backend);
+    let segment_page_end = NUM_SEGMENT_HEADERS_PER_PAGE;
+    let super_segment_page_end = NUM_SUPER_SEGMENT_HEADERS_PER_PAGE;
+    let num_segment_headers = 7 * segment_page_end + 1;
+    let num_super_segment_headers = 13 * super_segment_page_end + 1;
+    block_on(database.persist_segment_headers(segment_headers(0..3 * segment_page_end))).unwrap();
+    block_on(
+        database
+            .persist_segment_headers(segment_headers(3 * segment_page_end..num_segment_headers)),
+    )
+    .unwrap();
+    block_on(database.persist_super_segments(&super_segments(0..num_super_segment_headers)))
+        .unwrap();
+
+    let database = reopen(database, &storage_backend);
+    assert_eq!(
+        num_headers_in_pages(&storage_backend),
+        (7 * segment_page_end, 13 * super_segment_page_end)
+    );
+    for local_segment_index in 0..num_segment_headers {
+        assert_eq!(
+            database.get_segment_header(LocalSegmentIndex::from(local_segment_index)),
+            Some(segment_header(local_segment_index))
+        );
+    }
+    for super_segment_index in 0..num_super_segment_headers {
+        assert_eq!(
+            database.get_super_segment_header(SuperSegmentIndex::from(super_segment_index)),
+            Some(super_segment_header(super_segment_index))
+        );
+    }
+    drop(database);
+
+    let written_headers = WrittenHeaders::read(&storage_backend);
+    assert_eq!(
+        written_headers.permanent_segment_headers,
+        [0..3, 3..5, 5..7].map(|pages: Range<u64>| segment_headers(
+            pages.start * segment_page_end..pages.end * segment_page_end
+        ))
+    );
+    assert_eq!(
+        written_headers.permanent_super_segment_headers,
+        [0..4, 4..10, 10..13].map(|pages: Range<u64>| super_segment_headers(
+            pages.start * super_segment_page_end..pages.end * super_segment_page_end
+        ))
     );
 }
 
@@ -878,6 +950,96 @@ fn headers_after_a_lost_page_are_not_replayed() {
 
 #[test]
 #[cfg_attr(miri, ignore = "Reopening is safe code, too slow under Miri")]
+fn pages_of_headers_split_between_page_groups_are_not_replayed_without_all_of_their_writes() {
+    // In page groups of 8 pages, three pages of segment headers are written to permanent page group
+    // 0. The next four pages are split into a storage item of two pages that ends page group 0 and
+    // one of two pages in permanent page group 2, behind the next page group entry. One of these
+    // writes is lost or torn, while the storage item with the header after the pages, which commits
+    // them, reaches the disk.
+    for (fault_write, fault) in [
+        // The first storage item is torn after its first page
+        (0, Fault::Tear { num_pages: 1 }),
+        // The next page group entry is lost
+        (1, Fault::Tear { num_pages: 0 }),
+        // The second storage item is lost, together with the page group header in front of it
+        (2, Fault::Tear { num_pages: 0 }),
+        // The second storage item is torn after its first page
+        (2, Fault::Tear { num_pages: 2 }),
+    ] {
+        let storage_backend = MemoryStorageBackend::with_min_size(MIN_PAGE_GROUP_SIZE);
+        let database = open_database(&storage_backend);
+        let page_end = NUM_SEGMENT_HEADERS_PER_PAGE;
+        block_on(database.persist_segment_headers(segment_headers(0..3 * page_end + 1))).unwrap();
+
+        let num_writes_before = storage_backend.writes().len();
+        storage_backend.fail_write(fault_write, fault);
+        block_on(
+            database.persist_segment_headers(segment_headers(3 * page_end + 1..7 * page_end + 1)),
+        )
+        .unwrap();
+        // The first storage item, the next page group entry, then the page group header and the
+        // second storage item, and the storage item with the header after the pages in temporary
+        // page group 1
+        let header_page_writes = [(5, 2), (7, 1), (2 * MIN_PAGE_GROUP_SIZE.get(), 3)];
+        let writes = &storage_backend.writes()[num_writes_before..];
+        assert_eq!(writes.len(), 4, "Fault {fault:?} of write {fault_write}");
+        assert_eq!(
+            writes[..3],
+            header_page_writes,
+            "Fault {fault:?} of write {fault_write}"
+        );
+        let (page_offset, num_pages) = writes[3];
+        assert_eq!(
+            (page_offset / MIN_PAGE_GROUP_SIZE, num_pages),
+            (1, 1),
+            "Fault {fault:?} of write {fault_write}"
+        );
+
+        // The temporary log ends in front of the storage item that commits the pages, so neither
+        // of the two storage items is replayed
+        let database = reopen(database, &storage_backend);
+        assert_eq!(
+            database.last_segment_header(),
+            Some(segment_header(3 * page_end)),
+            "Fault {fault:?} of write {fault_write}"
+        );
+        assert_eq!(
+            num_headers_in_pages(&storage_backend).0,
+            3 * page_end,
+            "Fault {fault:?} of write {fault_write}"
+        );
+
+        // Persisting the headers again writes the pages in place of the ones that are not
+        // committed and takes permanent page group 2 again
+        let num_writes_before = storage_backend.writes().len();
+        block_on(
+            database.persist_segment_headers(segment_headers(3 * page_end + 1..7 * page_end + 1)),
+        )
+        .unwrap();
+        assert_eq!(
+            storage_backend.writes()[num_writes_before..][..3],
+            header_page_writes,
+            "Fault {fault:?} of write {fault_write}"
+        );
+        let database = reopen(database, &storage_backend);
+        assert_eq!(
+            database.last_segment_header(),
+            Some(segment_header(7 * page_end)),
+            "Fault {fault:?} of write {fault_write}"
+        );
+        drop(database);
+        assert_eq!(
+            WrittenHeaders::read(&storage_backend).permanent_segment_headers,
+            [0..3, 3..5, 5..7].map(|pages: Range<u64>| segment_headers(
+                pages.start * page_end..pages.end * page_end
+            )),
+            "Fault {fault:?} of write {fault_write}"
+        );
+    }
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "Reopening is safe code, too slow under Miri")]
 fn headers_that_do_not_follow_pages_are_rejected() {
     /// Write a storage item with `write` after a page of each kind of headers and check that
     /// opening the database rejects it at its page offset with `expected_error`
@@ -959,6 +1121,24 @@ fn headers_that_do_not_follow_pages_are_rejected() {
             "segment headers",
             InvalidStorageItemError::HeaderPage {
                 num_headers: num_segment_headers_per_page - 1,
+                num_headers_per_page: num_segment_headers_per_page,
+            },
+        ),
+        // Two pages that are one header short
+        (
+            segment_header_page(segment_page_end..3 * segment_page_end - 1),
+            "segment headers",
+            InvalidStorageItemError::HeaderPage {
+                num_headers: 2 * num_segment_headers_per_page - 1,
+                num_headers_per_page: num_segment_headers_per_page,
+            },
+        ),
+        // No headers
+        (
+            segment_header_page(segment_page_end..segment_page_end),
+            "segment headers",
+            InvalidStorageItemError::HeaderPage {
+                num_headers: 0,
                 num_headers_per_page: num_segment_headers_per_page,
             },
         ),
@@ -4177,7 +4357,7 @@ fn storage_items_of_all_kinds_survive_reopen_across_page_groups() {
     // storage item of what it lists: shard max local segment indices `M`, segment headers `sN` and
     // super segment headers `ssN` after the last full page.
     //
-    // page group 0: H (permanent), P, segment headers 0..=46, 47..=93 and 94..=140, -, -, -
+    // page group 0: H (permanent), P, segment headers 0..=93 (2 pages) and 94..=140, -, -, -
     // page group 1: H, S(s0), S(s0..=1), S(s0..=2), S(s0..=3), S(s0..=4), S(M, ss0), N
     // page group 2: H, genesis, S(M, s0..=4, ss0), c1, c2, S(s94), N (`c3` doesn't fit), -
     // page group 3: H, c3 (3 pages), S(s141), S(M, ss0..=1), S(s141..=142), -
