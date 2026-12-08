@@ -2267,7 +2267,8 @@ fn block_details_are_dropped_from_memory_at_block_confirmation_depth() {
 #[test]
 fn retention_depth_covers_lookups_of_consensus_and_reopen_slack() {
     // With `block_confirmation_depth = 5` and `soft_confirmation_depth = 3`, the values of each
-    // case make one term the largest
+    // case make one term of the beacon chain the largest. Intermediate and leaf shards look up
+    // blocks down to `block_confirmation_depth` in every case.
     for (
         (
             retarget_interval,
@@ -2278,21 +2279,21 @@ fn retention_depth_covers_lookups_of_consensus_and_reopen_slack() {
             shard_confirmation_depth,
             write_buffer_size,
         ),
-        expected_lookback_depths,
+        expected_beacon_chain_lookback_depth,
         expected_reopen_slack,
     ) in [
-        // `block_confirmation_depth` and `2 * 5 + 0 - 2` for shard segment roots
-        ((0, 0, 1, 0, 0, 0, 0), (5, 8), 4),
+        // `2 * 5 + 0 - 2` for shard segment roots
+        ((0, 0, 1, 0, 0, 0, 0), 8, 4),
         // `5 - 2 + 7` for the retarget interval
-        ((7, 0, 1, 0, 0, 0, 0), (10, 10), 4),
+        ((7, 0, 1, 0, 0, 0, 0), 10, 4),
         // `5 - 2 + 3 * 3` for entropy injection
-        ((0, 3, 3, 0, 0, 0, 0), (12, 12), 4),
+        ((0, 3, 3, 0, 0, 0, 0), 12, 4),
         // `5 - 2 + 6 + 5 - 1` for shard rotation
-        ((0, 0, 1, 5, 6, 0, 0), (13, 13), 4),
+        ((0, 0, 1, 5, 6, 0, 0), 13, 4),
         // `2 * 5 + 9 - 2` for shard segment roots
-        ((0, 0, 1, 0, 0, 9, 0), (5, 17), 4),
+        ((0, 0, 1, 0, 0, 9, 0), 17, 4),
         // `3 + 2` writes in flight
-        ((0, 0, 1, 0, 0, 0, 2), (5, 8), 5),
+        ((0, 0, 1, 0, 0, 0, 2), 8, 5),
     ] {
         let options = ClientDatabaseInnerOptions {
             write_buffer_size,
@@ -2309,14 +2310,14 @@ fn retention_depth_covers_lookups_of_consensus_and_reopen_slack() {
             max_fork_tips: NonZeroUsize::MIN,
             max_fork_tip_distance: BlockNumber::ONE,
         };
-        let (expected_lookback_depth, expected_beacon_chain_lookback_depth) =
-            expected_lookback_depths;
 
-        assert_eq!(
-            options.lookback_depth(RealShardKind::IntermediateShard),
-            BlockNumber::from(expected_lookback_depth),
-            "{options:?}"
-        );
+        for shard_kind in [RealShardKind::IntermediateShard, RealShardKind::LeafShard] {
+            assert_eq!(
+                options.lookback_depth(shard_kind),
+                BlockNumber::from(5),
+                "{shard_kind:?} {options:?}"
+            );
+        }
         assert_eq!(
             options.lookback_depth(RealShardKind::BeaconChain),
             BlockNumber::from(expected_beacon_chain_lookback_depth),

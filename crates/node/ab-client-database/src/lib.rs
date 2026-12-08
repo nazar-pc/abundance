@@ -258,13 +258,14 @@ pub struct ClientDatabaseOptions<GBB, StorageBackend> {
     pub shard_confirmation_depth: BlockNumber,
     /// Solution range retarget interval, the value of `ConsensusConstants::retarget_interval`.
     ///
-    /// Consensus looks up headers that far back, so blocks within that depth are kept.
+    /// Beacon chain consensus looks up headers that far back, so beacon chain blocks within that
+    /// depth are kept.
     pub retarget_interval: BlockNumber,
     /// Entropy injection interval, the value of
     /// `PotConsensusConstants::entropy_injection_interval`.
     ///
-    /// Together with `entropy_injection_lookback_depth`, it determines how far back consensus looks
-    /// up headers for entropy, so blocks within that depth are kept.
+    /// Together with `entropy_injection_lookback_depth`, it determines how far back beacon chain
+    /// consensus looks up headers for entropy, so beacon chain blocks within that depth are kept.
     pub entropy_injection_interval: BlockNumber,
     /// Entropy injection lookback depth, the value of
     /// `PotConsensusConstants::entropy_injection_lookback_depth`.
@@ -273,8 +274,8 @@ pub struct ClientDatabaseOptions<GBB, StorageBackend> {
     pub entropy_injection_lookback_depth: NonZeroU8,
     /// Shard rotation interval, the value of `ConsensusConstants::shard_rotation_interval`.
     ///
-    /// Together with `shard_rotation_delay`, it determines how far back consensus looks up headers
-    /// for shard assignment, so blocks within that depth are kept.
+    /// Together with `shard_rotation_delay`, it determines how far back beacon chain consensus looks
+    /// up headers for shard assignment, so beacon chain blocks within that depth are kept.
     pub shard_rotation_interval: BlockNumber,
     /// Shard rotation delay, the value of `ConsensusConstants::shard_rotation_delay`.
     ///
@@ -686,7 +687,13 @@ impl ClientDatabaseInnerOptions {
     }
 
     /// The deepest block offset from the best block at which consensus looks up blocks of a shard
-    /// of `shard_kind`, at least `block_confirmation_depth`, where blocks are confirmed:
+    /// of `shard_kind`.
+    ///
+    /// Intermediate and leaf shards look up blocks down to `block_confirmation_depth`, where blocks
+    /// are confirmed. Retarget, entropy injection and shard rotation use parameters that only
+    /// beacon chain headers carry.
+    ///
+    /// The beacon chain looks up headers, and shard segment roots that its blocks include:
     ///
     /// ```text
     /// headers:
@@ -699,10 +706,14 @@ impl ClientDatabaseInnerOptions {
     ///     2 * block_confirmation_depth + shard_confirmation_depth - 2
     /// ```
     ///
-    /// Only the beacon chain looks up shard segment roots, since it derives super segments from
-    /// them. `block_confirmation_depth - 2` is the deepest block offset where a fork block can be
-    /// imported, and it looks blocks up from its parent.
+    /// `block_confirmation_depth - 2` is the deepest block offset where a fork block can be
+    /// imported, and it looks blocks up from its parent. The shard segment roots lookback is at
+    /// least `block_confirmation_depth`, since `block_confirmation_depth` is at least 2.
     fn lookback_depth(&self, shard_kind: RealShardKind) -> BlockNumber {
+        if shard_kind != RealShardKind::BeaconChain {
+            return self.block_confirmation_depth;
+        }
+
         // Saturating math keeps everything when values are too large, like a retention horizon
         // that saturates at block number `0`
         let block_confirmation_depth = u64::from(self.block_confirmation_depth);
@@ -721,17 +732,12 @@ impl ClientDatabaseInnerOptions {
                         .saturating_sub(1),
                 ),
         );
-        let mut lookback_depth = header_lookback_depth.max(block_confirmation_depth);
+        let shard_segment_roots_lookback_depth = block_confirmation_depth
+            .saturating_mul(2)
+            .saturating_add(u64::from(self.shard_confirmation_depth))
+            .saturating_sub(2);
 
-        if shard_kind == RealShardKind::BeaconChain {
-            let shard_segment_roots_lookback_depth = block_confirmation_depth
-                .saturating_mul(2)
-                .saturating_add(u64::from(self.shard_confirmation_depth))
-                .saturating_sub(2);
-            lookback_depth = lookback_depth.max(shard_segment_roots_lookback_depth);
-        }
-
-        BlockNumber::from(lookback_depth)
+        BlockNumber::from(header_lookback_depth.max(shard_segment_roots_lookback_depth))
     }
 
     /// How much lower the best block of a database reopened after a crash can be.
