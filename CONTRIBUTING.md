@@ -164,6 +164,8 @@ enforces those instead.
 * A function should be easy to describe in a sentence or two, and its code should follow that description. If
   explaining it needs a lot of jumping around, or its parameters only make sense for one caller, the structure is
   probably off. Prefer standard APIs that make the intent obvious (`.chunks_exact()` over a custom splitting helper).
+* Prefer a simpler design over a slightly more efficient or precise one. A few percent of overhead or overestimation is
+  usually worth it if it keeps the code much easier to follow. Code where every instruction counts is the exception.
 * Prefer `if let` chains over match arm guards.
 * Use explicit generics over `impl Trait` in argument position.
 * Prefer longer variable names, 1-3 character names are usually a bad choice. Exceptions like `id` in an entity or `i`
