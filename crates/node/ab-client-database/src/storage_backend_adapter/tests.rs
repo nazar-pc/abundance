@@ -366,19 +366,19 @@ fn chain_parameters_that_do_not_link_to_the_first_page_group_header_are_not_acce
         );
         let mut temporary_header = container.storage_item;
         temporary_header.page_group_kind = PageGroupKind::Temporary;
-        let temporary_header_link = write_storage_item_at(
-            &storage_backend,
-            page_group_size.get(),
-            0,
-            temporary_entry(
-                chain_parameters_link,
-                StorageItemTemporary::PageGroupHeader(StorageItemTemporaryPageGroupHeader::new(
-                    temporary_header,
-                    None,
-                )),
-            ),
-            StorageItemLink::NONE,
-        );
+        let temporary_header_link =
+            write_storage_item_at(
+                &storage_backend,
+                page_group_size.get(),
+                0,
+                temporary_entry(
+                    chain_parameters_link,
+                    StorageItemTemporary::PageGroupHeader(
+                        StorageItemTemporaryPageGroupHeader::new(temporary_header, None, 0),
+                    ),
+                ),
+                StorageItemLink::NONE,
+            );
         write_storage_item_at(
             &storage_backend,
             page_group_size.get() + 1,
@@ -433,6 +433,7 @@ fn open_rejects_page_group_size_exceeding_buffer_capacity() {
             max_block_size: 0,
             upper_bound_history_size: HistorySize::ONE,
             upper_bound_global_history_size: HistorySize::ONE,
+            orphaned_blocks_budget: 0,
             genesis_block_builder,
             storage_backend,
             ..
@@ -1489,6 +1490,7 @@ fn freed_page_groups_are_reused_oldest_first() {
                     )
                     .unwrap(),
                     None,
+                    0,
                 )),
             ),
             StorageItemLink::NONE,
@@ -1765,6 +1767,7 @@ fn temporary_page_group_header_whose_start_page_group_was_reused_is_skipped_with
             StorageItemTemporary::PageGroupHeader(StorageItemTemporaryPageGroupHeader::new(
                 page_group_4_header.storage_item.page_group_header,
                 Some(21),
+                0,
             )),
         ),
         StorageItemLink::NONE,

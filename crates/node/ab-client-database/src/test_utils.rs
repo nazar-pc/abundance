@@ -667,6 +667,8 @@ pub(crate) const UPPER_BOUND_HISTORY_SIZE: HistorySize =
 /// in a single page
 pub(crate) const UPPER_BOUND_GLOBAL_HISTORY_SIZE: HistorySize =
     HistorySize::new(NonZeroU64::new(320).unwrap());
+/// Orphaned blocks budget of [`database_options()`], eight blocks of a single page
+pub(crate) const ORPHANED_BLOCKS_BUDGET: u64 = 8 * u64::from(OwnedPages::ALIGN);
 /// Fake segment size of [`database_options()`], small enough for small storage backends
 pub(crate) const SEGMENT_SIZE: NonZeroU64 = NonZeroU64::new(8192).unwrap();
 /// The smallest page group size of a database with [`database_options()`]: the page group header,
@@ -704,6 +706,7 @@ where
         max_block_size: MAX_BLOCK_SIZE,
         upper_bound_history_size: UPPER_BOUND_HISTORY_SIZE,
         upper_bound_global_history_size: UPPER_BOUND_GLOBAL_HISTORY_SIZE,
+        orphaned_blocks_budget: ORPHANED_BLOCKS_BUDGET,
         segment_size: SEGMENT_SIZE,
         soft_confirmation_depth: BlockNumber::from(3),
         max_fork_tips: NonZeroUsize::new(3).unwrap(),
@@ -756,6 +759,7 @@ pub(crate) fn reopen(database: Database, storage_backend: &MemoryStorageBackend)
         max_block_size,
         upper_bound_history_size,
         upper_bound_global_history_size,
+        orphaned_blocks_budget,
         segment_size,
         soft_confirmation_depth,
         max_fork_tips,
@@ -776,6 +780,7 @@ pub(crate) fn reopen(database: Database, storage_backend: &MemoryStorageBackend)
         max_block_size,
         upper_bound_history_size,
         upper_bound_global_history_size,
+        orphaned_blocks_budget,
         segment_size,
         soft_confirmation_depth,
         max_fork_tips,

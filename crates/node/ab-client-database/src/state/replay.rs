@@ -11,7 +11,7 @@ use crate::page_group::temporary::block::StorageItemTemporaryBlock;
 use crate::page_group::temporary::shard_max_local_segment_indices::ShardMaxLocalSegmentIndex;
 use crate::page_group::{PageGroupKind, PagedHeader};
 use crate::state::State;
-use crate::state::block_tree::{BeaconChainBlockDetails, BlockTree};
+use crate::state::block_tree::{BeaconChainBlockDetails, BlockTree, WrittenBlocks};
 use crate::state::segments::{
     SegmentHeadersCache, ShardMaxLocalSegmentIndices, SuperSegmentHeadersCache,
 };
@@ -20,11 +20,13 @@ use crate::storage_backend_adapter::log_replay::ReplayedStorageItem;
 use crate::storage_backend_adapter::log_stream::StorageItemHandlerArg;
 use crate::{ClientDatabaseError, ClientDatabaseInnerOptions, InvalidStorageItemError};
 use ab_client_api::{BlockDetails, ContractSlotState};
+use ab_core_primitives::block::BlockNumber;
 use ab_core_primitives::block::body::owned::{GenericOwnedBlockBody, OwnedBeaconChainBody};
 use ab_core_primitives::block::header::owned::GenericOwnedBlockHeader;
 use ab_core_primitives::block::owned::GenericOwnedBlock;
 use ab_core_primitives::segments::{SegmentHeader, SuperSegmentHeader};
 use std::any::Any;
+use std::collections::HashMap;
 use std::mem;
 use triomphe::Arc;
 
@@ -83,6 +85,8 @@ where
     options: &'a ClientDatabaseInnerOptions,
     /// Chain parameters the database is opened with
     chain_parameters: StorageItemPermanentChainParameters,
+    /// The number of pages in a page group
+    page_group_size: u32,
     /// Whether stored chain parameters were replayed, which match `chain_parameters` then
     has_chain_parameters: bool,
     block_tree: BlockTree<Block>,
@@ -91,20 +95,28 @@ where
     super_segment_headers_cache: SuperSegmentHeadersCache,
     super_segment_header_pages: HeaderPages,
     shard_max_local_segment_indices: ShardMaxLocalSegmentIndices,
+    /// Blocks replayed at each height, kept or not
+    written_blocks: HashMap<BlockNumber, WrittenBlocks>,
+    /// The number of pages of orphaned blocks replayed in each page group, by page group index,
+    /// see [`Self::num_orphaned_pages_in()`]
+    num_orphaned_pages_by_page_group: HashMap<u32, u32>,
 }
 
 impl<'a, Block> Replay<'a, Block>
 where
     Block: GenericOwnedBlock,
 {
-    /// Nothing replayed yet, for a database opened with `chain_parameters`
+    /// Nothing replayed yet, for a database with page groups of `page_group_size` pages opened with
+    /// `chain_parameters`
     pub(crate) fn new(
         options: &'a ClientDatabaseInnerOptions,
         chain_parameters: StorageItemPermanentChainParameters,
+        page_group_size: u32,
     ) -> Self {
         Self {
             options,
             chain_parameters,
+            page_group_size,
             has_chain_parameters: false,
             block_tree: BlockTree::default(),
             segment_headers_cache: SegmentHeadersCache::default(),
@@ -112,12 +124,48 @@ where
             super_segment_headers_cache: SuperSegmentHeadersCache::default(),
             super_segment_header_pages: HeaderPages::default(),
             shard_max_local_segment_indices: ShardMaxLocalSegmentIndices::default(),
+            written_blocks: HashMap::new(),
+            num_orphaned_pages_by_page_group: HashMap::new(),
         }
     }
 
     /// Whether stored chain parameters were replayed, a database without them is empty
     pub(crate) fn has_chain_parameters(&self) -> bool {
         self.has_chain_parameters
+    }
+
+    /// The number of pages of orphaned blocks replayed in page group `page_group_index`, the page
+    /// group the temporary log ends in.
+    ///
+    /// Each temporary page group header records the orphaned blocks of the page group in front of
+    /// it, so those of the page group the log ends in are only known from replay. Every block in
+    /// that page group is written after the base block recorded in its header, when lower heights
+    /// were already dropped from memory. So the blocks replayed from the base block include every
+    /// block written before it at its height.
+    pub(crate) fn num_orphaned_pages_in(&self, page_group_index: u32) -> u32 {
+        self.num_orphaned_pages_by_page_group
+            .get(&page_group_index)
+            .copied()
+            .unwrap_or_default()
+    }
+
+    /// Record a block of `num_pages` pages with `block_number` replayed at `page_offset` at its
+    /// height and count the orphaned blocks it adds to its page group, see
+    /// [`WrittenBlocks::add()`]
+    fn count_block(&mut self, block_number: BlockNumber, page_offset: u32, num_pages: u32) {
+        let num_orphaned_pages = self
+            .written_blocks
+            .entry(block_number)
+            .or_default()
+            .add(num_pages);
+
+        let page_group_num_orphaned_pages = self
+            .num_orphaned_pages_by_page_group
+            .entry(page_offset / self.page_group_size)
+            .or_default();
+        // Saturating keeps the count above the budget, the safe direction
+        *page_group_num_orphaned_pages =
+            page_group_num_orphaned_pages.saturating_add(num_orphaned_pages);
     }
 
     /// Add a block, see [`BlockTree::add_replayed_block()`]
@@ -164,6 +212,7 @@ where
         let beacon_chain_block_details = <dyn Any>::downcast_ref::<OwnedBeaconChainBody>(&body)
             .map(|body| BeaconChainBlockDetails::from_body(body.body()));
 
+        self.count_block(header.header().prefix.number, page_offset, num_pages);
         self.block_tree.add_replayed_block(
             header,
             BlockDetails {
@@ -269,7 +318,7 @@ where
     ) -> Result<(), ClientDatabaseError> {
         match storage_item {
             ReplayedStorageItem::Start => {
-                *self = Self::new(self.options, self.chain_parameters);
+                *self = Self::new(self.options, self.chain_parameters, self.page_group_size);
                 Ok(())
             }
             ReplayedStorageItem::Permanent(StorageItemHandlerArg {
@@ -339,17 +388,19 @@ where
     }
 
     /// Finish replay (see [`BlockTree::finish_replay()`]) and create the state of a database with
-    /// `page_group_size` and the base block at `maybe_base_page_offset`
+    /// the base block at `maybe_base_page_offset` and `num_orphaned_pages` pages of orphaned blocks
+    /// in temporary page groups
     pub(crate) fn into_state(
         self,
         genesis_block: Block,
         genesis_system_contract_states: Arc<[ContractSlotState]>,
-        page_group_size: u32,
         maybe_base_page_offset: Option<u32>,
+        num_orphaned_pages: u64,
     ) -> Result<State<Block>, ClientDatabaseError> {
         let Self {
             options,
             chain_parameters: _,
+            page_group_size,
             has_chain_parameters: _,
             mut block_tree,
             segment_headers_cache,
@@ -357,9 +408,16 @@ where
             super_segment_headers_cache,
             super_segment_header_pages: _,
             shard_max_local_segment_indices,
+            written_blocks,
+            num_orphaned_pages_by_page_group: _,
         } = self;
 
-        block_tree.finish_replay(genesis_block, genesis_system_contract_states, options)?;
+        block_tree.finish_replay(
+            &written_blocks,
+            genesis_block,
+            genesis_system_contract_states,
+            options,
+        )?;
 
         Ok(State {
             block_tree,
@@ -369,6 +427,9 @@ where
             page_group_size,
             maybe_base_page_group_index: maybe_base_page_offset
                 .map(|base_page_offset| base_page_offset / page_group_size),
+            // After opening, all blocks in memory are already written
+            last_writing_depth: options.soft_confirmation_depth,
+            num_orphaned_pages,
         })
     }
 }

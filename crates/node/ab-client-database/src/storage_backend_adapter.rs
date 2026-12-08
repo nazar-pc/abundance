@@ -148,6 +148,15 @@ where
     Ok(maybe_container)
 }
 
+/// Temporary page group of the log
+#[derive(Debug, Copy, Clone)]
+struct TemporaryPageGroup {
+    index: u32,
+    /// The number of pages of orphaned blocks written into it, see
+    /// [`StorageBackendAdapter::add_orphaned_pages()`]
+    num_orphaned_pages: u32,
+}
+
 /// Write that was submitted to the storage backend and didn't finish yet
 #[derive(Debug)]
 struct WriteInFlight {
@@ -169,9 +178,11 @@ pub(crate) struct StorageBackendAdapter<StorageBackend> {
     /// Writes of occupied write buffer entries
     writes_in_flight: Vec<WriteInFlight>,
     log_ends: EnumMap<PageGroupKind, LogEnd>,
-    /// Indices of temporary page groups of the log, from the one it starts in to the one it ends
-    /// in
-    temporary_page_groups: VecDeque<u32>,
+    /// Temporary page groups of the log, from the one it starts in to the one it ends in
+    temporary_page_groups: VecDeque<TemporaryPageGroup>,
+    /// The number of pages of orphaned blocks in temporary page groups freed since the last
+    /// [`Self::take_num_freed_orphaned_pages()`]
+    num_freed_orphaned_pages: u64,
     /// Page offset of the base block that temporary page group headers record, see
     /// [`Self::set_base()`]
     maybe_base_page_offset: Option<u32>,
@@ -288,6 +299,30 @@ where
             start_sequence_number,
             maybe_base_page_offset,
         } = replayed_logs;
+        // Each temporary page group header records the orphaned blocks of the page group in front
+        // of it, the caller adds the ones of the page group the log ends in
+        let num_orphaned_pages = temporary_page_groups
+            .iter()
+            .skip(1)
+            .map(|page_group_index| {
+                temporary_page_group_headers
+                    .get(page_group_index)
+                    .expect(
+                        "Page groups of the temporary log start with temporary page group headers, \
+                        which were all read above; qed",
+                    )
+                    .storage_item
+                    .previous_page_group_orphaned_pages
+            })
+            .chain([0]);
+        let temporary_page_groups_with_counts = temporary_page_groups
+            .iter()
+            .zip(num_orphaned_pages)
+            .map(|(&index, num_orphaned_pages)| TemporaryPageGroup {
+                index,
+                num_orphaned_pages,
+            })
+            .collect::<VecDeque<_>>();
         used_page_groups.extend_from_slice(&temporary_page_groups);
         used_page_groups.sort_unstable();
         let mut free_page_groups = (0..num_page_groups)
@@ -319,7 +354,8 @@ where
                 PageGroupKind::Permanent => permanent_log_end,
                 PageGroupKind::Temporary => temporary_log_end,
             },
-            temporary_page_groups: VecDeque::from(temporary_page_groups),
+            temporary_page_groups: temporary_page_groups_with_counts,
+            num_freed_orphaned_pages: 0,
             maybe_base_page_offset,
             free_page_groups: free_page_groups
                 .into_iter()
@@ -463,11 +499,6 @@ where
         self.write_entry(storage_item).await
     }
 
-    /// Number of pages in a page group
-    pub(crate) fn page_group_size(&self) -> u32 {
-        self.database_parameters.page_group_size
-    }
-
     /// Page offset of the base block, `None` without one
     pub(crate) fn base_page_offset(&self) -> Option<u32> {
         self.maybe_base_page_offset
@@ -481,6 +512,37 @@ where
     /// group may be needed anymore.
     pub(crate) fn set_base(&mut self, page_offset: u32) {
         self.maybe_base_page_offset = Some(page_offset);
+    }
+
+    /// Add `num_orphaned_pages` pages of orphaned blocks to the temporary page group the log ends
+    /// in, which the temporary page group header of the next page group records
+    pub(crate) fn add_orphaned_pages(&mut self, num_orphaned_pages: u32) {
+        let temporary_page_group = self
+            .temporary_page_groups
+            .back_mut()
+            .expect("The temporary log always has a page group; qed");
+        // Saturating keeps the count above the budget, the safe direction
+        temporary_page_group.num_orphaned_pages = temporary_page_group
+            .num_orphaned_pages
+            .saturating_add(num_orphaned_pages);
+    }
+
+    /// The number of pages of orphaned blocks in temporary page groups of the log
+    pub(crate) fn num_orphaned_pages(&self) -> u64 {
+        self.temporary_page_groups
+            .iter()
+            .map(|temporary_page_group| u64::from(temporary_page_group.num_orphaned_pages))
+            .sum()
+    }
+
+    /// The number of pages of orphaned blocks in temporary page groups freed since the last call
+    pub(crate) fn take_num_freed_orphaned_pages(&mut self) -> u64 {
+        mem::take(&mut self.num_freed_orphaned_pages)
+    }
+
+    /// Index of the temporary page group the log ends in
+    pub(crate) fn last_temporary_page_group_index(&self) -> u32 {
+        self.log_ends[PageGroupKind::Temporary].page_group_index
     }
 
     /// Whether the write of the storage item at `write_location` was submitted and didn't finish
@@ -673,7 +735,10 @@ where
             log_end.page_group_index = page_group_index;
             log_end.inner_next_page_offset = 0;
             if page_group_kind == PageGroupKind::Temporary {
-                self.temporary_page_groups.push_back(page_group_index);
+                self.temporary_page_groups.push_back(TemporaryPageGroup {
+                    index: page_group_index,
+                    num_orphaned_pages: 0,
+                });
             }
         } else {
             // Add a page that corresponds to the page group header
@@ -696,8 +761,8 @@ where
                 self.session_value,
                 &mut buffer,
             ),
-            // Only temporary page group headers record the base block. Their committed link is the
-            // one of the storage item they are written with.
+            // Only temporary page group headers record the base block and orphaned blocks. Their
+            // committed link is the one of the storage item they are written with.
             PageGroupKind::Temporary => container.write_pages_to_buffer(
                 layout,
                 maybe_page_group_header
@@ -709,6 +774,14 @@ where
                                 StorageItemTemporaryPageGroupHeader::new(
                                     page_group_header,
                                     self.maybe_base_page_offset,
+                                    // The header goes into the page group the log ends in, the
+                                    // previous page group is in front of it
+                                    self.temporary_page_groups.iter().rev().nth(1).map_or(
+                                        0,
+                                        |temporary_page_group| {
+                                            temporary_page_group.num_orphaned_pages
+                                        },
+                                    ),
                                 ),
                             ),
                         },
@@ -781,7 +854,7 @@ where
         let Some(num_page_groups_to_free) = self
             .temporary_page_groups
             .iter()
-            .position(|&page_group_index| page_group_index == base_page_group_index)
+            .position(|temporary_page_group| temporary_page_group.index == base_page_group_index)
         else {
             error!(
                 base_page_offset,
@@ -792,11 +865,14 @@ where
         };
 
         let freed_at_submission_index = self.next_submission_index;
-        self.free_page_groups.extend(
-            self.temporary_page_groups
-                .drain(..num_page_groups_to_free)
-                .map(|page_group_index| (freed_at_submission_index, page_group_index)),
-        );
+        for temporary_page_group in self.temporary_page_groups.drain(..num_page_groups_to_free) {
+            self.free_page_groups
+                .push_back((freed_at_submission_index, temporary_page_group.index));
+            // Saturates far beyond any budget
+            self.num_freed_orphaned_pages = self
+                .num_freed_orphaned_pages
+                .saturating_add(u64::from(temporary_page_group.num_orphaned_pages));
+        }
     }
 
     /// Whether a write with a submission index lower than `submission_index` is in flight

@@ -124,7 +124,14 @@ where
     let segment_size = options.segment_size.get();
     let block_confirmation_depth = u64::from(options.block_confirmation_depth);
     let soft_confirmation_depth = u64::from(options.soft_confirmation_depth);
-    let reopen_slack = u64::from(options.reopen_slack());
+    // The reopen slack is largest at block offset `block_confirmation_depth`, the deepest block
+    // offset that blocks are written at. Both horizons use it:
+    // * While blocks are only written once they are confirmed, the retention horizon stays further
+    //   back. Blocks written before that stay on disk, and segment headers and super segments are
+    //   still written.
+    // * When blocks are written at `soft_confirmation_depth` again, the blocks between both block
+    //   offsets are written before the retention horizon catches up.
+    let reopen_slack = u64::from(options.reopen_slack(options.block_confirmation_depth));
     // The minimum sizes of a block and an intermediate shard header are far below `u32::MAX`
     let min_block_with_shard_segments_size =
         Block::Block::MIN_SIZE + IntermediateShardHeader::MIN_SIZE;
@@ -225,12 +232,25 @@ where
         0
     };
 
+    // Orphaned blocks: the block terms count one block per height, `orphaned_blocks_budget` counts
+    // the other written blocks. After the budget is exceeded, blocks written once confirmed can go
+    // over it. Such a block replaces, after a reorg, a block written at the last write at
+    // `soft_confirmation_depth`. At that write, its height was at a block offset from
+    // `soft_confirmation_depth` to `block_confirmation_depth - 2`, deeper fork blocks are rejected,
+    // also after reopening (see `ClientDatabase::open()`).
+    let num_blocks_over_budget = block_confirmation_depth - soft_confirmation_depth - 1;
+    let num_orphaned_blocks_pages = options
+        .orphaned_blocks_budget
+        .div_ceil(PAGE_SIZE)
+        .checked_add(num_blocks_over_budget.checked_mul(num_max_block_pages)?)?;
+
     // Adding the larger segment header and super segment terms to the larger block term slightly
     // overestimates, but keeps one formula per term
     num_lookback_blocks_pages
         .max(num_retained_segments_blocks_pages)
         .checked_add(num_own_segments_pages)?
-        .checked_add(num_super_segments_pages)
+        .checked_add(num_super_segments_pages)?
+        .checked_add(num_orphaned_blocks_pages)
 }
 
 /// Minimum size of a database (see the [size section of the crate documentation](crate#size))

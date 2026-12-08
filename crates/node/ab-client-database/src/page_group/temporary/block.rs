@@ -1,4 +1,6 @@
-use crate::storage_item::fields::{FieldsReader, FieldsWriter, StorageItemFields, table_size};
+use crate::storage_item::fields::{
+    CountingFieldsWriter, FieldsReader, FieldsWriter, StorageItemFields, table_size,
+};
 use crate::storage_item::{StorageItemError, StorageItemLink, StorageItemPrefix};
 use ab_aligned_buffer::SharedAlignedBuffer;
 use ab_aligned_buffer::alignment::{Align16, Alignment};
@@ -112,6 +114,18 @@ impl StorageItemFields for StorageItemTemporaryBlock {
 }
 
 impl StorageItemTemporaryBlock {
+    /// The number of pages of the storage item with the committed link in front of its fields (see
+    /// [`StorageItemTemporaryEntry`]), `None` if it is too large to be written
+    ///
+    /// [`StorageItemTemporaryEntry`]: crate::page_group::temporary::StorageItemTemporaryEntry
+    pub(crate) fn num_pages(&self) -> Option<u32> {
+        let mut writer = CountingFieldsWriter::default();
+        writer.write_trivial(&StorageItemLink::NONE).ok()?;
+        self.write_fields(&mut writer).ok()?;
+
+        writer.num_pages().ok()
+    }
+
     /// The largest size in bytes of a block storage item without system contract states, whose
     /// header and body take `block_size` bytes together.
     ///

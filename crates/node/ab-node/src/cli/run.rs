@@ -229,6 +229,7 @@ fn client_database_options<GBB, StorageBackend>(
             )
             .expect("Not zero; qed"),
         ),
+        orphaned_blocks_budget: ByteSize::gib(4).as_u64(),
         genesis_block_builder,
         storage_backend,
         ..

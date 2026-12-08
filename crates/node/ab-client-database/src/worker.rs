@@ -28,6 +28,13 @@ pub(crate) struct BlockToWrite {
     root: BlockRoot,
     number: BlockNumber,
     storage_item: StorageItemTemporaryBlock,
+    /// The number of pages of orphaned blocks that writing it adds, counted in the temporary page
+    /// group it is written into (see the block lifecycle in [`ClientDatabaseOptions`]). It can be
+    /// larger than the block's own storage item, since an earlier, larger block at the same height
+    /// may be the orphaned one.
+    ///
+    /// [`ClientDatabaseOptions`]: crate::ClientDatabaseOptions
+    pub(crate) num_orphaned_pages: u32,
 }
 
 impl BlockToWrite {
@@ -53,7 +60,13 @@ impl BlockToWrite {
                 mmr_with_block: Arc::clone(&block_details.mmr_with_block),
                 system_contract_states: Arc::clone(&block_details.system_contract_states),
             },
+            num_orphaned_pages: 0,
         }
+    }
+
+    /// The number of pages of the storage item, `None` if it is too large to be written
+    pub(crate) fn num_pages(&self) -> Option<u32> {
+        self.storage_item.num_pages()
     }
 }
 
@@ -242,12 +255,15 @@ where
                         root,
                         number,
                         storage_item,
+                        num_orphaned_pages,
                     } = block;
 
                     let write_location = self
                         .storage_backend_adapter
                         .write_temporary_storage_item(StorageItemTemporary::Block(storage_item))
                         .await?;
+                    self.storage_backend_adapter
+                        .add_orphaned_pages(num_orphaned_pages);
                     self.blocks_in_flight.push(BlockInFlight {
                         root,
                         number,
@@ -296,7 +312,8 @@ where
         };
 
         // Writes of blocks may have finished while the task waited for writes to finish, without
-        // write buffer entries all of them did
+        // write buffer entries all of them did. Orphaned blocks in temporary page groups the task
+        // freed are reported here too.
         self.persist_written_blocks().await;
 
         // The sender may have stopped waiting
@@ -305,16 +322,22 @@ where
         Ok(())
     }
 
-    /// Mark blocks whose writes finished as persisted
+    /// Mark blocks whose writes finished as persisted, and report orphaned blocks in freed
+    /// temporary page groups
     async fn persist_written_blocks(&mut self) {
-        let storage_backend_adapter = &self.storage_backend_adapter;
-        if self.blocks_in_flight.iter().all(|block_in_flight| {
-            storage_backend_adapter.is_write_in_flight(block_in_flight.write_location)
-        }) {
+        let num_freed_orphaned_pages = self.storage_backend_adapter.take_num_freed_orphaned_pages();
+        if num_freed_orphaned_pages == 0
+            && self.blocks_in_flight.iter().all(|block_in_flight| {
+                self.storage_backend_adapter
+                    .is_write_in_flight(block_in_flight.write_location)
+            })
+        {
             return;
         }
 
+        let storage_backend_adapter = &self.storage_backend_adapter;
         let mut state = self.state.write().await;
+        state.subtract_freed_orphaned_pages(num_freed_orphaned_pages);
         self.blocks_in_flight.retain(|block_in_flight| {
             if storage_backend_adapter.is_write_in_flight(block_in_flight.write_location) {
                 return true;

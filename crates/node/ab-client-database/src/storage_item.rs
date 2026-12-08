@@ -219,17 +219,12 @@ impl StorageItemLayout {
     {
         let mut writer = CountingFieldsWriter::default();
         let variant = storage_item.write_fields(&mut writer)?;
-        let storage_item_size = writer.storage_item_size()?;
-
-        let num_bytes = storage_item_size
-            .checked_add(StorageItemPrefix::SIZE)
-            .ok_or(StorageItemError::StorageItemTooLarge)?;
 
         Ok(Self {
             variant,
             num_fields: writer.num_fields(),
-            storage_item_size,
-            num_pages: num_bytes.div_ceil(OwnedPages::ALIGN),
+            storage_item_size: writer.storage_item_size()?,
+            num_pages: writer.num_pages()?,
         })
     }
 }

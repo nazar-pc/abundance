@@ -17,11 +17,11 @@ use crate::storage_item::{
 };
 use crate::test_utils::{
     CHAIN_PARAMETERS, Database, DatabaseOptions, Fault, IntermediateShardBlockSegments,
-    MAX_BLOCK_SIZE, MIN_PAGE_GROUP_SIZE, MemoryStorageBackend, PAGE_GROUP_SIZE, SEGMENT_SIZE,
-    UPPER_BOUND_GLOBAL_HISTORY_SIZE, UPPER_BOUND_HISTORY_SIZE, beacon_chain_block,
-    beacon_chain_block_with_shard_segments, block_confirmation_depth, block_on, database_options,
-    database_parameters, genesis_block_builder, highest_persisted_number, min_num_pages,
-    open_database, open_database_with_options, open_storage_backend_adapter,
+    MAX_BLOCK_SIZE, MIN_PAGE_GROUP_SIZE, MemoryStorageBackend, ORPHANED_BLOCKS_BUDGET,
+    PAGE_GROUP_SIZE, SEGMENT_SIZE, UPPER_BOUND_GLOBAL_HISTORY_SIZE, UPPER_BOUND_HISTORY_SIZE,
+    beacon_chain_block, beacon_chain_block_with_shard_segments, block_confirmation_depth, block_on,
+    database_options, database_parameters, genesis_block_builder, highest_persisted_number,
+    min_num_pages, open_database, open_database_with_options, open_storage_backend_adapter,
     persist_beacon_chain_block, persist_block, persist_chain, reopen, run_workers, segment_header,
     super_segment, super_segment_header, take_worker_error, write_permanent_storage_item,
     write_temporary_storage_item,
@@ -126,7 +126,7 @@ fn assert_consistent_retained(database: &Database) -> (u64, u64) {
     let (oldest_number, best_number) = {
         let state = database.inner.state.read_blocking();
         let blocks = state.block_tree.blocks();
-        let oldest_block = blocks.back().unwrap().first().unwrap();
+        let oldest_block = blocks.last().unwrap().first().unwrap();
         let oldest_number = u64::from(oldest_block.header().header().prefix.number);
         let best_number = u64::from(state.block_tree.best_tip().number);
         assert_eq!(
@@ -1188,7 +1188,7 @@ fn shard_segment_roots_survive_persisting_and_reopen() {
             reason = "Do not need other fields"
         )]
         let persisted = matches!(
-            state.block_tree.blocks()[3].as_slice(),
+            state.block_tree.blocks()[3],
             [ClientDatabaseBlock::Persisted { .. }]
         );
         assert!(persisted);
@@ -1197,7 +1197,7 @@ fn shard_segment_roots_survive_persisting_and_reopen() {
             reason = "Do not need other fields"
         )]
         let confirmed = matches!(
-            state.block_tree.blocks()[5].as_slice(),
+            state.block_tree.blocks()[5],
             [ClientDatabaseBlock::PersistedConfirmed { .. }]
         );
         assert!(confirmed);
@@ -2277,7 +2277,7 @@ fn block_details_are_dropped_from_memory_at_block_confirmation_depth() {
             reason = "Do not need other fields"
         )]
         let confirmed = matches!(
-            state.block_tree.blocks()[block_offset].as_slice(),
+            state.block_tree.blocks()[block_offset],
             [ClientDatabaseBlock::PersistedConfirmed { .. }]
         );
         assert!(confirmed);
@@ -2346,6 +2346,7 @@ fn retention_depth_covers_lookups_of_consensus_and_reopen_slack() {
             max_block_size: MAX_BLOCK_SIZE,
             upper_bound_history_size: UPPER_BOUND_HISTORY_SIZE,
             upper_bound_global_history_size: UPPER_BOUND_GLOBAL_HISTORY_SIZE,
+            orphaned_blocks_budget: ORPHANED_BLOCKS_BUDGET,
             segment_size: SEGMENT_SIZE,
             soft_confirmation_depth: BlockNumber::from(3),
             max_fork_tips: NonZeroUsize::MIN,
@@ -2365,7 +2366,7 @@ fn retention_depth_covers_lookups_of_consensus_and_reopen_slack() {
             "{options:?}"
         );
         assert_eq!(
-            options.reopen_slack(),
+            options.reopen_slack(options.soft_confirmation_depth),
             BlockNumber::from(expected_reopen_slack),
             "{options:?}"
         );
@@ -3453,6 +3454,7 @@ fn default_max_fork_tip_distance_is_accepted_with_small_block_confirmation_depth
             max_block_size: MAX_BLOCK_SIZE,
             upper_bound_history_size: UPPER_BOUND_HISTORY_SIZE,
             upper_bound_global_history_size: UPPER_BOUND_GLOBAL_HISTORY_SIZE,
+            orphaned_blocks_budget: ORPHANED_BLOCKS_BUDGET,
             segment_size: SEGMENT_SIZE,
             soft_confirmation_depth: BlockNumber::ONE,
             genesis_block_builder,
@@ -4045,7 +4047,7 @@ fn blocks_are_read_from_memory_until_their_writes_finish() {
             .block_tree
             .blocks()
             .iter()
-            .map(|block_forks| match block_forks.as_slice() {
+            .map(|block_forks| match *block_forks {
                 [ClientDatabaseBlock::InMemory { .. }] => false,
                 [ClientDatabaseBlock::Writing { .. }] => true,
                 block_forks => panic!("Unexpected blocks: {block_forks:?}"),
@@ -5245,17 +5247,398 @@ fn min_size_of_test_options() {
     // Golden values, they only change with the minimum size of the database
     assert_eq!(
         min_size::<OwnedBeaconChainBlock>(min_page_group_size),
-        (4, 85)
+        (4, 103)
     );
     assert_eq!(min_size::<OwnedBeaconChainBlock>(64), (1, 5));
     assert_eq!(
         min_size::<OwnedIntermediateShardBlock>(min_page_group_size),
-        (2, 16)
+        (2, 20)
     );
     assert_eq!(min_size::<OwnedIntermediateShardBlock>(64), (1, 4));
     assert_eq!(
         min_size::<OwnedLeafShardBlock>(min_page_group_size),
-        (2, 16)
+        (2, 20)
     );
     assert_eq!(min_size::<OwnedLeafShardBlock>(64), (1, 4));
+}
+
+/// Whether the block with `block_root` of `database` is written or being written
+#[expect(
+    clippy::rest_pattern_accessible_field,
+    reason = "Do not need other fields"
+)]
+fn is_written(database: &Database, block_root: &BlockRoot) -> bool {
+    database
+        .inner
+        .state
+        .read_blocking()
+        .block_tree
+        .block(block_root)
+        .is_some_and(|block| !matches!(block, ClientDatabaseBlock::InMemory { .. }))
+}
+
+/// The number of pages of orphaned blocks of `database`, see `State::num_orphaned_pages`
+fn num_orphaned_pages(database: &Database) -> u64 {
+    database.inner.state.read_blocking().num_orphaned_pages
+}
+
+/// The number of the oldest block of `database` in memory
+fn oldest_number(database: &Database) -> u64 {
+    let state = database.inner.state.read_blocking();
+    let oldest_block = state.block_tree.blocks().last().unwrap().first().unwrap();
+
+    u64::from(oldest_block.header().header().prefix.number)
+}
+
+/// What [`persist_chain_with_orphaned_forks()`] observed after a block
+#[derive(Debug, Copy, Clone)]
+struct OrphanedForksStep {
+    /// Whether the block at block offset `soft_confirmation_depth` is written
+    soft_confirmed_written: bool,
+    /// The number of pages of orphaned blocks
+    num_orphaned_pages: u64,
+    /// The number of the oldest block in memory
+    oldest_number: u64,
+}
+
+/// Persist blocks `c1 ..= c{last_number}` on top of genesis of `database` with
+/// [`persist_chain_with_segments()`], and a fork block next to every second of them up to
+/// `c{last_fork_number}`. Returns the chain and what was observed after each block.
+///
+/// Fork blocks are written at block offset 3 along with the blocks at their heights, so each
+/// written fork block is counted as an orphaned block.
+fn persist_chain_with_orphaned_forks(
+    database: &Database,
+    last_number: u64,
+    last_fork_number: u64,
+) -> (Vec<BlockRoot>, Vec<OrphanedForksStep>) {
+    let mut chain = vec![database.best_root()];
+    let mut steps = Vec::new();
+    for number in 1..=last_number {
+        let parent_root = *chain.last().unwrap();
+        chain.extend(persist_chain_with_segments(
+            database,
+            parent_root,
+            number..=number,
+            0,
+        ));
+        if number.is_multiple_of(2) && number <= last_fork_number {
+            persist_block(database, number, parent_root, 1).unwrap();
+        }
+
+        steps.push(OrphanedForksStep {
+            soft_confirmed_written: is_written(
+                database,
+                &chain[usize::try_from(number.saturating_sub(3)).unwrap()],
+            ),
+            num_orphaned_pages: num_orphaned_pages(database),
+            oldest_number: oldest_number(database),
+        });
+    }
+
+    (chain, steps)
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "Reopening is safe code, too slow under Miri")]
+fn blocks_are_only_written_once_confirmed_while_orphaned_blocks_exceed_the_budget() {
+    // Fork blocks next to `c2 .. c40` would take more than the budget of 8 pages once written.
+    // Then blocks are only written at block offset 5, where they are confirmed, until the temporary
+    // page groups holding orphaned blocks are freed and orphaned blocks fit into the budget again.
+    let storage_backend = MemoryStorageBackend::with_min_size(NonZeroU32::new(8).unwrap());
+    let database = open_database(&storage_backend);
+    let (chain, steps) = persist_chain_with_orphaned_forks(&database, 80, 40);
+
+    let num_budget_pages = ORPHANED_BLOCKS_BUDGET / u64::from(OwnedPages::ALIGN);
+    assert!(
+        steps
+            .iter()
+            .all(|step| step.num_orphaned_pages <= num_budget_pages)
+    );
+    // Genesis is written with `c3`, from then on blocks are written at block offset 3 until the
+    // budget is full
+    let first_full_budget_index = steps
+        .iter()
+        .position(|step| step.num_orphaned_pages == num_budget_pages)
+        .unwrap();
+    assert!(
+        steps[2..=first_full_budget_index]
+            .iter()
+            .all(|step| step.soft_confirmed_written)
+    );
+    assert!(
+        steps[first_full_budget_index..40]
+            .iter()
+            .any(|step| !step.soft_confirmed_written)
+    );
+    // Orphaned blocks are gone once their temporary page groups are freed
+    assert!(
+        steps[70..]
+            .iter()
+            .all(|step| step.soft_confirmed_written && step.num_orphaned_pages == 0)
+    );
+
+    let database = reopen(database, &storage_backend);
+    assert_eq!(
+        database.best_root(),
+        chain[usize::try_from(highest_persisted_number(&database, 80)).unwrap()]
+    );
+    assert_eq!(num_orphaned_pages(&database), 0);
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "Fork logic is safe code, too slow under Miri")]
+fn retention_horizon_holds_until_blocks_between_both_writing_depths_are_written() {
+    // Blocks are only written once confirmed for a while, like in
+    // `blocks_are_only_written_once_confirmed_while_orphaned_blocks_exceed_the_budget()`. Once
+    // freeing temporary page groups brings orphaned blocks under the budget, blocks are written at
+    // `soft_confirmation_depth` again, and the blocks between `soft_confirmation_depth` and
+    // `block_confirmation_depth` are written after the new base block is set. So the retention
+    // horizon of the block that switches back still follows `block_confirmation_depth`. A larger
+    // retarget interval makes the blocks horizon lower than the segments horizon.
+    fn options<StorageBackend>(storage_backend: &StorageBackend) -> DatabaseOptions<StorageBackend>
+    where
+        StorageBackend: Clone,
+    {
+        DatabaseOptions {
+            retarget_interval: BlockNumber::from(20),
+            ..database_options(storage_backend)
+        }
+    }
+
+    let page_group_size = NonZeroU32::new(8).unwrap();
+    let storage_backend = MemoryStorageBackend::with_size(
+        min_num_pages(&options(&()), page_group_size),
+        page_group_size,
+    );
+    let database = open_database_with_options(options(&storage_backend)).unwrap();
+    let (_chain, steps) = persist_chain_with_orphaned_forks(&database, 50, 40);
+
+    let options = &database.inner.options;
+    let min_depth = u64::from(options.lookback_depth(RealShardKind::BeaconChain))
+        + u64::from(options.reopen_slack(options.block_confirmation_depth));
+    // Steps from `c3` on, when genesis is written
+    let switch_back_steps = steps[2..]
+        .windows(2)
+        .zip(4..)
+        .filter(|(steps, _number)| {
+            !steps[0].soft_confirmed_written && steps[1].soft_confirmed_written
+        })
+        .map(|(steps, number)| (number, steps[1].oldest_number))
+        .collect::<Vec<_>>();
+    assert!(
+        switch_back_steps
+            .iter()
+            .any(|&(number, _oldest_number)| number > min_depth)
+    );
+    for (number, oldest_number) in switch_back_steps {
+        assert!(
+            oldest_number <= number.saturating_sub(min_depth),
+            "c{number}: oldest c{oldest_number}"
+        );
+    }
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "Reopening is safe code, too slow under Miri")]
+fn block_written_after_a_pruned_block_at_its_height_is_counted() {
+    // Fork blocks next to `c2 .. c16` fill the budget of 8 pages, nothing is dropped without
+    // segments. Then a fork of `c19` (block offset 4) with `a20 .. a25` becomes the best chain and
+    // prunes `c20`, which was written at block offset 3. Blocks are only written once confirmed, so
+    // `a20` is written at block offset 5 and goes over the budget by one page. Only blocks at block
+    // offsets from `soft_confirmation_depth` to `block_confirmation_depth - 2` can do that.
+    let storage_backend = MemoryStorageBackend::new();
+    let database = open_database(&storage_backend);
+    let mut chain = vec![database.best_root()];
+    for number in 1..=23 {
+        let parent_root = *chain.last().unwrap();
+        chain.push(persist_block(&database, number, parent_root, 0).unwrap());
+        if number.is_multiple_of(2) && number <= 16 {
+            persist_block(&database, number, parent_root, 1).unwrap();
+        }
+    }
+    let num_budget_pages = ORPHANED_BLOCKS_BUDGET / u64::from(OwnedPages::ALIGN);
+    assert_eq!(num_orphaned_pages(&database), num_budget_pages);
+    assert!(is_written(&database, &chain[20]));
+
+    let fork = persist_chain(&database, chain[19], 20..=24, 1);
+    assert_eq!(database.best_root(), fork[4]);
+    assert!(
+        !database
+            .inner
+            .state
+            .read_blocking()
+            .block_tree
+            .contains(&chain[20])
+    );
+    assert!(!is_written(&database, &fork[0]));
+    assert_eq!(num_orphaned_pages(&database), num_budget_pages);
+
+    persist_block(&database, 25, fork[4], 1).unwrap();
+    assert!(is_written(&database, &fork[0]));
+    // `a21` is at block offset 4
+    assert!(!is_written(&database, &fork[1]));
+    assert_eq!(num_orphaned_pages(&database), num_budget_pages + 1);
+
+    // Replay counts written blocks the same way, `a21` is lost with the blocks above it
+    let database = reopen(database, &storage_backend);
+    assert_eq!(database.best_root(), fork[0]);
+    assert_eq!(num_orphaned_pages(&database), num_budget_pages + 1);
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "Reopening is safe code, too slow under Miri")]
+fn restart_and_reorg_cycles_do_not_keep_adding_orphaned_blocks() {
+    // Each cycle reopens the database at the highest persisted block `cP`, tries a fork block next
+    // to it and extends whichever is accepted by `block_confirmation_depth` blocks, so a fork block
+    // is written once confirmed. Without a budget, only the fork block of the first cycle with
+    // `block_confirmation_depth = 3` is accepted. It goes over the budget by one block, which the
+    // minimum size allows for. Blocks record the best block number when they are written, so later
+    // fork blocks next to the highest persisted block are rejected.
+    for block_confirmation_depth in [2, 3] {
+        let storage_backend = MemoryStorageBackend::new();
+        let mut database = open_database_with_options(DatabaseOptions {
+            block_confirmation_depth: BlockNumber::from(block_confirmation_depth),
+            soft_confirmation_depth: BlockNumber::ONE,
+            orphaned_blocks_budget: 0,
+            ..database_options(&storage_backend)
+        })
+        .unwrap();
+        let genesis_root = database.best_root();
+        persist_chain(&database, genesis_root, 1..=10, 0);
+
+        let mut num_accepted_fork_blocks = 0;
+        for cycle in 1..=4 {
+            database = reopen(database, &storage_backend);
+            let best_header = database.best_header();
+            let best_header = best_header.header();
+            let best_number = u64::from(best_header.prefix.number);
+            let parent_root = match persist_block(
+                &database,
+                best_number,
+                best_header.prefix.parent_root,
+                cycle,
+            ) {
+                Ok(fork_root) => {
+                    num_accepted_fork_blocks += 1;
+                    fork_root
+                }
+                Err(error) => {
+                    assert_matches!(error, PersistBlockError::OutsideAcceptableRange);
+                    *best_header.root()
+                }
+            };
+            persist_chain(
+                &database,
+                parent_root,
+                best_number + 1..=best_number + block_confirmation_depth,
+                cycle,
+            );
+        }
+
+        assert_eq!(num_accepted_fork_blocks, block_confirmation_depth - 2);
+        assert_eq!(num_orphaned_pages(&database), block_confirmation_depth - 2);
+    }
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "Fork logic is safe code, too slow under Miri")]
+fn orphaned_blocks_are_counted_until_their_temporary_page_group_is_freed() {
+    // Fork blocks next to `c2 .. c12` take a page each. Their heights are dropped before their
+    // temporary page groups are freed, which happens before `c40`.
+    let storage_backend = MemoryStorageBackend::with_min_size(FREEING_PAGE_GROUP_SIZE);
+    let database = open_database(&storage_backend);
+    let (_chain, steps) = persist_chain_with_orphaned_forks(&database, 40, 12);
+
+    let num_fork_blocks_in_memory = |step: &OrphanedForksStep| {
+        (step.oldest_number.max(1)..=12)
+            .filter(|number| number.is_multiple_of(2))
+            .count()
+    };
+    assert!(
+        steps.iter().any(|step| step.num_orphaned_pages
+            > u64::try_from(num_fork_blocks_in_memory(step)).unwrap())
+    );
+    assert_eq!(steps.last().unwrap().num_orphaned_pages, 0);
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "Reopening is safe code, too slow under Miri")]
+fn orphaned_blocks_freed_by_a_segment_header_write_are_subtracted() {
+    // Fork blocks next to `c2 .. c12` take a page each. `c21` moves the base block to `c4`. The
+    // segment header written next enters a new temporary page group, which frees the one in front
+    // of the page group of the base block. No blocks are in flight then.
+    let storage_backend = MemoryStorageBackend::with_min_size(FREEING_PAGE_GROUP_SIZE);
+    let database = open_database(&storage_backend);
+    let (_chain, steps) = persist_chain_with_orphaned_forks(&database, 21, 12);
+    let last_step = steps.last().unwrap();
+    assert_eq!(last_step.oldest_number, 4);
+    assert_eq!(last_step.num_orphaned_pages, 6);
+
+    let last_segment_header = database.last_segment_header().unwrap();
+    let local_segment_index = u64::from(last_segment_header.index.as_inner()) + 1;
+    let num_writes_before = storage_backend.writes().len();
+    block_on(database.persist_segment_headers(vec![segment_header(local_segment_index)])).unwrap();
+    assert_eq!(
+        page_groups_of_page_group_headers(
+            &storage_backend.writes()[num_writes_before..],
+            FREEING_PAGE_GROUP_SIZE
+        )
+        .len(),
+        1
+    );
+    assert_eq!(num_orphaned_pages(&database), 5);
+
+    let database = reopen(database, &storage_backend);
+    assert_eq!(num_orphaned_pages(&database), 5);
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "Reopening is safe code, too slow under Miri")]
+fn orphaned_blocks_survive_reopen_in_temporary_page_group_headers() {
+    // Fork blocks next to `c2 .. c12` take a page each. After `c30`, the base block is `c12` and
+    // the fork blocks next to lower blocks are in freed temporary page groups. The fork block next
+    // to `c12` is written in front of it, so replay doesn't read it, the temporary page group
+    // header of the next page group recorded it.
+    let storage_backend = MemoryStorageBackend::with_min_size(FREEING_PAGE_GROUP_SIZE);
+    let database = open_database(&storage_backend);
+    persist_chain_with_orphaned_forks(&database, 30, 12);
+
+    let database = reopen(database, &storage_backend);
+    assert_eq!(oldest_number(&database), 12);
+    assert_eq!(num_orphaned_pages(&database), 1);
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "Reopening is safe code, too slow under Miri")]
+fn orphaned_blocks_of_the_last_temporary_page_group_are_counted_by_replay() {
+    // genesis - c1 - c2 - c3 in a single temporary page group, with `f2` next to `c2`, and `x3`
+    // next to `c3`, whose parent is unknown. `x3` is written in front of `c3`, so it is replayed
+    // before its height exists.
+    let storage_backend = MemoryStorageBackend::new();
+    drop(open_database(&storage_backend));
+    let genesis = genesis_block_builder().block;
+    let c1 = beacon_chain_block(1, *genesis.header.root(), 0);
+    let c2 = beacon_chain_block(2, *c1.header.root(), 0);
+    let f2 = beacon_chain_block(2, *c1.header.root(), 1);
+    let x3 = beacon_chain_block(3, BlockRoot::default(), 1);
+    let c3 = beacon_chain_block(3, *c2.header.root(), 0);
+    let c3_root = *c3.header.root();
+    let write_locations = write_blocks(&storage_backend, &[&genesis, &c1, &c2, &f2, &x3, &c3]);
+    assert!(
+        write_locations
+            .iter()
+            .all(|write_location| write_location.num_pages == 1)
+    );
+
+    // `f2` and `c3` are counted with a page each
+    let database = open_database(&storage_backend);
+    assert_eq!(database.best_root(), c3_root);
+    assert_eq!(num_orphaned_pages(&database), 2);
+
+    // Heights in memory record the blocks written there before opening, so the fork block `g3`
+    // next to `c3` is counted once it is written at block offset 3
+    persist_block(&database, 3, *c2.header.root(), 2).unwrap();
+    persist_chain(&database, c3_root, 4..=6, 0);
+    assert_eq!(num_orphaned_pages(&database), 3);
 }

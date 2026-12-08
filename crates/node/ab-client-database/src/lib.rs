@@ -44,12 +44,13 @@
 //! every new best block, but the worker is only notified of it once it is persisted and then each
 //! time it moves to another page group, so about once per page group. The new base block takes
 //! effect when the next temporary page group header is written.
-//! Each temporary page group header records the base block at that time. Writing it frees the
-//! temporary page groups in front of the page group of the base block. Some storage items in them
-//! are still needed, so the worker writes them again before it sets the new base block: the highest
-//! local segment indices of shards last written in front of the base block, and the segment headers
-//! and super segment headers after the last page. The latter take less than a page each, so they
-//! are simply written again every time.
+//! Each temporary page group header records the base block at that time, and the number of pages of
+//! orphaned blocks in the previous temporary page group (see the block lifecycle in
+//! [`ClientDatabaseOptions`]). Writing it frees the temporary page groups in front of the page
+//! group of the base block. Some storage items in them are still needed, so the worker writes them
+//! again before it sets the new base block: the highest local segment indices of shards last
+//! written in front of the base block, and the segment headers and super segment headers after the
+//! last page. The latter take less than a page each, so they are simply written again every time.
 //!
 //! The permanent log always starts with the first page group, since permanent page groups are never
 //! freed. The temporary log starts in the page group of the base block recorded in a temporary page
@@ -59,11 +60,12 @@
 //! first one the temporary log reaches. Both logs are replayed together: every temporary storage
 //! item comes after the permanent storage items it commits. If the permanent log doesn't reach the
 //! one it records, both logs end in front of it. The state in memory is reconstructed from their
-//! storage items. Page groups on neither log are free. Writing continues after the last storage
-//! item of the temporary log and the last committed permanent storage item, overwriting whatever is
-//! left there. The base block recorded in the accepted temporary page group header counts as the
-//! last one the worker was notified of. Replay starts at it, and the storage items written again
-//! when it was set come after it in the log.
+//! storage items. Page groups on neither log are free. Orphaned blocks in the page group the
+//! temporary log ends in are counted again from the blocks replayed there. Writing continues after
+//! the last storage item of the temporary log and the last committed permanent storage item,
+//! overwriting whatever is left there. The base block recorded in the accepted temporary page group
+//! header counts as the last one the worker was notified of. Replay starts at it, and the storage
+//! items written again when it was set come after it in the log.
 //!
 //! ## Worker
 //!
@@ -147,6 +149,9 @@
 //!     but every block takes whole pages, so they are counted as blocks of the size that wastes the
 //!     most space.
 //! * Temporary page groups for segment headers and super segments written along with those blocks.
+//! * Temporary page groups for orphaned blocks: `orphaned_blocks_budget`, plus
+//!   `block_confirmation_depth - soft_confirmation_depth - 1` blocks of `max_block_size`. Blocks
+//!   written once confirmed after the budget is exceeded can take that extra space.
 //! * Three more temporary page groups: the page group of the base block, the page group being
 //!   filled, and the next page group, which is taken before the base block moves and frees older
 //!   ones.
@@ -255,6 +260,13 @@ pub struct GenesisBlockBuilderResult<Block> {
 /// confirmed once the worker marks it as persisted. Block details of confirmed blocks are only left
 /// on disk, [`ChainInfo::header_with_details()`] doesn't return them.
 ///
+/// At most one block per height stays canonical. A block written at a height that already has a
+/// written block is counted as orphaned. It counts the pages of the largest block written at that
+/// height, itself included. It is counted in the temporary page group it is written to, until that
+/// page group is freed. Before blocks are written at `soft_confirmation_depth`, the orphaned
+/// blocks this would add are counted too. If the total exceeds `orphaned_blocks_budget`, blocks
+/// are only written at block offset `block_confirmation_depth`, once confirmed.
+///
 /// Blocks below the retention horizon are dropped from memory and can't be read anymore. The
 /// retention horizon keeps the blocks that consensus looks up and the blocks the archiver needs to
 /// recreate the `retained_segments` segments up to the one it resumes from, also when a crash
@@ -334,6 +346,14 @@ pub struct ClientDatabaseOptions<GBB, StorageBackend> {
     /// of some shard, so there are no more super segments than segments of all shards together.
     /// The minimum size of the database depends on it (see the crate documentation).
     pub upper_bound_global_history_size: HistorySize,
+    /// Space in bytes that orphaned blocks may take in temporary page groups.
+    ///
+    /// Every block written at a height beyond the first is counted as orphaned. While orphaned
+    /// blocks would take more than this, blocks are only written once they are confirmed (see the
+    /// block lifecycle in [`ClientDatabaseOptions`]). With a larger budget, blocks keep being
+    /// written at `soft_confirmation_depth` through more reorgs. The minimum size of the database
+    /// depends on it (see the crate documentation).
+    pub orphaned_blocks_budget: u64,
     /// Size of a segment of recorded history in bytes, [`RecordedHistorySegment::SIZE`] unless a
     /// smaller fake value is used for testing purposes.
     ///
@@ -350,9 +370,9 @@ pub struct ClientDatabaseOptions<GBB, StorageBackend> {
     /// disk. Writing discarded blocks to disk is a waste of resources, so they are retained in
     /// memory before being soft-confirmed and written to disk for longer-term storage.
     ///
-    /// Blocks are persisted as soon as they reach this depth. More recent blocks are lost when the
-    /// node shuts down or crashes and are synced again after a restart (see the crate
-    /// documentation for why).
+    /// Blocks are usually persisted as soon as they reach this depth, see the block lifecycle in
+    /// [`ClientDatabaseOptions`]. More recent blocks are lost when the node shuts down or crashes
+    /// and are synced again after a restart (see the crate documentation for why).
     ///
     /// A smaller number reduces memory usage while increasing the probability of unnecessary disk
     /// writes. A larger number increases memory usage and the number of blocks that may be lost
@@ -702,6 +722,7 @@ struct ClientDatabaseInnerOptions {
     max_block_size: u32,
     upper_bound_history_size: HistorySize,
     upper_bound_global_history_size: HistorySize,
+    orphaned_blocks_budget: u64,
     segment_size: NonZeroU64,
     soft_confirmation_depth: BlockNumber,
     max_fork_tips: NonZeroUsize,
@@ -727,6 +748,7 @@ impl ClientDatabaseInnerOptions {
             max_block_size,
             upper_bound_history_size,
             upper_bound_global_history_size,
+            orphaned_blocks_budget,
             segment_size,
             soft_confirmation_depth,
             max_fork_tips,
@@ -756,6 +778,7 @@ impl ClientDatabaseInnerOptions {
             max_block_size,
             upper_bound_history_size,
             upper_bound_global_history_size,
+            orphaned_blocks_budget,
             segment_size,
             soft_confirmation_depth,
             max_fork_tips,
@@ -841,17 +864,16 @@ impl ClientDatabaseInnerOptions {
         BlockNumber::from(header_lookback_depth.max(shard_segment_roots_lookback_depth))
     }
 
-    /// How much lower the best block of a database reopened after a crash can be.
+    /// How much lower the best block of a database reopened after a crash can be while blocks above
+    /// block offset `writing_depth` are not written yet.
     ///
-    /// Blocks above block offset `soft_confirmation_depth` are not written yet, at most
-    /// `max(write_buffer_size, 1)` writes are in flight, and every new best block writes at least
-    /// one storage item.
-    fn reopen_slack(&self) -> BlockNumber {
+    /// At most `max(write_buffer_size, 1)` writes are in flight, and every new best block writes at
+    /// least one storage item.
+    fn reopen_slack(&self, writing_depth: BlockNumber) -> BlockNumber {
         let max_writes_in_flight = u64::try_from(self.write_buffer_size.max(1))
             .expect("`usize` is at most 64 bits on supported platforms; qed");
 
-        self.soft_confirmation_depth
-            .saturating_add(BlockNumber::from(max_writes_in_flight))
+        writing_depth.saturating_add(BlockNumber::from(max_writes_in_flight))
     }
 }
 
@@ -1474,6 +1496,7 @@ where
             max_block_size: _,
             upper_bound_history_size: _,
             upper_bound_global_history_size: _,
+            orphaned_blocks_budget: _,
             segment_size: _,
             soft_confirmation_depth: _,
             max_fork_tips: _,
@@ -1502,7 +1525,11 @@ where
             genesis_root: *genesis_block.header().header().root(),
             block_confirmation_depth,
         };
-        let mut replay = Replay::new(&inner_options, chain_parameters);
+        let mut replay = Replay::new(
+            &inner_options,
+            chain_parameters,
+            database_parameters.page_group_size,
+        );
 
         let mut storage_backend_adapter = StorageBackendAdapter::open(
             database_parameters,
@@ -1511,6 +1538,11 @@ where
             storage_backend.clone(),
         )
         .await?;
+        // Writing continues in the page group the temporary log ends in, with the orphaned blocks
+        // replayed there
+        storage_backend_adapter.add_orphaned_pages(
+            replay.num_orphaned_pages_in(storage_backend_adapter.last_temporary_page_group_index()),
+        );
         // A database without chain parameters is empty and starts with the genesis block below
         if !replay.has_chain_parameters() {
             storage_backend_adapter
@@ -1523,8 +1555,8 @@ where
         let state = Arc::new(AsyncRwLock::new(replay.into_state(
             genesis_block,
             genesis_system_contract_states,
-            storage_backend_adapter.page_group_size(),
             storage_backend_adapter.base_page_offset(),
+            storage_backend_adapter.num_orphaned_pages(),
         )?));
         let (task_sender, task_receiver) = mpsc::channel(1);
 
