@@ -3,6 +3,7 @@ use crate::storage_item::fields::{FieldsReader, FieldsWriter, StorageItemFields}
 use ab_aligned_buffer::SharedAlignedBuffer;
 use ab_client_api::ContractSlotState;
 use ab_core_primitives::address::Address;
+use ab_core_primitives::block::BlockNumber;
 use ab_core_primitives::trees::BlockMerkleMountainRange;
 use ab_io_type::trivial_type::TrivialType;
 use ab_merkle_tree::mmr::MerkleMountainRangeBytes;
@@ -17,11 +18,18 @@ struct SystemContractStatePrefix {
 
 /// Block with its details.
 ///
-/// Fields are header, body, Merkle Mountain Range with the block, and then two fields for each
-/// system contract state: its owner with contract and its contents. Header, body and contents of
-/// system contract states that were read reference the memory of the storage item.
+/// Fields are the best block number, header, body, Merkle Mountain Range with the block, and
+/// then two fields for each system contract state: its owner with contract and its contents.
+/// Header, body and contents of system contract states that were read reference the memory of the
+/// storage item.
 #[derive(Debug)]
 pub(crate) struct StorageItemTemporaryBlock {
+    /// The best block number when the block was written, or the one replayed when the database
+    /// was opened if that is higher. It determines the blocks that were final then, see
+    /// [`ClientDatabase::open()`].
+    ///
+    /// [`ClientDatabase::open()`]: crate::ClientDatabase::open
+    pub(crate) best_number: BlockNumber,
     pub(crate) header: SharedAlignedBuffer,
     pub(crate) body: SharedAlignedBuffer,
     pub(crate) mmr_with_block: Arc<BlockMerkleMountainRange>,
@@ -35,6 +43,7 @@ impl StorageItemFields for StorageItemTemporaryBlock {
     where
         Writer: FieldsWriter,
     {
+        writer.write_trivial(&self.best_number)?;
         writer.write_field(self.header.as_slice())?;
         writer.write_field(self.body.as_slice())?;
         writer.write_field(self.mmr_with_block.as_bytes().as_slice())?;
@@ -51,6 +60,7 @@ impl StorageItemFields for StorageItemTemporaryBlock {
 
     #[inline]
     fn read_fields(reader: &mut FieldsReader<'_>) -> Result<Self, StorageItemError> {
+        let best_number = *reader.read_trivial()?;
         let header = reader.read_buffer()?;
         let body = reader.read_buffer()?;
 
@@ -91,6 +101,7 @@ impl StorageItemFields for StorageItemTemporaryBlock {
         }
 
         Ok(Self {
+            best_number,
             header,
             body,
             mmr_with_block: Arc::new(mmr),

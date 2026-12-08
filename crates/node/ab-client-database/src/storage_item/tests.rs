@@ -15,6 +15,7 @@ use crate::test_utils::{segment_header, storage_item_with_fields, super_segment_
 use ab_aligned_buffer::SharedAlignedBuffer;
 use ab_client_api::ContractSlotState;
 use ab_core_primitives::address::Address;
+use ab_core_primitives::block::BlockNumber;
 use ab_core_primitives::segments::{LocalSegmentIndex, SegmentHeader};
 use ab_core_primitives::shard::ShardIndex;
 use ab_core_primitives::trees::BlockMerkleMountainRange;
@@ -350,6 +351,7 @@ fn temporary_storage_items_are_read_back() {
         let mut mmr_with_block = BlockMerkleMountainRange::new();
         assert!(mmr_with_block.add_leaf(&[1; _]));
         let block = StorageItemTemporaryBlock {
+            best_number: BlockNumber::from(5),
             header: SharedAlignedBuffer::from_bytes(&[2; 17]),
             body: SharedAlignedBuffer::from_bytes(&vec![3; body_len]),
             mmr_with_block: Arc::new(mmr_with_block),
@@ -366,6 +368,7 @@ fn temporary_storage_items_are_read_back() {
 
         let (storage_item, pages) =
             round_trip(StorageItemTemporary::Block(StorageItemTemporaryBlock {
+                best_number: block.best_number,
                 header: block.header.clone(),
                 body: block.body.clone(),
                 mmr_with_block: Arc::clone(&block.mmr_with_block),
@@ -383,6 +386,7 @@ fn temporary_storage_items_are_read_back() {
                 assert!(pages_range.contains(&read_buffer.as_slice().as_ptr()));
             }
         };
+        assert_eq!(read_block.best_number, block.best_number);
         assert_same_buffer(&read_block.header, &block.header);
         assert_same_buffer(&read_block.body, &block.body);
         assert_eq!(

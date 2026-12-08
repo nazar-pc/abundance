@@ -112,10 +112,12 @@
 //! nothing but a bug as the cause, like a change of the format without a change of the database
 //! version. Pruning and confirmation are not recorded either, [`ClientDatabase::open()`] prunes and
 //! confirms blocks again as it replays them, and the best block after opening doesn't have to be
-//! the best block before shutdown. Headers after the last page are written again with later
-//! storage items, [`ClientDatabase::open()`] replays them once. Only the highest local segment
-//! indices of shards that changed are written, [`ClientDatabase::open()`] merges them. A known
-//! block is never written again, so a block that continues the log a second time is an error.
+//! the best block before shutdown. Written blocks record the best block number though, so forks
+//! still can't revert blocks that were final before shutdown. Headers after the last page are
+//! written again with later storage items, [`ClientDatabase::open()`] replays them once. Only the
+//! highest local segment indices of shards that changed are written, [`ClientDatabase::open()`]
+//! merges them. A known block is never written again, so a block that continues the log a second
+//! time is an error.
 //!
 //! A crash can lose a write while a temporary page group header written after it reaches the disk.
 //! [`ClientDatabase::open()`] then starts from an older temporary page group header, whose base
@@ -947,6 +949,7 @@ where
         };
 
         let StorageItemTemporaryBlock {
+            best_number: _,
             header: _,
             body,
             mmr_with_block: _,
@@ -1318,6 +1321,12 @@ where
     /// once the next new best block is imported. The best block after opening is the last block
     /// kept at the highest block number. It may be behind or on a different fork than the best
     /// block before shutdown, the node re-syncs from there.
+    ///
+    /// Every block records the best block number when it is written. Opening takes the highest one
+    /// recorded by a block that was the highest replayed block when it was read. Blocks at block
+    /// offset `block_confirmation_depth - 1` and deeper from that number are final: other blocks
+    /// there are pruned, and fork blocks there are rejected. So a reorg can't revert blocks
+    /// confirmed before shutdown.
     ///
     /// A database that stores another chain or was opened with another block confirmation depth
     /// before is not opened, see the chain parameters of the database in the crate documentation.

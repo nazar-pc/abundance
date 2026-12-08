@@ -31,7 +31,13 @@ pub(crate) struct BlockToWrite {
 }
 
 impl BlockToWrite {
-    pub(crate) fn new<Block>(block: &Block, block_details: &BlockDetails) -> Self
+    /// Block to write with the best block number at the time of the write, see
+    /// [`StorageItemTemporaryBlock::best_number`]
+    pub(crate) fn new<Block>(
+        block: &Block,
+        block_details: &BlockDetails,
+        best_number: BlockNumber,
+    ) -> Self
     where
         Block: GenericOwnedBlock,
     {
@@ -41,6 +47,7 @@ impl BlockToWrite {
             root: *header.root(),
             number: header.header().prefix.number,
             storage_item: StorageItemTemporaryBlock {
+                best_number,
                 header: header.buffer().clone(),
                 body: block.body().buffer().clone(),
                 mmr_with_block: Arc::clone(&block_details.mmr_with_block),

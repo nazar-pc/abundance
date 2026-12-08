@@ -1469,19 +1469,26 @@ fn reorgs_move_new_best_chain_to_fork_offset_zero() {
 #[test]
 #[cfg_attr(miri, ignore = "Fork logic is safe code, too slow under Miri")]
 fn reopen_moves_best_chain_to_fork_offset_zero() {
-    // genesis - c1 .. c3 -+- c4 .. c9 (best block, `c7 .. c9` are not persisted)
+    // genesis - c1 .. c3 -+- c4 .. c7 (best block, `c7` is not persisted)
     //                     \- a4 (written before `c4`)
+    //
+    // Blocks are written at block offset 1, so `a4` is above the fork pruning block offset from the
+    // best block before reopening
     let storage_backend = MemoryStorageBackend::new();
-    let database = open_database(&storage_backend);
+    let database = open_database_with_options(DatabaseOptions {
+        soft_confirmation_depth: BlockNumber::ONE,
+        ..database_options(&storage_backend)
+    })
+    .unwrap();
     let mut chain = vec![database.best_root()];
-    chain.extend(persist_chain(&database, chain[0], 1..=6, 0));
+    chain.extend(persist_chain(&database, chain[0], 1..=4, 0));
     let a4 = persist_block(&database, 4, chain[3], 1).unwrap();
     // Persists `a4`, which ends up below the highest persisted block number
-    chain.extend(persist_chain(&database, chain[6], 7..=9, 0));
+    chain.extend(persist_chain(&database, chain[4], 5..=7, 0));
 
     let database = reopen(database, &storage_backend);
 
-    let persisted_best_number = highest_persisted_number(&database, 9);
+    let persisted_best_number = highest_persisted_number(&database, 7);
     chain.truncate(usize::try_from(persisted_best_number + 1).unwrap());
     assert_best_chain(&database, &chain);
     assert!(database.header(&a4).is_some());
@@ -3256,9 +3263,8 @@ fn temporary_page_group_header_left_from_a_tail_cut_off_after_a_crash_does_not_l
 #[test]
 #[cfg_attr(miri, ignore = "Fork logic is safe code, too slow under Miri")]
 fn reopen_prunes_forks_at_fork_pruning_block_offset() {
-    // genesis - c1 .. c4 -+- c5 -+- c6 .. c12 (`c10 .. c12` are not persisted)
-    //                     |      \- b6 (block offset `block_confirmation_depth - 2` after
-    //                     |          reopening) - b7 .. b10
+    // genesis - c1 .. c4 -+- c5 .. c8 -+- c9 .. c12 (`c10 .. c12` are not persisted)
+    //                     |            \- b9 - b10 (above the fork pruning block offset from `c12`)
     //                     +- a5 (written before `c5`, pruned at `c9` and on reopen) - a6 (rejected)
     //                     \- d5 (block offset `block_confirmation_depth - 1` after reopening,
     //                         rejected)
@@ -3278,7 +3284,7 @@ fn reopen_prunes_forks_at_fork_pruning_block_offset() {
     assert!(database.header(&a5).is_none());
     assert_matches!(
         persist_block(&database, 6, a5, 1),
-        Err(PersistBlockError::MissingParent)
+        Err(PersistBlockError::OutsideAcceptableRange)
     );
     assert_matches!(
         persist_block(
@@ -3290,14 +3296,65 @@ fn reopen_prunes_forks_at_fork_pruning_block_offset() {
         Err(PersistBlockError::OutsideAcceptableRange)
     );
 
-    let mut fork_chain = chain[..=5].to_vec();
+    let mut fork_chain = chain[..=8].to_vec();
     fork_chain.extend(persist_chain(
         &database,
-        chain[5],
-        6..=persisted_best_number + 1,
+        chain[8],
+        9..=persisted_best_number + 1,
         3,
     ));
     assert_best_chain(&database, &fork_chain);
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "Fork logic is safe code, too slow under Miri")]
+fn blocks_confirmed_before_reopening_are_not_reverted() {
+    // genesis - c1 .. c5 -+- c6 .. c7 -+- c8 -+- c9 .. c12 (`c10 .. c12` are not persisted)
+    //                     |            |      \- b9
+    //                     |            \- e8 (rejected)
+    //                     \- a6 (written before `c6`, pruned at `c10` and on reopen) - a7
+    // (rejected)
+    //
+    // `c9` was written with the best block `c12`, when fork blocks were only accepted above `c8`.
+    // After reopening, `c9` is the best block, and fork blocks at `c8` and below are still
+    // rejected, although they are above the fork pruning block offset from `c9`.
+    let storage_backend = MemoryStorageBackend::new();
+    let database = open_database(&storage_backend);
+    let block_confirmation_depth = block_confirmation_depth(&database);
+    let mut chain = vec![database.best_root()];
+    chain.extend(persist_chain(&database, chain[0], 1..=7, 0));
+    let a6 = persist_block(&database, 6, chain[5], 1).unwrap();
+    chain.extend(persist_chain(&database, chain[7], 8..=12, 0));
+    assert!(database.header(&a6).is_none());
+
+    let database = reopen(database, &storage_backend);
+    let persisted_best_number = highest_persisted_number(&database, 12);
+    assert_eq!(persisted_best_number, 9);
+    assert_consistent(&database, persisted_best_number);
+    chain.truncate(usize::try_from(persisted_best_number + 1).unwrap());
+    // `a6` would be kept without the best block number recorded by `c9`
+    assert!(persisted_best_number - 6 < block_confirmation_depth - 1);
+    assert!(database.header(&a6).is_none());
+    assert_matches!(
+        persist_block(&database, 7, a6, 1),
+        Err(PersistBlockError::OutsideAcceptableRange)
+    );
+    assert_matches!(
+        persist_block(&database, 8, chain[7], 2),
+        Err(PersistBlockError::OutsideAcceptableRange)
+    );
+
+    let b9 = persist_block(&database, 9, chain[8], 3).unwrap();
+    assert!(database.header(&b9).is_some());
+    assert_best_chain(&database, &chain);
+
+    // The next reopen keeps them rejected
+    let database = reopen(database, &storage_backend);
+    assert_best_chain(&database, &chain);
+    assert_matches!(
+        persist_block(&database, 8, chain[7], 4),
+        Err(PersistBlockError::OutsideAcceptableRange)
+    );
 }
 
 #[test]
@@ -4590,6 +4647,7 @@ fn block_written_twice_is_an_error() {
     let location = write_temporary_storage_item(
         &storage_backend,
         StorageItemTemporary::Block(StorageItemTemporaryBlock {
+            best_number: BlockNumber::ZERO,
             header: genesis_block.header.buffer().clone(),
             body: genesis_block.body.buffer().clone(),
             mmr_with_block: Arc::new(BlockMerkleMountainRange::new()),
@@ -4844,6 +4902,7 @@ fn write_blocks(
         .map(|block| {
             block_on(storage_backend_adapter.write_temporary_storage_item(
                 StorageItemTemporary::Block(StorageItemTemporaryBlock {
+                    best_number: BlockNumber::ZERO,
                     header: block.header.buffer().clone(),
                     body: block.body.buffer().clone(),
                     mmr_with_block: Arc::new(BlockMerkleMountainRange::new()),

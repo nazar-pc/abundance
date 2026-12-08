@@ -128,6 +128,7 @@ where
         num_pages: u32,
     ) -> Result<(), ClientDatabaseError> {
         let StorageItemTemporaryBlock {
+            best_number,
             header,
             body,
             mmr_with_block,
@@ -174,6 +175,7 @@ where
                 page_offset,
                 num_pages,
             },
+            best_number,
             self.options,
         )
     }

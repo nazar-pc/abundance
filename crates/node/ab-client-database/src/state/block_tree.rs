@@ -277,6 +277,14 @@ where
     ///
     /// [`ClientDatabase::open()`]: crate::ClientDatabase::open
     blocks: VecDeque<SmallVec<[ClientDatabaseBlock<Block>; 2]>>,
+    /// The best block number recorded by written blocks that [`ClientDatabase::open()`] replayed
+    /// (see [`Self::add_replayed_block()`]), block 0 otherwise. Blocks from block offset
+    /// [`ClientDatabaseInnerOptions::fork_pruning_block_offset()`] from it stay final after
+    /// opening, even if the best block is lower than it was before: other blocks there are pruned
+    /// and fork blocks there are rejected.
+    ///
+    /// [`ClientDatabase::open()`]: crate::ClientDatabase::open
+    replayed_best_number: BlockNumber,
     /// The last block that [`Self::drop_blocks_below()`] stopped at because it was still
     /// referenced, only used to log the error once per block
     referenced_block_below_horizon: Option<BlockRoot>,
@@ -291,6 +299,7 @@ where
             fork_tips: VecDeque::new(),
             block_roots: HashMap::default(),
             blocks: VecDeque::new(),
+            replayed_best_number: BlockNumber::ZERO,
             referenced_block_below_horizon: None,
         }
     }
@@ -427,6 +436,7 @@ where
         self.block_roots.clear();
         self.block_roots.insert(block_root, block_number);
         self.blocks.clear();
+        self.replayed_best_number = BlockNumber::ZERO;
         self.referenced_block_below_horizon = None;
         let beacon_chain_block_details = <dyn Any>::downcast_ref::<OwnedBeaconChainBlock>(&block)
             .map(|block| BeaconChainBlockDetails::from_body(block.body.body()));
@@ -516,8 +526,10 @@ where
 
         // A fork block at the fork pruning block offset or deeper could only become a part of the
         // best chain with a reorg of at least `block_confirmation_depth` blocks (see the block
-        // lifecycle in `ClientDatabaseOptions`)
-        if block_offset >= options.fork_pruning_block_offset() {
+        // lifecycle in `ClientDatabaseOptions`), also from the best block before opening
+        let replayed_block_offset =
+            u64::from(self.replayed_best_number.saturating_sub(block_number)) as usize;
+        if block_offset.max(replayed_block_offset) >= options.fork_pruning_block_offset() {
             return Err(PersistBlockError::OutsideAcceptableRange);
         }
 
@@ -953,7 +965,13 @@ where
     }
 
     /// Add a block replayed from `write_location`, keeping only the starting block and its
-    /// descendants (see [`ClientDatabase::open()`])
+    /// descendants (see [`ClientDatabase::open()`]).
+    ///
+    /// `best_number` is the best block number the block recorded when it was written. It is only
+    /// kept (see [`Self::replayed_best_number`]) for a block at the highest block number so far:
+    /// the best block after replay is that block or was written after it, so it descends from the
+    /// same blocks that were final then. The best block may have been written before a block at a
+    /// lower block number, on a fork pruned before that block was written.
     ///
     /// [`ClientDatabase::open()`]: crate::ClientDatabase::open
     pub(super) fn add_replayed_block(
@@ -962,6 +980,7 @@ where
         block_details: BlockDetails,
         beacon_chain_block_details: Option<BeaconChainBlockDetails>,
         write_location: WriteLocation,
+        best_number: BlockNumber,
         options: &ClientDatabaseInnerOptions,
     ) -> Result<(), ClientDatabaseError> {
         let page_offset = write_location.page_offset;
@@ -995,6 +1014,7 @@ where
         if maybe_best_number == Some(BlockNumber::ZERO) && block_number != BlockNumber::ONE {
             self.blocks.clear();
             self.block_roots.clear();
+            self.replayed_best_number = BlockNumber::ZERO;
             maybe_best_number = None;
         }
 
@@ -1028,6 +1048,10 @@ where
             // Will insert a new block at the front
             0
         };
+
+        if block_offset == 0 {
+            self.replayed_best_number = self.replayed_best_number.max(best_number);
+        }
 
         let block_forks = self
             .blocks
@@ -1080,8 +1104,10 @@ where
     }
 
     /// Finish replay (see [`ClientDatabase::open()`]): adjust forks towards the best block, the
-    /// last block kept at the highest block number, and make it the only fork tip, or insert
-    /// `genesis_block` as the first block (see [`Self::insert_first_block()`]) if no block was kept
+    /// last block kept at the highest block number, prune other blocks that were final before
+    /// opening (see [`Self::replayed_best_number`]) and make the best block the only fork tip, or
+    /// insert `genesis_block` as the first block (see [`Self::insert_first_block()`]) if no block
+    /// was kept
     ///
     /// [`ClientDatabase::open()`]: crate::ClientDatabase::open
     pub(super) fn finish_replay(
@@ -1090,8 +1116,6 @@ where
         genesis_system_contract_states: Arc<[ContractSlotState]>,
         options: &ClientDatabaseInnerOptions,
     ) -> Result<(), ClientDatabaseError> {
-        // NOTE: Confirmation is not stored, a deep reorg right after opening may revert blocks that
-        // were confirmed before shutdown, consumers like the archiver then fail loudly, as intended
         if let Some(best_block) = self.blocks.front().and_then(|block_forks| {
             // The best block is the last block kept at the highest block number, block forks are
             // in the order they were kept in
@@ -1112,6 +1136,17 @@ where
                 },
             ) {
                 return Err(ClientDatabaseError::FailedToAdjustAncestorBlockForks { block_number });
+            }
+
+            // Blocks that were final before opening stay final, deeper block offsets have no forks
+            // already
+            let fork_pruning_block_offset = options.fork_pruning_block_offset();
+            let first_final_block_offset = u64::from(block_number)
+                .saturating_add(fork_pruning_block_offset as u64)
+                .saturating_sub(u64::from(self.replayed_best_number))
+                as usize;
+            for block_offset in first_final_block_offset..fork_pruning_block_offset {
+                self.prune_non_canonical_blocks(block_offset);
             }
 
             // Store the best block as the first and only fork tip
@@ -1140,11 +1175,13 @@ where
 
     /// Move blocks in memory from block offset `soft_confirmation_depth` on to
     /// [`ClientDatabaseBlock::Writing`], up to the first block offset without such blocks, and
-    /// return them in the order they are written
+    /// return them in the order they are written, with the best block number
     pub(super) fn start_writing_blocks(
         &mut self,
         soft_confirmation_depth: BlockNumber,
     ) -> Vec<BlockToWrite> {
+        // Blocks that were final before opening are still final
+        let best_number = self.best_tip().number.max(self.replayed_best_number);
         let mut blocks_to_write = Vec::new();
         for block_offset in u64::from(soft_confirmation_depth) as usize.. {
             let Some(fork_blocks) = self.blocks.get_mut(block_offset) else {
@@ -1163,7 +1200,7 @@ where
                         return fork_block;
                     };
 
-                    blocks_to_write.push(BlockToWrite::new(&block, &block_details));
+                    blocks_to_write.push(BlockToWrite::new(&block, &block_details, best_number));
                     ClientDatabaseBlock::Writing {
                         block,
                         block_details,

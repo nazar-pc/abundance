@@ -1312,6 +1312,7 @@ fn write_block(
     block_on(
         storage_backend_adapter.write_temporary_storage_item(StorageItemTemporary::Block(
             StorageItemTemporaryBlock {
+                best_number: BlockNumber::ZERO,
                 header: SharedAlignedBuffer::EMPTY,
                 body: SharedAlignedBuffer::EMPTY,
                 mmr_with_block: Arc::new(BlockMerkleMountainRange::new()),
