@@ -66,9 +66,6 @@ pub(super) struct LogStream<'a, StorageBackend, SI> {
     num_page_groups: u32,
     /// Where the log continues after the last accepted storage item
     log_end: LogEnd,
-    /// [`Self::log_end`] before the last call of [`Self::next()`], see
-    /// [`Self::end_before_last_entry()`]
-    log_end_before_last_entry: LogEnd,
     /// Pages of the page group of [`LogEnd::page_group_index`], `None` once the log ended
     maybe_pages: Option<SharedPages>,
     /// Indices of page groups of the log
@@ -117,7 +114,6 @@ where
             database_parameters,
             num_page_groups: storage_backend.num_pages() / page_group_size,
             log_end,
-            log_end_before_last_entry: log_end,
             maybe_pages: Some(pages),
             page_group_indices: vec![page_group_index],
             storage_item: PhantomData,
@@ -129,9 +125,14 @@ where
         (self.log_end, self.page_group_indices)
     }
 
-    /// End the log where it ended before the last call of [`Self::next()`]
-    pub(super) fn end_before_last_entry(&mut self) {
-        self.log_end = self.log_end_before_last_entry;
+    /// Where the log continues after the last accepted storage item
+    pub(super) fn log_end(&self) -> LogEnd {
+        self.log_end
+    }
+
+    /// End the log at `log_end`, which [`Self::log_end()`] returned before
+    pub(super) fn end_at(&mut self, log_end: LogEnd) {
+        self.log_end = log_end;
         let num_log_page_groups = self
             .page_group_indices
             .iter()
@@ -147,7 +148,6 @@ where
         &mut self,
     ) -> Result<Option<(StorageItemHandlerArg<SI>, StorageItemLink)>, ClientDatabaseError> {
         let page_group_size = self.database_parameters.page_group_size;
-        self.log_end_before_last_entry = self.log_end;
 
         loop {
             let Some(pages) = self.maybe_pages.take() else {

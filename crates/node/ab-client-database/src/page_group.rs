@@ -53,17 +53,14 @@ pub(crate) trait UniqueStorageItem: StorageItem {
     /// Kind of page groups this storage item is stored in
     const PAGE_GROUP_KIND: PageGroupKind;
 
-    /// Next page group entry as a storage item of this kind
-    fn from_next_page_group(next_page_group: StorageItemNextPageGroup) -> Self;
+    /// Next page group entry to write in front of this storage item
+    fn next_page_group_in_front(&self, next_page_group: StorageItemNextPageGroup) -> Self;
 
     /// Page group header if this storage item is one
     fn as_page_group_header(&self) -> Option<&StorageItemPageGroupHeader>;
 
     /// Next page group entry if this storage item is one
     fn as_next_page_group(&self) -> Option<&StorageItemNextPageGroup>;
-
-    /// Whether this storage item is a commit
-    fn is_commit(&self) -> bool;
 }
 
 /// Segment header or super segment header, which are written in pages of permanent page groups

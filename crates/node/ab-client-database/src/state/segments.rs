@@ -46,7 +46,7 @@ impl SegmentHeadersCache {
     #[inline(always)]
     pub(super) fn segment_headers_after_last_page(&self) -> &[SegmentHeader] {
         self.segment_headers_cache
-            .as_chunks::<{ StorageItemSlice::<SegmentHeader>::NUM_ENTRIES_PER_PAGE }>()
+            .as_chunks::<{ usize::from(StorageItemSlice::<SegmentHeader>::NUM_ENTRIES_PER_PAGE) }>()
             .1
     }
 
@@ -100,7 +100,8 @@ impl SegmentHeadersCache {
         let num_old_segment_headers = self.segment_headers_cache.len();
         self.segment_headers_cache
             .extend_from_slice(segment_headers);
-        let num_segment_headers_per_page = StorageItemSlice::<SegmentHeader>::NUM_ENTRIES_PER_PAGE;
+        let num_segment_headers_per_page =
+            usize::from(StorageItemSlice::<SegmentHeader>::NUM_ENTRIES_PER_PAGE);
         self.segment_headers_cache
             .get(
                 num_old_segment_headers / num_segment_headers_per_page
@@ -215,7 +216,9 @@ impl SuperSegmentHeadersCache {
     #[inline(always)]
     pub(super) fn super_segment_headers_after_last_page(&self) -> &[SuperSegmentHeader] {
         self.super_segment_headers_cache
-            .as_chunks::<{ StorageItemSlice::<SuperSegmentHeader>::NUM_ENTRIES_PER_PAGE }>()
+            .as_chunks::<{
+                usize::from(StorageItemSlice::<SuperSegmentHeader>::NUM_ENTRIES_PER_PAGE)
+            }>()
             .1
     }
 
@@ -274,7 +277,7 @@ impl SuperSegmentHeadersCache {
         self.super_segment_headers_cache
             .extend_from_slice(super_segment_headers);
         let num_super_segment_headers_per_page =
-            StorageItemSlice::<SuperSegmentHeader>::NUM_ENTRIES_PER_PAGE;
+            usize::from(StorageItemSlice::<SuperSegmentHeader>::NUM_ENTRIES_PER_PAGE);
         self.super_segment_headers_cache
             .get(
                 num_old_super_segment_headers / num_super_segment_headers_per_page

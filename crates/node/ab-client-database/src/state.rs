@@ -10,6 +10,7 @@ use crate::state::block_tree::{BlockTree, FullBlock};
 use crate::state::segments::{
     SegmentHeadersCache, ShardMaxLocalSegmentIndices, SuperSegmentHeadersCache,
 };
+use crate::storage_backend::OwnedPages;
 use crate::storage_backend_adapter::WriteLocation;
 use crate::worker::{BlockToWrite, NewBase};
 use ab_client_api::{
@@ -46,6 +47,13 @@ where
     /// Page group of the base block last sent to the worker. After opening, the page group of the
     /// base block recorded in the accepted temporary page group header, `None` if it records none.
     maybe_base_page_group_index: Option<u32>,
+    /// Block offset from which blocks were written with the last new best block, see
+    /// [`Self::insert_new_best_block()`]
+    last_writing_depth: BlockNumber,
+    /// The number of pages of orphaned blocks in temporary page groups of the log or sent to the
+    /// worker to be written there. Freed temporary page groups are subtracted once the worker
+    /// reports them.
+    pub(crate) mut(self) num_orphaned_pages: u64,
 }
 
 impl<Block> State<Block>
@@ -74,9 +82,27 @@ where
         self.block_tree
             .insert_new_best_block(block, block_details, options)?;
 
+        // Saturates far beyond any budget
+        let num_orphaned_pages = self.num_orphaned_pages.saturating_add(
+            self.block_tree
+                .num_orphaned_pages_to_write(options.soft_confirmation_depth),
+        );
+        // Saturates at `u64::MAX` bytes, far beyond any budget
+        let writing_depth = if num_orphaned_pages.saturating_mul(u64::from(OwnedPages::ALIGN))
+            <= options.orphaned_blocks_budget
+        {
+            options.soft_confirmation_depth
+        } else {
+            options.block_confirmation_depth
+        };
+
         // The retention horizon also holds when a crash leaves the best block of the reopened
-        // database up to `reopen_slack` lower, and the archiver resumes from a confirmed block
-        let reopen_slack = options.reopen_slack();
+        // database up to `reopen_slack` lower, and the archiver resumes from a confirmed block.
+        // When the writing depth decreases, the blocks between the previous and the new writing
+        // depth are written after the new base block is set, so the reopen slack of the previous
+        // writing depth applies.
+        let reopen_slack = options.reopen_slack(self.last_writing_depth.max(writing_depth));
+        self.last_writing_depth = writing_depth;
         let blocks_horizon = block_number
             .saturating_sub(options.lookback_depth(Block::Block::SHARD_KIND))
             .saturating_sub(reopen_slack);
@@ -90,11 +116,23 @@ where
             .drop_blocks_below(blocks_horizon.min(segments_horizon));
         let maybe_new_base = self.new_base(options.block_confirmation_depth);
 
-        let blocks_to_write = self
-            .block_tree
-            .start_writing_blocks(options.soft_confirmation_depth);
+        let blocks_to_write = self.block_tree.start_writing_blocks(writing_depth);
+        for block_to_write in &blocks_to_write {
+            // Saturates far beyond any budget
+            self.num_orphaned_pages = self
+                .num_orphaned_pages
+                .saturating_add(u64::from(block_to_write.num_orphaned_pages));
+        }
 
         Ok((maybe_new_base, blocks_to_write))
+    }
+
+    /// Subtract `num_freed_orphaned_pages` pages of orphaned blocks in temporary page groups the
+    /// worker freed
+    pub(crate) fn subtract_freed_orphaned_pages(&mut self, num_freed_orphaned_pages: u64) {
+        self.num_orphaned_pages = self
+            .num_orphaned_pages
+            .saturating_sub(num_freed_orphaned_pages);
     }
 
     /// Insert `block`, which is not the new best block, as a fork block, see

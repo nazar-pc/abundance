@@ -1,9 +1,16 @@
-use crate::page_group::UniqueStorageItem;
+use crate::page_group::page_group_header::DatabaseParameters;
+use crate::page_group::permanent::StorageItemPermanent;
 use crate::page_group::permanent::chain_parameters::StorageItemPermanentChainParameters;
+use crate::page_group::slice::StorageItemSlice;
+use crate::page_group::temporary::StorageItemTemporary;
 use crate::storage_backend::{
     ClientDatabaseStorageBackend, OwnedPages, SharedPages, StorageBackendError,
 };
-use crate::storage_backend_adapter::{StorageBackendAdapter, WriteLocation};
+use crate::storage_backend_adapter::log_replay::ReplayedStorageItem;
+use crate::storage_backend_adapter::log_stream::StorageItemHandlerArg;
+use crate::storage_backend_adapter::{
+    StorageBackendAdapter, WriteLocation, read_database_parameters,
+};
 use crate::storage_item::fields::{AppendingFieldsWriter, FieldsWriter};
 use crate::worker::ClientDatabaseWorkerError;
 use crate::{
@@ -30,9 +37,9 @@ use ab_core_primitives::ed25519::{Ed25519PublicKey, Ed25519Signature};
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pot::{PotOutput, SlotNumber};
 use ab_core_primitives::segments::{
-    ArchivedBlockProgress, LastArchivedBlock, LocalSegmentIndex, SegmentHeader, SegmentIndex,
-    SegmentPosition, SegmentRoot, ShardSegmentRootWithPosition, SuperSegment, SuperSegmentHeader,
-    SuperSegmentIndex, SuperSegmentRoot,
+    ArchivedBlockProgress, HistorySize, LastArchivedBlock, LocalSegmentIndex, SegmentHeader,
+    SegmentIndex, SegmentPosition, SegmentRoot, ShardSegmentRootWithPosition, SuperSegment,
+    SuperSegmentHeader, SuperSegmentIndex, SuperSegmentRoot,
 };
 use ab_core_primitives::shard::{NumShards, ShardIndex};
 use ab_core_primitives::solutions::{Solution, SolutionRange};
@@ -40,6 +47,7 @@ use ab_core_primitives::trees::BlockMerkleMountainRange;
 use futures::channel::oneshot;
 use futures::executor;
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::num::{NonZeroU8, NonZeroU16, NonZeroU32, NonZeroU64, NonZeroUsize};
 use std::ops::RangeInclusive;
 use std::pin::{Pin, pin};
@@ -160,10 +168,16 @@ struct HeldRead {
 }
 
 /// In-memory storage backend, clones share the same pages, so a database can be reopened on them
-/// after the previous instance was dropped
+/// after the previous instance was dropped.
+///
+/// Only pages that were written are stored, other pages read as zeroes. So a storage backend can be
+/// much larger than what tests write to it.
 #[derive(Clone)]
 pub(crate) struct MemoryStorageBackend {
-    bytes: Arc<Mutex<Vec<u8>>>,
+    /// The number of pages of the storage backend
+    num_pages: u32,
+    /// Contents of the pages that were written, keyed by page offset
+    pages: Arc<Mutex<BTreeMap<u32, Box<[u8; OwnedPages::ALIGN as usize]>>>>,
     /// Page offset and number of pages of each write so far, see [`Self::writes()`]
     writes: Arc<Mutex<Vec<(u32, u32)>>>,
     /// Number of writes that still reach the pages, `None` means unlimited
@@ -189,7 +203,7 @@ impl fmt::Debug for MemoryStorageBackend {
 
 impl ClientDatabaseStorageBackend for MemoryStorageBackend {
     fn num_pages(&self) -> u32 {
-        u32::try_from(self.bytes.lock().unwrap().len()).unwrap() / OwnedPages::ALIGN
+        self.num_pages
     }
 
     fn read(
@@ -280,16 +294,20 @@ impl MemoryStorageBackend {
         Self::with_size(NUM_PAGES, PAGE_GROUP_SIZE)
     }
 
-    /// Create a new storage backend of `num_pages` pages formatted with `page_group_size`.
-    ///
-    /// With page groups of a few pages, a few storage items are enough to start new page groups and
-    /// to run out of them.
-    pub(crate) fn with_size(num_pages: u32, page_group_size: NonZeroU32) -> Self {
-        let storage_backend = Self {
-            bytes: Arc::new(Mutex::new(vec![
-                0;
-                (num_pages * OwnedPages::ALIGN) as usize
-            ])),
+    /// Create a new storage backend of the minimum size of a database with [`database_options()`]
+    /// formatted with `page_group_size`
+    pub(crate) fn with_min_size(page_group_size: NonZeroU32) -> Self {
+        Self::with_size(
+            min_num_pages(&database_options(&()), page_group_size),
+            page_group_size,
+        )
+    }
+
+    /// Create a new storage backend of `num_pages` pages that is not formatted
+    pub(crate) fn new_unformatted(num_pages: u32) -> Self {
+        Self {
+            num_pages,
+            pages: Arc::default(),
             writes: Arc::default(),
             remaining_writes: Arc::default(),
             held_writes: Arc::default(),
@@ -297,7 +315,15 @@ impl MemoryStorageBackend {
             held_reads: Arc::default(),
             read_fault: ScheduledFault::default(),
             write_fault: ScheduledFault::default(),
-        };
+        }
+    }
+
+    /// Create a new storage backend of `num_pages` pages formatted with `page_group_size`.
+    ///
+    /// With page groups of a few pages, a few storage items are enough to start new page groups and
+    /// to run out of them.
+    pub(crate) fn with_size(num_pages: u32, page_group_size: NonZeroU32) -> Self {
+        let storage_backend = Self::new_unformatted(num_pages);
 
         block_on(ClientDatabase::<OwnedBeaconChainBlock, Self>::format(
             &storage_backend,
@@ -329,8 +355,10 @@ impl MemoryStorageBackend {
 
     /// Flip all bits of the byte at `byte_offset` in the page at `page_offset`
     pub(crate) fn flip_byte(&self, page_offset: u32, byte_offset: u32) {
-        let offset = page_offset * OwnedPages::ALIGN + byte_offset;
-        self.bytes.lock().unwrap()[offset as usize] ^= u8::MAX;
+        assert!(page_offset < self.num_pages);
+        let mut pages = self.pages.lock().unwrap();
+        let page = pages.entry(page_offset).or_insert_with(|| Box::new([0; _]));
+        page[byte_offset as usize] ^= u8::MAX;
     }
 
     /// Only let `num_writes` more writes reach the pages and silently drop the rest, `None` lets
@@ -405,17 +433,21 @@ impl MemoryStorageBackend {
         num_pages: u32,
         offset: u32,
     ) -> (Result<(), StorageBackendError>, OwnedPages) {
-        let offset = (offset * OwnedPages::ALIGN) as usize;
-        let length = (num_pages * OwnedPages::ALIGN) as usize;
-
         buffer.truncate(0);
-        let result = match self.bytes.lock().unwrap().get(offset..offset + length) {
-            Some(bytes) => buffer
-                .try_ensure_capacity(num_pages * OwnedPages::ALIGN)
-                .and_then(|()| buffer.append(bytes))
-                .map_err(StorageBackendError::from),
-            None => Err(io::Error::other("Read out of bounds").into()),
-        };
+        if u64::from(offset) + u64::from(num_pages) > u64::from(self.num_pages) {
+            return (Err(io::Error::other("Read out of bounds").into()), buffer);
+        }
+
+        let pages = self.pages.lock().unwrap();
+        let result = buffer
+            .try_ensure_capacity(num_pages * OwnedPages::ALIGN)
+            .and_then(|()| {
+                (offset..offset + num_pages).try_for_each(|page_offset| {
+                    let page = pages.get(&page_offset).map_or(&[0; _], |page| &**page);
+                    buffer.append(page)
+                })
+            })
+            .map_err(StorageBackendError::from);
 
         (result, buffer)
     }
@@ -427,10 +459,6 @@ impl MemoryStorageBackend {
         offset: u32,
         num_pages: u32,
     ) -> (Result<(), StorageBackendError>, SharedPages) {
-        let offset = (offset * SharedPages::ALIGN) as usize;
-        let length =
-            (num_pages.min(buffer.len() / SharedPages::ALIGN) * SharedPages::ALIGN) as usize;
-
         if let Some(remaining_writes) = self.remaining_writes.lock().unwrap().as_mut() {
             let Some(new_remaining_writes) = remaining_writes.checked_sub(1) else {
                 // Lost as if the process was killed before the write reached the disk
@@ -439,60 +467,18 @@ impl MemoryStorageBackend {
             *remaining_writes = new_remaining_writes;
         }
 
-        let result = match self
-            .bytes
-            .lock()
-            .unwrap()
-            .get_mut(offset..offset + buffer.len() as usize)
-        {
-            Some(bytes) => {
-                bytes[..length].copy_from_slice(&buffer[..length]);
-                Ok(())
-            }
-            None => Err(io::Error::other("Write out of bounds").into()),
-        };
+        let buffer_num_pages = buffer.len() / SharedPages::ALIGN;
+        if u64::from(offset) + u64::from(buffer_num_pages) > u64::from(self.num_pages) {
+            return (Err(io::Error::other("Write out of bounds").into()), buffer);
+        }
 
-        (result, buffer)
-    }
-}
+        let mut pages = self.pages.lock().unwrap();
+        let (buffer_pages, _remainder) = buffer.as_chunks();
+        for (page_offset, page) in (offset..).zip(buffer_pages.iter().take(num_pages as usize)) {
+            pages.insert(page_offset, Box::new(*page));
+        }
 
-/// Storage backend with the max number of pages, only the first page can be read and nothing can be
-/// written
-#[derive(Debug, Clone)]
-pub(crate) struct HugeStorageBackend {
-    /// Contents of the first page
-    pub(crate) first_page: SharedPages,
-}
-
-impl ClientDatabaseStorageBackend for HugeStorageBackend {
-    fn num_pages(&self) -> u32 {
-        u32::MAX
-    }
-
-    fn read(
-        &self,
-        mut buffer: OwnedPages,
-        num_pages: u32,
-        offset: u32,
-    ) -> oneshot::Receiver<(Result<(), StorageBackendError>, OwnedPages)> {
-        assert_eq!((num_pages, offset), (1, 0), "Only the first page is read");
-        let (sender, receiver) = oneshot::channel();
-
-        buffer.truncate(0);
-        let result = buffer
-            .append(&self.first_page)
-            .map_err(StorageBackendError::from);
-        sender.send((result, buffer)).unwrap();
-
-        receiver
-    }
-
-    fn write(
-        &self,
-        _buffer: SharedPages,
-        _offset: u32,
-    ) -> oneshot::Receiver<(Result<(), StorageBackendError>, SharedPages)> {
-        unreachable!("Not written to")
+        (Ok(()), buffer)
     }
 }
 
@@ -670,6 +656,25 @@ pub(crate) fn genesis_block_builder() -> GenesisBlockBuilderResult<OwnedBeaconCh
 
 /// Block confirmation depth of [`database_options()`], small enough to keep chains in tests short
 const BLOCK_CONFIRMATION_DEPTH: BlockNumber = BlockNumber::from(5);
+/// Max block size of [`database_options()`], larger than most blocks of tests, and small enough for
+/// a block storage item of a single page
+pub(crate) const MAX_BLOCK_SIZE: u32 = 2816;
+/// Upper bound of history size of [`database_options()`], larger than history of tests
+pub(crate) const UPPER_BOUND_HISTORY_SIZE: HistorySize =
+    HistorySize::new(NonZeroU64::new(256).unwrap());
+/// Upper bound of global history size of [`database_options()`], larger than
+/// [`UPPER_BOUND_HISTORY_SIZE`], and small enough for the highest local segment indices of shards
+/// in a single page
+pub(crate) const UPPER_BOUND_GLOBAL_HISTORY_SIZE: HistorySize =
+    HistorySize::new(NonZeroU64::new(320).unwrap());
+/// Orphaned blocks budget of [`database_options()`], eight blocks of a single page
+pub(crate) const ORPHANED_BLOCKS_BUDGET: u64 = 8 * u64::from(OwnedPages::ALIGN);
+/// Fake segment size of [`database_options()`], small enough for small storage backends
+pub(crate) const SEGMENT_SIZE: NonZeroU64 = NonZeroU64::new(8192).unwrap();
+/// The smallest page group size of a database with [`database_options()`]: the page group header,
+/// the next page group entry, a block of a single page and three pages written again with each base
+/// block
+pub(crate) const MIN_PAGE_GROUP_SIZE: NonZeroU32 = NonZeroU32::new(6).unwrap();
 
 /// Chain parameters of databases opened with [`database_options()`]
 pub(crate) static CHAIN_PARAMETERS: LazyLock<StorageItemPermanentChainParameters> =
@@ -678,13 +683,16 @@ pub(crate) static CHAIN_PARAMETERS: LazyLock<StorageItemPermanentChainParameters
         block_confirmation_depth: BLOCK_CONFIRMATION_DEPTH,
     });
 
-pub(crate) type DatabaseOptions = ClientDatabaseOptions<
-    fn() -> GenesisBlockBuilderResult<OwnedBeaconChainBlock>,
-    MemoryStorageBackend,
->;
+pub(crate) type DatabaseOptions<StorageBackend = MemoryStorageBackend> =
+    ClientDatabaseOptions<fn() -> GenesisBlockBuilderResult<OwnedBeaconChainBlock>, StorageBackend>;
 
 /// Test options for a database on `storage_backend`
-pub(crate) fn database_options(storage_backend: &MemoryStorageBackend) -> DatabaseOptions {
+pub(crate) fn database_options<StorageBackend>(
+    storage_backend: &StorageBackend,
+) -> DatabaseOptions<StorageBackend>
+where
+    StorageBackend: Clone,
+{
     ClientDatabaseOptions {
         write_buffer_size: 0,
         block_confirmation_depth: BLOCK_CONFIRMATION_DEPTH,
@@ -695,12 +703,23 @@ pub(crate) fn database_options(storage_backend: &MemoryStorageBackend) -> Databa
         shard_rotation_interval: BlockNumber::from(2),
         shard_rotation_delay: BlockNumber::from(2),
         retained_segments: NonZeroU64::new(2).unwrap(),
+        max_block_size: MAX_BLOCK_SIZE,
+        upper_bound_history_size: UPPER_BOUND_HISTORY_SIZE,
+        upper_bound_global_history_size: UPPER_BOUND_GLOBAL_HISTORY_SIZE,
+        orphaned_blocks_budget: ORPHANED_BLOCKS_BUDGET,
+        segment_size: SEGMENT_SIZE,
         soft_confirmation_depth: BlockNumber::from(3),
         max_fork_tips: NonZeroUsize::new(3).unwrap(),
         max_fork_tip_distance: BlockNumber::from(5),
         genesis_block_builder,
         storage_backend: storage_backend.clone(),
     }
+}
+
+/// The minimum number of pages of a database with `options` and page groups of `page_group_size`
+/// pages, see [`ClientDatabase::min_num_pages()`]
+pub(crate) fn min_num_pages(options: &DatabaseOptions<()>, page_group_size: NonZeroU32) -> u32 {
+    ClientDatabase::<OwnedBeaconChainBlock, ()>::min_num_pages(options, page_group_size).unwrap()
 }
 
 /// Open the database with `options`, its worker runs together with futures run by [`block_on()`]
@@ -737,6 +756,11 @@ pub(crate) fn reopen(database: Database, storage_backend: &MemoryStorageBackend)
         shard_rotation_interval,
         shard_rotation_delay,
         retained_segments,
+        max_block_size,
+        upper_bound_history_size,
+        upper_bound_global_history_size,
+        orphaned_blocks_budget,
+        segment_size,
         soft_confirmation_depth,
         max_fork_tips,
         max_fork_tip_distance,
@@ -753,6 +777,11 @@ pub(crate) fn reopen(database: Database, storage_backend: &MemoryStorageBackend)
         shard_rotation_interval,
         shard_rotation_delay,
         retained_segments,
+        max_block_size,
+        upper_bound_history_size,
+        upper_bound_global_history_size,
+        orphaned_blocks_budget,
+        segment_size,
         soft_confirmation_depth,
         max_fork_tips,
         max_fork_tip_distance,
@@ -761,23 +790,77 @@ pub(crate) fn reopen(database: Database, storage_backend: &MemoryStorageBackend)
     .unwrap()
 }
 
-/// Write `storage_item` at the end of its log in the database on `storage_backend`, which must not
-/// be open, and return its location
-pub(crate) fn write_storage_item<SI>(
+/// Storage backend adapter of the database on `storage_backend`, which must not be open. Writes
+/// [`CHAIN_PARAMETERS`] if the database doesn't have chain parameters, like
+/// [`ClientDatabase::open()`] does.
+pub(crate) fn open_storage_backend_adapter(
     storage_backend: &MemoryStorageBackend,
-    storage_item: SI,
-) -> io::Result<WriteLocation>
-where
-    SI: UniqueStorageItem,
-{
+) -> StorageBackendAdapter<MemoryStorageBackend> {
+    let mut has_chain_parameters = false;
     let mut storage_backend_adapter = block_on(StorageBackendAdapter::open(
+        database_parameters(storage_backend),
         0,
-        |_storage_item| Ok(()),
+        |storage_item| {
+            match storage_item {
+                ReplayedStorageItem::Start => {
+                    has_chain_parameters = false;
+                }
+                ReplayedStorageItem::Permanent(StorageItemHandlerArg {
+                    storage_item: StorageItemPermanent::ChainParameters(_),
+                    page_offset: _,
+                    num_pages: _,
+                }) => {
+                    has_chain_parameters = true;
+                }
+                ReplayedStorageItem::Permanent(_) | ReplayedStorageItem::Temporary(_) => {}
+            }
+            Ok(())
+        },
         storage_backend.clone(),
     ))
     .unwrap();
+    if !has_chain_parameters {
+        block_on(storage_backend_adapter.write_permanent_storage_item(
+            StorageItemPermanent::ChainParameters(*CHAIN_PARAMETERS),
+        ))
+        .unwrap();
+    }
 
-    block_on(storage_backend_adapter.write_storage_item(storage_item))
+    storage_backend_adapter
+}
+
+/// Write temporary `storage_item` at the end of its log in the database on `storage_backend`, which
+/// must not be open, and return its location
+pub(crate) fn write_temporary_storage_item(
+    storage_backend: &MemoryStorageBackend,
+    storage_item: StorageItemTemporary,
+) -> io::Result<WriteLocation> {
+    block_on(
+        open_storage_backend_adapter(storage_backend).write_temporary_storage_item(storage_item),
+    )
+}
+
+/// Write permanent `storage_item` at the end of its log in the database on `storage_backend`, which
+/// must not be open, and commit it with an empty storage item of the highest local segment indices
+/// of shards. Returns its location.
+pub(crate) fn write_permanent_storage_item(
+    storage_backend: &MemoryStorageBackend,
+    storage_item: StorageItemPermanent,
+) -> io::Result<WriteLocation> {
+    let mut storage_backend_adapter = open_storage_backend_adapter(storage_backend);
+    let location = block_on(storage_backend_adapter.write_permanent_storage_item(storage_item))?;
+    block_on(storage_backend_adapter.write_temporary_storage_item(
+        StorageItemTemporary::ShardMaxLocalSegmentIndices(StorageItemSlice {
+            entries: Vec::new(),
+        }),
+    ))?;
+
+    Ok(location)
+}
+
+/// Database parameters of the database on `storage_backend`
+pub(crate) fn database_parameters(storage_backend: &MemoryStorageBackend) -> DatabaseParameters {
+    block_on(read_database_parameters(storage_backend)).unwrap()
 }
 
 /// Block confirmation depth of `database`

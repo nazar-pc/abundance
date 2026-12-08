@@ -29,6 +29,12 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 const PAGE_GROUP_SIZE: NonZeroU32 =
     NonZeroU32::new((ByteSize::mib(256).as_u64() / u64::from(OwnedPages::ALIGN)) as u32)
         .expect("Not zero; qed");
+/// Page group size of databases formatted in `--dev` mode.
+///
+/// Smaller page groups make the minimum size of the database smaller.
+const DEV_PAGE_GROUP_SIZE: NonZeroU32 =
+    NonZeroU32::new((ByteSize::mib(64).as_u64() / u64::from(OwnedPages::ALIGN)) as u32)
+        .expect("Not zero; qed");
 
 /// Node CLI
 #[derive(Debug, Parser)]

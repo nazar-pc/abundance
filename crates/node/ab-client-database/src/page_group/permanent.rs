@@ -108,7 +108,7 @@ impl UniqueStorageItem for StorageItemPermanent {
     const PAGE_GROUP_KIND: PageGroupKind = PageGroupKind::Permanent;
 
     #[inline(always)]
-    fn from_next_page_group(next_page_group: StorageItemNextPageGroup) -> Self {
+    fn next_page_group_in_front(&self, next_page_group: StorageItemNextPageGroup) -> Self {
         Self::NextPageGroup(next_page_group)
     }
 
@@ -128,10 +128,5 @@ impl UniqueStorageItem for StorageItemPermanent {
         } else {
             None
         }
-    }
-
-    #[inline(always)]
-    fn is_commit(&self) -> bool {
-        false
     }
 }

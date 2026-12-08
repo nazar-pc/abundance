@@ -1,8 +1,12 @@
-use crate::storage_item::StorageItemError;
-use crate::storage_item::fields::{FieldsReader, FieldsWriter, StorageItemFields};
+use crate::storage_item::fields::{
+    CountingFieldsWriter, FieldsReader, FieldsWriter, StorageItemFields, table_size,
+};
+use crate::storage_item::{StorageItemError, StorageItemLink, StorageItemPrefix};
 use ab_aligned_buffer::SharedAlignedBuffer;
+use ab_aligned_buffer::alignment::{Align16, Alignment};
 use ab_client_api::ContractSlotState;
 use ab_core_primitives::address::Address;
+use ab_core_primitives::block::BlockNumber;
 use ab_core_primitives::trees::BlockMerkleMountainRange;
 use ab_io_type::trivial_type::TrivialType;
 use ab_merkle_tree::mmr::MerkleMountainRangeBytes;
@@ -17,11 +21,18 @@ struct SystemContractStatePrefix {
 
 /// Block with its details.
 ///
-/// Fields are header, body, Merkle Mountain Range with the block, and then two fields for each
-/// system contract state: its owner with contract and its contents. Header, body and contents of
-/// system contract states that were read reference the memory of the storage item.
+/// Fields are the best block number, header, body, Merkle Mountain Range with the block, and
+/// then two fields for each system contract state: its owner with contract and its contents.
+/// Header, body and contents of system contract states that were read reference the memory of the
+/// storage item.
 #[derive(Debug)]
 pub(crate) struct StorageItemTemporaryBlock {
+    /// The best block number when the block was written, or the one replayed when the database
+    /// was opened if that is higher. It determines the blocks that were final then, see
+    /// [`ClientDatabase::open()`].
+    ///
+    /// [`ClientDatabase::open()`]: crate::ClientDatabase::open
+    pub(crate) best_number: BlockNumber,
     pub(crate) header: SharedAlignedBuffer,
     pub(crate) body: SharedAlignedBuffer,
     pub(crate) mmr_with_block: Arc<BlockMerkleMountainRange>,
@@ -35,6 +46,7 @@ impl StorageItemFields for StorageItemTemporaryBlock {
     where
         Writer: FieldsWriter,
     {
+        writer.write_trivial(&self.best_number)?;
         writer.write_field(self.header.as_slice())?;
         writer.write_field(self.body.as_slice())?;
         writer.write_field(self.mmr_with_block.as_bytes().as_slice())?;
@@ -51,6 +63,7 @@ impl StorageItemFields for StorageItemTemporaryBlock {
 
     #[inline]
     fn read_fields(reader: &mut FieldsReader<'_>) -> Result<Self, StorageItemError> {
+        let best_number = *reader.read_trivial()?;
         let header = reader.read_buffer()?;
         let body = reader.read_buffer()?;
 
@@ -91,10 +104,50 @@ impl StorageItemFields for StorageItemTemporaryBlock {
         }
 
         Ok(Self {
+            best_number,
             header,
             body,
             mmr_with_block: Arc::new(mmr),
             system_contract_states: Arc::from(system_contract_states),
         })
+    }
+}
+
+impl StorageItemTemporaryBlock {
+    /// The number of pages of the storage item with the committed link in front of its fields (see
+    /// [`StorageItemTemporaryEntry`]), `None` if it is too large to be written
+    ///
+    /// [`StorageItemTemporaryEntry`]: crate::page_group::temporary::StorageItemTemporaryEntry
+    pub(crate) fn num_pages(&self) -> Option<u32> {
+        let mut writer = CountingFieldsWriter::default();
+        writer.write_trivial(&StorageItemLink::NONE).ok()?;
+        self.write_fields(&mut writer).ok()?;
+
+        writer.num_pages().ok()
+    }
+
+    /// The largest size in bytes of a block storage item without system contract states, whose
+    /// header and body take `block_size` bytes together.
+    ///
+    /// It holds the prefix, the table of five fields, the committed link (see
+    /// [`StorageItemTemporaryEntry`]), the best block number with padding after it, the header and
+    /// the body with up to 15 bytes of padding after each of them, and the MMR.
+    ///
+    /// [`StorageItemTemporaryEntry`]: crate::page_group::temporary::StorageItemTemporaryEntry
+    // TODO: System contract states will become roots of changed contracts. Every transaction
+    //  declares the slots it reads and writes, so they will be bounded by a multiple of the body
+    //  size.
+    pub(crate) fn max_size_without_system_contract_states(block_size: u32) -> u64 {
+        let table_size = table_size(5).expect("Small number; qed");
+        let best_number_size = <BlockNumber as TrivialType>::SIZE.next_multiple_of(Align16::ALIGN);
+        // The MMR is written as its in-memory bytes
+        let mmr_size = u64::try_from(size_of::<BlockMerkleMountainRange>())
+            .expect("`usize` is at most 64 bits on supported platforms; qed");
+
+        // The size of the MMR fits into `isize`, so adding a few `u32` values can't overflow
+        u64::from(StorageItemPrefix::SIZE + table_size + StorageItemLink::SIZE + best_number_size)
+            + u64::from(block_size)
+            + 2 * u64::from(Align16::ALIGN - 1)
+            + mmr_size
     }
 }

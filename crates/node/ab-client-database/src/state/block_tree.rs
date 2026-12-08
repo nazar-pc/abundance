@@ -17,6 +17,7 @@ use smallvec::{SmallVec, smallvec};
 use std::any::Any;
 use std::collections::{HashMap, VecDeque};
 use std::hash::{BuildHasherDefault, Hasher};
+use std::ops::Range;
 use tracing::error;
 use triomphe::Arc;
 
@@ -118,11 +119,10 @@ impl BeaconChainBlockDetails {
 
 /// Client database block contains details about the block state in the database.
 ///
-/// A block starts [`Self::InMemory`]. Once it is soft-confirmed (see `soft_confirmation_depth` in
-/// [`ClientDatabaseOptions`]), it is sent to the worker and is
-/// [`Self::Writing`] until its write finishes, then it is [`Self::Persisted`]. Later, at block
-/// offset `block_confirmation_depth` (see the block lifecycle in [`ClientDatabaseOptions`]), it is
-/// [`Self::PersistedConfirmed`] and its [`BlockDetails`] are dropped from memory, they are only
+/// A block starts [`Self::InMemory`]. When it is written (see the block lifecycle in
+/// [`ClientDatabaseOptions`]), it is sent to the worker and is [`Self::Writing`] until its write
+/// finishes, then it is [`Self::Persisted`]. Later, at block offset `block_confirmation_depth`, it
+/// is [`Self::PersistedConfirmed`] and its [`BlockDetails`] are dropped from memory, they are only
 /// left on disk. Below the retention horizon (see [`ClientDatabaseOptions`]), it is dropped from
 /// memory entirely.
 ///
@@ -210,6 +210,16 @@ where
         }
     }
 
+    /// Whether the block is [`Self::InMemory`]
+    #[inline(always)]
+    #[expect(
+        clippy::rest_pattern_accessible_field,
+        reason = "Do not need other fields"
+    )]
+    fn is_in_memory(&self) -> bool {
+        matches!(self, Self::InMemory { .. })
+    }
+
     #[inline(always)]
     pub(crate) fn beacon_chain_block_details(&self) -> Option<&BeaconChainBlockDetails> {
         #[expect(
@@ -233,6 +243,60 @@ where
                 beacon_chain_block_details,
                 ..
             } => beacon_chain_block_details.as_ref(),
+        }
+    }
+}
+
+/// Blocks written at a height, including the ones pruned from memory since
+#[derive(Debug, Default, Copy, Clone)]
+pub(super) struct WrittenBlocks {
+    /// The number of written blocks
+    num_blocks: u32,
+    /// The number of pages of the largest written block
+    num_largest_block_pages: u32,
+}
+
+impl WrittenBlocks {
+    /// Add a written block of `num_pages` pages and return the number of pages of orphaned blocks
+    /// it adds (see the block lifecycle in [`ClientDatabaseOptions`]): none for the first block,
+    /// otherwise the pages of the largest block written at the height, this one included.
+    ///
+    /// [`ClientDatabaseOptions`]: crate::ClientDatabaseOptions
+    pub(super) fn add(&mut self, num_pages: u32) -> u32 {
+        let num_orphaned_pages = if self.num_blocks == 0 {
+            0
+        } else {
+            num_pages.max(self.num_largest_block_pages)
+        };
+        // Saturates far beyond any number of blocks at a height
+        self.num_blocks = self.num_blocks.saturating_add(1);
+        self.num_largest_block_pages = self.num_largest_block_pages.max(num_pages);
+
+        num_orphaned_pages
+    }
+}
+
+/// Blocks at one height, see [`BlockTree::blocks`]
+#[derive(Debug)]
+struct BlocksAtHeight<Block>
+where
+    Block: GenericOwnedBlock,
+{
+    /// Blocks in memory, the canonical one first
+    forks: SmallVec<[ClientDatabaseBlock<Block>; 2]>,
+    /// Blocks written at this height
+    written: WrittenBlocks,
+}
+
+impl<Block> BlocksAtHeight<Block>
+where
+    Block: GenericOwnedBlock,
+{
+    /// Blocks at a new height, starting with `forks`
+    fn new(forks: SmallVec<[ClientDatabaseBlock<Block>; 2]>) -> Self {
+        Self {
+            forks,
+            written: WrittenBlocks::default(),
         }
     }
 }
@@ -275,8 +339,21 @@ where
     /// "fork offset". While fork offset `0` always corresponds to the canonical version of the
     /// blockchain, other offsets are not guaranteed to follow any particular ordering rules.
     ///
+    /// Each height also records the blocks written at it, including the ones pruned since, so
+    /// blocks written there later are counted as orphaned (see the block lifecycle in
+    /// [`ClientDatabaseOptions`]).
+    ///
     /// [`ClientDatabase::open()`]: crate::ClientDatabase::open
-    blocks: VecDeque<SmallVec<[ClientDatabaseBlock<Block>; 2]>>,
+    /// [`ClientDatabaseOptions`]: crate::ClientDatabaseOptions
+    blocks: VecDeque<BlocksAtHeight<Block>>,
+    /// The best block number recorded by written blocks that [`ClientDatabase::open()`] replayed
+    /// (see [`Self::add_replayed_block()`]), block 0 otherwise. Blocks from block offset
+    /// [`ClientDatabaseInnerOptions::fork_pruning_block_offset()`] from it stay final after
+    /// opening, even if the best block is lower than it was before: other blocks there are pruned
+    /// and fork blocks there are rejected.
+    ///
+    /// [`ClientDatabase::open()`]: crate::ClientDatabase::open
+    replayed_best_number: BlockNumber,
     /// The last block that [`Self::drop_blocks_below()`] stopped at because it was still
     /// referenced, only used to log the error once per block
     referenced_block_below_horizon: Option<BlockRoot>,
@@ -291,6 +368,7 @@ where
             fork_tips: VecDeque::new(),
             block_roots: HashMap::default(),
             blocks: VecDeque::new(),
+            replayed_best_number: BlockNumber::ZERO,
             referenced_block_below_horizon: None,
         }
     }
@@ -314,6 +392,7 @@ where
         self.blocks
             .front()
             .expect("The best block is always present; qed")
+            .forks
             .first()
             .expect("The best block is always present; qed")
     }
@@ -331,6 +410,7 @@ where
             .ok()
             .and_then(|block_offset| self.blocks.get(block_offset))
             .expect("Valid block offsets always have block entries; qed")
+            .forks
             .iter()
             .find(|block_candidate| *block_candidate.header().root() == *block_root)
             .expect("Known block root always has block candidate associated with it; qed");
@@ -352,7 +432,7 @@ where
 
         let ancestor_block_offset =
             u64::from(best_number.checked_sub(ancestor_block_number)?) as usize;
-        let ancestor_block_candidates = self.blocks.get(ancestor_block_offset)?;
+        let ancestor_block_candidates = &self.blocks.get(ancestor_block_offset)?.forks;
 
         let descendant_block_number = *self.block_roots.get(descendant_block_root)?;
         if ancestor_block_number > descendant_block_number {
@@ -365,6 +445,7 @@ where
         let mut blocks_range_iter = self.blocks.iter().enumerate().skip(descendant_block_offset);
 
         let (_offset, descendant_block_candidates) = blocks_range_iter.next()?;
+        let descendant_block_candidates = &descendant_block_candidates.forks;
         let descendant_block = descendant_block_candidates
             .iter()
             .find(|block| &*block.header().root() == descendant_block_root)?;
@@ -386,6 +467,7 @@ where
         // Iterate over the blocks following descendant until ancestor is reached
         for (block_offset, parent_candidates) in blocks_range_iter {
             let parent_block = parent_candidates
+                .forks
                 .iter()
                 .find(|block| &*block.header().root() == parent_block_root)?;
 
@@ -409,7 +491,7 @@ where
     /// The oldest block on the best chain
     #[inline(always)]
     pub(super) fn oldest_block(&self) -> Option<&ClientDatabaseBlock<Block>> {
-        self.blocks.back()?.first()
+        self.blocks.back()?.forks.first()
     }
 
     /// Replace all blocks with `block`, which becomes the best block and the only fork tip
@@ -427,15 +509,17 @@ where
         self.block_roots.clear();
         self.block_roots.insert(block_root, block_number);
         self.blocks.clear();
+        self.replayed_best_number = BlockNumber::ZERO;
         self.referenced_block_below_horizon = None;
         let beacon_chain_block_details = <dyn Any>::downcast_ref::<OwnedBeaconChainBlock>(&block)
             .map(|block| BeaconChainBlockDetails::from_body(block.body.body()));
-        self.blocks
-            .push_front(smallvec![ClientDatabaseBlock::InMemory {
+        self.blocks.push_front(BlocksAtHeight::new(smallvec![
+            ClientDatabaseBlock::InMemory {
                 block,
                 block_details,
                 beacon_chain_block_details,
-            }]);
+            }
+        ]));
     }
 
     /// Insert `block` as the new best block, then prune and confirm blocks (see the block lifecycle
@@ -477,12 +561,13 @@ where
             let beacon_chain_block_details =
                 <dyn Any>::downcast_ref::<OwnedBeaconChainBlock>(&block)
                     .map(|block| BeaconChainBlockDetails::from_body(block.body.body()));
-            self.blocks
-                .push_front(smallvec![ClientDatabaseBlock::InMemory {
+            self.blocks.push_front(BlocksAtHeight::new(smallvec![
+                ClientDatabaseBlock::InMemory {
                     block,
                     block_details,
                     beacon_chain_block_details,
-                }]);
+                }
+            ]));
         }
 
         // The new best block shifted all block offsets by one, other blocks that reached the fork
@@ -516,8 +601,10 @@ where
 
         // A fork block at the fork pruning block offset or deeper could only become a part of the
         // best chain with a reorg of at least `block_confirmation_depth` blocks (see the block
-        // lifecycle in `ClientDatabaseOptions`)
-        if block_offset >= options.fork_pruning_block_offset() {
+        // lifecycle in `ClientDatabaseOptions`), also from the best block before opening
+        let replayed_block_offset =
+            u64::from(self.replayed_best_number.saturating_sub(block_number)) as usize;
+        if block_offset.max(replayed_block_offset) >= options.fork_pruning_block_offset() {
             return Err(PersistBlockError::OutsideAcceptableRange);
         }
 
@@ -527,7 +614,7 @@ where
             return Err(PersistBlockError::MissingParent);
         }
 
-        let block_forks = self.blocks.get_mut(block_offset).ok_or_else(|| {
+        let blocks_at_height = self.blocks.get_mut(block_offset).ok_or_else(|| {
             error!(
                 %block_number,
                 %block_offset,
@@ -558,7 +645,7 @@ where
         self.block_roots.insert(block_root, block_number);
         let beacon_chain_block_details = <dyn Any>::downcast_ref::<OwnedBeaconChainBlock>(&block)
             .map(|block| BeaconChainBlockDetails::from_body(block.body.body()));
-        block_forks.push(ClientDatabaseBlock::InMemory {
+        blocks_at_height.forks.push(ClientDatabaseBlock::InMemory {
             block,
             block_details,
             beacon_chain_block_details,
@@ -590,18 +677,18 @@ where
                 break;
             }
 
-            let Some(fork_offset_parent_block_root) =
-                parent_blocks
-                    .iter()
-                    .enumerate()
-                    .find_map(|(fork_offset, fork_block)| {
-                        let fork_header = fork_block.header().header();
-                        if *fork_header.root() == parent_block_root {
-                            Some((fork_offset, fork_header.prefix.parent_root))
-                        } else {
-                            None
-                        }
-                    })
+            let Some(fork_offset_parent_block_root) = parent_blocks
+                .forks
+                .iter()
+                .enumerate()
+                .find_map(|(fork_offset, fork_block)| {
+                    let fork_header = fork_block.header().header();
+                    if *fork_header.root() == parent_block_root {
+                        Some((fork_offset, fork_header.prefix.parent_root))
+                    } else {
+                        None
+                    }
+                })
             else {
                 return false;
             };
@@ -614,7 +701,7 @@ where
                 break;
             }
 
-            parent_blocks.swap(0, fork_offset);
+            parent_blocks.forks.swap(0, fork_offset);
         }
 
         true
@@ -668,7 +755,11 @@ where
         let mut block_root_to_prune = fork_tip.root;
         let mut pruned_tip = false;
         for block_offset in block_offset.. {
-            let Some(fork_blocks) = self.blocks.get_mut(block_offset) else {
+            let Some(fork_blocks) = self
+                .blocks
+                .get_mut(block_offset)
+                .map(|blocks_at_height| &mut blocks_at_height.forks)
+            else {
                 if !pruned_tip {
                     error!(
                         %best_number,
@@ -787,7 +878,11 @@ where
         // block_confirmation_depth            dropped from memory here
         let block_offset = u64::from(options.block_confirmation_depth) as usize;
 
-        let Some(fork_blocks) = self.blocks.get_mut(block_offset) else {
+        let Some(fork_blocks) = self
+            .blocks
+            .get_mut(block_offset)
+            .map(|blocks_at_height| &mut blocks_at_height.forks)
+        else {
             // Nothing to confirm yet
             return;
         };
@@ -838,11 +933,12 @@ where
 
     /// Prune blocks other than the one at fork offset `0` at `block_offset` with their descendants
     fn prune_non_canonical_blocks(&mut self, block_offset: usize) {
-        let Some(fork_blocks) = self.blocks.get_mut(block_offset) else {
+        let Some(blocks_at_height) = self.blocks.get_mut(block_offset) else {
             return;
         };
 
-        let mut block_roots_to_prune = fork_blocks
+        let mut block_roots_to_prune = blocks_at_height
+            .forks
             .drain(1..)
             .map(|block| *block.header().root())
             .collect::<Vec<_>>();
@@ -865,13 +961,14 @@ where
                 break;
             }
 
-            let fork_blocks = self
+            let blocks_at_height = self
                 .blocks
                 .get_mut(current_block_offset)
                 .expect("Lower block offset always exists; qed");
 
             // Collect descendants of pruned blocks to prune them next
-            block_roots_to_prune = fork_blocks
+            block_roots_to_prune = blocks_at_height
+                .forks
                 .drain_filter(|block| {
                     let header = block.header().header();
 
@@ -889,6 +986,7 @@ where
     ) -> Option<BlockNumber> {
         self.blocks
             .front()?
+            .forks
             .first()?
             .header()
             .header()
@@ -904,15 +1002,15 @@ where
     ///
     /// `retention_horizon` must not be above the best block number, so the best block is kept.
     pub(crate) fn drop_blocks_below(&mut self, retention_horizon: BlockNumber) {
-        while let Some(block_forks) = self.blocks.back() {
-            let Some(oldest_block) = block_forks.first() else {
+        while let Some(blocks_at_height) = self.blocks.back() {
+            let Some(oldest_block) = blocks_at_height.forks.first() else {
                 break;
             };
             if oldest_block.header().header().prefix.number >= retention_horizon {
                 break;
             }
 
-            for block in block_forks {
+            for block in &blocks_at_height.forks {
                 #[expect(
                     clippy::rest_pattern_accessible_field,
                     reason = "Do not need other fields"
@@ -942,18 +1040,24 @@ where
                 }
             }
 
-            for block in self
+            let blocks_at_height = self
                 .blocks
                 .pop_back()
-                .expect("Checked to be present above; qed")
-            {
+                .expect("Checked to be present above; qed");
+            for block in &blocks_at_height.forks {
                 self.block_roots.remove(&*block.header().root());
             }
         }
     }
 
     /// Add a block replayed from `write_location`, keeping only the starting block and its
-    /// descendants (see [`ClientDatabase::open()`])
+    /// descendants (see [`ClientDatabase::open()`]).
+    ///
+    /// `best_number` is the best block number the block recorded when it was written. It is only
+    /// kept (see [`Self::replayed_best_number`]) for a block at the highest block number so far:
+    /// the best block after replay is that block or was written after it, so it descends from the
+    /// same blocks that were final then. The best block may have been written before a block at a
+    /// lower block number, on a fork pruned before that block was written.
     ///
     /// [`ClientDatabase::open()`]: crate::ClientDatabase::open
     pub(super) fn add_replayed_block(
@@ -962,6 +1066,7 @@ where
         block_details: BlockDetails,
         beacon_chain_block_details: Option<BeaconChainBlockDetails>,
         write_location: WriteLocation,
+        best_number: BlockNumber,
         options: &ClientDatabaseInnerOptions,
     ) -> Result<(), ClientDatabaseError> {
         let page_offset = write_location.page_offset;
@@ -982,7 +1087,7 @@ where
         let mut maybe_best_number = self
             .blocks
             .front()
-            .and_then(|block_forks| block_forks.first())
+            .and_then(|blocks_at_height| blocks_at_height.forks.first())
             .map(|best_block| {
                 // Type inference is not working here for some reason
                 let header: &Block::Header = best_block.header();
@@ -995,6 +1100,7 @@ where
         if maybe_best_number == Some(BlockNumber::ZERO) && block_number != BlockNumber::ONE {
             self.blocks.clear();
             self.block_roots.clear();
+            self.replayed_best_number = BlockNumber::ZERO;
             maybe_best_number = None;
         }
 
@@ -1018,21 +1124,26 @@ where
                 usize::try_from(u64::from(block_offset))
                     .expect("Smaller than the block offset of the parent in memory; qed")
             } else {
-                self.blocks.push_front(SmallVec::new());
+                self.blocks.push_front(BlocksAtHeight::new(SmallVec::new()));
                 // Will insert a new block at the front
                 0
             }
         } else {
             // The starting block
-            self.blocks.push_front(SmallVec::new());
+            self.blocks.push_front(BlocksAtHeight::new(SmallVec::new()));
             // Will insert a new block at the front
             0
         };
 
-        let block_forks = self
+        if block_offset == 0 {
+            self.replayed_best_number = self.replayed_best_number.max(best_number);
+        }
+
+        let block_forks = &mut self
             .blocks
             .get_mut(block_offset)
-            .expect("Parent is one block offset deeper or it was just added; qed");
+            .expect("Parent is one block offset deeper or it was just added; qed")
+            .forks;
         self.block_roots.insert(block_root, block_number);
 
         // Push a new block to the end of the list, we'll fix it up later
@@ -1057,7 +1168,7 @@ where
             if self
                 .blocks
                 .get(fork_pruning_block_offset)
-                .is_some_and(|block_forks| block_forks.len() > 1)
+                .is_some_and(|blocks_at_height| blocks_at_height.forks.len() > 1)
             {
                 if !self.adjust_ancestor_block_forks(
                     block_root,
@@ -1079,23 +1190,37 @@ where
         Ok(())
     }
 
-    /// Finish replay (see [`ClientDatabase::open()`]): adjust forks towards the best block, the
-    /// last block kept at the highest block number, and make it the only fork tip, or insert
-    /// `genesis_block` as the first block (see [`Self::insert_first_block()`]) if no block was kept
+    /// Finish replay (see [`ClientDatabase::open()`]): record `written_blocks` of all replayed
+    /// blocks by block number at their heights (see [`Self::blocks`]), adjust forks towards the
+    /// best block, the last block kept at the highest block number, prune other blocks that were
+    /// final before opening (see [`Self::replayed_best_number`]) and make the best block the only
+    /// fork tip, or insert `genesis_block` as the first block (see [`Self::insert_first_block()`])
+    /// if no block was kept
     ///
     /// [`ClientDatabase::open()`]: crate::ClientDatabase::open
     pub(super) fn finish_replay(
         &mut self,
+        written_blocks: &HashMap<BlockNumber, WrittenBlocks>,
         genesis_block: Block,
         genesis_system_contract_states: Arc<[ContractSlotState]>,
         options: &ClientDatabaseInnerOptions,
     ) -> Result<(), ClientDatabaseError> {
-        // NOTE: Confirmation is not stored, a deep reorg right after opening may revert blocks that
-        // were confirmed before shutdown, consumers like the archiver then fail loudly, as intended
-        if let Some(best_block) = self.blocks.front().and_then(|block_forks| {
+        for blocks_at_height in &mut self.blocks {
+            if let Some(block) = blocks_at_height.forks.first() {
+                // Type inference is not working here for some reason
+                let header: &Block::Header = block.header();
+
+                blocks_at_height.written = written_blocks
+                    .get(&header.header().prefix.number)
+                    .copied()
+                    .unwrap_or_default();
+            }
+        }
+
+        if let Some(best_block) = self.blocks.front().and_then(|blocks_at_height| {
             // The best block is the last block kept at the highest block number, block forks are
             // in the order they were kept in
-            block_forks.last()
+            blocks_at_height.forks.last()
         }) {
             // Type inference is not working here for some reason
             let header: &Block::Header = best_block.header();
@@ -1112,6 +1237,17 @@ where
                 },
             ) {
                 return Err(ClientDatabaseError::FailedToAdjustAncestorBlockForks { block_number });
+            }
+
+            // Blocks that were final before opening stay final, deeper block offsets have no forks
+            // already
+            let fork_pruning_block_offset = options.fork_pruning_block_offset();
+            let first_final_block_offset = u64::from(block_number)
+                .saturating_add(fork_pruning_block_offset as u64)
+                .saturating_sub(u64::from(self.replayed_best_number))
+                as usize;
+            for block_offset in first_final_block_offset..fork_pruning_block_offset {
+                self.prune_non_canonical_blocks(block_offset);
             }
 
             // Store the best block as the first and only fork tip
@@ -1138,21 +1274,42 @@ where
         Ok(())
     }
 
-    /// Move blocks in memory from block offset `soft_confirmation_depth` on to
-    /// [`ClientDatabaseBlock::Writing`], up to the first block offset without such blocks, and
-    /// return them in the order they are written
-    pub(super) fn start_writing_blocks(
-        &mut self,
-        soft_confirmation_depth: BlockNumber,
-    ) -> Vec<BlockToWrite> {
-        let mut blocks_to_write = Vec::new();
-        for block_offset in u64::from(soft_confirmation_depth) as usize.. {
-            let Some(fork_blocks) = self.blocks.get_mut(block_offset) else {
-                break;
-            };
+    /// Block offsets at which [`Self::start_writing_blocks()`] writes blocks in memory
+    /// ([`ClientDatabaseBlock::InMemory`]): from `writing_depth` up to the first block offset
+    /// without blocks in memory
+    fn writing_block_offsets(&self, writing_depth: BlockNumber) -> Range<usize> {
+        let writing_depth = u64::from(writing_depth) as usize;
+        let num_writing_block_offsets = self
+            .blocks
+            .iter()
+            .skip(writing_depth)
+            .take_while(|blocks_at_height| {
+                blocks_at_height
+                    .forks
+                    .iter()
+                    .any(ClientDatabaseBlock::is_in_memory)
+            })
+            .count();
 
-            let len_before = blocks_to_write.len();
-            for fork_block in fork_blocks.iter_mut() {
+        writing_depth..writing_depth + num_writing_block_offsets
+    }
+
+    /// Move blocks in memory at [`Self::writing_block_offsets()`] to
+    /// [`ClientDatabaseBlock::Writing`], record them at their heights (see [`Self::blocks`]) with
+    /// the orphaned blocks they add and return them in the order they are written, with the best
+    /// block number
+    pub(super) fn start_writing_blocks(&mut self, writing_depth: BlockNumber) -> Vec<BlockToWrite> {
+        // Blocks that were final before opening are still final
+        let best_number = self.best_tip().number.max(self.replayed_best_number);
+        let mut blocks_to_write = Vec::new();
+        for block_offset in self.writing_block_offsets(writing_depth) {
+            let num_blocks_to_write_before = blocks_to_write.len();
+            let blocks_at_height = self
+                .blocks
+                .get_mut(block_offset)
+                .expect("Writing block offsets have blocks; qed");
+
+            for fork_block in &mut blocks_at_height.forks {
                 replace_with_or_abort(fork_block, |fork_block| {
                     let ClientDatabaseBlock::InMemory {
                         block,
@@ -1163,7 +1320,7 @@ where
                         return fork_block;
                     };
 
-                    blocks_to_write.push(BlockToWrite::new(&block, &block_details));
+                    blocks_to_write.push(BlockToWrite::new(&block, &block_details, best_number));
                     ClientDatabaseBlock::Writing {
                         block,
                         block_details,
@@ -1172,18 +1329,78 @@ where
                 });
             }
 
-            if blocks_to_write.len() == len_before {
-                break;
+            // In the order they are written, see below
+            for block_to_write in blocks_to_write
+                .iter_mut()
+                .skip(num_blocks_to_write_before)
+                .rev()
+            {
+                // `num_pages()` is `None` only for a storage item too large to write, which takes
+                // no space
+                if let Some(num_pages) = block_to_write.num_pages() {
+                    block_to_write.num_orphaned_pages = blocks_at_height.written.add(num_pages);
+                }
             }
         }
 
         // Blocks are written from older to newer: the deepest block offset first and within each
-        // block offset the canonical block at fork offset `0` last. The scan above stops at the
-        // first block offset without blocks to write, so a block is never written before its
+        // block offset the canonical block at fork offset `0` last. Writing block offsets stop at
+        // the first block offset without blocks to write, so a block is never written before its
         // parent. `ClientDatabase::open()` relies on this order.
         blocks_to_write.reverse();
 
         blocks_to_write
+    }
+
+    /// The number of pages of orphaned blocks that [`Self::start_writing_blocks()`] would add
+    /// writing blocks at `writing_depth`.
+    ///
+    /// Builds the storage items of blocks at heights that would have more than one written block.
+    pub(super) fn num_orphaned_pages_to_write(&self, writing_depth: BlockNumber) -> u64 {
+        let mut num_orphaned_pages = 0_u64;
+        for block_offset in self.writing_block_offsets(writing_depth) {
+            let blocks_at_height = self
+                .blocks
+                .get(block_offset)
+                .expect("Writing block offsets have blocks; qed");
+
+            // A single block to write at a height without written blocks adds no orphaned blocks
+            if blocks_at_height.written.num_blocks == 0
+                && blocks_at_height
+                    .forks
+                    .iter()
+                    .filter(|fork_block| fork_block.is_in_memory())
+                    .count()
+                    == 1
+            {
+                continue;
+            }
+
+            let mut written = blocks_at_height.written;
+            // In the order `Self::start_writing_blocks()` writes them
+            for fork_block in blocks_at_height.forks.iter().rev() {
+                // `num_pages()` is `None` only for a storage item too large to write, which takes
+                // no space. The best block number doesn't change the number of pages.
+                #[expect(
+                    clippy::rest_pattern_accessible_field,
+                    reason = "Do not need other fields"
+                )]
+                if let ClientDatabaseBlock::InMemory {
+                    block,
+                    block_details,
+                    ..
+                } = fork_block
+                    && let Some(num_pages) =
+                        BlockToWrite::new(block, block_details, BlockNumber::ZERO).num_pages()
+                {
+                    // Saturates far beyond any budget
+                    num_orphaned_pages =
+                        num_orphaned_pages.saturating_add(u64::from(written.add(num_pages)));
+                }
+            }
+        }
+
+        num_orphaned_pages
     }
 
     /// Mark the block with `block_root` at `block_number` as persisted at `write_location` once its
@@ -1205,8 +1422,9 @@ where
         let Some(block) = usize::try_from(u64::from(block_offset))
             .ok()
             .and_then(|block_offset| self.blocks.get_mut(block_offset))
-            .and_then(|fork_blocks| {
-                fork_blocks
+            .and_then(|blocks_at_height| {
+                blocks_at_height
+                    .forks
                     .iter_mut()
                     .find(|fork_block| *fork_block.header().root() == *block_root)
             })
@@ -1244,8 +1462,11 @@ where
 
     /// Blocks by block offset and fork offset
     #[cfg(test)]
-    pub(crate) fn blocks(&self) -> &VecDeque<SmallVec<[ClientDatabaseBlock<Block>; 2]>> {
-        &self.blocks
+    pub(crate) fn blocks(&self) -> Vec<&[ClientDatabaseBlock<Block>]> {
+        self.blocks
+            .iter()
+            .map(|blocks_at_height| blocks_at_height.forks.as_slice())
+            .collect()
     }
 
     /// Fork tips, the best block first
@@ -1262,7 +1483,7 @@ where
     ) -> Option<&mut ClientDatabaseBlock<Block>> {
         self.blocks
             .iter_mut()
-            .flatten()
+            .flat_map(|blocks_at_height| &mut blocks_at_height.forks)
             .find(|block| *block.header().root() == *block_root)
     }
 }

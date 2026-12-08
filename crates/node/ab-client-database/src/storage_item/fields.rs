@@ -14,7 +14,7 @@
 mod tests;
 
 use crate::storage_backend::OwnedPages;
-use crate::storage_item::StorageItemError;
+use crate::storage_item::{StorageItemError, StorageItemPrefix};
 use ab_aligned_buffer::alignment::{Align16, Alignment};
 use ab_aligned_buffer::reader::SharedAlignedBufferReader;
 use ab_aligned_buffer::{AllocationError, SharedAlignedBuffer};
@@ -23,7 +23,7 @@ use std::any::type_name;
 use std::slice;
 
 /// Size of the table of `num_fields` field lengths in front of the fields, including padding
-const fn table_size(num_fields: u32) -> Option<u32> {
+pub(crate) const fn table_size(num_fields: u32) -> Option<u32> {
     let Some(table_size) = num_fields.checked_add(1) else {
         return None;
     };
@@ -124,6 +124,15 @@ impl CountingFieldsWriter {
     pub(crate) fn storage_item_size(&self) -> Result<u32, StorageItemError> {
         table_size(self.num_fields)
             .and_then(|table_size| table_size.checked_add(self.fields_size))
+            .ok_or(StorageItemError::StorageItemTooLarge)
+    }
+
+    /// The number of pages of a container with the fields written so far, see [`StorageItemPrefix`]
+    #[inline(always)]
+    pub(crate) fn num_pages(&self) -> Result<u32, StorageItemError> {
+        self.storage_item_size()?
+            .checked_add(StorageItemPrefix::SIZE)
+            .map(|num_bytes| num_bytes.div_ceil(OwnedPages::ALIGN))
             .ok_or(StorageItemError::StorageItemTooLarge)
     }
 }

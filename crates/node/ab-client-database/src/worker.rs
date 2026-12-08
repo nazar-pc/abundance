@@ -28,10 +28,23 @@ pub(crate) struct BlockToWrite {
     root: BlockRoot,
     number: BlockNumber,
     storage_item: StorageItemTemporaryBlock,
+    /// The number of pages of orphaned blocks that writing it adds, counted in the temporary page
+    /// group it is written into (see the block lifecycle in [`ClientDatabaseOptions`]). It can be
+    /// larger than the block's own storage item, since an earlier, larger block at the same height
+    /// may be the orphaned one.
+    ///
+    /// [`ClientDatabaseOptions`]: crate::ClientDatabaseOptions
+    pub(crate) num_orphaned_pages: u32,
 }
 
 impl BlockToWrite {
-    pub(crate) fn new<Block>(block: &Block, block_details: &BlockDetails) -> Self
+    /// Block to write with the best block number at the time of the write, see
+    /// [`StorageItemTemporaryBlock::best_number`]
+    pub(crate) fn new<Block>(
+        block: &Block,
+        block_details: &BlockDetails,
+        best_number: BlockNumber,
+    ) -> Self
     where
         Block: GenericOwnedBlock,
     {
@@ -41,12 +54,19 @@ impl BlockToWrite {
             root: *header.root(),
             number: header.header().prefix.number,
             storage_item: StorageItemTemporaryBlock {
+                best_number,
                 header: header.buffer().clone(),
                 body: block.body().buffer().clone(),
                 mmr_with_block: Arc::clone(&block_details.mmr_with_block),
                 system_contract_states: Arc::clone(&block_details.system_contract_states),
             },
+            num_orphaned_pages: 0,
         }
+    }
+
+    /// The number of pages of the storage item, `None` if it is too large to be written
+    pub(crate) fn num_pages(&self) -> Option<u32> {
+        self.storage_item.num_pages()
     }
 }
 
@@ -215,11 +235,13 @@ where
                 {
                     if !shard_max_local_segment_indices.is_empty() {
                         self.storage_backend_adapter
-                            .write_storage_item(StorageItemTemporary::ShardMaxLocalSegmentIndices(
-                                StorageItemSlice {
-                                    entries: shard_max_local_segment_indices,
-                                },
-                            ))
+                            .write_temporary_storage_item(
+                                StorageItemTemporary::ShardMaxLocalSegmentIndices(
+                                    StorageItemSlice {
+                                        entries: shard_max_local_segment_indices,
+                                    },
+                                ),
+                            )
                             .await?;
                     }
                     write_headers(&mut self.storage_backend_adapter, &segment_headers).await?;
@@ -233,12 +255,15 @@ where
                         root,
                         number,
                         storage_item,
+                        num_orphaned_pages,
                     } = block;
 
                     let write_location = self
                         .storage_backend_adapter
-                        .write_storage_item(StorageItemTemporary::Block(storage_item))
+                        .write_temporary_storage_item(StorageItemTemporary::Block(storage_item))
                         .await?;
+                    self.storage_backend_adapter
+                        .add_orphaned_pages(num_orphaned_pages);
                     self.blocks_in_flight.push(BlockInFlight {
                         root,
                         number,
@@ -263,18 +288,20 @@ where
             } => {
                 // Written before super segment headers, so after a crash in between the map can
                 // only be ahead for a super segment that will be persisted again when its block is
-                // imported again. Pages of super segment headers are committed in the temporary log
-                // after this storage item, so they are not replayed without it.
+                // imported again. Pages of super segment headers are committed by a temporary
+                // storage item after this one, so they are not replayed without it.
                 // TODO: Every storage item takes at least a page, so combining small storage items
                 //  like this one and the one with super segment headers into a single write would
                 //  reduce write amplification, either as a storage item with more contents or as
                 //  storage items nested in a single one, which could also hold next page group
-                //  entries and commits
+                //  entries
                 if let Some(entries) = shard_max_local_segment_indices {
                     self.storage_backend_adapter
-                        .write_storage_item(StorageItemTemporary::ShardMaxLocalSegmentIndices(
-                            StorageItemSlice { entries },
-                        ))
+                        .write_temporary_storage_item(
+                            StorageItemTemporary::ShardMaxLocalSegmentIndices(StorageItemSlice {
+                                entries,
+                            }),
+                        )
                         .await?;
                 }
 
@@ -285,7 +312,8 @@ where
         };
 
         // Writes of blocks may have finished while the task waited for writes to finish, without
-        // write buffer entries all of them did
+        // write buffer entries all of them did. Orphaned blocks in temporary page groups the task
+        // freed are reported here too.
         self.persist_written_blocks().await;
 
         // The sender may have stopped waiting
@@ -294,16 +322,22 @@ where
         Ok(())
     }
 
-    /// Mark blocks whose writes finished as persisted
+    /// Mark blocks whose writes finished as persisted, and report orphaned blocks in freed
+    /// temporary page groups
     async fn persist_written_blocks(&mut self) {
-        let storage_backend_adapter = &self.storage_backend_adapter;
-        if self.blocks_in_flight.iter().all(|block_in_flight| {
-            storage_backend_adapter.is_write_in_flight(block_in_flight.write_location)
-        }) {
+        let num_freed_orphaned_pages = self.storage_backend_adapter.take_num_freed_orphaned_pages();
+        if num_freed_orphaned_pages == 0
+            && self.blocks_in_flight.iter().all(|block_in_flight| {
+                self.storage_backend_adapter
+                    .is_write_in_flight(block_in_flight.write_location)
+            })
+        {
             return;
         }
 
+        let storage_backend_adapter = &self.storage_backend_adapter;
         let mut state = self.state.write().await;
+        state.subtract_freed_orphaned_pages(num_freed_orphaned_pages);
         self.blocks_in_flight.retain(|block_in_flight| {
             if storage_backend_adapter.is_write_in_flight(block_in_flight.write_location) {
                 return true;
@@ -330,10 +364,12 @@ where
     Header: PagedHeader,
     StorageBackend: ClientDatabaseStorageBackend,
 {
-    let mut pages = headers.chunks_exact(StorageItemSlice::<Header>::NUM_ENTRIES_PER_PAGE);
+    let mut pages = headers.chunks_exact(usize::from(
+        StorageItemSlice::<Header>::NUM_ENTRIES_PER_PAGE,
+    ));
     for page in pages.by_ref() {
         storage_backend_adapter
-            .write_storage_item(Header::permanent_storage_item(StorageItemSlice {
+            .write_permanent_storage_item(Header::permanent_storage_item(StorageItemSlice {
                 entries: page.to_vec(),
             }))
             .await?;
@@ -342,7 +378,7 @@ where
     let headers_after_pages = pages.remainder();
     if !headers_after_pages.is_empty() {
         storage_backend_adapter
-            .write_storage_item(Header::temporary_storage_item(StorageItemSlice {
+            .write_temporary_storage_item(Header::temporary_storage_item(StorageItemSlice {
                 entries: headers_after_pages.to_vec(),
             }))
             .await?;
