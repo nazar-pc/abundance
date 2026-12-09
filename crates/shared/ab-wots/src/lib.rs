@@ -21,6 +21,11 @@
 //! declare it with [`WotsHasher::LANES`], and chains are walked in batches that keep all lanes
 //! busy.
 //!
+//! Instantiations of specifications are behind optional features: `sha2` enables WOTS+ of FIPS 205
+//! (SLH-DSA) with SHA2 in the `sha2` module, `shake` enables WOTS+ of FIPS 205 and WOTS+C of
+//! SPHINCS+C with SHAKE in the `shake` module. No features are enabled by default, without them the
+//! crate doesn't depend on any hash function implementation.
+//!
 //! Does not require a standard library (`no_std`) or an allocator, never panics (as long as the
 //! hasher doesn't).
 //!
@@ -67,10 +72,12 @@
 )]
 
 mod chains;
-#[cfg(feature = "sha2")]
+#[cfg(any(feature = "sha2", feature = "shake"))]
 pub mod fips205;
 #[cfg(feature = "sha2")]
 pub mod sha2;
+#[cfg(feature = "shake")]
+pub mod shake;
 pub mod wots_plus;
 pub mod wots_plus_c;
 

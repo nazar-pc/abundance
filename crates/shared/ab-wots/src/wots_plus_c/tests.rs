@@ -193,3 +193,36 @@ fn zero_digits_spanning_bytes() {
     digest[14] = 0x1f;
     assert!(digits::<PARAMS>(&digest).is_none());
 }
+
+/// SPHINCS+C-192s and SPHINCS+C-256s only require 2 of the bits after the last digit to be zero,
+/// the others can be anything
+#[cfg(feature = "shake")]
+#[test]
+fn sphincs_c_partial_zero_bits() {
+    use crate::shake::{SPHINCS_C_128S, SPHINCS_C_192S, SPHINCS_C_256S};
+
+    assert_eq!(SPHINCS_C_128S.zero_bits, 2);
+    assert_eq!(SPHINCS_C_192S.zero_bits, 2);
+    assert_eq!(SPHINCS_C_256S.zero_bits, 2);
+
+    // 13 digits of 127 and a digit of 64 sum up to the target sum 1715, 3 bits follow 27 digits of
+    // 7 bits
+    let mut digest = [0; 24];
+    for bit in (0..13 * 7).chain([13 * 7 + 6, 27 * 7]) {
+        digest[bit / 8] |= 1 << (bit % 8);
+    }
+    assert!(digits::<SPHINCS_C_192S>(&digest).is_some());
+    assert!(digits::<{ WotsPlusCParams::new(HashLen::N24, Winternitz::W128) }>(&digest).is_none());
+    digest[23] |= 1 << 6;
+    assert!(digits::<SPHINCS_C_192S>(&digest).is_none());
+
+    // 21 digits of 63 sum up to the target sum 1323, 4 bits follow 42 digits of 6 bits
+    let mut digest = [0; 32];
+    for bit in (0..21 * 6).chain([42 * 6, 42 * 6 + 1]) {
+        digest[bit / 8] |= 1 << (bit % 8);
+    }
+    assert!(digits::<SPHINCS_C_256S>(&digest).is_some());
+    assert!(digits::<{ WotsPlusCParams::new(HashLen::N32, Winternitz::W64) }>(&digest).is_none());
+    digest[31] |= 1 << 6;
+    assert!(digits::<SPHINCS_C_256S>(&digest).is_none());
+}
