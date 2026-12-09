@@ -19,9 +19,9 @@ use crate::storage_item::{
     StorageItemLayout, StorageItemLink,
 };
 use crate::test_utils::{
-    CHAIN_PARAMETERS, Fault, MIN_PAGE_GROUP_SIZE, MemoryStorageBackend, database_options,
-    database_parameters, genesis_block_builder, open_database, open_database_with_options,
-    segment_header, temporary_segment_headers,
+    AdapterWithLogs, CHAIN_PARAMETERS, Fault, MIN_PAGE_GROUP_SIZE, MemoryStorageBackend,
+    database_options, database_parameters, genesis_block_builder, open_database,
+    open_database_with_options, segment_header, temporary_segment_headers,
 };
 use crate::{
     ClientDatabase, ClientDatabaseError, ClientDatabaseFormatOptions, ClientDatabaseOptions,
@@ -397,13 +397,10 @@ fn open_rejects_page_group_size_exceeding_buffer_capacity() {
 fn open_storage_backend_adapter_with_write_buffer_size(
     storage_backend: &MemoryStorageBackend,
     write_buffer_size: usize,
-) -> (
-    StorageBackendAdapter<MemoryStorageBackend>,
-    Vec<(u32, Vec<SegmentHeader>)>,
-) {
+) -> (AdapterWithLogs, Vec<(u32, Vec<SegmentHeader>)>) {
     let mut has_chain_parameters = false;
     let mut storage_items = Vec::new();
-    let mut storage_backend_adapter = block_on(StorageBackendAdapter::open(
+    let (adapter, logs) = block_on(StorageBackendAdapter::open(
         database_parameters(storage_backend),
         write_buffer_size,
         |storage_item| {
@@ -428,6 +425,7 @@ fn open_storage_backend_adapter_with_write_buffer_size(
         storage_backend.clone(),
     ))
     .unwrap();
+    let mut storage_backend_adapter = AdapterWithLogs { adapter, logs };
     if !has_chain_parameters {
         block_on(storage_backend_adapter.write_permanent_storage_item(
             StorageItemPermanent::ChainParameters(*CHAIN_PARAMETERS),
@@ -441,10 +439,7 @@ fn open_storage_backend_adapter_with_write_buffer_size(
 /// [`open_storage_backend_adapter_with_write_buffer_size()`] without write buffer entries
 fn open_storage_backend_adapter(
     storage_backend: &MemoryStorageBackend,
-) -> (
-    StorageBackendAdapter<MemoryStorageBackend>,
-    Vec<(u32, Vec<SegmentHeader>)>,
-) {
+) -> (AdapterWithLogs, Vec<(u32, Vec<SegmentHeader>)>) {
     open_storage_backend_adapter_with_write_buffer_size(storage_backend, 0)
 }
 
@@ -474,7 +469,7 @@ fn permanent_page_offsets(storage_backend: &MemoryStorageBackend) -> Vec<u32> {
 
 /// Write a storage item with `segment_headers` and return its write location
 fn write_segment_headers(
-    storage_backend_adapter: &mut StorageBackendAdapter<MemoryStorageBackend>,
+    storage_backend_adapter: &mut AdapterWithLogs,
     segment_headers: Vec<SegmentHeader>,
 ) -> WriteLocation {
     block_on(
@@ -486,7 +481,7 @@ fn write_segment_headers(
 
 /// Write a storage item of one page of `page_group_kind`: chain parameters or a segment header
 fn write_one_page_storage_item(
-    storage_backend_adapter: &mut StorageBackendAdapter<MemoryStorageBackend>,
+    storage_backend_adapter: &mut AdapterWithLogs,
     page_group_kind: PageGroupKind,
 ) -> WriteLocation {
     match page_group_kind {
@@ -505,24 +500,27 @@ fn write_one_page_storage_item(
 /// storage item gets the link to the last permanent storage item. Returns its sequence number, page
 /// offset and the link to it.
 fn write_storage_item_after_log_end<SI>(
-    storage_backend_adapter: &StorageBackendAdapter<MemoryStorageBackend>,
+    storage_backend_adapter: &AdapterWithLogs,
     page_group_kind: PageGroupKind,
     storage_item: SI,
 ) -> (u64, u32, StorageItemLink)
 where
     SI: StorageItem,
 {
-    let log_end = storage_backend_adapter.log_ends[page_group_kind];
+    let log_end = storage_backend_adapter.logs.log_ends[page_group_kind];
     let page_offset = log_end.page_group_index
-        * storage_backend_adapter.database_parameters.page_group_size
+        * storage_backend_adapter
+            .adapter
+            .database_parameters
+            .page_group_size
         + log_end.inner_next_page_offset;
     let committed_link = if page_group_kind == PageGroupKind::Temporary {
-        storage_backend_adapter.log_ends[PageGroupKind::Permanent].last_link
+        storage_backend_adapter.logs.log_ends[PageGroupKind::Permanent].last_link
     } else {
         StorageItemLink::NONE
     };
     let link = write_storage_item_at(
-        &storage_backend_adapter.storage_backend,
+        &storage_backend_adapter.adapter.storage_backend,
         page_offset,
         log_end.next_sequence_number,
         storage_item,
@@ -536,7 +534,7 @@ where
 /// [`write_storage_item_after_log_end()`] for a permanent storage item of one page, which
 /// `storage_backend_adapter` then commits with an empty temporary storage item
 fn write_committed_permanent_storage_item_after_log_end<SI>(
-    storage_backend_adapter: &mut StorageBackendAdapter<MemoryStorageBackend>,
+    storage_backend_adapter: &mut AdapterWithLogs,
     storage_item: SI,
 ) -> (u64, u32, StorageItemLink)
 where
@@ -548,7 +546,7 @@ where
         storage_item,
     );
     // The permanent log continues after it, as if `storage_backend_adapter` wrote it
-    let log_end = &mut storage_backend_adapter.log_ends[PageGroupKind::Permanent];
+    let log_end = &mut storage_backend_adapter.logs.log_ends[PageGroupKind::Permanent];
     log_end.next_sequence_number += 1;
     log_end.last_link = link;
     log_end.inner_next_page_offset += 1;
@@ -611,23 +609,29 @@ fn storage_item_that_continues_the_log_but_cannot_be_decoded_is_an_error() {
 fn invalid_storage_items_that_continue_the_log_are_an_error() {
     // Each of them writes an invalid storage item right after the log end, bypassing the storage
     // backend adapter
-    let write_invalid_storage_items: [fn(&mut StorageBackendAdapter<MemoryStorageBackend>); _] = [
+    let write_invalid_storage_items: [fn(&mut AdapterWithLogs); _] = [
         // Next page group entry that names a page group beyond the storage backend
         |storage_backend_adapter| {
             write_storage_item_after_log_end(
                 storage_backend_adapter,
                 PageGroupKind::Temporary,
                 StorageItemNextPageGroup {
-                    page_group_index: storage_backend_adapter.storage_backend.num_pages()
-                        / storage_backend_adapter.database_parameters.page_group_size,
+                    page_group_index: storage_backend_adapter.adapter.storage_backend.num_pages()
+                        / storage_backend_adapter
+                            .adapter
+                            .database_parameters
+                            .page_group_size,
                 },
             );
         },
         // Page group header in the middle of a page group
         |storage_backend_adapter| {
             let (container, _previous_link) = read_page_group_header(
-                &storage_backend_adapter.storage_backend,
-                storage_backend_adapter.database_parameters.page_group_size,
+                &storage_backend_adapter.adapter.storage_backend,
+                storage_backend_adapter
+                    .adapter
+                    .database_parameters
+                    .page_group_size,
             );
             write_storage_item_after_log_end(
                 storage_backend_adapter,
@@ -664,7 +668,7 @@ fn invalid_storage_items_that_continue_the_log_are_an_error() {
         // Starts the temporary log
         write_segment_headers(&mut storage_backend_adapter, vec![segment_header(0)]);
         write_invalid_storage_item(&mut storage_backend_adapter);
-        let log_end = storage_backend_adapter.log_ends[PageGroupKind::Temporary];
+        let log_end = storage_backend_adapter.logs.log_ends[PageGroupKind::Temporary];
         drop(storage_backend_adapter);
 
         let result = open_database_with_options(database_options(&storage_backend));
@@ -692,7 +696,7 @@ fn page_group_that_does_not_start_with_a_header_is_an_error() {
         open_storage_backend_adapter(&storage_backend);
     write_segment_headers(&mut storage_backend_adapter, vec![segment_header(0)]);
     let permanent_log_end_link =
-        storage_backend_adapter.log_ends[PageGroupKind::Permanent].last_link;
+        storage_backend_adapter.logs.log_ends[PageGroupKind::Permanent].last_link;
     let (sequence_number, _page_offset, next_page_group_link) = write_storage_item_after_log_end(
         &storage_backend_adapter,
         PageGroupKind::Temporary,
@@ -998,13 +1002,14 @@ fn log_starts_with_its_first_page_group() {
 fn temporary_storage_item_in_front_of_the_chain_parameters_is_an_error() {
     // Segment header 0 is written without chain parameters, which the database never does
     let storage_backend = MemoryStorageBackend::with_min_size(MIN_PAGE_GROUP_SIZE);
-    let mut storage_backend_adapter = block_on(StorageBackendAdapter::open(
+    let (adapter, logs) = block_on(StorageBackendAdapter::open(
         database_parameters(&storage_backend),
         0,
         |_storage_item| Ok(()),
         storage_backend.clone(),
     ))
     .unwrap();
+    let mut storage_backend_adapter = AdapterWithLogs { adapter, logs };
     write_segment_headers(&mut storage_backend_adapter, vec![segment_header(0)]);
     drop(storage_backend_adapter);
 
@@ -1068,7 +1073,7 @@ fn stale_entry_right_after_the_end_of_the_log_is_overwritten() {
                 .map(|(page_offset, _segment_headers)| page_offset)
                 .collect(),
         };
-        let write = |storage_backend_adapter: &mut StorageBackendAdapter<MemoryStorageBackend>| {
+        let write = |storage_backend_adapter: &mut AdapterWithLogs| {
             let location = write_one_page_storage_item(storage_backend_adapter, page_group_kind);
             if page_group_kind == PageGroupKind::Permanent {
                 write_one_page_storage_item(storage_backend_adapter, PageGroupKind::Temporary);
@@ -1255,9 +1260,7 @@ fn storage_items_left_in_reused_page_group_are_not_accepted() {
 
 /// Write a block storage item with empty contents, which the storage backend adapter doesn't
 /// decode, and return its write location
-fn write_block(
-    storage_backend_adapter: &mut StorageBackendAdapter<MemoryStorageBackend>,
-) -> WriteLocation {
+fn write_block(storage_backend_adapter: &mut AdapterWithLogs) -> WriteLocation {
     block_on(
         storage_backend_adapter.write_temporary_storage_item(StorageItemTemporary::Block(
             StorageItemTemporaryBlock {
@@ -1273,30 +1276,32 @@ fn write_block(
 }
 
 /// Indices of free page groups of `storage_backend_adapter` that can be reused now
-fn reusable_free_page_groups(
-    storage_backend_adapter: &StorageBackendAdapter<MemoryStorageBackend>,
-) -> VecDeque<u32> {
+fn reusable_free_page_groups(storage_backend_adapter: &AdapterWithLogs) -> VecDeque<u32> {
     storage_backend_adapter
+        .adapter
         .free_page_groups
         .iter()
-        .filter(|&&(freed_at_submission_index, _page_group_index)| {
-            !storage_backend_adapter.is_write_before_in_flight(freed_at_submission_index)
+        .filter(|free_page_group| {
+            !storage_backend_adapter
+                .adapter
+                .is_write_before_in_flight(free_page_group.freed_at_submission_index)
         })
-        .map(|&(_freed_at_submission_index, page_group_index)| page_group_index)
+        .map(|free_page_group| free_page_group.index)
         .collect()
 }
 
 /// Indices of free page groups of `storage_backend_adapter` that wait for writes in flight
-fn waiting_free_page_groups(
-    storage_backend_adapter: &StorageBackendAdapter<MemoryStorageBackend>,
-) -> VecDeque<u32> {
+fn waiting_free_page_groups(storage_backend_adapter: &AdapterWithLogs) -> VecDeque<u32> {
     storage_backend_adapter
+        .adapter
         .free_page_groups
         .iter()
-        .filter(|&&(freed_at_submission_index, _page_group_index)| {
-            storage_backend_adapter.is_write_before_in_flight(freed_at_submission_index)
+        .filter(|free_page_group| {
+            storage_backend_adapter
+                .adapter
+                .is_write_before_in_flight(free_page_group.freed_at_submission_index)
         })
-        .map(|&(_freed_at_submission_index, page_group_index)| page_group_index)
+        .map(|free_page_group| free_page_group.index)
         .collect()
 }
 
@@ -1330,7 +1335,9 @@ fn write_with_base(lost_write: Option<usize>) -> (MemoryStorageBackend, VecDeque
     write_block(&mut storage_backend_adapter);
     write_segment_headers(&mut storage_backend_adapter, vec![segment_header(6)]);
     let y_location = write_block(&mut storage_backend_adapter);
-    storage_backend_adapter.set_base(y_location.page_offset);
+    storage_backend_adapter
+        .logs
+        .set_base(y_location.page_offset);
     write_segment_headers(&mut storage_backend_adapter, vec![segment_header(7)]);
 
     (
@@ -1347,7 +1354,7 @@ fn replay_temporary_page_offsets(
 ) -> (Vec<u32>, VecDeque<u32>, usize) {
     let mut page_offsets = Vec::new();
     let mut num_tries = 0;
-    let storage_backend_adapter = block_on(StorageBackendAdapter::open(
+    let (adapter, logs) = block_on(StorageBackendAdapter::open(
         database_parameters(storage_backend),
         0,
         |storage_item| {
@@ -1366,6 +1373,7 @@ fn replay_temporary_page_offsets(
         storage_backend.clone(),
     ))
     .unwrap();
+    let storage_backend_adapter = AdapterWithLogs { adapter, logs };
 
     (
         page_offsets,
@@ -1472,7 +1480,9 @@ fn page_groups_are_freed_once_a_temporary_page_group_header_records_the_base_blo
         );
     }
     let y_location = write_block(&mut storage_backend_adapter);
-    storage_backend_adapter.set_base(y_location.page_offset);
+    storage_backend_adapter
+        .logs
+        .set_base(y_location.page_offset);
     assert_eq!(
         reusable_free_page_groups(&storage_backend_adapter),
         [3, 4, 5]
@@ -1520,7 +1530,9 @@ fn freed_page_groups_become_reusable_in_order_once_writes_in_front_of_them_finis
         );
     }
     let y_location = write_block(&mut storage_backend_adapter);
-    storage_backend_adapter.set_base(y_location.page_offset);
+    storage_backend_adapter
+        .logs
+        .set_base(y_location.page_offset);
     write_segment_headers(&mut storage_backend_adapter, vec![segment_header(2)]);
     assert!(reusable_free_page_groups(&storage_backend_adapter).is_empty());
     assert_eq!(waiting_free_page_groups(&storage_backend_adapter), [1, 2]);
@@ -1574,11 +1586,15 @@ fn page_group_freed_in_front_of_a_lost_write_is_not_reused() {
     storage_backend.fail_write(6, Fault::Hold);
     write_segment_headers(&mut storage_backend_adapter, vec![segment_header(0)]);
     let y0_location = write_block(&mut storage_backend_adapter);
-    storage_backend_adapter.set_base(y0_location.page_offset);
+    storage_backend_adapter
+        .logs
+        .set_base(y0_location.page_offset);
     write_segment_headers(&mut storage_backend_adapter, vec![segment_header(1)]);
     write_segment_headers(&mut storage_backend_adapter, vec![segment_header(2)]);
     let y1_location = write_block(&mut storage_backend_adapter);
-    storage_backend_adapter.set_base(y1_location.page_offset);
+    storage_backend_adapter
+        .logs
+        .set_base(y1_location.page_offset);
     for local_segment_index in 3..=6 {
         write_segment_headers(
             &mut storage_backend_adapter,
@@ -1598,7 +1614,7 @@ fn page_group_freed_in_front_of_a_lost_write_is_not_reused() {
         .is_ready()
     );
     assert_eq!(
-        storage_backend_adapter.log_ends[PageGroupKind::Temporary].page_group_index,
+        storage_backend_adapter.logs.log_ends[PageGroupKind::Temporary].page_group_index,
         4
     );
     for local_segment_index in 8..=9 {
@@ -1651,13 +1667,14 @@ fn newest_temporary_page_group_header_that_does_not_continue_the_log_is_skipped(
     // front of the next page group entry, so page group 5 is not on the log, and the temporary log
     // starts at the next temporary page group header, the one of page group 4.
     let (storage_backend, _free_page_groups) = write_with_base(None);
-    let mut storage_backend_adapter = block_on(StorageBackendAdapter::open(
+    let (adapter, logs) = block_on(StorageBackendAdapter::open(
         database_parameters(&storage_backend),
         0,
         |_storage_item| Ok(()),
         storage_backend.clone(),
     ))
     .unwrap();
+    let mut storage_backend_adapter = AdapterWithLogs { adapter, logs };
     for local_segment_index in 7..=9 {
         write_segment_headers(
             &mut storage_backend_adapter,
@@ -1964,7 +1981,7 @@ fn storage_item_that_links_to_the_last_one_out_of_sequence_ends_the_log() {
     let (mut storage_backend_adapter, _storage_items) =
         open_storage_backend_adapter(&storage_backend);
     write_segment_headers(&mut storage_backend_adapter, vec![segment_header(0)]);
-    let log_ends = storage_backend_adapter.log_ends;
+    let log_ends = storage_backend_adapter.logs.log_ends;
     drop(storage_backend_adapter);
     write_storage_item_at(
         &storage_backend,

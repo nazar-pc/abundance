@@ -10,7 +10,7 @@ use crate::page_group::temporary::segments::StorageItemTemporarySegments;
 use crate::page_group::temporary::shard_max_local_segment_indices::ShardMaxLocalSegmentIndex;
 use crate::state::State;
 use crate::storage_backend::ClientDatabaseStorageBackend;
-use crate::storage_backend_adapter::{StorageBackendAdapter, WriteLocation};
+use crate::storage_backend_adapter::{Logs, StorageBackendAdapter, WriteLocation};
 use ab_client_api::BlockDetails;
 use ab_core_primitives::block::body::owned::GenericOwnedBlockBody;
 use ab_core_primitives::block::header::owned::GenericOwnedBlockHeader;
@@ -148,6 +148,7 @@ where
     state: Arc<AsyncRwLock<State<Block>>>,
     block_confirmation_depth: BlockNumber,
     storage_backend_adapter: StorageBackendAdapter<StorageBackend>,
+    logs: Logs,
     task_receiver: mpsc::Receiver<Task>,
     /// Blocks whose writes were submitted and that are not persisted yet
     blocks_in_flight: Vec<BlockInFlight>,
@@ -162,12 +163,14 @@ where
         state: Arc<AsyncRwLock<State<Block>>>,
         block_confirmation_depth: BlockNumber,
         storage_backend_adapter: StorageBackendAdapter<StorageBackend>,
+        logs: Logs,
         task_receiver: mpsc::Receiver<Task>,
     ) -> Self {
         Self {
             state,
             block_confirmation_depth,
             storage_backend_adapter,
+            logs,
             task_receiver,
             blocks_in_flight: Vec::new(),
         }
@@ -229,10 +232,13 @@ where
                 {
                     if !segments.is_empty() {
                         self.storage_backend_adapter
-                            .write_temporary_storage_item(StorageItemTemporary::Segments(segments))
+                            .write_temporary_storage_item(
+                                &mut self.logs,
+                                StorageItemTemporary::Segments(segments),
+                            )
                             .await?;
                     }
-                    self.storage_backend_adapter.set_base(page_offset);
+                    self.logs.set_base(page_offset);
                 }
 
                 for block in blocks {
@@ -245,10 +251,12 @@ where
 
                     let write_location = self
                         .storage_backend_adapter
-                        .write_temporary_storage_item(StorageItemTemporary::Block(storage_item))
+                        .write_temporary_storage_item(
+                            &mut self.logs,
+                            StorageItemTemporary::Block(storage_item),
+                        )
                         .await?;
-                    self.storage_backend_adapter
-                        .add_orphaned_pages(num_orphaned_pages);
+                    self.logs.add_orphaned_pages(num_orphaned_pages);
                     self.blocks_in_flight.push(BlockInFlight {
                         root,
                         number,
@@ -264,11 +272,18 @@ where
                 super_segment_headers,
                 scheduled_sender,
             } => {
-                let segment_headers_after_pages =
-                    write_header_pages(&mut self.storage_backend_adapter, &segment_headers).await?;
-                let super_segment_headers_after_pages =
-                    write_header_pages(&mut self.storage_backend_adapter, &super_segment_headers)
-                        .await?;
+                let segment_headers_after_pages = write_header_pages(
+                    &mut self.storage_backend_adapter,
+                    &mut self.logs,
+                    &segment_headers,
+                )
+                .await?;
+                let super_segment_headers_after_pages = write_header_pages(
+                    &mut self.storage_backend_adapter,
+                    &mut self.logs,
+                    &super_segment_headers,
+                )
+                .await?;
                 // The rest is one storage item, unless it is empty. The next temporary storage item
                 // commits the pages written above.
                 let segments = StorageItemTemporarySegments {
@@ -278,7 +293,10 @@ where
                 };
                 if !segments.is_empty() {
                     self.storage_backend_adapter
-                        .write_temporary_storage_item(StorageItemTemporary::Segments(segments))
+                        .write_temporary_storage_item(
+                            &mut self.logs,
+                            StorageItemTemporary::Segments(segments),
+                        )
                         .await?;
                 }
 
@@ -300,7 +318,7 @@ where
     /// Mark blocks whose writes finished as persisted, and report orphaned blocks in freed
     /// temporary page groups
     async fn persist_written_blocks(&mut self) {
-        let num_freed_orphaned_pages = self.storage_backend_adapter.take_num_freed_orphaned_pages();
+        let num_freed_orphaned_pages = self.logs.take_num_freed_orphaned_pages();
         if num_freed_orphaned_pages == 0
             && self.blocks_in_flight.iter().all(|block_in_flight| {
                 self.storage_backend_adapter
@@ -330,13 +348,14 @@ where
 }
 
 /// Write full pages of segment headers or super segment headers that start at a page boundary to
-/// permanent page groups.
+/// permanent page groups of `logs`.
 ///
 /// Each storage item takes the rest of the permanent page group, or fewer pages if fewer are left.
 /// So no page is left unused at the end of a permanent page group. Returns the headers after the
 /// last full page. The next temporary storage item commits the pages.
 async fn write_header_pages<'a, Header, StorageBackend>(
     storage_backend_adapter: &mut StorageBackendAdapter<StorageBackend>,
+    logs: &mut Logs,
     headers: &'a [Header],
 ) -> io::Result<&'a [Header]>
 where
@@ -347,14 +366,17 @@ where
     let (mut headers_in_pages, headers_after_pages) =
         headers.split_at(headers.len() - headers.len() % num_headers_per_page);
     while !headers_in_pages.is_empty() {
-        let num_pages = usize::try_from(storage_backend_adapter.num_permanent_pages_left())
+        let num_pages = usize::try_from(storage_backend_adapter.num_permanent_pages_left(logs))
             .expect("`u32` always fits into `usize`; qed");
         let (storage_item_headers, rest) = headers_in_pages
             .split_at((num_pages * num_headers_per_page).min(headers_in_pages.len()));
         storage_backend_adapter
-            .write_permanent_storage_item(Header::permanent_storage_item(StorageItemSlice {
-                entries: storage_item_headers.to_vec(),
-            }))
+            .write_permanent_storage_item(
+                logs,
+                Header::permanent_storage_item(StorageItemSlice {
+                    entries: storage_item_headers.to_vec(),
+                }),
+            )
             .await?;
         headers_in_pages = rest;
     }

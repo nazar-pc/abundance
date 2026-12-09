@@ -9,7 +9,7 @@ use crate::storage_backend::{
 use crate::storage_backend_adapter::log_replay::ReplayedStorageItem;
 use crate::storage_backend_adapter::log_stream::StorageItemHandlerArg;
 use crate::storage_backend_adapter::{
-    StorageBackendAdapter, WriteLocation, read_database_parameters,
+    Logs, StorageBackendAdapter, WriteLocation, read_database_parameters,
 };
 use crate::storage_item::fields::{AppendingFieldsWriter, FieldsWriter};
 use crate::worker::ClientDatabaseWorkerError;
@@ -790,14 +790,43 @@ pub(crate) fn reopen(database: Database, storage_backend: &MemoryStorageBackend)
     .unwrap()
 }
 
+/// Storage backend adapter with the logs of the beacon chain
+#[derive(Debug)]
+pub(crate) struct AdapterWithLogs {
+    pub(crate) adapter: StorageBackendAdapter<MemoryStorageBackend>,
+    pub(crate) logs: Logs,
+}
+
+impl AdapterWithLogs {
+    /// [`StorageBackendAdapter::write_permanent_storage_item()`] with the logs
+    pub(crate) async fn write_permanent_storage_item(
+        &mut self,
+        storage_item: StorageItemPermanent,
+    ) -> io::Result<WriteLocation> {
+        self.adapter
+            .write_permanent_storage_item(&mut self.logs, storage_item)
+            .await
+    }
+
+    /// [`StorageBackendAdapter::write_temporary_storage_item()`] with the logs
+    pub(crate) async fn write_temporary_storage_item(
+        &mut self,
+        storage_item: StorageItemTemporary,
+    ) -> io::Result<WriteLocation> {
+        self.adapter
+            .write_temporary_storage_item(&mut self.logs, storage_item)
+            .await
+    }
+}
+
 /// Storage backend adapter of the database on `storage_backend`, which must not be open. Writes
 /// [`CHAIN_PARAMETERS`] if the database doesn't have chain parameters, like
 /// [`ClientDatabase::open()`] does.
 pub(crate) fn open_storage_backend_adapter(
     storage_backend: &MemoryStorageBackend,
-) -> StorageBackendAdapter<MemoryStorageBackend> {
+) -> AdapterWithLogs {
     let mut has_chain_parameters = false;
-    let mut storage_backend_adapter = block_on(StorageBackendAdapter::open(
+    let (adapter, logs) = block_on(StorageBackendAdapter::open(
         database_parameters(storage_backend),
         0,
         |storage_item| {
@@ -819,6 +848,7 @@ pub(crate) fn open_storage_backend_adapter(
         storage_backend.clone(),
     ))
     .unwrap();
+    let mut storage_backend_adapter = AdapterWithLogs { adapter, logs };
     if !has_chain_parameters {
         block_on(storage_backend_adapter.write_permanent_storage_item(
             StorageItemPermanent::ChainParameters(*CHAIN_PARAMETERS),

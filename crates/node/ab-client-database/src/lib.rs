@@ -1562,7 +1562,7 @@ where
             database_parameters.page_group_size,
         );
 
-        let mut storage_backend_adapter = StorageBackendAdapter::open(
+        let (mut storage_backend_adapter, mut logs) = StorageBackendAdapter::open(
             database_parameters,
             write_buffer_size,
             |storage_item| replay.add_storage_item(storage_item),
@@ -1571,23 +1571,24 @@ where
         .await?;
         // Writing continues in the page group the temporary log ends in, with the orphaned blocks
         // replayed there
-        storage_backend_adapter.add_orphaned_pages(
-            replay.num_orphaned_pages_in(storage_backend_adapter.last_temporary_page_group_index()),
+        logs.add_orphaned_pages(
+            replay.num_orphaned_pages_in(logs.last_temporary_page_group_index()),
         );
         // A database without chain parameters is empty and starts with the genesis block below
         if !replay.has_chain_parameters() {
             storage_backend_adapter
-                .write_permanent_storage_item(StorageItemPermanent::ChainParameters(
-                    chain_parameters,
-                ))
+                .write_permanent_storage_item(
+                    &mut logs,
+                    StorageItemPermanent::ChainParameters(chain_parameters),
+                )
                 .await
                 .map_err(|error| ClientDatabaseError::FailedToWriteChainParameters { error })?;
         }
         let state = Arc::new(AsyncRwLock::new(replay.into_state(
             genesis_block,
             genesis_system_contract_states,
-            storage_backend_adapter.base_page_offset(),
-            storage_backend_adapter.num_orphaned_pages(),
+            logs.base_page_offset(),
+            logs.num_orphaned_pages(),
         )?));
         let (task_sender, task_receiver) = mpsc::channel(1);
 
@@ -1595,6 +1596,7 @@ where
             Arc::clone(&state),
             inner_options.block_confirmation_depth,
             storage_backend_adapter,
+            logs,
             task_receiver,
         );
 

@@ -150,8 +150,83 @@ where
 struct TemporaryPageGroup {
     index: u32,
     /// The number of pages of orphaned blocks written into it, see
-    /// [`StorageBackendAdapter::add_orphaned_pages()`]
+    /// [`Logs::add_orphaned_pages()`]
     num_orphaned_pages: u32,
+}
+
+/// Both logs of a shard: where each log ends and which page groups it is on. Also the base block
+/// and the orphaned blocks that temporary page group headers record.
+#[derive(Debug)]
+pub(crate) struct Logs {
+    shard_index: ShardIndex,
+    log_ends: EnumMap<PageGroupKind, LogEnd>,
+    /// Permanent page groups of the log, from the one it starts in to the one it ends in
+    permanent_page_groups: Vec<u32>,
+    /// Temporary page groups of the log, from the one it starts in to the one it ends in
+    temporary_page_groups: VecDeque<TemporaryPageGroup>,
+    /// The number of pages of orphaned blocks in temporary page groups freed since the last
+    /// [`Self::take_num_freed_orphaned_pages()`]
+    num_freed_orphaned_pages: u64,
+    /// Page offset of the base block that temporary page group headers record, see
+    /// [`Self::set_base()`]
+    maybe_base_page_offset: Option<u32>,
+}
+
+impl Logs {
+    /// Page offset of the base block, `None` without one
+    pub(crate) fn base_page_offset(&self) -> Option<u32> {
+        self.maybe_base_page_offset
+    }
+
+    /// Make the block at `page_offset` the base block. It takes effect when the next temporary page
+    /// group header is written, which records it. Writing that temporary page group header frees
+    /// temporary page groups in front of the page group of the base block.
+    ///
+    /// The base block must not be in front of the current one, and nothing in front of its page
+    /// group may be needed anymore.
+    pub(crate) fn set_base(&mut self, page_offset: u32) {
+        self.maybe_base_page_offset = Some(page_offset);
+    }
+
+    /// Add `num_orphaned_pages` pages of orphaned blocks to the temporary page group the log ends
+    /// in, which the temporary page group header of the next page group records
+    pub(crate) fn add_orphaned_pages(&mut self, num_orphaned_pages: u32) {
+        let temporary_page_group = self
+            .temporary_page_groups
+            .back_mut()
+            .expect("The temporary log always has a page group; qed");
+        // Saturating keeps the count above the budget, the safe direction
+        temporary_page_group.num_orphaned_pages = temporary_page_group
+            .num_orphaned_pages
+            .saturating_add(num_orphaned_pages);
+    }
+
+    /// The number of pages of orphaned blocks in temporary page groups of the log
+    pub(crate) fn num_orphaned_pages(&self) -> u64 {
+        self.temporary_page_groups
+            .iter()
+            .map(|temporary_page_group| u64::from(temporary_page_group.num_orphaned_pages))
+            .sum()
+    }
+
+    /// The number of pages of orphaned blocks in temporary page groups freed since the last call
+    pub(crate) fn take_num_freed_orphaned_pages(&mut self) -> u64 {
+        mem::take(&mut self.num_freed_orphaned_pages)
+    }
+
+    /// Index of the temporary page group the log ends in
+    pub(crate) fn last_temporary_page_group_index(&self) -> u32 {
+        self.log_ends[PageGroupKind::Temporary].page_group_index
+    }
+}
+
+/// Free page group and when it can be reused
+#[derive(Debug, Copy, Clone)]
+struct FreePageGroup {
+    /// Next submission index when the page group was freed. The page group is reused once no write
+    /// with a lower submission index is in flight.
+    freed_at_submission_index: u64,
+    index: u32,
 }
 
 /// Write that was submitted to the storage backend and didn't finish yet
@@ -164,7 +239,7 @@ struct WriteInFlight {
     receiver: oneshot::Receiver<(Result<(), StorageBackendError>, SharedPages)>,
 }
 
-/// Writes storage items to the storage backend and keeps track of where the logs end
+/// Writes storage items of [`Logs`] to the storage backend and keeps track of free page groups
 #[derive(Debug)]
 pub(crate) struct StorageBackendAdapter<StorageBackend> {
     database_parameters: DatabaseParameters,
@@ -174,24 +249,11 @@ pub(crate) struct StorageBackendAdapter<StorageBackend> {
     free_write_buffers: Vec<OwnedPages>,
     /// Writes of occupied write buffer entries
     writes_in_flight: Vec<WriteInFlight>,
-    log_ends: EnumMap<PageGroupKind, LogEnd>,
-    /// Permanent page groups of the log, from the one it starts in to the one it ends in
-    permanent_page_groups: Vec<u32>,
-    /// Temporary page groups of the log, from the one it starts in to the one it ends in
-    temporary_page_groups: VecDeque<TemporaryPageGroup>,
-    /// The number of pages of orphaned blocks in temporary page groups freed since the last
-    /// [`Self::take_num_freed_orphaned_pages()`]
-    num_freed_orphaned_pages: u64,
-    /// Page offset of the base block that temporary page group headers record, see
-    /// [`Self::set_base()`]
-    maybe_base_page_offset: Option<u32>,
     /// Free page groups, oldest freed at the front.
     ///
-    /// Each page group index comes with the next submission index at the time it was freed. It is
-    /// reused once no write with a lower submission index is in flight. Page groups that
-    /// [`Self::open()`] finds free have 0, and their order is restored from their temporary page
-    /// group headers.
-    free_page_groups: VecDeque<(u64, u32)>,
+    /// Page groups that [`Self::open()`] finds free have submission index 0, and their order is
+    /// restored from their temporary page group headers.
+    free_page_groups: VecDeque<FreePageGroup>,
     /// Submission index of the next write, see [`WriteInFlight::submission_index`]
     next_submission_index: u64,
     /// Global header index of the next page group header, see
@@ -215,12 +277,14 @@ where
     /// log in the free page group that is reused first.
     ///
     /// Page groups on neither log are free.
+    ///
+    /// Returns the adapter and the logs of the beacon chain.
     pub(crate) async fn open<StorageItemHandler>(
         database_parameters: DatabaseParameters,
         write_buffer_size: usize,
         mut storage_item_handler: StorageItemHandler,
         storage_backend: StorageBackend,
-    ) -> Result<Self, ClientDatabaseError>
+    ) -> Result<(Self, Logs), ClientDatabaseError>
     where
         StorageItemHandler: FnMut(ReplayedStorageItem) -> Result<(), ClientDatabaseError>,
     {
@@ -399,12 +463,25 @@ where
         let session_value = SessionValue::random()
             .map_err(|error| ClientDatabaseError::FailedToGenerateSessionValue { error })?;
 
-        Ok(Self {
+        let storage_backend_adapter = Self {
             database_parameters,
             storage_backend,
             write_buffer_size,
             free_write_buffers: vec![OwnedPages::EMPTY; write_buffer_size],
             writes_in_flight: Vec::with_capacity(write_buffer_size),
+            free_page_groups: free_page_groups
+                .into_iter()
+                .map(|page_group_index| FreePageGroup {
+                    freed_at_submission_index: 0,
+                    index: page_group_index,
+                })
+                .collect(),
+            next_submission_index: 0,
+            next_global_header_index,
+            session_value,
+        };
+        let logs = Logs {
+            shard_index,
             log_ends: enum_map! {
                 PageGroupKind::Permanent => permanent_log_end,
                 PageGroupKind::Temporary => temporary_log_end,
@@ -413,14 +490,9 @@ where
             temporary_page_groups: temporary_page_groups_with_counts,
             num_freed_orphaned_pages: 0,
             maybe_base_page_offset,
-            free_page_groups: free_page_groups
-                .into_iter()
-                .map(|page_group_index| (0, page_group_index))
-                .collect(),
-            next_submission_index: 0,
-            next_global_header_index,
-            session_value,
-        })
+        };
+
+        Ok((storage_backend_adapter, logs))
     }
 
     pub(crate) async fn format(
@@ -527,24 +599,25 @@ where
         Ok(container.storage_item)
     }
 
-    /// Write `storage_item` at the end of the permanent log and return its location once its
-    /// writes are submitted.
+    /// Write `storage_item` at the end of the permanent log of `logs` and return its location once
+    /// its writes are submitted.
     ///
     /// It is committed by the next temporary storage item, see
     /// [`Self::write_temporary_storage_item()`].
     pub(crate) async fn write_permanent_storage_item(
         &mut self,
+        logs: &mut Logs,
         storage_item: StorageItemPermanent,
     ) -> io::Result<WriteLocation> {
-        self.write_entry(storage_item).await
+        self.write_entry(logs, storage_item).await
     }
 
-    /// The number of pages the next permanent storage item can take without a switch to another
-    /// page group. When the active permanent page group has no room left, it is the number of pages
-    /// a storage item can take in an empty page group.
-    pub(crate) fn num_permanent_pages_left(&self) -> u32 {
+    /// The number of pages the next permanent storage item of `logs` can take without a switch to
+    /// another page group. When the active permanent page group has no room left, it is the number
+    /// of pages a storage item can take in an empty page group.
+    pub(crate) fn num_permanent_pages_left(&self, logs: &Logs) -> u32 {
         let page_group_size = self.database_parameters.page_group_size;
-        let inner_next_page_offset = self.log_ends[PageGroupKind::Permanent].inner_next_page_offset;
+        let inner_next_page_offset = logs.log_ends[PageGroupKind::Permanent].inner_next_page_offset;
         // The last page is left for a next page group entry
         let num_pages_left = page_group_size - 1 - inner_next_page_offset;
         // An empty page group still needs a page for its page group header
@@ -555,60 +628,17 @@ where
         }
     }
 
-    /// Write `storage_item` at the end of the temporary log with the link to the last permanent
-    /// storage item, which commits it and permanent storage items in front of it, and return its
-    /// location once its writes are submitted
+    /// Write `storage_item` at the end of the temporary log of `logs` and return its location once
+    /// its writes are submitted.
+    ///
+    /// Its link to the last permanent storage item commits that storage item and the permanent
+    /// storage items in front of it.
     pub(crate) async fn write_temporary_storage_item(
         &mut self,
+        logs: &mut Logs,
         storage_item: StorageItemTemporary,
     ) -> io::Result<WriteLocation> {
-        self.write_entry(storage_item).await
-    }
-
-    /// Page offset of the base block, `None` without one
-    pub(crate) fn base_page_offset(&self) -> Option<u32> {
-        self.maybe_base_page_offset
-    }
-
-    /// Make the block at `page_offset` the base block. It takes effect when the next temporary page
-    /// group header is written, which records it. Writing that temporary page group header frees
-    /// temporary page groups in front of the page group of the base block.
-    ///
-    /// The base block must not be in front of the current one, and nothing in front of its page
-    /// group may be needed anymore.
-    pub(crate) fn set_base(&mut self, page_offset: u32) {
-        self.maybe_base_page_offset = Some(page_offset);
-    }
-
-    /// Add `num_orphaned_pages` pages of orphaned blocks to the temporary page group the log ends
-    /// in, which the temporary page group header of the next page group records
-    pub(crate) fn add_orphaned_pages(&mut self, num_orphaned_pages: u32) {
-        let temporary_page_group = self
-            .temporary_page_groups
-            .back_mut()
-            .expect("The temporary log always has a page group; qed");
-        // Saturating keeps the count above the budget, the safe direction
-        temporary_page_group.num_orphaned_pages = temporary_page_group
-            .num_orphaned_pages
-            .saturating_add(num_orphaned_pages);
-    }
-
-    /// The number of pages of orphaned blocks in temporary page groups of the log
-    pub(crate) fn num_orphaned_pages(&self) -> u64 {
-        self.temporary_page_groups
-            .iter()
-            .map(|temporary_page_group| u64::from(temporary_page_group.num_orphaned_pages))
-            .sum()
-    }
-
-    /// The number of pages of orphaned blocks in temporary page groups freed since the last call
-    pub(crate) fn take_num_freed_orphaned_pages(&mut self) -> u64 {
-        mem::take(&mut self.num_freed_orphaned_pages)
-    }
-
-    /// Index of the temporary page group the log ends in
-    pub(crate) fn last_temporary_page_group_index(&self) -> u32 {
-        self.log_ends[PageGroupKind::Temporary].page_group_index
+        self.write_entry(logs, storage_item).await
     }
 
     /// Whether the write of the storage item at `write_location` was submitted and didn't finish
@@ -669,12 +699,16 @@ where
         .await
     }
 
-    /// Write `storage_item` at the end of the log of its page group kind.
+    /// Write `storage_item` at the end of the log of its page group kind of `logs`.
     ///
     /// If it doesn't fit into the rest of the active page group, a next page group entry that names
     /// the oldest free page group is written first, and the storage item goes into that page group
     /// with its header in front.
-    async fn write_entry<SI>(&mut self, storage_item: SI) -> io::Result<WriteLocation>
+    async fn write_entry<SI>(
+        &mut self,
+        logs: &mut Logs,
+        storage_item: SI,
+    ) -> io::Result<WriteLocation>
     where
         SI: UniqueStorageItem,
     {
@@ -696,42 +730,28 @@ where
 
         // The storage item must leave a page for a next page group entry, which it always does in
         // an empty page group
-        if self.log_ends[page_group_kind].inner_next_page_offset + num_pages >= page_group_size {
-            // Later free page groups were freed no earlier than the oldest one, so if it can't be
-            // reused yet, neither can they
-            let page_group_index = future::poll_fn(|cx| {
-                loop {
-                    let Some(&(freed_at_submission_index, page_group_index)) =
-                        self.free_page_groups.front()
-                    else {
-                        return Poll::Ready(Err(io::Error::new(
-                            io::ErrorKind::StorageFull,
-                            "No free pages available to write a new storage item",
-                        )));
-                    };
-                    if !self.is_write_before_in_flight(freed_at_submission_index) {
-                        self.free_page_groups.pop_front();
-                        return Poll::Ready(Ok(page_group_index));
-                    }
-                    ready!(self.poll_finished_writes(cx))?;
-                }
-            })
-            .await?;
+        if logs.log_ends[page_group_kind].inner_next_page_offset + num_pages >= page_group_size {
+            let page_group_index = self.pop_free_page_group().await?;
             let next_page_group = StorageItemNextPageGroup { page_group_index };
             let next_page_group_layout =
                 StorageItemLayout::new(&next_page_group).map_err(io::Error::other)?;
-            self.write_log_entry(page_group_kind, next_page_group, next_page_group_layout)
-                .await?;
+            self.write_log_entry(
+                logs,
+                page_group_kind,
+                next_page_group,
+                next_page_group_layout,
+            )
+            .await?;
 
-            let log_end = &mut self.log_ends[page_group_kind];
+            let log_end = &mut logs.log_ends[page_group_kind];
             log_end.page_group_index = page_group_index;
             log_end.inner_next_page_offset = 0;
             match page_group_kind {
                 PageGroupKind::Permanent => {
-                    self.permanent_page_groups.push(page_group_index);
+                    logs.permanent_page_groups.push(page_group_index);
                 }
                 PageGroupKind::Temporary => {
-                    self.temporary_page_groups.push_back(TemporaryPageGroup {
+                    logs.temporary_page_groups.push_back(TemporaryPageGroup {
                         index: page_group_index,
                         num_orphaned_pages: 0,
                     });
@@ -739,17 +759,46 @@ where
             }
         }
 
-        self.write_log_entry(page_group_kind, storage_item, layout)
+        self.write_log_entry(logs, page_group_kind, storage_item, layout)
             .await
     }
 
-    /// Write `storage_item` with `layout` at the end of the log of `page_group_kind`, with a page
-    /// group header in front of it if the active page group is empty, and return its location.
+    /// Take the free page group freed longest ago once it can be reused.
+    ///
+    /// Later free page groups were freed no earlier than that one, so if it can't be reused yet,
+    /// neither can they.
+    async fn pop_free_page_group(&mut self) -> io::Result<u32> {
+        future::poll_fn(|cx| {
+            loop {
+                let Some(&FreePageGroup {
+                    freed_at_submission_index,
+                    index,
+                }) = self.free_page_groups.front()
+                else {
+                    return Poll::Ready(Err(io::Error::new(
+                        io::ErrorKind::StorageFull,
+                        "No free pages available to write a new storage item",
+                    )));
+                };
+                if !self.is_write_before_in_flight(freed_at_submission_index) {
+                    self.free_page_groups.pop_front();
+                    return Poll::Ready(Ok(index));
+                }
+                ready!(self.poll_finished_writes(cx))?;
+            }
+        })
+        .await
+    }
+
+    /// Write `storage_item` with `layout` at the end of the `page_group_kind` log of `logs` and
+    /// return its location. A page group header goes in front of it if the active page group is
+    /// empty.
     ///
     /// In the temporary log, the page group header and the storage item both have the link to the
     /// last permanent storage item as their committed link.
     async fn write_log_entry<SI>(
         &mut self,
+        logs: &mut Logs,
         page_group_kind: PageGroupKind,
         storage_item: SI,
         layout: StorageItemLayout,
@@ -758,10 +807,10 @@ where
         SI: StorageItem,
     {
         let page_group_size = self.database_parameters.page_group_size;
-        let log_end = &self.log_ends[page_group_kind];
+        let log_end = &logs.log_ends[page_group_kind];
         let previous_link = log_end.last_link;
         let committed_link = if page_group_kind == PageGroupKind::Temporary {
-            self.log_ends[PageGroupKind::Permanent].last_link
+            logs.log_ends[PageGroupKind::Permanent].last_link
         } else {
             StorageItemLink::NONE
         };
@@ -772,7 +821,7 @@ where
                 ));
             }
 
-            let permanent_log_start = *self
+            let permanent_log_start = *logs
                 .permanent_page_groups
                 .first()
                 .expect("The permanent log always has a page group; qed");
@@ -782,17 +831,17 @@ where
             let (temporary_log_start, maybe_base_page_offset, previous_page_group_orphaned_pages) =
                 if page_group_kind == PageGroupKind::Temporary {
                     (
-                        self.maybe_base_page_offset.map_or_else(
+                        logs.maybe_base_page_offset.map_or_else(
                             || {
-                                self.temporary_page_groups
+                                logs.temporary_page_groups
                                     .front()
                                     .expect("The temporary log always has a page group; qed")
                                     .index
                             },
                             |base_page_offset| base_page_offset / page_group_size,
                         ),
-                        self.maybe_base_page_offset,
-                        self.temporary_page_groups
+                        logs.maybe_base_page_offset,
+                        logs.temporary_page_groups
                             .iter()
                             .rev()
                             .nth(1)
@@ -809,7 +858,7 @@ where
                 storage_item: StorageItemPageGroupHeader::new(
                     self.database_parameters,
                     page_group_kind,
-                    ShardIndex::BEACON_CHAIN,
+                    logs.shard_index,
                     self.next_global_header_index,
                     LogStarts {
                         permanent: permanent_log_start,
@@ -848,7 +897,7 @@ where
             Some(buffer)
         };
 
-        let log_end = &mut self.log_ends[page_group_kind];
+        let log_end = &mut logs.log_ends[page_group_kind];
         let write_page_offset =
             log_end.page_group_index * page_group_size + log_end.inner_next_page_offset;
         // +1 when the page group header is written in front of the storage item
@@ -876,14 +925,14 @@ where
                 return Err(error);
             }
         };
-        self.log_ends[page_group_kind].last_link = link;
+        logs.log_ends[page_group_kind].last_link = link;
         let submission_index = self.next_submission_index;
         self.next_submission_index += 1;
         if maybe_page_group_header.is_some() {
             self.next_global_header_index += 1;
         }
         if page_group_kind == PageGroupKind::Temporary && maybe_page_group_header.is_some() {
-            self.free_page_groups_in_front_of_base();
+            self.free_page_groups_in_front_of_base(logs);
         }
         let location = WriteLocation {
             page_offset,
@@ -919,17 +968,17 @@ where
         Ok(location)
     }
 
-    /// Move temporary page groups in front of the page group of the base block to the back of free
-    /// page groups, to be reused once the writes submitted so far finished.
+    /// Move the temporary page groups of `logs` in front of the page group of the base block to the
+    /// back of the free page groups. They are reused once the writes submitted so far finish.
     ///
     /// Every write to them was submitted before the temporary page group header that frees them, so
     /// no write to a page group is in flight once it is reused.
-    fn free_page_groups_in_front_of_base(&mut self) {
-        let Some(base_page_offset) = self.maybe_base_page_offset else {
+    fn free_page_groups_in_front_of_base(&mut self, logs: &mut Logs) {
+        let Some(base_page_offset) = logs.maybe_base_page_offset else {
             return;
         };
         let base_page_group_index = base_page_offset / self.database_parameters.page_group_size;
-        let Some(num_page_groups_to_free) = self
+        let Some(num_page_groups_to_free) = logs
             .temporary_page_groups
             .iter()
             .position(|temporary_page_group| temporary_page_group.index == base_page_group_index)
@@ -943,11 +992,13 @@ where
         };
 
         let freed_at_submission_index = self.next_submission_index;
-        for temporary_page_group in self.temporary_page_groups.drain(..num_page_groups_to_free) {
-            self.free_page_groups
-                .push_back((freed_at_submission_index, temporary_page_group.index));
+        for temporary_page_group in logs.temporary_page_groups.drain(..num_page_groups_to_free) {
+            self.free_page_groups.push_back(FreePageGroup {
+                freed_at_submission_index,
+                index: temporary_page_group.index,
+            });
             // Saturates far beyond any budget
-            self.num_freed_orphaned_pages = self
+            logs.num_freed_orphaned_pages = logs
                 .num_freed_orphaned_pages
                 .saturating_add(u64::from(temporary_page_group.num_orphaned_pages));
         }
