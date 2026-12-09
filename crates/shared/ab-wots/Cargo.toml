@@ -21,11 +21,20 @@ all-features = true
 [dependencies]
 array-reshape = { workspace = true }
 no-panic = { workspace = true, optional = true }
+sha2 = { workspace = true, optional = true }
 transparent-wrapper = { workspace = true }
+
+[dev-dependencies]
+# Tests use instantiations of all specifications
+ab-wots = { path = ".", features = ["sha2"] }
+hex = { workspace = true }
+sha2 = { workspace = true }
 
 [features]
 # Check that code can't panic under any conditions
 no-panic = ["dep:no-panic"]
+# FIPS 205 instantiation of WOTS+ with SHA2
+sha2 = ["dep:sha2"]
 
 [lints]
 workspace = true

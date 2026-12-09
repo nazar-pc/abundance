@@ -945,8 +945,11 @@ dependencies = [
 name = "ab-wots"
 version = "0.1.0"
 dependencies = [
+ "ab-wots",
  "array-reshape",
+ "hex",
  "no-panic",
+ "sha2",
  "transparent-wrapper",
 ]
 

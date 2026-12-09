@@ -67,6 +67,10 @@
 )]
 
 mod chains;
+#[cfg(feature = "sha2")]
+pub mod fips205;
+#[cfg(feature = "sha2")]
+pub mod sha2;
 pub mod wots_plus;
 pub mod wots_plus_c;
 
