@@ -947,6 +947,7 @@ version = "0.1.0"
 dependencies = [
  "ab-wots",
  "array-reshape",
+ "criterion",
  "hex",
  "no-panic",
  "sha2",

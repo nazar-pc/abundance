@@ -10,6 +10,7 @@ version = "0.1.0"
 authors = ["Nazar Mokrynskyi <nazar@mokrynskyi.com>"]
 edition = "2024"
 include = [
+    "/benches",
     "/src",
     "/tests",
     "/Cargo.toml",
@@ -17,6 +18,14 @@ include = [
 
 [package.metadata.docs.rs]
 all-features = true
+
+[lib]
+# Necessary for CLI options to work on benches
+bench = false
+
+[[bench]]
+name = "wots"
+harness = false
 
 [dependencies]
 array-reshape = { workspace = true }
@@ -28,6 +37,7 @@ transparent-wrapper = { workspace = true }
 [dev-dependencies]
 # Tests use instantiations of all specifications
 ab-wots = { path = ".", features = ["sha2", "shake"] }
+criterion = { workspace = true }
 hex = { workspace = true }
 sha2 = { workspace = true }
 shake = { workspace = true }
