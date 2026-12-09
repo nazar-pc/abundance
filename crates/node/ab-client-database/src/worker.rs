@@ -14,7 +14,7 @@ use crate::storage_backend_adapter::{Logs, StorageBackendAdapter, WriteLocation}
 use ab_client_api::BlockDetails;
 use ab_core_primitives::block::body::owned::GenericOwnedBlockBody;
 use ab_core_primitives::block::header::owned::GenericOwnedBlockHeader;
-use ab_core_primitives::block::owned::GenericOwnedBlock;
+use ab_core_primitives::block::owned::{GenericOwnedBlock, OwnedBeaconChainBlock};
 use ab_core_primitives::block::{BlockNumber, BlockRoot};
 use ab_core_primitives::segments::{SegmentHeader, SuperSegmentHeader};
 use async_lock::RwLock as AsyncRwLock;
@@ -116,11 +116,91 @@ struct BlockInFlight {
     write_location: WriteLocation,
 }
 
+/// Subtract `num_freed_orphaned_pages` from `state`. Then mark blocks of `blocks_in_flight` whose
+/// writes finished as persisted in `state` and remove them.
+async fn update_state_after_writes<Block, StorageBackend>(
+    state: &AsyncRwLock<State<Block>>,
+    num_freed_orphaned_pages: u64,
+    blocks_in_flight: &mut Vec<BlockInFlight>,
+    storage_backend_adapter: &StorageBackendAdapter<StorageBackend>,
+    block_confirmation_depth: BlockNumber,
+) where
+    Block: GenericOwnedBlock,
+    StorageBackend: ClientDatabaseStorageBackend,
+{
+    let mut state = state.write().await;
+    state.subtract_freed_orphaned_pages(num_freed_orphaned_pages);
+    blocks_in_flight.retain(|block_in_flight| {
+        if storage_backend_adapter.is_write_in_flight(block_in_flight.write_location) {
+            return true;
+        }
+
+        state.persist_written_block(
+            &block_in_flight.root,
+            block_in_flight.number,
+            block_in_flight.write_location,
+            block_confirmation_depth,
+        );
+        false
+    });
+}
+
+/// State in memory of a database instance, by the kind of its shard
+#[derive(Debug)]
+pub(crate) enum InstanceState {
+    BeaconChain(Arc<AsyncRwLock<State<OwnedBeaconChainBlock>>>),
+}
+
+/// Database instance of a shard, whose tasks the worker writes
+#[derive(Debug)]
+struct Instance {
+    state: InstanceState,
+    logs: Logs,
+    task_receiver: mpsc::Receiver<Task>,
+    /// Blocks whose writes were submitted and that are not persisted yet
+    blocks_in_flight: Vec<BlockInFlight>,
+}
+
+impl Instance {
+    /// Mark blocks whose writes finished as persisted, and report orphaned blocks in freed
+    /// temporary page groups
+    async fn persist_written_blocks<StorageBackend>(
+        &mut self,
+        storage_backend_adapter: &StorageBackendAdapter<StorageBackend>,
+        block_confirmation_depth: BlockNumber,
+    ) where
+        StorageBackend: ClientDatabaseStorageBackend,
+    {
+        let num_freed_orphaned_pages = self.logs.take_num_freed_orphaned_pages();
+        if num_freed_orphaned_pages == 0
+            && self.blocks_in_flight.iter().all(|block_in_flight| {
+                storage_backend_adapter.is_write_in_flight(block_in_flight.write_location)
+            })
+        {
+            // Nothing to report, so the state lock isn't taken
+            return;
+        }
+
+        match &self.state {
+            InstanceState::BeaconChain(state) => {
+                update_state_after_writes(
+                    state,
+                    num_freed_orphaned_pages,
+                    &mut self.blocks_in_flight,
+                    storage_backend_adapter,
+                    block_confirmation_depth,
+                )
+                .await;
+            }
+        }
+    }
+}
+
 /// What the worker waited for between tasks
 enum Event {
     WritesFinished,
-    Task(Task),
-    ChannelClosed,
+    Task { instance_index: usize, task: Task },
+    ChannelClosed { instance_index: usize },
 }
 
 /// Error for [`ClientDatabaseWorker::run()`]
@@ -134,50 +214,49 @@ pub enum ClientDatabaseWorkerError {
     },
 }
 
-/// Worker that writes everything [`ClientDatabase`] persists, returned by
-/// [`ClientDatabase::open()`]
+/// Worker that writes for all database instances on one storage backend. [`ClientDatabase::open()`]
+/// returns it.
 ///
-/// [`ClientDatabase`]: crate::ClientDatabase
 /// [`ClientDatabase::open()`]: crate::ClientDatabase::open
 #[derive(Debug)]
 #[must_use = "Nothing is written to the database unless its worker is running"]
-pub struct ClientDatabaseWorker<Block, StorageBackend>
-where
-    Block: GenericOwnedBlock,
-{
-    state: Arc<AsyncRwLock<State<Block>>>,
-    block_confirmation_depth: BlockNumber,
+pub struct ClientDatabaseWorker<StorageBackend> {
     storage_backend_adapter: StorageBackendAdapter<StorageBackend>,
-    logs: Logs,
-    task_receiver: mpsc::Receiver<Task>,
-    /// Blocks whose writes were submitted and that are not persisted yet
-    blocks_in_flight: Vec<BlockInFlight>,
+    block_confirmation_depth: BlockNumber,
+    instances: Vec<Instance>,
+    /// Index of the instance whose channel is polled first. It follows the instance of the last
+    /// task, so instances take turns.
+    next_instance_index: usize,
 }
 
-impl<Block, StorageBackend> ClientDatabaseWorker<Block, StorageBackend>
+impl<StorageBackend> ClientDatabaseWorker<StorageBackend>
 where
-    Block: GenericOwnedBlock,
     StorageBackend: ClientDatabaseStorageBackend,
 {
+    /// Worker with one instance. `state` is its state in memory. Its tasks arrive on
+    /// `task_receiver` and are written to `logs`.
     pub(crate) fn new(
-        state: Arc<AsyncRwLock<State<Block>>>,
-        block_confirmation_depth: BlockNumber,
         storage_backend_adapter: StorageBackendAdapter<StorageBackend>,
+        block_confirmation_depth: BlockNumber,
+        state: InstanceState,
         logs: Logs,
         task_receiver: mpsc::Receiver<Task>,
     ) -> Self {
         Self {
-            state,
-            block_confirmation_depth,
             storage_backend_adapter,
-            logs,
-            task_receiver,
-            blocks_in_flight: Vec::new(),
+            block_confirmation_depth,
+            instances: vec![Instance {
+                state,
+                logs,
+                task_receiver,
+                blocks_in_flight: Vec::new(),
+            }],
+            next_instance_index: 0,
         }
     }
 
-    /// Run the worker until all database handles are dropped and everything sent to it is written,
-    /// or until a write fails
+    /// Run the worker until all database instances are closed and everything sent to it is
+    /// written, or until a write fails
     pub async fn run(mut self) -> Result<(), ClientDatabaseWorkerError> {
         self.write_tasks()
             .await
@@ -185,7 +264,7 @@ where
     }
 
     async fn write_tasks(&mut self) -> io::Result<()> {
-        loop {
+        while !self.instances.is_empty() {
             // Writes that finish between tasks are noticed right away, so blocks are persisted
             // without waiting for the next task
             let event = future::poll_fn(|cx| {
@@ -193,9 +272,23 @@ where
                     return Poll::Ready(result.map(|()| Event::WritesFinished));
                 }
 
-                self.task_receiver
-                    .poll_recv(cx)
-                    .map(|maybe_task| Ok(maybe_task.map_or(Event::ChannelClosed, Event::Task)))
+                let num_instances = self.instances.len();
+                for offset in 0..num_instances {
+                    let instance_index = (self.next_instance_index + offset) % num_instances;
+                    if let Poll::Ready(maybe_task) =
+                        self.instances[instance_index].task_receiver.poll_recv(cx)
+                    {
+                        return Poll::Ready(Ok(match maybe_task {
+                            Some(task) => Event::Task {
+                                instance_index,
+                                task,
+                            },
+                            None => Event::ChannelClosed { instance_index },
+                        }));
+                    }
+                }
+
+                Poll::Pending
             })
             .await?;
 
@@ -203,34 +296,48 @@ where
                 Event::WritesFinished => {
                     self.persist_written_blocks().await;
                 }
-                Event::Task(task) => match task {
-                    Task::Blocks {
-                        maybe_new_base,
-                        blocks,
-                        scheduled_sender,
-                    } => {
-                        self.write_blocks(maybe_new_base, blocks, scheduled_sender)
+                Event::Task {
+                    instance_index,
+                    task,
+                } => {
+                    self.next_instance_index = instance_index + 1;
+                    match task {
+                        Task::Blocks {
+                            maybe_new_base,
+                            blocks,
+                            scheduled_sender,
+                        } => {
+                            self.write_blocks(
+                                instance_index,
+                                maybe_new_base,
+                                blocks,
+                                scheduled_sender,
+                            )
                             .await?;
-                    }
-                    Task::Segments {
-                        shard_max_local_segment_indices,
-                        segment_headers,
-                        super_segment_headers,
-                        scheduled_sender,
-                    } => {
-                        self.write_segments(
+                        }
+                        Task::Segments {
                             shard_max_local_segment_indices,
                             segment_headers,
                             super_segment_headers,
                             scheduled_sender,
-                        )
-                        .await?;
+                        } => {
+                            self.write_segments(
+                                instance_index,
+                                shard_max_local_segment_indices,
+                                segment_headers,
+                                super_segment_headers,
+                                scheduled_sender,
+                            )
+                            .await?;
+                        }
                     }
-                },
-                Event::ChannelClosed => {
+                }
+                Event::ChannelClosed { instance_index } => {
                     // Blocks that weren't sent yet are not written, so restarts don't add to the
-                    // size of the database (see the crate documentation)
-                    break;
+                    // size of the database (see the crate documentation). Page groups of the beacon
+                    // chain are not freed: it closes when the node stops, and its first page group
+                    // holds the page group header that defines the database.
+                    self.instances.swap_remove(instance_index);
                 }
             }
         }
@@ -238,15 +345,18 @@ where
         self.storage_backend_adapter.finish_writes().await
     }
 
-    /// Write `maybe_new_base` and `blocks`, see [`Task::Blocks`]
+    /// Write `maybe_new_base` and `blocks` of the instance at `instance_index`, see
+    /// [`Task::Blocks`]
     async fn write_blocks(
         &mut self,
+        instance_index: usize,
         maybe_new_base: Option<NewBase>,
         blocks: Vec<BlockToWrite>,
         scheduled_sender: oneshot::Sender<()>,
     ) -> io::Result<()> {
         let storage_backend_adapter = &mut self.storage_backend_adapter;
-        let logs = &mut self.logs;
+        let instance = &mut self.instances[instance_index];
+        let logs = &mut instance.logs;
 
         if let Some(NewBase {
             segments,
@@ -273,7 +383,7 @@ where
                 .write_temporary_storage_item(logs, StorageItemTemporary::Block(storage_item))
                 .await?;
             logs.add_orphaned_pages(num_orphaned_pages);
-            self.blocks_in_flight.push(BlockInFlight {
+            instance.blocks_in_flight.push(BlockInFlight {
                 root,
                 number,
                 write_location,
@@ -285,17 +395,18 @@ where
         Ok(())
     }
 
-    /// Write `shard_max_local_segment_indices`, `segment_headers` and `super_segment_headers`, see
-    /// [`Task::Segments`]
+    /// Write `shard_max_local_segment_indices`, `segment_headers` and `super_segment_headers` of
+    /// the instance at `instance_index`, see [`Task::Segments`]
     async fn write_segments(
         &mut self,
+        instance_index: usize,
         shard_max_local_segment_indices: Vec<ShardMaxLocalSegmentIndex>,
         segment_headers: Vec<SegmentHeader>,
         super_segment_headers: Vec<SuperSegmentHeader>,
         scheduled_sender: oneshot::Sender<()>,
     ) -> io::Result<()> {
         let storage_backend_adapter = &mut self.storage_backend_adapter;
-        let logs = &mut self.logs;
+        let logs = &mut self.instances[instance_index].logs;
 
         let segment_headers_after_pages =
             write_header_pages(storage_backend_adapter, logs, &segment_headers).await?;
@@ -331,35 +442,17 @@ where
         let _: Result<(), ()> = scheduled_sender.send(());
     }
 
-    /// Mark blocks whose writes finished as persisted, and report orphaned blocks in freed
-    /// temporary page groups
+    /// Mark blocks of all instances whose writes finished as persisted, and report orphaned blocks
+    /// in freed temporary page groups
     async fn persist_written_blocks(&mut self) {
-        let num_freed_orphaned_pages = self.logs.take_num_freed_orphaned_pages();
-        if num_freed_orphaned_pages == 0
-            && self.blocks_in_flight.iter().all(|block_in_flight| {
-                self.storage_backend_adapter
-                    .is_write_in_flight(block_in_flight.write_location)
-            })
-        {
-            return;
+        for instance in &mut self.instances {
+            instance
+                .persist_written_blocks(
+                    &self.storage_backend_adapter,
+                    self.block_confirmation_depth,
+                )
+                .await;
         }
-
-        let storage_backend_adapter = &self.storage_backend_adapter;
-        let mut state = self.state.write().await;
-        state.subtract_freed_orphaned_pages(num_freed_orphaned_pages);
-        self.blocks_in_flight.retain(|block_in_flight| {
-            if storage_backend_adapter.is_write_in_flight(block_in_flight.write_location) {
-                return true;
-            }
-
-            state.persist_written_block(
-                &block_in_flight.root,
-                block_in_flight.number,
-                block_in_flight.write_location,
-                self.block_confirmation_depth,
-            );
-            false
-        });
     }
 }
 

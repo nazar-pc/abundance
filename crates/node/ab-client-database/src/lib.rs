@@ -93,8 +93,10 @@
 //! ## Worker
 //!
 //! [`ClientDatabase::open()`] returns a [`ClientDatabaseWorker`] together with the database, which
-//! the caller runs. The worker is the only writer, it writes tasks one at a time, in the order they
-//! were sent.
+//! the caller runs. The worker is the only writer of the storage backend, for every database
+//! instance on it. Each instance sends tasks to the worker over its own channel. The worker writes
+//! tasks one at a time. It writes the tasks of each instance in the order they were sent, and takes
+//! instances in turn.
 //!
 //! [`ClientDatabaseWorker`]: worker::ClientDatabaseWorker
 //!
@@ -102,10 +104,12 @@
 //! awaiting anything in between, so a dropped future either changed nothing or its task is written
 //! completely. A block stays in memory until its write finishes.
 //!
-//! The worker returns once all database handles are dropped and everything sent to it is written.
-//! Blocks that weren't sent to it yet are lost, like after a crash. Writing them on shutdown would
-//! make the size of the database depend on the number of restarts, and the node may stop the worker
-//! before the last database handle is dropped anyway. They are synced again after a restart.
+//! The channel of an instance closes once all its handles are dropped. The worker writes the tasks
+//! still in it, then closes the instance. The worker returns once no instance is left and
+//! everything sent to it is written. Blocks that weren't sent to it yet are lost, like after a
+//! crash. Writing them on shutdown would make the size of the database depend on the number of
+//! restarts, and the node may stop the worker before the last database handle is dropped anyway.
+//! They are synced again after a restart.
 //!
 //! If a write fails, the worker returns early, and from then on methods that write return
 //! `Unavailable` errors.
@@ -214,7 +218,7 @@ use crate::state::replay::Replay;
 use crate::state::{State, SuperSegmentsToWrite};
 use crate::storage_backend::ClientDatabaseStorageBackend;
 use crate::storage_backend_adapter::{StorageBackendAdapter, read_database_parameters};
-use crate::worker::{ClientDatabaseWorker, Task};
+use crate::worker::{ClientDatabaseWorker, InstanceState, Task};
 use ab_client_api::{
     BeaconChainInfo, BeaconChainInfoWrite, BlockDetails, ChainInfo, ChainInfoWrite,
     ContractSlotState, PersistBlockError, PersistSegmentHeadersError, PersistSuperSegmentsError,
@@ -1465,9 +1469,8 @@ where
     }
 }
 
-impl<Block, StorageBackend> ClientDatabase<Block, StorageBackend>
+impl<StorageBackend> ClientDatabase<OwnedBeaconChainBlock, StorageBackend>
 where
-    Block: GenericOwnedBlock,
     StorageBackend: ClientDatabaseStorageBackend,
 {
     /// Open the existing database.
@@ -1508,10 +1511,10 @@ where
     /// [`ClientDatabaseWorker::run()`], see the crate documentation.
     pub async fn open<GBB>(
         options: ClientDatabaseOptions<GBB, StorageBackend>,
-    ) -> Result<(Self, ClientDatabaseWorker<Block, StorageBackend>), ClientDatabaseError>
+    ) -> Result<(Self, ClientDatabaseWorker<StorageBackend>), ClientDatabaseError>
     where
         StorageBackend: Clone,
-        GBB: FnOnce() -> GenesisBlockBuilderResult<Block>,
+        GBB: FnOnce() -> GenesisBlockBuilderResult<OwnedBeaconChainBlock>,
     {
         let inner_options = ClientDatabaseInnerOptions::new(&options)?;
         let ClientDatabaseOptions {
@@ -1537,7 +1540,10 @@ where
         } = options;
 
         let database_parameters = read_database_parameters(&storage_backend).await?;
-        let min_size = MinSize::new::<Block>(&inner_options, database_parameters.page_group_size)?;
+        let min_size = MinSize::new::<OwnedBeaconChainBlock>(
+            &inner_options,
+            database_parameters.page_group_size,
+        )?;
         let num_pages = storage_backend.num_pages();
         if num_pages < min_size.num_pages {
             return Err(ClientDatabaseError::StorageBackendTooSmall {
@@ -1593,9 +1599,9 @@ where
         let (task_sender, task_receiver) = mpsc::channel(1);
 
         let worker = ClientDatabaseWorker::new(
-            Arc::clone(&state),
-            inner_options.block_confirmation_depth,
             storage_backend_adapter,
+            inner_options.block_confirmation_depth,
+            InstanceState::BeaconChain(Arc::clone(&state)),
             logs,
             task_receiver,
         );
@@ -1614,7 +1620,13 @@ where
             worker,
         ))
     }
+}
 
+impl<Block, StorageBackend> ClientDatabase<Block, StorageBackend>
+where
+    Block: GenericOwnedBlock,
+    StorageBackend: ClientDatabaseStorageBackend,
+{
     /// Format a new database
     pub async fn format(
         storage_backend: &StorageBackend,
