@@ -1,6 +1,6 @@
-use crate::page_group::PageGroupKind;
-use crate::storage_item::StorageItemError;
-use crate::storage_item::fields::{FieldsReader, FieldsWriter, StorageItemFields};
+use crate::page_group::{PageGroupKind, StorageItemVariant};
+use crate::storage_item::fields::{FieldsReader, FieldsWriter};
+use crate::storage_item::{StorageItem, StorageItemError};
 use ab_io_type::trivial_type::TrivialType;
 use rand::TryRng;
 use rand::rngs::{SysError, SysRng};
@@ -43,7 +43,13 @@ pub(crate) struct DatabaseParameters {
     pub(crate) page_group_size: u32,
 }
 
-/// The first storage item of every page group
+/// The first storage item of every page group.
+///
+/// A temporary page group header also records the base block at the time it is written (see
+/// [`ClientDatabase::open()`]), and the pages of orphaned blocks in the previous temporary page
+/// group of the log. A permanent page group header records neither.
+///
+/// [`ClientDatabase::open()`]: crate::ClientDatabase::open()
 #[derive(Debug, Copy, Clone, Eq, PartialEq, TrivialType)]
 #[repr(C)]
 pub(crate) struct StorageItemPageGroupHeader {
@@ -64,28 +70,47 @@ pub(crate) struct StorageItemPageGroupHeader {
     /// Storage items left in a reused page group then link to a header that is not in front of
     /// them anymore.
     pub(crate) nonce: [u8; 16],
+    /// Page offset of the base block, [`Self::NO_BASE_PAGE_OFFSET`] without one
+    base_page_offset: u32,
+    /// The number of pages of orphaned blocks in the previous temporary page group of the log, `0`
+    /// without one (see the block lifecycle in [`ClientDatabaseOptions`])
+    ///
+    /// [`ClientDatabaseOptions`]: crate::ClientDatabaseOptions
+    pub(crate) previous_page_group_orphaned_pages: u32,
 }
 
-impl StorageItemFields for StorageItemPageGroupHeader {
+impl StorageItem for StorageItemPageGroupHeader {
     #[inline(always)]
-    fn write_fields<Writer>(&self, writer: &mut Writer) -> Result<(), Writer::Error>
+    fn write_fields<Writer>(&self, writer: &mut Writer) -> Result<u8, Writer::Error>
     where
         Writer: FieldsWriter,
     {
-        writer.write_trivial(self)
+        writer.write_trivial(self)?;
+
+        Ok(StorageItemVariant::PageGroupHeader as u8)
     }
 
     #[inline(always)]
-    fn read_fields(reader: &mut FieldsReader<'_>) -> Result<Self, StorageItemError> {
-        reader.read_trivial().copied()
+    fn read_fields(variant: u8, reader: &mut FieldsReader<'_>) -> Result<Self, StorageItemError> {
+        match StorageItemVariant::try_from(variant)? {
+            StorageItemVariant::PageGroupHeader => reader.read_trivial().copied(),
+            _ => Err(StorageItemError::UnknownStorageItemVariant(variant)),
+        }
     }
 }
 
 impl StorageItemPageGroupHeader {
-    /// Create a header of a page group of `page_group_kind` with a new random nonce
+    /// No storage item starts at this page offset, since a storage backend has at most `u32::MAX`
+    /// pages
+    const NO_BASE_PAGE_OFFSET: u32 = u32::MAX;
+
+    /// Create a header of a page group of `page_group_kind` with a new random nonce, which records
+    /// the base block at `maybe_base_page_offset` and `previous_page_group_orphaned_pages`
     pub(crate) fn new(
         database_parameters: DatabaseParameters,
         page_group_kind: PageGroupKind,
+        maybe_base_page_offset: Option<u32>,
+        previous_page_group_orphaned_pages: u32,
     ) -> Result<Self, SysError> {
         let DatabaseParameters {
             database_id,
@@ -102,6 +127,8 @@ impl StorageItemPageGroupHeader {
             padding: [0; _],
             page_group_size,
             nonce,
+            base_page_offset: maybe_base_page_offset.unwrap_or(Self::NO_BASE_PAGE_OFFSET),
+            previous_page_group_orphaned_pages,
         })
     }
 
@@ -112,5 +139,10 @@ impl StorageItemPageGroupHeader {
             database_version: self.database_version,
             page_group_size: self.page_group_size,
         }
+    }
+
+    /// Page offset of the base block, `None` without one
+    pub(crate) fn base_page_offset(&self) -> Option<u32> {
+        (self.base_page_offset != Self::NO_BASE_PAGE_OFFSET).then_some(self.base_page_offset)
     }
 }

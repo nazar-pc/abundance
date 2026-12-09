@@ -1,8 +1,8 @@
 use crate::page_group::page_group_header::DatabaseParameters;
 use crate::page_group::permanent::StorageItemPermanent;
 use crate::page_group::permanent::chain_parameters::StorageItemPermanentChainParameters;
-use crate::page_group::slice::StorageItemSlice;
 use crate::page_group::temporary::StorageItemTemporary;
+use crate::page_group::temporary::segments::StorageItemTemporarySegments;
 use crate::storage_backend::{
     ClientDatabaseStorageBackend, OwnedPages, SharedPages, StorageBackendError,
 };
@@ -672,9 +672,9 @@ pub(crate) const ORPHANED_BLOCKS_BUDGET: u64 = 8 * u64::from(OwnedPages::ALIGN);
 /// Fake segment size of [`database_options()`], small enough for small storage backends
 pub(crate) const SEGMENT_SIZE: NonZeroU64 = NonZeroU64::new(8192).unwrap();
 /// The smallest page group size of a database with [`database_options()`]: the page group header,
-/// the next page group entry, a block of a single page and three pages written again with each base
-/// block
-pub(crate) const MIN_PAGE_GROUP_SIZE: NonZeroU32 = NonZeroU32::new(6).unwrap();
+/// the next page group entry, the storage item of three pages written again with each base block,
+/// two pages at the end that such a storage item may not fit into, and a block of a single page
+pub(crate) const MIN_PAGE_GROUP_SIZE: NonZeroU32 = NonZeroU32::new(8).unwrap();
 
 /// Chain parameters of databases opened with [`database_options()`]
 pub(crate) static CHAIN_PARAMETERS: LazyLock<StorageItemPermanentChainParameters> =
@@ -829,6 +829,16 @@ pub(crate) fn open_storage_backend_adapter(
     storage_backend_adapter
 }
 
+/// Temporary storage item with `segment_headers` and nothing else
+pub(crate) fn temporary_segment_headers(
+    segment_headers: Vec<SegmentHeader>,
+) -> StorageItemTemporary {
+    StorageItemTemporary::Segments(StorageItemTemporarySegments {
+        segment_headers,
+        ..Default::default()
+    })
+}
+
 /// Write temporary `storage_item` at the end of its log in the database on `storage_backend`, which
 /// must not be open, and return its location
 pub(crate) fn write_temporary_storage_item(
@@ -841,8 +851,7 @@ pub(crate) fn write_temporary_storage_item(
 }
 
 /// Write permanent `storage_item` at the end of its log in the database on `storage_backend`, which
-/// must not be open, and commit it with an empty storage item of the highest local segment indices
-/// of shards. Returns its location.
+/// must not be open, and commit it with an empty temporary storage item. Returns its location.
 pub(crate) fn write_permanent_storage_item(
     storage_backend: &MemoryStorageBackend,
     storage_item: StorageItemPermanent,
@@ -850,9 +859,7 @@ pub(crate) fn write_permanent_storage_item(
     let mut storage_backend_adapter = open_storage_backend_adapter(storage_backend);
     let location = block_on(storage_backend_adapter.write_permanent_storage_item(storage_item))?;
     block_on(storage_backend_adapter.write_temporary_storage_item(
-        StorageItemTemporary::ShardMaxLocalSegmentIndices(StorageItemSlice {
-            entries: Vec::new(),
-        }),
+        StorageItemTemporary::Segments(StorageItemTemporarySegments::default()),
     ))?;
 
     Ok(location)
@@ -917,7 +924,7 @@ pub(crate) fn highest_persisted_number(database: &Database, best_number: u64) ->
 pub(crate) fn segment_header(local_segment_index: u64) -> SegmentHeader {
     SegmentHeader {
         index: LocalSegmentIndex::from(local_segment_index).into(),
-        root: SegmentRoot::from([u8::try_from(local_segment_index).unwrap(); _]),
+        root: SegmentRoot::from([local_segment_index.to_le_bytes()[0]; _]),
         prev_segment_header_hash: Blake3Hash::default(),
         last_archived_block: LastArchivedBlock {
             number: BlockNumber::from(local_segment_index).into(),
@@ -929,7 +936,7 @@ pub(crate) fn segment_header(local_segment_index: u64) -> SegmentHeader {
 pub(crate) fn super_segment_header(super_segment_index: u64) -> SuperSegmentHeader {
     SuperSegmentHeader {
         index: SuperSegmentIndex::from(super_segment_index).into(),
-        root: SuperSegmentRoot::from([u8::try_from(super_segment_index).unwrap(); _]),
+        root: SuperSegmentRoot::from([super_segment_index.to_le_bytes()[0]; _]),
         prev_super_segment_header_hash: Blake3Hash::default(),
         max_segment_index: SegmentIndex::from(super_segment_index).into(),
         target_beacon_chain_block_number: BlockNumber::from(super_segment_index).into(),

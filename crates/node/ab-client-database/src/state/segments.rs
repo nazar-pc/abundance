@@ -354,12 +354,12 @@ impl ShardMaxLocalSegmentIndices {
     /// Record the highest local segment indices of shards in segment roots of `super_segments`,
     /// written at confirmed block number `maybe_confirmed_number`.
     ///
-    /// Returns the entries that changed, `None` if none changed.
+    /// Returns the entries that changed, empty if none changed.
     pub(super) fn add_super_segments<'a, SuperSegments>(
         &mut self,
         super_segments: SuperSegments,
         maybe_confirmed_number: Option<BlockNumber>,
-    ) -> Option<Vec<ShardMaxLocalSegmentIndex>>
+    ) -> Vec<ShardMaxLocalSegmentIndex>
     where
         SuperSegments: IntoIterator<Item = &'a SuperSegment>,
     {
@@ -387,21 +387,19 @@ impl ShardMaxLocalSegmentIndices {
             }
         }
 
-        let maybe_shard_max_local_segment_indices = (!changed_entries.is_empty()).then(|| {
-            changed_entries
-                .iter()
-                .map(
-                    |(&shard_index, &local_segment_index)| ShardMaxLocalSegmentIndex {
-                        shard_index,
-                        local_segment_index: Unaligned::from(local_segment_index),
-                    },
-                )
-                .collect()
-        });
+        let shard_max_local_segment_indices = changed_entries
+            .iter()
+            .map(
+                |(&shard_index, &local_segment_index)| ShardMaxLocalSegmentIndex {
+                    shard_index,
+                    local_segment_index: Unaligned::from(local_segment_index),
+                },
+            )
+            .collect();
 
         self.add_entries(changed_entries, maybe_confirmed_number);
 
-        maybe_shard_max_local_segment_indices
+        shard_max_local_segment_indices
     }
 
     /// Record that entries last written at a confirmed block number below `base_number` are

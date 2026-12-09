@@ -5,6 +5,7 @@ pub(crate) mod replay;
 mod segments;
 
 use crate::ClientDatabaseInnerOptions;
+use crate::page_group::temporary::segments::StorageItemTemporarySegments;
 use crate::page_group::temporary::shard_max_local_segment_indices::ShardMaxLocalSegmentIndex;
 use crate::state::block_tree::{BlockTree, FullBlock};
 use crate::state::segments::{
@@ -24,8 +25,8 @@ use ab_core_primitives::segments::{SegmentHeader, SuperSegment, SuperSegmentHead
 /// Storage items to write for new super segments
 #[derive(Debug)]
 pub(crate) struct SuperSegmentsToWrite {
-    /// The highest local segment indices of shards that changed, `None` if none changed
-    pub(crate) shard_max_local_segment_indices: Option<Vec<ShardMaxLocalSegmentIndex>>,
+    /// The highest local segment indices of shards that changed, empty if none changed
+    pub(crate) shard_max_local_segment_indices: Vec<ShardMaxLocalSegmentIndex>,
     /// Super segment headers from the first one that isn't in a full page yet, including new ones
     pub(crate) super_segment_headers: Vec<SuperSegmentHeader>,
 }
@@ -148,7 +149,7 @@ where
     }
 
     /// Record the oldest block as the base block sent to the worker and return it with the storage
-    /// items to write again before it is set (see the crate documentation).
+    /// item to write again before it is set (see the crate documentation).
     ///
     /// Called with every new best block, returns `None` while the oldest block is not persisted or
     /// is in the page group of the last base block (see `maybe_base_page_group_index`).
@@ -175,17 +176,19 @@ where
         let maybe_confirmed_number = self.block_tree.confirmed_number(block_confirmation_depth);
 
         Some(NewBase {
-            shard_max_local_segment_indices: self
-                .shard_max_local_segment_indices
-                .record_entries_written_again(base_number, maybe_confirmed_number),
-            segment_headers: self
-                .segment_headers_cache
-                .segment_headers_after_last_page()
-                .to_vec(),
-            super_segment_headers: self
-                .super_segment_headers_cache
-                .super_segment_headers_after_last_page()
-                .to_vec(),
+            segments: StorageItemTemporarySegments {
+                shard_max_local_segment_indices: self
+                    .shard_max_local_segment_indices
+                    .record_entries_written_again(base_number, maybe_confirmed_number),
+                segment_headers: self
+                    .segment_headers_cache
+                    .segment_headers_after_last_page()
+                    .to_vec(),
+                super_segment_headers: self
+                    .super_segment_headers_cache
+                    .super_segment_headers_after_last_page()
+                    .to_vec(),
+            },
             page_offset: base_write_location.page_offset,
         })
     }
@@ -258,7 +261,7 @@ where
 
         let maybe_confirmed_number = self.block_tree.confirmed_number(block_confirmation_depth);
         // Super segments that were already present are skipped
-        let maybe_shard_max_local_segment_indices =
+        let shard_max_local_segment_indices =
             self.shard_max_local_segment_indices.add_super_segments(
                 super_segments.iter().filter(|super_segment| {
                     super_segment.header.index.as_inner() >= first_added_super_segment_index
@@ -271,7 +274,7 @@ where
             .to_vec();
 
         Ok(Some(SuperSegmentsToWrite {
-            shard_max_local_segment_indices: maybe_shard_max_local_segment_indices,
+            shard_max_local_segment_indices,
             super_segment_headers,
         }))
     }

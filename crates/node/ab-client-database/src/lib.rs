@@ -36,8 +36,12 @@
 //! before anything else is replayed.
 //!
 //! Segment headers and super segment headers are all kept in memory. Each page they fill is written
-//! to permanent page groups once, and the headers after the last page go to a temporary storage
-//! item.
+//! to permanent page groups once. Full pages from one persist go into as few storage items as
+//! possible. Each storage item takes the rest of the permanent page group, or fewer pages if fewer
+//! are left. So no page is left unused at the end of a permanent page group. The headers after the
+//! last page go to a temporary storage item, together with the highest local segment indices of
+//! shards that changed. The next temporary storage item, usually that one, commits the pages
+//! written in front of it.
 //!
 //! The block lifecycle in [`ClientDatabaseOptions`] describes which blocks are kept in memory and
 //! when they are written to disk. The oldest block in memory is the base block. It is checked with
@@ -47,10 +51,11 @@
 //! Each temporary page group header records the base block at that time, and the number of pages of
 //! orphaned blocks in the previous temporary page group (see the block lifecycle in
 //! [`ClientDatabaseOptions`]). Writing it frees the temporary page groups in front of the page
-//! group of the base block. Some storage items in them are still needed, so the worker writes them
-//! again before it sets the new base block: the highest local segment indices of shards last
-//! written in front of the base block, and the segment headers and super segment headers after the
-//! last page. The latter take less than a page each, so they are simply written again every time.
+//! group of the base block. Some of their contents are still needed, so the worker writes them
+//! again as one temporary storage item before it sets the new base block: the highest local segment
+//! indices of shards last written in front of the base block, and the segment headers and super
+//! segment headers after the last page. The latter take less than a page each, so they are simply
+//! written again every time.
 //!
 //! The permanent log always starts with the first page group, since permanent page groups are never
 //! freed. The temporary log starts in the page group of the base block recorded in a temporary page
@@ -65,7 +70,7 @@
 //! the last storage item of the temporary log and the last committed permanent storage item,
 //! overwriting whatever is left there. The base block recorded in the accepted temporary page group
 //! header counts as the last one the worker was notified of. Replay starts at it, and the storage
-//! items written again when it was set come after it in the log.
+//! item written again when it was set comes after it in the log.
 //!
 //! ## Worker
 //!
@@ -157,11 +162,10 @@
 //!   ones.
 //!
 //! Not every page of a page group is usable: page group headers, next page group entries, unused
-//! space at the end of a page group, and storage items written again when the base block moves
+//! space at the end of a page group, and the storage item written again when the base block moves
 //! result in additional overhead and are accounted for.
 
 #![feature(
-    const_block_items,
     const_convert,
     const_trait_impl,
     default_field_values,
@@ -184,8 +188,8 @@ pub mod worker;
 
 use crate::page_group::permanent::StorageItemPermanent;
 use crate::page_group::permanent::chain_parameters::StorageItemPermanentChainParameters;
+use crate::page_group::temporary::StorageItemTemporary;
 use crate::page_group::temporary::block::StorageItemTemporaryBlock;
-use crate::page_group::temporary::{StorageItemTemporary, StorageItemTemporaryEntry};
 use crate::size::MinSize;
 use crate::state::block_tree::FullBlock;
 use crate::state::replay::Replay;
@@ -506,10 +510,10 @@ pub enum InvalidStorageItemError {
         /// Low-level error
         error: PersistSuperSegmentsError,
     },
-    /// Page of headers is not full
-    #[error("Page of {num_headers} headers must hold {num_headers_per_page} headers")]
+    /// A permanent storage item of headers doesn't hold one or more full pages
+    #[error("{num_headers} headers must fill one or more pages of {num_headers_per_page} headers")]
     HeaderPage {
-        /// The number of headers in the page
+        /// The number of headers in the storage item
         num_headers: usize,
         /// The number of headers that fit into a page
         num_headers_per_page: usize,
@@ -630,8 +634,8 @@ pub enum ClientDatabaseError {
         /// Low-level error
         error: io::Error,
     },
-    /// Page group is too small for the largest storage item and the storage items that are
-    /// written again when the base block moves
+    /// Page group is too small for the largest storage item and the storage item that is written
+    /// again when the base block moves
     #[error(
         "Page group size {page_group_size} is too small, must be at least {min_page_group_size} \
         pages"
@@ -1043,7 +1047,7 @@ where
         };
 
         // Blocks are only persisted once their writes finished, so the storage backend has them
-        let read_result = StorageBackendAdapter::read_storage_item::<StorageItemTemporaryEntry>(
+        let read_result = StorageBackendAdapter::read_storage_item::<StorageItemTemporary>(
             &self.inner.storage_backend,
             write_location,
         )
@@ -1061,7 +1065,7 @@ where
             .header()
             .clone();
 
-        let StorageItemTemporary::Block(storage_item_block) = read_result?.storage_item else {
+        let StorageItemTemporary::Block(storage_item_block) = read_result? else {
             return Err(ReadBlockError::StorageItemReadError {
                 error: io::Error::other("Storage item is not a block"),
             });
@@ -1266,8 +1270,10 @@ where
         }
 
         let (scheduled_sender, scheduled_receiver) = oneshot::channel();
-        permit.send(Task::SegmentHeaders {
+        permit.send(Task::Segments {
+            shard_max_local_segment_indices: Vec::new(),
             segment_headers,
+            super_segment_headers: Vec::new(),
             scheduled_sender,
         });
         drop(state);
@@ -1398,8 +1404,9 @@ where
         };
 
         let (scheduled_sender, scheduled_receiver) = oneshot::channel();
-        permit.send(Task::SuperSegments {
+        permit.send(Task::Segments {
             shard_max_local_segment_indices,
+            segment_headers: Vec::new(),
             super_segment_headers,
             scheduled_sender,
         });

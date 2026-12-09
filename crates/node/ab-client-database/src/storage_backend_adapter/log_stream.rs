@@ -1,11 +1,11 @@
 //! Reading the log of a page group kind from where it starts, one page group at a time
 
 use crate::ClientDatabaseError;
-use crate::page_group::UniqueStorageItem;
 use crate::page_group::next_page_group::StorageItemNextPageGroup;
-use crate::page_group::page_group_header::DatabaseParameters;
+use crate::page_group::page_group_header::{DatabaseParameters, StorageItemPageGroupHeader};
+use crate::page_group::{StorageItemVariant, UniqueStorageItem};
 use crate::storage_backend::{ClientDatabaseStorageBackend, OwnedPages, SharedPages};
-use crate::storage_item::{EncodedStorageItem, StorageItemLink};
+use crate::storage_item::{EncodedStorageItem, StorageItem, StorageItemLink};
 use std::marker::PhantomData;
 use tracing::debug;
 
@@ -143,7 +143,8 @@ where
         self.maybe_pages = None;
     }
 
-    /// Read the next storage item and return it with the link to it, `None` once the log ends
+    /// Read the next storage item and return it with its committed link (see
+    /// [`EncodedStorageItem::committed_link`]), `None` once the log ends
     pub(super) async fn next(
         &mut self,
     ) -> Result<Option<(StorageItemHandlerArg<SI>, StorageItemLink)>, ClientDatabaseError> {
@@ -157,19 +158,20 @@ where
             let sequence_number = self.log_end.next_sequence_number;
             let inner_page_offset = self.log_end.inner_next_page_offset;
             let page_offset = self.log_end.page_group_index * page_group_size + inner_page_offset;
-            let Some((storage_item, link, num_pages)) =
-                self.read_storage_item(&pages, inner_page_offset)?
-            else {
+            let Some(storage_item) = self.read_storage_item(&pages, inner_page_offset) else {
                 return Ok(None);
             };
+            let link = storage_item.link;
+            let committed_link = storage_item.committed_link;
+            let num_pages = storage_item.num_pages;
 
             let log_end_in_front = self.log_end;
             self.log_end.next_sequence_number += 1;
             self.log_end.last_link = link;
 
-            if let Some(&StorageItemNextPageGroup { page_group_index }) =
-                storage_item.as_next_page_group()
-            {
+            if storage_item.variant == StorageItemVariant::NextPageGroup as u8 {
+                let StorageItemNextPageGroup { page_group_index } =
+                    Self::decode(storage_item, page_offset)?;
                 if page_group_index >= self.num_page_groups {
                     return Err(ClientDatabaseError::InvalidLogEntry {
                         sequence_number,
@@ -191,16 +193,16 @@ where
                 continue;
             }
 
-            // A header only starts a page group, and the last page of a page group is left for a
-            // next page group entry
-            if storage_item.as_page_group_header().is_some()
-                || inner_page_offset + num_pages >= page_group_size
-            {
+            // The last page of a page group is left for a next page group entry
+            if inner_page_offset + num_pages >= page_group_size {
                 return Err(ClientDatabaseError::InvalidLogEntry {
                     sequence_number,
                     page_offset,
                 });
             }
+            // A page group header only starts a page group, it is not one of `SI`, so decoding
+            // rejects it
+            let storage_item = Self::decode::<SI>(storage_item, page_offset)?;
             self.log_end.inner_next_page_offset += num_pages;
             self.maybe_pages = Some(pages);
 
@@ -210,7 +212,7 @@ where
                     page_offset,
                     num_pages,
                 },
-                link,
+                committed_link,
             )));
         }
     }
@@ -228,16 +230,13 @@ where
             .await?
             .into_shared();
 
-        let sequence_number = self.log_end.next_sequence_number;
-        let Some((storage_item, link, num_pages)) = self.read_storage_item(&pages, 0)? else {
+        let Some(storage_item) = self.read_storage_item(&pages, 0) else {
             return Ok(None);
         };
-        let Some(page_group_header) = storage_item.as_page_group_header() else {
-            return Err(ClientDatabaseError::InvalidLogEntry {
-                sequence_number,
-                page_offset,
-            });
-        };
+        let link = storage_item.link;
+        let num_pages = storage_item.num_pages;
+        let page_group_header =
+            Self::decode::<StorageItemPageGroupHeader>(storage_item, page_offset)?;
         if !(page_group_header.database_parameters() == self.database_parameters
             && page_group_header.page_group_kind == SI::PAGE_GROUP_KIND)
         {
@@ -258,15 +257,12 @@ where
     }
 
     /// Read the storage item at `inner_page_offset` of `pages` of the page group of
-    /// [`LogEnd::page_group_index`] and decode it if it continues the log.
-    ///
-    /// Returns the storage item, the link to it and the number of its pages, or `None` if it
-    /// doesn't continue the log.
+    /// [`LogEnd::page_group_index`], `None` if it doesn't continue the log
     fn read_storage_item(
         &self,
         pages: &SharedPages,
         inner_page_offset: u32,
-    ) -> Result<Option<(SI, StorageItemLink, u32)>, ClientDatabaseError> {
+    ) -> Option<EncodedStorageItem> {
         let page_offset = self.log_end.page_group_index * self.database_parameters.page_group_size
             + inner_page_offset;
         let remaining_pages = pages
@@ -282,27 +278,39 @@ where
                     %error,
                     "Failed to read storage item, the log ends here"
                 );
-                return Ok(None);
+                return None;
             }
         };
 
-        let sequence_number = storage_item.sequence_number;
-        if !(sequence_number == self.log_end.next_sequence_number
+        if !(storage_item.sequence_number == self.log_end.next_sequence_number
             && storage_item.previous_link == self.log_end.last_link)
         {
             debug!(
                 page_group_kind = ?SI::PAGE_GROUP_KIND,
                 page_offset,
-                sequence_number,
+                sequence_number = storage_item.sequence_number,
                 "Storage item doesn't continue the log, the log ends here"
             );
-            return Ok(None);
+            return None;
         }
 
-        let link = storage_item.link;
-        let num_pages = storage_item.num_pages;
-        let storage_item = storage_item
-            .decode::<SI>()
+        Some(storage_item)
+    }
+
+    /// Decode `storage_item` at `page_offset`, which continues the log, so failing to decode it is
+    /// an error
+    fn decode<Decoded>(
+        storage_item: EncodedStorageItem,
+        page_offset: u32,
+    ) -> Result<Decoded, ClientDatabaseError>
+    where
+        Decoded: StorageItem,
+    {
+        let sequence_number = storage_item.sequence_number;
+
+        storage_item
+            .decode::<Decoded>()
+            .map(|container| container.storage_item)
             .map_err(|error| {
                 debug!(
                     page_group_kind = ?SI::PAGE_GROUP_KIND,
@@ -316,9 +324,6 @@ where
                     sequence_number,
                     page_offset,
                 }
-            })?
-            .storage_item;
-
-        Ok(Some((storage_item, link, num_pages)))
+            })
     }
 }

@@ -2,10 +2,9 @@
 
 use crate::ClientDatabaseError;
 use crate::page_group::PageGroupKind;
-use crate::page_group::page_group_header::DatabaseParameters;
+use crate::page_group::page_group_header::{DatabaseParameters, StorageItemPageGroupHeader};
 use crate::page_group::permanent::StorageItemPermanent;
-use crate::page_group::temporary::page_group_header::StorageItemTemporaryPageGroupHeader;
-use crate::page_group::temporary::{StorageItemTemporary, StorageItemTemporaryEntry};
+use crate::page_group::temporary::StorageItemTemporary;
 use crate::storage_backend::ClientDatabaseStorageBackend;
 use crate::storage_backend_adapter::log_stream::{LogEnd, LogStream, StorageItemHandlerArg};
 use crate::storage_item::{StorageItemContainer, StorageItemLink};
@@ -102,10 +101,7 @@ where
 pub(super) async fn replay_logs<StorageBackend, StorageItemHandler>(
     storage_backend: &StorageBackend,
     database_parameters: DatabaseParameters,
-    temporary_page_group_headers: &BTreeMap<
-        u32,
-        StorageItemContainer<StorageItemTemporaryPageGroupHeader>,
-    >,
+    temporary_page_group_headers: &BTreeMap<u32, StorageItemContainer<StorageItemPageGroupHeader>>,
     tried_page_group_index: u32,
     storage_item_handler: &mut StorageItemHandler,
 ) -> Result<Option<ReplayedLogs>, ClientDatabaseError>
@@ -162,7 +158,7 @@ where
         0,
     )
     .await?;
-    let mut temporary_log_stream = LogStream::<_, StorageItemTemporaryEntry>::new(
+    let mut temporary_log_stream = LogStream::<_, StorageItemTemporary>::new(
         storage_backend,
         database_parameters,
         start_page_group_index,
@@ -176,18 +172,9 @@ where
     // in front of the base block are skipped.
     loop {
         let temporary_log_end = temporary_log_stream.log_end();
-        let Some((arg, _link)) = temporary_log_stream.next().await? else {
+        let Some((arg, committed_link)) = temporary_log_stream.next().await? else {
             break;
         };
-        let StorageItemHandlerArg {
-            storage_item:
-                StorageItemTemporaryEntry {
-                    committed_link,
-                    storage_item,
-                },
-            page_offset,
-            num_pages,
-        } = arg;
 
         if !skip_permanent_log_up_to(&mut permanent_log_probe, committed_link).await? {
             // The permanent log doesn't reach the permanent storage item the temporary storage item
@@ -197,22 +184,18 @@ where
             break;
         }
         while permanent_log_stream.log_end().last_link != committed_link {
-            let (permanent_arg, _link) = permanent_log_stream.next().await?.expect(
+            let (permanent_arg, _committed_link) = permanent_log_stream.next().await?.expect(
                 "Reads the same storage items as the probe, which reached the linked one; qed",
             );
             storage_item_handler(ReplayedStorageItem::Permanent(permanent_arg))?;
         }
 
-        if matches!(storage_item, StorageItemTemporary::Block(_))
-            && skipped_page_offsets.contains(&page_offset)
+        if matches!(arg.storage_item, StorageItemTemporary::Block(_))
+            && skipped_page_offsets.contains(&arg.page_offset)
         {
             continue;
         }
-        storage_item_handler(ReplayedStorageItem::Temporary(StorageItemHandlerArg {
-            storage_item,
-            page_offset,
-            num_pages,
-        }))?;
+        storage_item_handler(ReplayedStorageItem::Temporary(arg))?;
     }
 
     let (temporary_log_end, temporary_page_groups) = temporary_log_stream.finish();

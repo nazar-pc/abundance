@@ -8,8 +8,7 @@ use crate::page_group::page_group_header::{
     DatabaseId, DatabaseParameters, StorageItemPageGroupHeader,
 };
 use crate::page_group::permanent::StorageItemPermanent;
-use crate::page_group::temporary::page_group_header::StorageItemTemporaryPageGroupHeader;
-use crate::page_group::temporary::{StorageItemTemporary, StorageItemTemporaryEntry};
+use crate::page_group::temporary::StorageItemTemporary;
 use crate::page_group::{PageGroupKind, UniqueStorageItem};
 use crate::storage_backend::{
     ClientDatabaseStorageBackend, OwnedPages, SharedPages, StorageBackendError,
@@ -83,15 +82,7 @@ fn first_page_group_header(first_page: &SharedPages) -> Option<StorageItemPageGr
         return None;
     }
 
-    if let StorageItemContainer {
-        sequence_number: _,
-        storage_item: StorageItemPermanent::PageGroupHeader(page_group_header),
-    } = storage_item.decode().ok()?
-    {
-        Some(page_group_header)
-    } else {
-        None
-    }
+    Some(storage_item.decode().ok()?.storage_item)
 }
 
 /// Read the page group header of the first page, which defines the database, check that the
@@ -227,24 +218,16 @@ where
         let mut temporary_page_group_headers = BTreeMap::new();
         let mut buffer = OwnedPages::EMPTY;
         for page_group_index in 0..num_page_groups {
-            if let Some(container) = read_storage_item_at::<_, StorageItemTemporaryEntry>(
+            if let Some(container) = read_storage_item_at::<_, StorageItemPageGroupHeader>(
                 &storage_backend,
                 &mut buffer,
                 page_group_index * page_group_size,
             )
             .await?
-                && let StorageItemTemporary::PageGroupHeader(page_group_header) =
-                    container.storage_item.storage_item
-                && page_group_header.page_group_header.database_parameters() == database_parameters
-                && page_group_header.page_group_header.page_group_kind == PageGroupKind::Temporary
+                && container.storage_item.database_parameters() == database_parameters
+                && container.storage_item.page_group_kind == PageGroupKind::Temporary
             {
-                temporary_page_group_headers.insert(
-                    page_group_index,
-                    StorageItemContainer {
-                        sequence_number: container.sequence_number,
-                        storage_item: page_group_header,
-                    },
-                );
+                temporary_page_group_headers.insert(page_group_index, container);
             }
         }
         let mut newest_first = temporary_page_group_headers
@@ -395,7 +378,7 @@ where
 
         let container = StorageItemContainer {
             sequence_number: 0,
-            storage_item: StorageItemPermanent::PageGroupHeader(StorageItemPageGroupHeader::new(
+            storage_item: StorageItemPageGroupHeader::new(
                 DatabaseParameters {
                     database_id: DatabaseId::new({
                         let mut id = [0; 32];
@@ -406,14 +389,17 @@ where
                     page_group_size,
                 },
                 PageGroupKind::Permanent,
-            )?),
+                None,
+                0,
+            )?,
         };
         // Page group header always takes a single page, just like when it is written in front of
         // another storage item
         let layout = StorageItemLayout::new(&container.storage_item).map_err(io::Error::other)?;
         container.write_pages_to_buffer(
             layout,
-            None::<&StorageItemContainer<StorageItemPermanent>>,
+            None::<&StorageItemContainer<StorageItemPageGroupHeader>>,
+            StorageItemLink::NONE,
             StorageItemLink::NONE,
             SessionValue::random().map_err(|error| {
                 ClientDatabaseFormatError::FailedToGenerateSessionValue { error }
@@ -470,13 +456,23 @@ where
         &mut self,
         storage_item: StorageItemPermanent,
     ) -> io::Result<WriteLocation> {
-        debug_assert!(
-            storage_item.as_page_group_header().is_none()
-                && storage_item.as_next_page_group().is_none(),
-            "Page group headers and next page group entries are written by the adapter itself"
-        );
-
         self.write_entry(storage_item).await
+    }
+
+    /// The number of pages the next permanent storage item can take without a switch to another
+    /// page group. When the active permanent page group has no room left, it is the number of pages
+    /// a storage item can take in an empty page group.
+    pub(crate) fn num_permanent_pages_left(&self) -> u32 {
+        let page_group_size = self.database_parameters.page_group_size;
+        let inner_next_page_offset = self.log_ends[PageGroupKind::Permanent].inner_next_page_offset;
+        // The last page is left for a next page group entry
+        let num_pages_left = page_group_size - 1 - inner_next_page_offset;
+        // An empty page group still needs a page for its page group header
+        if inner_next_page_offset == 0 || num_pages_left == 0 {
+            page_group_size - NUM_PAGE_GROUP_OVERHEAD_PAGES
+        } else {
+            num_pages_left
+        }
     }
 
     /// Write `storage_item` at the end of the temporary log with the link to the last permanent
@@ -486,16 +482,6 @@ where
         &mut self,
         storage_item: StorageItemTemporary,
     ) -> io::Result<WriteLocation> {
-        let storage_item = StorageItemTemporaryEntry {
-            committed_link: self.log_ends[PageGroupKind::Permanent].last_link,
-            storage_item,
-        };
-        debug_assert!(
-            storage_item.as_page_group_header().is_none()
-                && storage_item.as_next_page_group().is_none(),
-            "Page group headers and next page group entries are written by the adapter itself"
-        );
-
         self.write_entry(storage_item).await
     }
 
@@ -605,12 +591,14 @@ where
 
     /// Write `storage_item` at the end of the log of its page group kind.
     ///
-    /// If it doesn't fit into the rest of the active page group, a next page group entry is written
-    /// first, and the storage item goes into the next page group with its header in front.
+    /// If it doesn't fit into the rest of the active page group, a next page group entry that names
+    /// the oldest free page group is written first, and the storage item goes into that page group
+    /// with its header in front.
     async fn write_entry<SI>(&mut self, storage_item: SI) -> io::Result<WriteLocation>
     where
         SI: UniqueStorageItem,
     {
+        let page_group_kind = SI::PAGE_GROUP_KIND;
         let page_group_size = self.database_parameters.page_group_size;
         let layout = StorageItemLayout::new(&storage_item)
             .map_err(|error| io::Error::new(io::ErrorKind::QuotaExceeded, error))?;
@@ -628,8 +616,7 @@ where
 
         // The storage item must leave a page for a next page group entry, which it always does in
         // an empty page group
-        if self.log_ends[SI::PAGE_GROUP_KIND].inner_next_page_offset + num_pages >= page_group_size
-        {
+        if self.log_ends[page_group_kind].inner_next_page_offset + num_pages >= page_group_size {
             // Later free page groups were freed no earlier than the oldest one, so if it can't be
             // reused yet, neither can they
             let page_group_index = future::poll_fn(|cx| {
@@ -643,37 +630,56 @@ where
                         )));
                     };
                     if !self.is_write_before_in_flight(freed_at_submission_index) {
+                        self.free_page_groups.pop_front();
                         return Poll::Ready(Ok(page_group_index));
                     }
                     ready!(self.poll_finished_writes(cx))?;
                 }
             })
             .await?;
-            let next_page_group = storage_item
-                .next_page_group_in_front(StorageItemNextPageGroup { page_group_index });
+            let next_page_group = StorageItemNextPageGroup { page_group_index };
             let next_page_group_layout =
                 StorageItemLayout::new(&next_page_group).map_err(io::Error::other)?;
-            self.write_log_entry(next_page_group, next_page_group_layout)
+            self.write_log_entry(page_group_kind, next_page_group, next_page_group_layout)
                 .await?;
+
+            let log_end = &mut self.log_ends[page_group_kind];
+            log_end.page_group_index = page_group_index;
+            log_end.inner_next_page_offset = 0;
+            if page_group_kind == PageGroupKind::Temporary {
+                self.temporary_page_groups.push_back(TemporaryPageGroup {
+                    index: page_group_index,
+                    num_orphaned_pages: 0,
+                });
+            }
         }
 
-        self.write_log_entry(storage_item, layout).await
+        self.write_log_entry(page_group_kind, storage_item, layout)
+            .await
     }
 
-    /// Write `storage_item` with `layout` at the end of the log of its page group kind, with a page
-    /// group header in front of it if the active page group is empty, and return its location
+    /// Write `storage_item` with `layout` at the end of the log of `page_group_kind`, with a page
+    /// group header in front of it if the active page group is empty, and return its location.
+    ///
+    /// In the temporary log, the page group header and the storage item both have the link to the
+    /// last permanent storage item as their committed link.
     async fn write_log_entry<SI>(
         &mut self,
+        page_group_kind: PageGroupKind,
         storage_item: SI,
         layout: StorageItemLayout,
     ) -> io::Result<WriteLocation>
     where
-        SI: UniqueStorageItem,
+        SI: StorageItem,
     {
-        let page_group_kind = SI::PAGE_GROUP_KIND;
         let page_group_size = self.database_parameters.page_group_size;
         let log_end = &self.log_ends[page_group_kind];
         let previous_link = log_end.last_link;
+        let committed_link = if page_group_kind == PageGroupKind::Temporary {
+            self.log_ends[PageGroupKind::Permanent].last_link
+        } else {
+            StorageItemLink::NONE
+        };
         let maybe_page_group_header = if log_end.inner_next_page_offset == 0 {
             // Only the first temporary page group can be missing, in a storage backend with a
             // single page group
@@ -684,14 +690,38 @@ where
                 ));
             }
 
-            Some(
-                StorageItemPageGroupHeader::new(self.database_parameters, page_group_kind)
-                    .map_err(io::Error::other)?,
-            )
+            // Only temporary page group headers record the base block and orphaned blocks. The
+            // header goes into the page group the log ends in, the previous page group is in front
+            // of it.
+            let (maybe_base_page_offset, previous_page_group_orphaned_pages) =
+                if page_group_kind == PageGroupKind::Temporary {
+                    (
+                        self.maybe_base_page_offset,
+                        self.temporary_page_groups
+                            .iter()
+                            .rev()
+                            .nth(1)
+                            .map_or(0, |temporary_page_group| {
+                                temporary_page_group.num_orphaned_pages
+                            }),
+                    )
+                } else {
+                    (None, 0)
+                };
+
+            Some(StorageItemContainer {
+                sequence_number: log_end.next_sequence_number,
+                storage_item: StorageItemPageGroupHeader::new(
+                    self.database_parameters,
+                    page_group_kind,
+                    maybe_base_page_offset,
+                    previous_page_group_orphaned_pages,
+                )
+                .map_err(io::Error::other)?,
+            })
         } else {
             None
         };
-        let page_group_header_sequence_number = log_end.next_sequence_number;
         let container = StorageItemContainer {
             sequence_number: log_end.next_sequence_number
                 + u64::from(maybe_page_group_header.is_some()),
@@ -723,75 +753,19 @@ where
         // +1 when the page group header is written in front of the storage item
         let page_offset = write_page_offset + u32::from(maybe_page_group_header.is_some());
         log_end.next_sequence_number = container.sequence_number + 1;
-        if let Some(next_page_group) = container.storage_item.as_next_page_group() {
-            let (_freed_at_submission_index, page_group_index) = self
-                .free_page_groups
-                .pop_front()
-                .expect("Caller checked there is one, waiting doesn't change page groups; qed");
-            debug_assert_eq!(
-                page_group_index, next_page_group.page_group_index,
-                "Caller names the first free page group"
-            );
-            log_end.page_group_index = page_group_index;
-            log_end.inner_next_page_offset = 0;
-            if page_group_kind == PageGroupKind::Temporary {
-                self.temporary_page_groups.push_back(TemporaryPageGroup {
-                    index: page_group_index,
-                    num_orphaned_pages: 0,
-                });
-            }
-        } else {
-            // Add a page that corresponds to the page group header
-            log_end.inner_next_page_offset +=
-                num_pages + u32::from(maybe_page_group_header.is_some());
-        }
+        // Add a page that corresponds to the page group header
+        log_end.inner_next_page_offset += num_pages + u32::from(maybe_page_group_header.is_some());
 
         let is_buffered = maybe_buffer.is_some();
         let mut buffer = maybe_buffer.unwrap_or(OwnedPages::EMPTY);
-        let result = match page_group_kind {
-            PageGroupKind::Permanent => container.write_pages_to_buffer(
-                layout,
-                maybe_page_group_header
-                    .map(|page_group_header| StorageItemContainer {
-                        sequence_number: page_group_header_sequence_number,
-                        storage_item: StorageItemPermanent::PageGroupHeader(page_group_header),
-                    })
-                    .as_ref(),
-                previous_link,
-                self.session_value,
-                &mut buffer,
-            ),
-            // Only temporary page group headers record the base block and orphaned blocks. Their
-            // committed link is the one of the storage item they are written with.
-            PageGroupKind::Temporary => container.write_pages_to_buffer(
-                layout,
-                maybe_page_group_header
-                    .map(|page_group_header| StorageItemContainer {
-                        sequence_number: page_group_header_sequence_number,
-                        storage_item: StorageItemTemporaryEntry {
-                            committed_link: self.log_ends[PageGroupKind::Permanent].last_link,
-                            storage_item: StorageItemTemporary::PageGroupHeader(
-                                StorageItemTemporaryPageGroupHeader::new(
-                                    page_group_header,
-                                    self.maybe_base_page_offset,
-                                    // The header goes into the page group the log ends in, the
-                                    // previous page group is in front of it
-                                    self.temporary_page_groups.iter().rev().nth(1).map_or(
-                                        0,
-                                        |temporary_page_group| {
-                                            temporary_page_group.num_orphaned_pages
-                                        },
-                                    ),
-                                ),
-                            ),
-                        },
-                    })
-                    .as_ref(),
-                previous_link,
-                self.session_value,
-                &mut buffer,
-            ),
-        };
+        let result = container.write_pages_to_buffer(
+            layout,
+            maybe_page_group_header.as_ref(),
+            previous_link,
+            committed_link,
+            self.session_value,
+            &mut buffer,
+        );
         let link = match result {
             Ok(link) => link,
             Err(error) => {
