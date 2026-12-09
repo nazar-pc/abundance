@@ -57,20 +57,38 @@
 //! segment headers after the last page. The latter take less than a page each, so they are simply
 //! written again every time.
 //!
-//! The permanent log always starts with the first page group, since permanent page groups are never
-//! freed. The temporary log starts in the page group of the base block recorded in a temporary page
-//! group header, or in the first temporary page group if it records none.
-//! [`ClientDatabase::open()`] reads the first page of every page group and tries temporary page
-//! group headers newest first: it replays from the base block each one records, and accepts the
-//! first one the temporary log reaches. Both logs are replayed together: every temporary storage
-//! item comes after the permanent storage items it commits. If the permanent log doesn't reach the
-//! one it records, both logs end in front of it. The state in memory is reconstructed from their
-//! storage items. Page groups on neither log are free. Orphaned blocks in the page group the
-//! temporary log ends in are counted again from the blocks replayed there. Writing continues after
-//! the last storage item of the temporary log and the last committed permanent storage item,
-//! overwriting whatever is left there. The base block recorded in the accepted temporary page group
-//! header counts as the last one the worker was notified of. Replay starts at it, and the storage
-//! item written again when it was set comes after it in the log.
+//! Every page group header records the shard whose log the page group is on and a global header
+//! index. Sequence numbers order storage items within a log, global header indices order page group
+//! headers across logs.
+//!
+//! Every page group header records the page group the permanent log of its shard starts in. The
+//! permanent log of the beacon chain starts with the first page group, which holds the page group
+//! header that defines the database. A temporary page group header also records the page group its
+//! temporary log starts in: the page group of the base block, or the page group the log was started
+//! in when there is no base block.
+//!
+//! [`ClientDatabase::open()`] reads the first page of every page group. It tries temporary page
+//! group headers newest first by global header index. It skips a header in these cases:
+//! * The base block is outside the page group the temporary log starts in.
+//! * A page group where a log starts was reused after the header was written. That page group must
+//!   still hold a page group header of the same shard and page group kind with a lower global
+//!   header index. The tried page group itself counts for the temporary log.
+//! * The page group header where the permanent log starts doesn't have sequence number 0, or links
+//!   to a previous storage item.
+//!
+//! Otherwise it replays both logs from the page groups the header records. Blocks in front of the
+//! base block are skipped. The first header the temporary log reaches is accepted. If none is, both
+//! logs start empty.
+//!
+//! Both logs are replayed together: every temporary storage item comes after the permanent storage
+//! items it commits. If the permanent log doesn't reach the one it records, both logs end in front
+//! of it. The state in memory is reconstructed from their storage items. Page groups on neither log
+//! are free. Orphaned blocks in the page group the temporary log ends in are counted again from the
+//! blocks replayed there. Writing continues after the last storage item of the temporary log and
+//! the last committed permanent storage item, overwriting whatever is left there. The base block
+//! recorded in the accepted temporary page group header counts as the last one the worker was
+//! notified of. Replay starts at it, and the storage item written again when it was set comes after
+//! it in the log.
 //!
 //! ## Worker
 //!
@@ -602,6 +620,12 @@ pub enum ClientDatabaseError {
     /// Non-permanent first page group
     #[error("Non-permanent first page group")]
     NonPermanentFirstPageGroup,
+    /// First page group belongs to a shard other than the beacon chain
+    #[error("First page group belongs to shard {shard_index} rather than the beacon chain")]
+    NonBeaconChainFirstPageGroup {
+        /// Shard index in the page group header of the first page group
+        shard_index: ShardIndex,
+    },
     /// Failed to generate the random value that storage items written after opening carry
     #[error("Failed to generate session value: {error}")]
     FailedToGenerateSessionValue {
@@ -1458,8 +1482,8 @@ where
     /// persisting that block did, also when block 0 is the base block.
     ///
     /// If the temporary log can't start at any temporary page group header (see the crate
-    /// documentation), the database starts empty with a warning: the chain parameters are written
-    /// again, the permanent log starts over, and the node re-syncs.
+    /// documentation), the database starts empty with an error logged: the chain parameters are
+    /// written again, the permanent log starts over, and the node re-syncs.
     ///
     /// Every block kept at a new highest block number is handled like a new best block: forks are
     /// adjusted towards it, other blocks at block offset `block_confirmation_depth - 1` are pruned,

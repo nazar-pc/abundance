@@ -61,16 +61,6 @@ pub(crate) enum PageGroupKind {
     Temporary = 1,
 }
 
-impl PageGroupKind {
-    /// Index of the page group the log of this kind starts in
-    pub(crate) const fn first_page_group_index(self) -> u32 {
-        match self {
-            Self::Permanent => 0,
-            Self::Temporary => 1,
-        }
-    }
-}
-
 /// Storage items of page groups of one kind
 pub(crate) trait UniqueStorageItem: StorageItem {
     /// Kind of page groups this storage item is stored in

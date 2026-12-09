@@ -1,6 +1,6 @@
 use crate::page_group::next_page_group::StorageItemNextPageGroup;
 use crate::page_group::page_group_header::{
-    DatabaseId, DatabaseParameters, StorageItemPageGroupHeader,
+    DatabaseId, DatabaseParameters, LogStarts, StorageItemPageGroupHeader,
 };
 use crate::page_group::permanent::StorageItemPermanent;
 use crate::page_group::temporary::StorageItemTemporary;
@@ -369,6 +369,12 @@ fn read_of_storage_item_with_unexpected_fields_fails() {
                     page_group_size: 2,
                 },
                 PageGroupKind::Permanent,
+                ShardIndex::BEACON_CHAIN,
+                0,
+                LogStarts {
+                    permanent: 0,
+                    temporary: 0,
+                },
                 None,
                 0,
             )

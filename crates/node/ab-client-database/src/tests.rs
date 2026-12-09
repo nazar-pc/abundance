@@ -3437,8 +3437,8 @@ fn temporary_page_group_header_left_from_a_tail_cut_off_after_a_crash_does_not_l
     // writes after it reach the pages, so the tail of the log after it is cut off. After
     // reopening, blocks of a fork are persisted at the end of the log, which take fewer page
     // groups than the tail did. So a temporary page group header of the tail is left with a higher
-    // sequence number than any temporary page group header of the log, and it is the first one
-    // tried when the log starts.
+    // sequence number than any temporary page group header of the log. Temporary page group
+    // headers written after reopening have higher global header indices, so they are tried first.
     let writes = crash_and_reopen_while_freeing(None, None).writes;
     // Writes to the last page of a page group are next page group entries of the temporary log,
     // since the permanent log stays in the first page group and every storage item takes a single
@@ -3472,19 +3472,31 @@ fn temporary_page_group_header_left_from_a_tail_cut_off_after_a_crash_does_not_l
         &storage_backend.writes()[num_writes_before..],
         FREEING_PAGE_GROUP_SIZE,
     );
-    let (_sequence_number, newest_page_group_index) = (0..storage_backend.num_pages()
-        / FREEING_PAGE_GROUP_SIZE)
-        .filter_map(|page_group_index| {
-            let page_group_header =
-                temporary_page_group_header(&storage_backend, page_group_index)?;
+    let newest_page_group_index =
+        |key: fn(&StorageItemContainer<StorageItemPageGroupHeader>) -> u64| {
+            let (_key, newest_page_group_index) = (0..storage_backend.num_pages()
+                / FREEING_PAGE_GROUP_SIZE)
+                .filter_map(|page_group_index| {
+                    let page_group_header =
+                        temporary_page_group_header(&storage_backend, page_group_index)?;
 
-            Some((page_group_header.sequence_number, page_group_index))
-        })
-        .max()
-        .unwrap();
+                    Some((key(&page_group_header), page_group_index))
+                })
+                .max()
+                .unwrap();
+
+            newest_page_group_index
+        };
+    let highest_sequence_number_page_group_index =
+        newest_page_group_index(|container| container.sequence_number);
     assert!(
-        tail_page_groups.contains(&newest_page_group_index)
-            && !rewritten_page_groups.contains(&newest_page_group_index)
+        tail_page_groups.contains(&highest_sequence_number_page_group_index)
+            && !rewritten_page_groups.contains(&highest_sequence_number_page_group_index)
+    );
+    assert!(
+        rewritten_page_groups.contains(&newest_page_group_index(|container| {
+            container.storage_item.global_header_index
+        }))
     );
 
     let database = reopen(database, &storage_backend);

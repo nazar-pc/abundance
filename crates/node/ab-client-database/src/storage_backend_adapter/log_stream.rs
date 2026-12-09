@@ -3,9 +3,10 @@
 use crate::ClientDatabaseError;
 use crate::page_group::next_page_group::StorageItemNextPageGroup;
 use crate::page_group::page_group_header::{DatabaseParameters, StorageItemPageGroupHeader};
-use crate::page_group::{StorageItemVariant, UniqueStorageItem};
+use crate::page_group::{PageGroupKind, StorageItemVariant, UniqueStorageItem};
 use crate::storage_backend::{ClientDatabaseStorageBackend, OwnedPages, SharedPages};
 use crate::storage_item::{EncodedStorageItem, StorageItem, StorageItemLink};
+use ab_core_primitives::shard::ShardIndex;
 use std::marker::PhantomData;
 use tracing::debug;
 
@@ -56,13 +57,14 @@ where
 /// A storage item is accepted if it is complete, has the next sequence number and links to the
 /// last accepted storage item, the log ends at the first one that isn't. Nothing is decoded before
 /// it is accepted. Next page group entries are followed to the page group they name. That page
-/// group enters the log only if its page group header is accepted and has the parameters of the
-/// database and the page group kind of the log, otherwise the log ends in front of the next page
-/// group entry.
+/// group enters the log only if its page group header is accepted and is of the database, the
+/// shard and the page group kind of the log. Otherwise the log ends in front of the next page group
+/// entry.
 #[derive(Debug)]
 pub(super) struct LogStream<'a, StorageBackend, SI> {
     storage_backend: &'a StorageBackend,
     database_parameters: DatabaseParameters,
+    shard_index: ShardIndex,
     num_page_groups: u32,
     /// Where the log continues after the last accepted storage item
     log_end: LogEnd,
@@ -78,46 +80,66 @@ where
     StorageBackend: ClientDatabaseStorageBackend,
     SI: UniqueStorageItem,
 {
-    /// Read page group `page_group_index`, the log starts after its page group header with sequence
-    /// number `page_group_header_sequence_number`
+    /// Read page group `page_group_index`, where the log of `shard_index` starts after the page
+    /// group header.
+    ///
+    /// Returns `None` if the page group doesn't start with a page group header of the database, the
+    /// shard and the page group kind of the log. A permanent page group header must also have
+    /// sequence number 0 and link to nothing, since the permanent log starts with it.
     pub(super) async fn new(
         storage_backend: &'a StorageBackend,
         database_parameters: DatabaseParameters,
+        shard_index: ShardIndex,
         page_group_index: u32,
-        page_group_header_sequence_number: u64,
-    ) -> Result<Self, ClientDatabaseError> {
+    ) -> Result<Option<Self>, ClientDatabaseError> {
         let page_group_size = database_parameters.page_group_size;
-        let page_offset = page_group_index * page_group_size;
         let pages = read_pages(
             storage_backend,
             OwnedPages::EMPTY,
             page_group_size,
-            page_offset,
+            page_group_index * page_group_size,
         )
         .await?
         .into_shared();
-        let page_group_header = EncodedStorageItem::read_from_pages(&pages).map_err(|_error| {
-            ClientDatabaseError::InvalidLogEntry {
-                sequence_number: page_group_header_sequence_number,
-                page_offset,
-            }
-        })?;
+        let Ok(storage_item) = EncodedStorageItem::read_from_pages(&pages) else {
+            return Ok(None);
+        };
         let log_end = LogEnd {
-            next_sequence_number: page_group_header_sequence_number + 1,
-            last_link: page_group_header.link,
+            next_sequence_number: storage_item.sequence_number + 1,
+            last_link: storage_item.link,
             page_group_index,
-            inner_next_page_offset: page_group_header.num_pages,
+            inner_next_page_offset: storage_item.num_pages,
         };
 
-        Ok(Self {
+        let starts_log = storage_item.sequence_number == 0
+            && storage_item.previous_link == StorageItemLink::NONE;
+        let is_accepted = storage_item
+            .decode::<StorageItemPageGroupHeader>()
+            .is_ok_and(|container| {
+                container
+                    .storage_item
+                    .is_of(database_parameters, SI::PAGE_GROUP_KIND, shard_index)
+                    && (SI::PAGE_GROUP_KIND == PageGroupKind::Temporary || starts_log)
+            });
+        if !is_accepted {
+            debug!(
+                page_group_kind = ?SI::PAGE_GROUP_KIND,
+                page_group_index,
+                "Log can't start in a page group without its page group header"
+            );
+            return Ok(None);
+        }
+
+        Ok(Some(Self {
             storage_backend,
             database_parameters,
+            shard_index,
             num_page_groups: storage_backend.num_pages() / page_group_size,
             log_end,
             maybe_pages: Some(pages),
             page_group_indices: vec![page_group_index],
             storage_item: PhantomData,
-        })
+        }))
     }
 
     /// End of the log and indices of its page groups, including the one the end is in
@@ -237,14 +259,16 @@ where
         let num_pages = storage_item.num_pages;
         let page_group_header =
             Self::decode::<StorageItemPageGroupHeader>(storage_item, page_offset)?;
-        if !(page_group_header.database_parameters() == self.database_parameters
-            && page_group_header.page_group_kind == SI::PAGE_GROUP_KIND)
-        {
+        if !page_group_header.is_of(
+            self.database_parameters,
+            SI::PAGE_GROUP_KIND,
+            self.shard_index,
+        ) {
             debug!(
                 page_group_kind = ?SI::PAGE_GROUP_KIND,
                 page_group_index = self.log_end.page_group_index,
-                "Page group header belongs to another database or page group kind, the log ends \
-                here"
+                "Page group header belongs to another database, shard or page group kind, the log \
+                ends here"
             );
             return Ok(None);
         }
