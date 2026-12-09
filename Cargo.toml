@@ -59,17 +59,17 @@ ab-system-contract-native-token = { version = "0.0.1", path = "crates/contracts/
 ab-system-contract-simple-wallet-base = { version = "0.0.1", path = "crates/contracts/system/ab-system-contract-simple-wallet-base" }
 ab-system-contract-state = { version = "0.0.1", path = "crates/contracts/system/ab-system-contract-state" }
 aes = "0.9.4"
-anyhow = { version = "1.0.104", default-features = false }
+anyhow = { version = "1.0.105", default-features = false }
 array-reshape = { version = "0.2.0", features = ["const-trait"] }
-arrayvec = { version = "0.7.8", default-features = false }
+arrayvec = { version = "0.7.9", default-features = false }
 async-lock = { version = "3.5.0", default-features = false }
 async-nats = { version = "0.53.0", default-features = false, features = ["ring"] }
 async-trait = "0.1.92"
-backon = { version = "1.6.0", default-features = false }
+backon = { version = "1.7.0", default-features = false }
 bech32 = { version = "0.12.0", default-features = false }
-blake3 = { version = "1.8.7", default-features = false }
+blake3 = { version = "1.8.9", default-features = false }
 bytesize = { version = "2.7.0", default-features = false }
-cargo-gpu-install = "0.11.0"
+cargo-gpu-install = { version = "0.11.0", git = "https://github.com/Rust-GPU/rust-gpu", rev = "e61adfb72eb748dc15bf349872783b1cedc322e5" }
 cargo_metadata = { version = "0.23.1" }
 chacha20 = { version = "0.10.2", default-features = false }
 clap = { version = "4.6.10", features = ["derive"] }
@@ -82,7 +82,8 @@ criterion = { version = "0.8.2", default-features = false }
 derive_destructure2 = { version = "0.1.3" }
 derive_more = { version = "2.1.1", default-features = false }
 dirs = { version = "7.0.0" }
-ed25519-dalek = { version = "3.0.0", default-features = false }
+# TODO: Remove `fast` from here once https://github.com/dalek-cryptography/curve25519-dalek/pull/943 is fixed
+ed25519-dalek = { version = "3.0.0", default-features = false, features = ["fast"] }
 enum-map = "3.1.0"
 event-listener = "5.4.2"
 event-listener-primitives = "2.0.3"
@@ -104,10 +105,10 @@ multihash = "0.19.5"
 no-panic = "0.1.37"
 no-panic-const = "0.1.37-const-0"
 num_cpus = "1.17.0"
-object = { version = "0.41.0", default-features = false }
+object = { version = "0.41.1", default-features = false }
 once_cell = { version = "1.21.4", default-features = false }
 ouroboros = "0.18.5"
-parity-scale-codec = { version = "3.7.5", default-features = false }
+parity-scale-codec = { version = "3.8.0", default-features = false }
 parking_lot = "0.13.0"
 pin-project = "1.2.0"
 prettyplease = "0.3.0"
@@ -120,15 +121,16 @@ reed-solomon-simd = { version = "3.1.0", default-features = false }
 # TODO: Enable `nightly` feature once working again: https://github.com/alecmocatta/replace_with/issues/23
 replace_with = { version = "0.1.8", default-features = false }
 schnellru = "0.2.4"
-schnorrkel = { version = "0.11.5", default-features = false }
+# TODO: Switch to 0.11.6+ once released
+schnorrkel = { version = "0.11.5", default-features = false, git = "https://github.com/paritytech/schnorrkel", rev = "322b17595e7798485a1b5a9a83d9ca69bd41b2ed" }
 send-future = "0.1.0"
 seq-macro = "0.3.6"
-serde = { version = "1.0.229", default-features = false }
-serde_json = "1.0.154"
+serde = { version = "1.0.230", default-features = false }
+serde_json = "1.0.157"
 serde-big-array = "0.5.1"
-sha2 = { version = "0.11.2", default-features = false }
+sha2 = { version = "0.11.3", default-features = false }
 smallvec = { version = "1.16.6", features = ["union"] }
-spirv-std-nightly = "0.11.1"
+spirv-std-nightly = { version = "0.11.1", git = "https://github.com/Rust-GPU/rust-gpu", rev = "e61adfb72eb748dc15bf349872783b1cedc322e5" }
 stable_deref_trait = { version = "1.2.1", default-features = false }
 syn = "3.0.10"
 tempfile = "3.27.0"
@@ -152,6 +154,7 @@ zeroize = "1.9.2"
 # in debug builds
 [profile.dev.package]
 ab-archiving = { opt-level = 3 }
+ab-merkle-tree = { opt-level = 3 }
 ab-proof-of-space = { opt-level = 3 }
 ab-proof-of-time = { opt-level = 3 }
 ab-riscv-macros = { opt-level = 3 }

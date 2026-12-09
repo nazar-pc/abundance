@@ -26,16 +26,24 @@ note: erroneous constant encountered
   |            ^^^^^^^^^^^^^^^^^^^^^
 
 note: erroneous constant encountered
- --> src/balanced.rs
+ --> $RUST/core/src/panic.rs
   |
-  |         if N < BATCH_NUM_LEAVES::<H> {
-  |                ^^^^^^^^^^^^^^^^^^^^^
+  |           $crate::panicking::panic_fmt($crate::const_format_args!($($t)+));
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+ ::: src/batching.rs
+  |
+  | /     assert!(
+  | |         H::PARALLEL_PAIRS.is_power_of_two() && H::PARALLEL_PAIRS <= 64,
+  | |         "`MerkleHasher::PARALLEL_PAIRS` must be a power of two that is not larger than 64"
+  | |     );
+  | |_____- in this macro invocation
 
 note: erroneous constant encountered
  --> src/balanced.rs
   |
-  |             let current_half = &mut parent_current[PARALLEL_PAIRS::<H>..];
-  |                                                    ^^^^^^^^^^^^^^^^^^^
+  |         if N < BATCH_NUM_LEAVES::<H> {
+  |                ^^^^^^^^^^^^^^^^^^^^^
 
 note: erroneous constant encountered
  --> src/balanced.rs
@@ -46,14 +54,20 @@ note: erroneous constant encountered
 note: erroneous constant encountered
  --> src/balanced.rs
   |
-  |                 let parent_half = &mut parent_current[..PARALLEL_PAIRS::<H>];
-  |                                                         ^^^^^^^^^^^^^^^^^^^
+  |             let current_half = &mut parent_current[PARALLEL_PAIRS::<H>..];
+  |                                                    ^^^^^^^^^^^^^^^^^^^
 
 note: erroneous constant encountered
  --> src/balanced.rs
   |
   |             let current_half = &mut parent_current[PARALLEL_PAIRS::<H>..];
   |                                                    ^^^^^^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/balanced.rs
+  |
+  |                 let parent_half = &mut parent_current[..PARALLEL_PAIRS::<H>];
+  |                                                         ^^^^^^^^^^^^^^^^^^^
 
 note: erroneous constant encountered
  --> src/balanced.rs
@@ -76,7 +90,19 @@ note: erroneous constant encountered
 note: erroneous constant encountered
  --> src/batching.rs
   |
-  |             64 if PARALLEL_PAIRS::<H> >= 64 => hash_level::<32, 64, _>(hasher, nodes),
+  |             4 if PARALLEL_PAIRS::<H> >= 4 => hash_level::<2, 4, _>(hasher, nodes),
+  |                  ^^^^^^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/batching.rs
+  |
+  |             8 if PARALLEL_PAIRS::<H> >= 8 => hash_level::<4, 8, _>(hasher, nodes),
+  |                  ^^^^^^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/batching.rs
+  |
+  |             16 if PARALLEL_PAIRS::<H> >= 16 => hash_level::<8, 16, _>(hasher, nodes),
   |                   ^^^^^^^^^^^^^^^^^^^
 
 note: erroneous constant encountered
@@ -88,20 +114,8 @@ note: erroneous constant encountered
 note: erroneous constant encountered
  --> src/batching.rs
   |
-  |             16 if PARALLEL_PAIRS::<H> >= 16 => hash_level::<8, 16, _>(hasher, nodes),
+  |             64 if PARALLEL_PAIRS::<H> >= 64 => hash_level::<32, 64, _>(hasher, nodes),
   |                   ^^^^^^^^^^^^^^^^^^^
-
-note: erroneous constant encountered
- --> src/batching.rs
-  |
-  |             8 if PARALLEL_PAIRS::<H> >= 8 => hash_level::<4, 8, _>(hasher, nodes),
-  |                  ^^^^^^^^^^^^^^^^^^^
-
-note: erroneous constant encountered
- --> src/batching.rs
-  |
-  |             4 if PARALLEL_PAIRS::<H> >= 4 => hash_level::<2, 4, _>(hasher, nodes),
-  |                  ^^^^^^^^^^^^^^^^^^^
 
 error[E0080]: evaluation panicked: `MerkleHasher::PARALLEL_PAIRS` must be a power of two that is not larger than 64
  --> $RUST/core/src/panic.rs
