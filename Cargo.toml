@@ -154,6 +154,7 @@ zeroize = "1.9.2"
 # in debug builds
 [profile.dev.package]
 ab-archiving = { opt-level = 3 }
+ab-merkle-tree = { opt-level = 3 }
 ab-proof-of-space = { opt-level = 3 }
 ab-proof-of-time = { opt-level = 3 }
 ab-riscv-macros = { opt-level = 3 }
