@@ -99,7 +99,7 @@ where
 /// group `page_group_index` must still hold a page group header of `page_group_kind` with a lower
 /// global header index than the tried one. Otherwise it was reused after the tried header was
 /// written. The temporary log can also start in the tried page group itself.
-fn is_log_start(
+pub(super) fn is_log_start(
     page_group_headers: &BTreeMap<u32, StorageItemContainer<StorageItemPageGroupHeader>>,
     tried_page_group_index: u32,
     page_group_index: u32,

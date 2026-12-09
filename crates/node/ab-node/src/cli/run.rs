@@ -18,7 +18,7 @@ use ab_client_database::storage_backend::OwnedPages;
 use ab_client_database::worker::ClientDatabaseWorkerError;
 use ab_client_database::{
     ClientDatabase, ClientDatabaseError, ClientDatabaseFormatError, ClientDatabaseFormatOptions,
-    ClientDatabaseOptions, GenesisBlockBuilderResult,
+    ClientDatabaseOptions, GenesisBlockBuilderResult, OpenedClientDatabase,
 };
 use ab_client_informer::run_informer;
 use ab_client_proof_of_time::source::block_import::BestBlockPotInfo;
@@ -635,19 +635,23 @@ impl Run {
             .await?;
         }
 
-        let (client_database, client_database_worker) =
-            ClientDatabase::<OwnedBeaconChainBlock, _>::open(
-                database_size_options.client_database_options(
-                    chain,
-                    || GenesisBlockBuilderResult {
-                        block: genesis_block,
-                        // TODO: Fill correct initial state
-                        system_contract_states: Arc::from(Vec::new()),
-                    },
-                    storage_backend,
-                ),
-            )
-            .await?;
+        // Closed shards need nothing until the node runs shards
+        let OpenedClientDatabase {
+            beacon_chain: client_database,
+            worker: client_database_worker,
+            closed_shards: _,
+        } = ClientDatabase::<OwnedBeaconChainBlock, _>::open(
+            database_size_options.client_database_options(
+                chain,
+                || GenesisBlockBuilderResult {
+                    block: genesis_block,
+                    // TODO: Fill correct initial state
+                    system_contract_states: Arc::from(Vec::new()),
+                },
+                storage_backend,
+            ),
+        )
+        .await?;
         // TODO: Better thread management, probably move to its own dedicated thread
         let client_database_worker = tokio::spawn(client_database_worker.run());
 

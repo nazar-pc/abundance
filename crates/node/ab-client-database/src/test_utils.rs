@@ -15,7 +15,7 @@ use crate::storage_item::fields::{AppendingFieldsWriter, FieldsWriter};
 use crate::worker::ClientDatabaseWorkerError;
 use crate::{
     ClientDatabase, ClientDatabaseError, ClientDatabaseFormatOptions, ClientDatabaseInnerOptions,
-    ClientDatabaseOptions, GenesisBlockBuilderResult,
+    ClientDatabaseOptions, GenesisBlockBuilderResult, OpenedClientDatabase,
 };
 use ab_aligned_buffer::SharedAlignedBuffer;
 use ab_aligned_buffer::alignment::Align16;
@@ -722,12 +722,16 @@ pub(crate) fn min_num_pages(options: &DatabaseOptions<()>, page_group_size: NonZ
     ClientDatabase::<OwnedBeaconChainBlock, ()>::min_num_pages(options, page_group_size).unwrap()
 }
 
-/// Open the database with `options`, its worker runs together with futures run by [`block_on()`]
-/// and with [`run_workers()`]
-pub(crate) fn open_database_with_options(
+/// Open the database with `options` and return it with its closed shards. Its worker runs together
+/// with futures run by [`block_on()`] and with [`run_workers()`].
+pub(crate) fn open_database_with_closed_shards(
     options: DatabaseOptions,
-) -> Result<Database, ClientDatabaseError> {
-    let (database, worker) = block_on(Database::open(options))?;
+) -> Result<(Database, Vec<ShardIndex>), ClientDatabaseError> {
+    let OpenedClientDatabase {
+        beacon_chain,
+        worker,
+        closed_shards,
+    } = block_on(Database::open(options))?;
     WORKERS.with_borrow_mut(|workers| {
         workers.push(Box::pin(async move {
             if let Err(error) = worker.run().await {
@@ -736,7 +740,14 @@ pub(crate) fn open_database_with_options(
         }));
     });
 
-    Ok(database)
+    Ok((beacon_chain, closed_shards))
+}
+
+/// [`open_database_with_closed_shards()`] without the closed shards
+pub(crate) fn open_database_with_options(
+    options: DatabaseOptions,
+) -> Result<Database, ClientDatabaseError> {
+    open_database_with_closed_shards(options).map(|(database, _closed_shards)| database)
 }
 
 /// Open the database on `storage_backend` with the test options

@@ -13,7 +13,9 @@ use crate::page_group::{PageGroupKind, UniqueStorageItem};
 use crate::storage_backend::{
     ClientDatabaseStorageBackend, OwnedPages, SharedPages, StorageBackendError,
 };
-use crate::storage_backend_adapter::log_replay::{ReplayedLogs, ReplayedStorageItem, replay_logs};
+use crate::storage_backend_adapter::log_replay::{
+    ReplayedLogs, ReplayedStorageItem, is_log_start, replay_logs,
+};
 use crate::storage_backend_adapter::log_stream::{LogEnd, read_pages};
 use crate::storage_item::{
     EncodedStorageItem, SessionValue, StorageItem, StorageItemContainer, StorageItemLayout,
@@ -22,7 +24,7 @@ use crate::storage_item::{
 use crate::{
     ClientDatabaseError, ClientDatabaseFormatError, ClientDatabaseFormatOptions, PageGroupSizeError,
 };
-use ab_core_primitives::shard::ShardIndex;
+use ab_core_primitives::shard::{ShardIndex, ShardKind};
 use enum_map::{EnumMap, enum_map};
 use futures::FutureExt;
 use futures::channel::oneshot;
@@ -145,6 +147,121 @@ where
     Ok(maybe_container)
 }
 
+/// Page groups on the closed logs of the shard whose page group headers are `page_group_headers`.
+/// Returns `None` without a temporary page group header, since nothing can be replayed.
+///
+/// They go to the back of the free page groups in this order: temporary page groups first, then
+/// permanent page groups, newest first within each kind. So a page group is reused before the page
+/// groups that its temporary page group header records as log starts. The logs can then still
+/// start at each remaining temporary page group header.
+///
+/// Stale page groups are left out, since they are plain free (see the crate documentation). If a
+/// log can't start where the newest temporary page group header records, no page group of its kind
+/// is stale.
+///
+/// Temporary page group headers in front of where the newest one records that the temporary log
+/// starts are not followed. Replay tries them only after all newer ones fail, which takes a lost
+/// write in front of the page group of the base block. That page group trails the newest one by
+/// several page groups, so writes would have to be in flight across all of them.
+fn closed_logs_page_groups(
+    page_group_headers: &BTreeMap<u32, StorageItemContainer<StorageItemPageGroupHeader>>,
+) -> Option<Vec<u32>> {
+    let temporary_page_group_headers = page_group_headers
+        .iter()
+        .filter(|(_page_group_index, container)| {
+            container.storage_item.page_group_kind == PageGroupKind::Temporary
+        })
+        .collect::<Vec<_>>();
+    let &(&newest_page_group_index, _newest_page_group_header) = temporary_page_group_headers
+        .iter()
+        .max_by_key(|(_page_group_index, container)| container.storage_item.global_header_index)?;
+
+    // Global header index of the page group where the temporary page group header of
+    // `tried_page_group_index` records that the log of `page_group_kind` starts, `None` if it
+    // can't start there
+    let log_start_global_header_index = |tried_page_group_index, page_group_kind| {
+        let tried_page_group_header = page_group_headers
+            .get(&tried_page_group_index)
+            .expect("Only called with page group indices of page group headers; qed")
+            .storage_item;
+        let page_group_index = match page_group_kind {
+            PageGroupKind::Permanent => tried_page_group_header.permanent_log_start,
+            PageGroupKind::Temporary => tried_page_group_header.temporary_log_start,
+        };
+
+        is_log_start(
+            page_group_headers,
+            tried_page_group_index,
+            page_group_index,
+            page_group_kind,
+        )
+        .then(|| {
+            page_group_headers
+                .get(&page_group_index)
+                .expect("`is_log_start()` found its page group header; qed")
+                .storage_item
+                .global_header_index
+        })
+    };
+
+    let newest_log_start_global_header_indices = enum_map! {
+        page_group_kind => log_start_global_header_index(newest_page_group_index, page_group_kind),
+    };
+    let newest_temporary_log_start_global_header_index =
+        newest_log_start_global_header_indices[PageGroupKind::Temporary].unwrap_or(0);
+
+    // Temporary page group headers that the newest one keeps, including itself
+    let kept_temporary_page_group_indices = temporary_page_group_headers
+        .into_iter()
+        .filter(|(_page_group_index, container)| {
+            container.storage_item.global_header_index
+                >= newest_temporary_log_start_global_header_index
+        })
+        .map(|(&page_group_index, _container)| page_group_index)
+        .collect::<Vec<_>>();
+
+    // The lowest log start of each kind among them. Nothing of a kind is stale if its log can't
+    // start where the newest one records.
+    let log_start_global_header_indices = enum_map! {
+        page_group_kind => {
+            if newest_log_start_global_header_indices[page_group_kind].is_none() {
+                0
+            } else {
+                kept_temporary_page_group_indices
+                    .iter()
+                    .filter_map(|&page_group_index| {
+                        log_start_global_header_index(page_group_index, page_group_kind)
+                    })
+                    .min()
+                    .expect("The newest temporary page group header is kept; qed")
+            }
+        }
+    };
+
+    let mut page_groups = page_group_headers
+        .iter()
+        .filter(|(_page_group_index, container)| {
+            container.storage_item.global_header_index
+                >= log_start_global_header_indices[container.storage_item.page_group_kind]
+        })
+        .map(|(&page_group_index, container)| {
+            (
+                container.storage_item.page_group_kind == PageGroupKind::Permanent,
+                cmp::Reverse(container.storage_item.global_header_index),
+                page_group_index,
+            )
+        })
+        .collect::<Vec<_>>();
+    page_groups.sort_unstable();
+
+    Some(
+        page_groups
+            .into_iter()
+            .map(|(_is_permanent, _global_header_index, page_group_index)| page_group_index)
+            .collect(),
+    )
+}
+
 /// Temporary page group of the log
 #[derive(Debug, Copy, Clone)]
 struct TemporaryPageGroup {
@@ -227,6 +344,10 @@ struct FreePageGroup {
     /// with a lower submission index is in flight.
     freed_at_submission_index: u64,
     index: u32,
+    /// Shard whose closed logs the page group is on, `None` for a plain free page group.
+    ///
+    /// The logs stay where they are until the page group is reused.
+    closed_shard: Option<ShardIndex>,
 }
 
 /// Write that was submitted to the storage backend and didn't finish yet
@@ -276,7 +397,10 @@ where
     /// empty. The permanent log then starts after the first page group header, and the temporary
     /// log in the free page group that is reused first.
     ///
-    /// Page groups on neither log are free.
+    /// Page groups on neither log are free. Plain free page groups go first, then the closed logs
+    /// of other shards (see [`closed_logs_page_groups()`]). Shards go there in the order of the
+    /// highest global header index of their page group headers, so the one written most recently
+    /// is reused last.
     ///
     /// Returns the adapter and the logs of the beacon chain.
     pub(crate) async fn open<StorageItemHandler>(
@@ -292,7 +416,7 @@ where
         let page_group_size = database_parameters.page_group_size;
         let num_page_groups = storage_backend.num_pages() / page_group_size;
 
-        let mut page_group_headers = BTreeMap::new();
+        let mut page_group_headers_by_shard = BTreeMap::<_, BTreeMap<_, _>>::new();
         let mut next_global_header_index = 0;
         let mut buffer = OwnedPages::EMPTY;
         for page_group_index in 0..num_page_groups {
@@ -316,10 +440,28 @@ where
                 container.storage_item.global_header_index.saturating_add(1),
             );
 
-            if container.storage_item.shard_index == shard_index {
-                page_group_headers.insert(page_group_index, container);
+            let page_group_shard_index = container.storage_item.shard_index;
+            if page_group_shard_index
+                .shard_kind()
+                .and_then(ShardKind::to_real)
+                .is_none()
+            {
+                error!(
+                    page_group_index,
+                    shard_index = %page_group_shard_index,
+                    "Page group header of an invalid or phantom shard, the page group is free"
+                );
+                continue;
             }
+
+            page_group_headers_by_shard
+                .entry(page_group_shard_index)
+                .or_default()
+                .insert(page_group_index, container);
         }
+        let page_group_headers = page_group_headers_by_shard
+            .remove(&shard_index)
+            .unwrap_or_default();
 
         let mut newest_first = page_group_headers
             .iter()
@@ -376,8 +518,33 @@ where
             } else {
                 (vec![0], next_global_header_index)
             };
+
+        // Closed logs of other shards, the shard written least recently first
+        let mut closed_logs = page_group_headers_by_shard
+            .iter()
+            .filter_map(|(&closed_shard_index, page_group_headers)| {
+                let page_group_indices = closed_logs_page_groups(page_group_headers)?;
+                let newest_global_header_index = page_group_headers
+                    .values()
+                    .map(|container| container.storage_item.global_header_index)
+                    .max();
+
+                Some((
+                    newest_global_header_index,
+                    closed_shard_index,
+                    page_group_indices,
+                ))
+            })
+            .collect::<Vec<_>>();
+        closed_logs.sort_unstable();
+
+        used_page_groups.extend(closed_logs.iter().flat_map(
+            |(_newest_global_header_index, _closed_shard_index, page_group_indices)| {
+                page_group_indices
+            },
+        ));
         used_page_groups.sort_unstable();
-        let mut free_page_groups = (0..num_page_groups)
+        let mut plain_free_page_groups = (0..num_page_groups)
             .filter(|page_group_index| used_page_groups.binary_search(page_group_index).is_err())
             .collect::<Vec<_>>();
 
@@ -385,7 +552,7 @@ where
         // temporary page group header with a global header index at or above the one where the
         // temporary log starts is left over from a log cut off by a crash. Its page group goes
         // first too.
-        free_page_groups.sort_unstable_by_key(|page_group_index| {
+        plain_free_page_groups.sort_unstable_by_key(|page_group_index| {
             let maybe_global_header_index = page_group_headers
                 .get(page_group_index)
                 .map(|container| container.storage_item)
@@ -398,7 +565,25 @@ where
 
             (maybe_global_header_index, *page_group_index)
         });
-        let mut free_page_groups = free_page_groups.into_iter().collect::<VecDeque<_>>();
+        let mut free_page_groups = plain_free_page_groups
+            .into_iter()
+            .map(|page_group_index| FreePageGroup {
+                freed_at_submission_index: 0,
+                index: page_group_index,
+                closed_shard: None,
+            })
+            .chain(closed_logs.into_iter().flat_map(
+                |(_newest_global_header_index, closed_shard_index, page_group_indices)| {
+                    page_group_indices
+                        .into_iter()
+                        .map(move |page_group_index| FreePageGroup {
+                            freed_at_submission_index: 0,
+                            index: page_group_index,
+                            closed_shard: Some(closed_shard_index),
+                        })
+                },
+            ))
+            .collect::<VecDeque<_>>();
 
         let replayed_logs = if let Some(replayed_logs) = maybe_replayed_logs {
             replayed_logs
@@ -411,7 +596,12 @@ where
             }
             storage_item_handler(ReplayedStorageItem::Start)?;
 
-            let Some(temporary_page_group_index) = free_page_groups.pop_front() else {
+            let Some(FreePageGroup {
+                freed_at_submission_index: _,
+                index: temporary_page_group_index,
+                closed_shard: _,
+            }) = free_page_groups.pop_front()
+            else {
                 return Err(ClientDatabaseError::StorageBackendTooSmall {
                     num_pages: storage_backend.num_pages(),
                     min_num_pages: 2 * page_group_size,
@@ -469,13 +659,7 @@ where
             write_buffer_size,
             free_write_buffers: vec![OwnedPages::EMPTY; write_buffer_size],
             writes_in_flight: Vec::with_capacity(write_buffer_size),
-            free_page_groups: free_page_groups
-                .into_iter()
-                .map(|page_group_index| FreePageGroup {
-                    freed_at_submission_index: 0,
-                    index: page_group_index,
-                })
-                .collect(),
+            free_page_groups,
             next_submission_index: 0,
             next_global_header_index,
             session_value,
@@ -641,6 +825,20 @@ where
         self.write_entry(logs, storage_item).await
     }
 
+    /// Shards with closed logs in free page groups, the one closed or written most recently first
+    pub(crate) fn closed_shards(&self) -> Vec<ShardIndex> {
+        let mut closed_shards = Vec::new();
+        for free_page_group in self.free_page_groups.iter().rev() {
+            if let Some(closed_shard) = free_page_group.closed_shard
+                && !closed_shards.contains(&closed_shard)
+            {
+                closed_shards.push(closed_shard);
+            }
+        }
+
+        closed_shards
+    }
+
     /// Whether the write of the storage item at `write_location` was submitted and didn't finish
     /// yet
     pub(crate) fn is_write_in_flight(&self, write_location: WriteLocation) -> bool {
@@ -770,9 +968,11 @@ where
     async fn pop_free_page_group(&mut self) -> io::Result<u32> {
         future::poll_fn(|cx| {
             loop {
+                // Popping a page group of closed logs takes it away from its shard
                 let Some(&FreePageGroup {
                     freed_at_submission_index,
                     index,
+                    closed_shard: _,
                 }) = self.free_page_groups.front()
                 else {
                     return Poll::Ready(Err(io::Error::new(
@@ -996,6 +1196,7 @@ where
             self.free_page_groups.push_back(FreePageGroup {
                 freed_at_submission_index,
                 index: temporary_page_group.index,
+                closed_shard: None,
             });
             // Saturates far beyond any budget
             logs.num_freed_orphaned_pages = logs

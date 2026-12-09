@@ -21,7 +21,8 @@ use crate::storage_item::{
 use crate::test_utils::{
     AdapterWithLogs, CHAIN_PARAMETERS, Fault, MIN_PAGE_GROUP_SIZE, MemoryStorageBackend,
     database_options, database_parameters, genesis_block_builder, open_database,
-    open_database_with_options, segment_header, temporary_segment_headers,
+    open_database_with_closed_shards, open_database_with_options, segment_header,
+    temporary_segment_headers,
 };
 use crate::{
     ClientDatabase, ClientDatabaseError, ClientDatabaseFormatOptions, ClientDatabaseOptions,
@@ -804,10 +805,11 @@ fn page_groups_of_three_pages_hold_storage_items_of_one_page() {
 fn page_group_header_that_does_not_continue_the_log_or_is_foreign_ends_the_log() {
     // The header of page group 2, which the log continues in, gets a different sequence number,
     // database ID, database version, page group size, shard index or page group kind, as if it was
-    // left there by another database or shard. The page group header still links to the next page
-    // group entry, but page group 2 doesn't enter the log, which ends in front of the next page
-    // group entry. Page group 2 is free and goes first, so writing continues with a new next page
-    // group entry that names it and a new page group header there.
+    // left there by another database or shard. The other shard has no temporary page group header,
+    // so its page groups are plain free. The page group header still links to the next page group
+    // entry, but page group 2 doesn't enter the log, which ends in front of the next page group
+    // entry. Page group 2 is free and goes first, so writing continues with a new next page group
+    // entry that names it and a new page group header there.
     let modifications: [fn(&mut StorageItemContainer<StorageItemPageGroupHeader>); _] = [
         |container| {
             container.sequence_number += 1;
@@ -823,6 +825,7 @@ fn page_group_header_that_does_not_continue_the_log_or_is_foreign_ends_the_log()
         },
         |container| {
             container.storage_item.shard_index = ShardIndex::new(1).unwrap();
+            container.storage_item.page_group_kind = PageGroupKind::Permanent;
         },
         |container| {
             container.storage_item.page_group_kind = PageGroupKind::Permanent;
@@ -1818,8 +1821,9 @@ fn temporary_page_group_header_whose_log_start_holds_the_other_page_group_kind_i
 #[test]
 fn global_header_index_continues_after_page_group_headers_of_all_shards() {
     // Page group 3 gets a temporary page group header of another shard with a global header index
-    // above the ones of the database. Page group 3 is free like page groups that were never used,
-    // and the page group header written next gets the global header index after it.
+    // above the ones of the database. Page group 3 holds closed logs of that shard, which are free
+    // after page group 2, which was never used. The page group header written next gets the global
+    // header index after it.
     let page_group_size = NonZeroU32::new(4).unwrap();
     let storage_backend =
         MemoryStorageBackend::with_size(4 * page_group_size.get(), page_group_size);
@@ -1862,6 +1866,293 @@ fn global_header_index_continues_after_page_group_headers_of_all_shards() {
     let (container, _previous_link) =
         read_page_group_header(&storage_backend, 2 * page_group_size.get());
     assert_eq!(container.storage_item.global_header_index, 11);
+}
+
+/// Write a page group header into page group `page_group_index`, bypassing the storage backend
+/// adapter. The header is of `shard_index` and `page_group_kind`, has `global_header_index` and
+/// records `log_starts`.
+fn write_page_group_header(
+    storage_backend: &MemoryStorageBackend,
+    page_group_index: u32,
+    shard_index: u32,
+    page_group_kind: PageGroupKind,
+    global_header_index: u64,
+    log_starts: LogStarts,
+) {
+    let database_parameters = database_parameters(storage_backend);
+    write_storage_item_at(
+        storage_backend,
+        page_group_index * database_parameters.page_group_size,
+        0,
+        StorageItemPageGroupHeader::new(
+            database_parameters,
+            page_group_kind,
+            ShardIndex::new(shard_index).unwrap(),
+            global_header_index,
+            log_starts,
+            None,
+            0,
+        )
+        .unwrap(),
+        StorageItemLink::NONE,
+        StorageItemLink::NONE,
+    );
+}
+
+/// Indices of free page groups of `storage_backend_adapter` with the shards whose closed logs they
+/// are on
+fn free_page_groups_with_closed_shards(
+    storage_backend_adapter: &AdapterWithLogs,
+) -> Vec<(u32, Option<u32>)> {
+    storage_backend_adapter
+        .adapter
+        .free_page_groups
+        .iter()
+        .map(|free_page_group| {
+            (
+                free_page_group.index,
+                free_page_group.closed_shard.map(u32::from),
+            )
+        })
+        .collect()
+}
+
+/// Write page group headers of other shards into a storage backend with 12 page groups of 4 pages,
+/// where the beacon chain has page groups 0 and 1 with global header indices 0 and 1 (`Pn`/`Tn` is
+/// a permanent/temporary page group header with global header index `n`, `Tn(t, p)` records that
+/// the temporary and the permanent log start in page groups `t` and `p`):
+///
+/// page group 2: shard 1, P2, stale
+/// page group 3: shard 1, T3(3, 2), stale
+/// page group 4: shard 1, P4, where the permanent log starts
+/// page group 5: shard 1, T5(5, 4), where the temporary log starts
+/// page group 6: shard 1, T9(5, 4), the newest temporary page group header
+/// page group 7: shard 2, P6
+/// page group 8: shard 2, T7(8, 7)
+/// page group 9: shard 3, P8, no temporary page group header
+/// page group 10: phantom shard 1024, T10(10, 9)
+/// page group 11: no page group header
+fn storage_backend_with_closed_shards() -> MemoryStorageBackend {
+    let page_group_size = NonZeroU32::new(4).unwrap();
+    let storage_backend =
+        MemoryStorageBackend::with_size(12 * page_group_size.get(), page_group_size);
+    let (mut storage_backend_adapter, _storage_items) =
+        open_storage_backend_adapter(&storage_backend);
+    write_segment_headers(&mut storage_backend_adapter, vec![segment_header(0)]);
+    drop(storage_backend_adapter);
+    let page_group_headers = [
+        (2, 1, PageGroupKind::Permanent, 2, (0, 2)),
+        (3, 1, PageGroupKind::Temporary, 3, (3, 2)),
+        (4, 1, PageGroupKind::Permanent, 4, (0, 4)),
+        (5, 1, PageGroupKind::Temporary, 5, (5, 4)),
+        (6, 1, PageGroupKind::Temporary, 9, (5, 4)),
+        (7, 2, PageGroupKind::Permanent, 6, (0, 7)),
+        (8, 2, PageGroupKind::Temporary, 7, (8, 7)),
+        (9, 3, PageGroupKind::Permanent, 8, (0, 9)),
+        (10, 1024, PageGroupKind::Temporary, 10, (10, 9)),
+    ];
+    for (
+        page_group_index,
+        shard_index,
+        page_group_kind,
+        global_header_index,
+        (temporary, permanent),
+    ) in page_group_headers
+    {
+        write_page_group_header(
+            &storage_backend,
+            page_group_index,
+            shard_index,
+            page_group_kind,
+            global_header_index,
+            LogStarts {
+                permanent,
+                temporary,
+            },
+        );
+    }
+
+    storage_backend
+}
+
+#[test]
+fn closed_logs_of_other_shards_go_to_the_back_of_free_page_groups() {
+    // Page groups of shard 2 go before the ones of shard 1, whose newest page group header is
+    // newer. Within a shard, temporary page groups go first, then permanent page groups, newest
+    // first within each kind. Stale page groups of shard 1 are plain free, like the ones of shard 3
+    // without a temporary page group header, of the phantom shard and without a page group
+    // header. The page group header written next continues after all of them.
+    let storage_backend = storage_backend_with_closed_shards();
+
+    let (storage_backend_adapter, storage_items) = open_storage_backend_adapter(&storage_backend);
+    assert_eq!(storage_items, single_segment_headers(&[(5, 0)]));
+    assert_eq!(
+        free_page_groups_with_closed_shards(&storage_backend_adapter),
+        [
+            (2, None),
+            (3, None),
+            (9, None),
+            (10, None),
+            (11, None),
+            (8, Some(2)),
+            (7, Some(2)),
+            (6, Some(1)),
+            (5, Some(1)),
+            (4, Some(1)),
+        ]
+    );
+    assert_eq!(
+        storage_backend_adapter.adapter.closed_shards(),
+        [ShardIndex::new(1).unwrap(), ShardIndex::new(2).unwrap()]
+    );
+    assert_eq!(storage_backend_adapter.adapter.next_global_header_index, 11);
+}
+
+#[test]
+fn no_page_group_of_a_closed_shard_is_stale_where_its_log_can_not_start() {
+    // Like in `closed_logs_of_other_shards_go_to_the_back_of_free_page_groups()`, but the newest
+    // temporary page group header of shard 1 records that the permanent log starts in page group
+    // 11 or 3. Page group 11 has no page group header, and page group 3 has a temporary one. So no
+    // permanent page group of shard 1 is stale, and page group 2 is on its closed logs too.
+    for permanent_log_start in [11, 3] {
+        let storage_backend = storage_backend_with_closed_shards();
+        write_page_group_header(
+            &storage_backend,
+            6,
+            1,
+            PageGroupKind::Temporary,
+            9,
+            LogStarts {
+                permanent: permanent_log_start,
+                temporary: 5,
+            },
+        );
+
+        let (storage_backend_adapter, _storage_items) =
+            open_storage_backend_adapter(&storage_backend);
+        assert_eq!(
+            free_page_groups_with_closed_shards(&storage_backend_adapter),
+            [
+                (3, None),
+                (9, None),
+                (10, None),
+                (11, None),
+                (8, Some(2)),
+                (7, Some(2)),
+                (6, Some(1)),
+                (5, Some(1)),
+                (4, Some(1)),
+                (2, Some(1)),
+            ],
+            "Permanent log start {permanent_log_start}"
+        );
+    }
+}
+
+#[test]
+fn page_groups_where_older_temporary_page_group_headers_of_a_closed_shard_start_are_kept() {
+    // Shard 1 has page group headers in page groups 2 to 6 of a storage backend with 8 page groups
+    // of 4 pages, where the beacon chain has page groups 0 and 1 (see
+    // `storage_backend_with_closed_shards()` for the notation):
+    //
+    // page group 2: P2, where the permanent log starts
+    // page group 3: T3(3, 2)
+    // page group 4: T4(3, 2)
+    // page group 5: T5(t, 2)
+    // page group 6: T6(5, 2), the newest temporary page group header, which moved the base block
+    //
+    // T5 and T6 are kept. With `t` = 4, T5 records that the temporary log starts in page group 4,
+    // so page group 4 is kept too. T4 is not followed, so page group 3 is stale. The temporary log
+    // can't start in page group 6, whose page group header is newer than T5, or in page group 2,
+    // which is permanent. So with `t` = 6 or 2, T5 keeps nothing more, and page group 4 is stale
+    // too.
+    let free_page_groups_with_kept_page_group_4 = vec![
+        (3, None),
+        (7, None),
+        (6, Some(1)),
+        (5, Some(1)),
+        (4, Some(1)),
+        (2, Some(1)),
+    ];
+    let free_page_groups_with_stale_page_group_4 = vec![
+        (3, None),
+        (4, None),
+        (7, None),
+        (6, Some(1)),
+        (5, Some(1)),
+        (2, Some(1)),
+    ];
+    for (temporary_log_start, free_page_groups) in [
+        (4, free_page_groups_with_kept_page_group_4),
+        (6, free_page_groups_with_stale_page_group_4.clone()),
+        (2, free_page_groups_with_stale_page_group_4),
+    ] {
+        let page_group_size = NonZeroU32::new(4).unwrap();
+        let storage_backend =
+            MemoryStorageBackend::with_size(8 * page_group_size.get(), page_group_size);
+        let (mut storage_backend_adapter, _storage_items) =
+            open_storage_backend_adapter(&storage_backend);
+        write_segment_headers(&mut storage_backend_adapter, vec![segment_header(0)]);
+        drop(storage_backend_adapter);
+        let page_group_headers = [
+            (2, PageGroupKind::Permanent, 2, (0, 2)),
+            (3, PageGroupKind::Temporary, 3, (3, 2)),
+            (4, PageGroupKind::Temporary, 4, (3, 2)),
+            (5, PageGroupKind::Temporary, 5, (temporary_log_start, 2)),
+            (6, PageGroupKind::Temporary, 6, (5, 2)),
+        ];
+        for (page_group_index, page_group_kind, global_header_index, (temporary, permanent)) in
+            page_group_headers
+        {
+            write_page_group_header(
+                &storage_backend,
+                page_group_index,
+                1,
+                page_group_kind,
+                global_header_index,
+                LogStarts {
+                    permanent,
+                    temporary,
+                },
+            );
+        }
+
+        let (storage_backend_adapter, _storage_items) =
+            open_storage_backend_adapter(&storage_backend);
+        assert_eq!(
+            free_page_groups_with_closed_shards(&storage_backend_adapter),
+            free_page_groups,
+            "Temporary log start {temporary_log_start}"
+        );
+    }
+}
+
+#[test]
+fn database_is_opened_with_closed_shards_written_most_recently_first() {
+    let storage_backend = MemoryStorageBackend::new();
+    let database = open_database(&storage_backend);
+    drop(database);
+    // Shard 2 has the newest page group header
+    for (page_group_index, shard_index, global_header_index) in [(10, 2, 20), (12, 1, 10)] {
+        write_page_group_header(
+            &storage_backend,
+            page_group_index,
+            shard_index,
+            PageGroupKind::Temporary,
+            global_header_index,
+            LogStarts {
+                permanent: page_group_index + 1,
+                temporary: page_group_index,
+            },
+        );
+    }
+
+    let (_database, closed_shards) =
+        open_database_with_closed_shards(database_options(&storage_backend)).unwrap();
+    assert_eq!(
+        closed_shards,
+        [ShardIndex::new(2).unwrap(), ShardIndex::new(1).unwrap()]
+    );
 }
 
 #[test]

@@ -7,7 +7,8 @@ use crate::storage_item::fields::{FieldsReader, FieldsWriter, StorageItemFields}
 use crate::storage_item::{StorageItem, StorageItemError};
 use ab_core_primitives::segments::{SegmentHeader, SuperSegmentHeader};
 
-/// Storage items of permanent page groups, which are never freed
+/// Storage items of permanent page groups, which are never freed while their database instance is
+/// open
 #[derive(Debug)]
 pub(crate) enum StorageItemPermanent {
     /// Chain parameters, the first storage item after the header of the first page group

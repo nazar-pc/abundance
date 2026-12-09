@@ -11,8 +11,9 @@
 //!
 //! Pages are grouped into page groups of [`ClientDatabaseFormatOptions::page_group_size`] pages,
 //! which are the unit of allocation. A page group is either permanent or temporary. Permanent page
-//! groups are never freed, so data only goes there in amounts that fill whole pages, like segment
-//! headers once there are enough of them, or once per database, like its chain parameters.
+//! groups are never freed while their database instance is open. So data only goes there in whole
+//! pages, like segment headers once there are enough of them, or once per database, like its chain
+//! parameters.
 //! Temporary page groups store blocks and everything else until it becomes outdated or moves to
 //! permanent page groups, and are freed whole once nothing in them is needed anymore. The database
 //! starts with one permanent and one temporary page group.
@@ -90,6 +91,16 @@
 //! notified of. Replay starts at it, and the storage item written again when it was set comes after
 //! it in the log.
 //!
+//! The newest temporary page group header of a closed shard (see [Shards](#shards)) records where
+//! its logs start. Replay falls back to older temporary page group headers after a crash, so the
+//! temporary page group headers from that start on count too. A page group of the shard is stale if
+//! its global header index is lower than the one of every page group where these headers record
+//! that the log of its kind starts. Starts where a log can't start anymore don't count. A stale
+//! page group was freed by the shard while it was open, or left by an earlier instance of the
+//! shard. Stale page groups are plain free. So are page groups of a shard without a temporary page
+//! group header, which has nothing to replay, and page groups whose page group header names an
+//! invalid or phantom shard.
+//!
 //! ## Worker
 //!
 //! [`ClientDatabase::open()`] returns a [`ClientDatabaseWorker`] together with the database, which
@@ -113,6 +124,18 @@
 //!
 //! If a write fails, the worker returns early, and from then on methods that write return
 //! `Unavailable` errors.
+//!
+//! ## Shards
+//!
+//! [`ClientDatabase::open()`] returns the database instance of the beacon chain.
+//!
+//! ### Closing
+//!
+//! [`ClientDatabase::open()`] closes the logs of every other shard it finds. Their page groups go
+//! to the back of the free page groups, tagged with their shard. Temporary page groups go first,
+//! then permanent ones, newest first within each kind. The logs stay on disk until these page
+//! groups are reused. Nothing is written for this, so a crash right after changes nothing. The
+//! shards are listed in [`OpenedClientDatabase::closed_shards`].
 //!
 //! ## Design constraints
 //!
@@ -440,6 +463,19 @@ pub struct ClientDatabaseOptions<GBB, StorageBackend> {
     pub genesis_block_builder: GBB,
     /// Storage backend to use for storing and retrieving storage items
     pub storage_backend: StorageBackend,
+}
+
+/// What [`ClientDatabase::open()`] returns: the database instance of the beacon chain, the worker
+/// and the closed shards
+#[derive(Debug)]
+pub struct OpenedClientDatabase<StorageBackend> {
+    /// Database instance of the beacon chain
+    pub beacon_chain: ClientDatabase<OwnedBeaconChainBlock, StorageBackend>,
+    /// Worker of all database instances on the storage backend, which the caller has to run with
+    /// [`ClientDatabaseWorker::run()`]
+    pub worker: ClientDatabaseWorker<StorageBackend>,
+    /// Shards with closed logs and no open database instance, the one written most recently first
+    pub closed_shards: Vec<ShardIndex>,
 }
 
 /// Options for [`ClientDatabase::format()`]
@@ -1507,11 +1543,14 @@ where
     /// A database whose storage backend is smaller than [`Self::min_num_pages()`] is not opened
     /// either.
     ///
+    /// Only the logs of the beacon chain are replayed. Logs of other shards that are found are
+    /// closed (see the crate documentation).
+    ///
     /// Returns the database with its worker, which the caller has to run with
     /// [`ClientDatabaseWorker::run()`], see the crate documentation.
     pub async fn open<GBB>(
         options: ClientDatabaseOptions<GBB, StorageBackend>,
-    ) -> Result<(Self, ClientDatabaseWorker<StorageBackend>), ClientDatabaseError>
+    ) -> Result<OpenedClientDatabase<StorageBackend>, ClientDatabaseError>
     where
         StorageBackend: Clone,
         GBB: FnOnce() -> GenesisBlockBuilderResult<OwnedBeaconChainBlock>,
@@ -1590,6 +1629,7 @@ where
                 .await
                 .map_err(|error| ClientDatabaseError::FailedToWriteChainParameters { error })?;
         }
+        let closed_shards = storage_backend_adapter.closed_shards();
         let state = Arc::new(AsyncRwLock::new(replay.into_state(
             genesis_block,
             genesis_system_contract_states,
@@ -1613,12 +1653,13 @@ where
             options: inner_options,
         };
 
-        Ok((
-            Self {
+        Ok(OpenedClientDatabase {
+            beacon_chain: Self {
                 inner: Arc::new(inner),
             },
             worker,
-        ))
+            closed_shards,
+        })
     }
 }
 
