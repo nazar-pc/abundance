@@ -9,8 +9,9 @@ use crate::storage_backend::ClientDatabaseStorageBackend;
 use crate::storage_backend_adapter::log_stream::{LogEnd, LogStream, StorageItemHandlerArg};
 use crate::storage_item::{StorageItemContainer, StorageItemLink};
 use ab_core_primitives::shard::ShardIndex;
+use std::cmp;
 use std::collections::BTreeMap;
-use tracing::debug;
+use tracing::{debug, error};
 
 /// Permanent or temporary storage item replayed by [`StorageBackendAdapter::open()`]
 ///
@@ -269,4 +270,64 @@ where
         temporary_page_groups,
         maybe_base_page_offset,
     }))
+}
+
+/// Replay both logs of `shard_index` from the newest temporary page group header of
+/// `page_group_headers` they can start at.
+///
+/// Temporary page group headers are tried with [`replay_logs()`], newest first by global header
+/// index. The first one the temporary log reaches is accepted. If none is, the storage item handler
+/// gets [`ReplayedStorageItem::Start`] and `None` is returned. The logs then start empty. An error
+/// is logged if there were temporary page group headers.
+pub(super) async fn replay_newest_logs<StorageBackend, StorageItemHandler>(
+    storage_backend: &StorageBackend,
+    database_parameters: DatabaseParameters,
+    shard_index: ShardIndex,
+    page_group_headers: &BTreeMap<u32, StorageItemContainer<StorageItemPageGroupHeader>>,
+    storage_item_handler: &mut StorageItemHandler,
+) -> Result<Option<ReplayedLogs>, ClientDatabaseError>
+where
+    StorageBackend: ClientDatabaseStorageBackend,
+    StorageItemHandler: FnMut(ReplayedStorageItem) -> Result<(), ClientDatabaseError>,
+{
+    let mut newest_first = page_group_headers
+        .iter()
+        .filter(|(_page_group_index, page_group_header)| {
+            page_group_header.storage_item.page_group_kind == PageGroupKind::Temporary
+        })
+        .map(|(&page_group_index, page_group_header)| {
+            (
+                page_group_header.storage_item.global_header_index,
+                page_group_index,
+            )
+        })
+        .collect::<Vec<_>>();
+    newest_first.sort_unstable_by_key(|&(global_header_index, page_group_index)| {
+        cmp::Reverse((global_header_index, page_group_index))
+    });
+
+    for &(_global_header_index, page_group_index) in &newest_first {
+        if let Some(replayed_logs) = replay_logs(
+            storage_backend,
+            database_parameters,
+            shard_index,
+            page_group_headers,
+            page_group_index,
+            storage_item_handler,
+        )
+        .await?
+        {
+            return Ok(Some(replayed_logs));
+        }
+    }
+
+    if !newest_first.is_empty() {
+        error!(
+            "Temporary log can't start at any temporary page group header, the database starts \
+            empty"
+        );
+    }
+    storage_item_handler(ReplayedStorageItem::Start)?;
+
+    Ok(None)
 }

@@ -14,7 +14,7 @@ use crate::storage_backend::{
     ClientDatabaseStorageBackend, OwnedPages, SharedPages, StorageBackendError,
 };
 use crate::storage_backend_adapter::log_replay::{
-    ReplayedLogs, ReplayedStorageItem, is_log_start, replay_logs,
+    ReplayedLogs, ReplayedStorageItem, is_log_start, replay_newest_logs,
 };
 use crate::storage_backend_adapter::log_stream::{LogEnd, read_pages};
 use crate::storage_item::{
@@ -290,6 +290,58 @@ pub(crate) struct Logs {
 }
 
 impl Logs {
+    /// Logs of `shard_index` from `replayed_logs`. `page_group_headers` are the headers of their
+    /// page groups by page group index.
+    fn new(
+        shard_index: ShardIndex,
+        replayed_logs: ReplayedLogs,
+        page_group_headers: &BTreeMap<u32, StorageItemContainer<StorageItemPageGroupHeader>>,
+    ) -> Self {
+        let ReplayedLogs {
+            permanent_log_end,
+            permanent_page_groups,
+            temporary_log_end,
+            temporary_page_groups,
+            maybe_base_page_offset,
+        } = replayed_logs;
+        // Each temporary page group header records the orphaned blocks of the page group in front
+        // of it, the caller adds the ones of the page group the log ends in
+        let num_orphaned_pages = temporary_page_groups
+            .iter()
+            .skip(1)
+            .map(|page_group_index| {
+                page_group_headers
+                    .get(page_group_index)
+                    .expect(
+                        "Page groups of the temporary log start with temporary page group headers, \
+                        which were all read; qed",
+                    )
+                    .storage_item
+                    .previous_page_group_orphaned_pages
+            })
+            .chain([0]);
+        let temporary_page_groups = temporary_page_groups
+            .iter()
+            .zip(num_orphaned_pages)
+            .map(|(&index, num_orphaned_pages)| TemporaryPageGroup {
+                index,
+                num_orphaned_pages,
+            })
+            .collect();
+
+        Self {
+            shard_index,
+            log_ends: enum_map! {
+                PageGroupKind::Permanent => permanent_log_end,
+                PageGroupKind::Temporary => temporary_log_end,
+            },
+            permanent_page_groups,
+            temporary_page_groups,
+            num_freed_orphaned_pages: 0,
+            maybe_base_page_offset,
+        }
+    }
+
     /// Page offset of the base block, `None` without one
     pub(crate) fn base_page_offset(&self) -> Option<u32> {
         self.maybe_base_page_offset
@@ -392,10 +444,10 @@ where
     /// [`read_database_parameters()`]. The storage item handler gets every storage item in the
     /// order it was written.
     ///
-    /// Temporary page group headers are tried with [`replay_logs()`], newest first by global header
-    /// index. The first one the temporary log reaches is accepted. If none is, both logs start
-    /// empty. The permanent log then starts after the first page group header, and the temporary
-    /// log in the free page group that is reused first.
+    /// The logs start at the newest temporary page group header they can start at, see
+    /// [`replay_newest_logs()`]. If there is none, both logs start empty. The permanent log then
+    /// starts after the first page group header, and the temporary log in the free page group that
+    /// is reused first.
     ///
     /// Page groups on neither log are free. Plain free page groups go first, then the closed logs
     /// of other shards (see [`closed_logs_page_groups()`]). Shards go there in the order of the
@@ -463,39 +515,14 @@ where
             .remove(&shard_index)
             .unwrap_or_default();
 
-        let mut newest_first = page_group_headers
-            .iter()
-            .filter(|(_page_group_index, page_group_header)| {
-                page_group_header.storage_item.page_group_kind == PageGroupKind::Temporary
-            })
-            .map(|(&page_group_index, page_group_header)| {
-                (
-                    page_group_header.storage_item.global_header_index,
-                    page_group_index,
-                )
-            })
-            .collect::<Vec<_>>();
-        newest_first.sort_unstable_by_key(|&(global_header_index, page_group_index)| {
-            cmp::Reverse((global_header_index, page_group_index))
-        });
-        let has_temporary_page_group_headers = !newest_first.is_empty();
-
-        let mut maybe_replayed_logs = None;
-        for (_global_header_index, page_group_index) in newest_first {
-            if let Some(replayed_logs) = replay_logs(
-                &storage_backend,
-                database_parameters,
-                shard_index,
-                &page_group_headers,
-                page_group_index,
-                &mut storage_item_handler,
-            )
-            .await?
-            {
-                maybe_replayed_logs = Some(replayed_logs);
-                break;
-            }
-        }
+        let maybe_replayed_logs = replay_newest_logs(
+            &storage_backend,
+            database_parameters,
+            shard_index,
+            &page_group_headers,
+            &mut storage_item_handler,
+        )
+        .await?;
 
         // An empty permanent log starts in the first page group, which holds the page group header
         // that defines the database. Every temporary page group header is older than where an empty
@@ -588,14 +615,6 @@ where
         let replayed_logs = if let Some(replayed_logs) = maybe_replayed_logs {
             replayed_logs
         } else {
-            if has_temporary_page_group_headers {
-                error!(
-                    "Temporary log can't start at any temporary page group header, the database \
-                    starts empty"
-                );
-            }
-            storage_item_handler(ReplayedStorageItem::Start)?;
-
             let Some(FreePageGroup {
                 freed_at_submission_index: _,
                 index: temporary_page_group_index,
@@ -618,38 +637,6 @@ where
             .await?
         };
 
-        let ReplayedLogs {
-            permanent_log_end,
-            permanent_page_groups,
-            temporary_log_end,
-            temporary_page_groups,
-            maybe_base_page_offset,
-        } = replayed_logs;
-        // Each temporary page group header records the orphaned blocks of the page group in front
-        // of it, the caller adds the ones of the page group the log ends in
-        let num_orphaned_pages = temporary_page_groups
-            .iter()
-            .skip(1)
-            .map(|page_group_index| {
-                page_group_headers
-                    .get(page_group_index)
-                    .expect(
-                        "Page groups of the temporary log start with temporary page group headers, \
-                        which were all read above; qed",
-                    )
-                    .storage_item
-                    .previous_page_group_orphaned_pages
-            })
-            .chain([0]);
-        let temporary_page_groups_with_counts = temporary_page_groups
-            .iter()
-            .zip(num_orphaned_pages)
-            .map(|(&index, num_orphaned_pages)| TemporaryPageGroup {
-                index,
-                num_orphaned_pages,
-            })
-            .collect::<VecDeque<_>>();
-
         let session_value = SessionValue::random()
             .map_err(|error| ClientDatabaseError::FailedToGenerateSessionValue { error })?;
 
@@ -664,17 +651,7 @@ where
             next_global_header_index,
             session_value,
         };
-        let logs = Logs {
-            shard_index,
-            log_ends: enum_map! {
-                PageGroupKind::Permanent => permanent_log_end,
-                PageGroupKind::Temporary => temporary_log_end,
-            },
-            permanent_page_groups,
-            temporary_page_groups: temporary_page_groups_with_counts,
-            num_freed_orphaned_pages: 0,
-            maybe_base_page_offset,
-        };
+        let logs = Logs::new(shard_index, replayed_logs, &page_group_headers);
 
         Ok((storage_backend_adapter, logs))
     }
