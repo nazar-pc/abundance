@@ -485,8 +485,8 @@ where
             }
 
             // The next global header index follows the highest one of any shard. A header with
-            // `u64::MAX` leaves none, and `Self::write_log_entry()` then refuses to write another
-            // header.
+            // `u64::MAX` leaves none, and `Self::page_group_header()` then refuses to create
+            // another header.
             next_global_header_index = cmp::max(
                 next_global_header_index,
                 container.storage_item.global_header_index.saturating_add(1),
@@ -943,26 +943,34 @@ where
     /// Later free page groups were freed no earlier than that one, so if it can't be reused yet,
     /// neither can they.
     async fn pop_free_page_group(&mut self) -> io::Result<u32> {
+        // Popping a page group of closed logs takes it away from its shard
+        let Some(&FreePageGroup {
+            freed_at_submission_index,
+            index,
+            closed_shard: _,
+        }) = self.free_page_groups.front()
+        else {
+            return Err(io::Error::new(
+                io::ErrorKind::StorageFull,
+                "No free pages available to write a new storage item",
+            ));
+        };
+        self.wait_for_writes_before(freed_at_submission_index)
+            .await?;
+        // Nothing else changes free page groups while waiting
+        self.free_page_groups.pop_front();
+
+        Ok(index)
+    }
+
+    /// Wait until no write with a submission index lower than `submission_index` is in flight
+    async fn wait_for_writes_before(&mut self, submission_index: u64) -> io::Result<()> {
         future::poll_fn(|cx| {
-            loop {
-                // Popping a page group of closed logs takes it away from its shard
-                let Some(&FreePageGroup {
-                    freed_at_submission_index,
-                    index,
-                    closed_shard: _,
-                }) = self.free_page_groups.front()
-                else {
-                    return Poll::Ready(Err(io::Error::new(
-                        io::ErrorKind::StorageFull,
-                        "No free pages available to write a new storage item",
-                    )));
-                };
-                if !self.is_write_before_in_flight(freed_at_submission_index) {
-                    self.free_page_groups.pop_front();
-                    return Poll::Ready(Ok(index));
-                }
+            while self.is_write_before_in_flight(submission_index) {
                 ready!(self.poll_finished_writes(cx))?;
             }
+
+            Poll::Ready(Ok(()))
         })
         .await
     }
@@ -983,144 +991,147 @@ where
     where
         SI: StorageItem,
     {
-        let page_group_size = self.database_parameters.page_group_size;
-        let log_end = &logs.log_ends[page_group_kind];
-        let previous_link = log_end.last_link;
+        let log_end = logs.log_ends[page_group_kind];
         let committed_link = if page_group_kind == PageGroupKind::Temporary {
             logs.log_ends[PageGroupKind::Permanent].last_link
         } else {
             StorageItemLink::NONE
         };
         let maybe_page_group_header = if log_end.inner_next_page_offset == 0 {
-            if self.next_global_header_index == u64::MAX {
-                return Err(io::Error::other(
-                    "No global header index is left for another page group header",
-                ));
-            }
-
-            let permanent_log_start = *logs
-                .permanent_page_groups
-                .first()
-                .expect("The permanent log always has a page group; qed");
-            // Only temporary page group headers record where the temporary log starts, the base
-            // block and orphaned blocks. The header goes into the page group the log ends in, the
-            // previous page group is in front of it.
-            let (temporary_log_start, maybe_base_page_offset, previous_page_group_orphaned_pages) =
-                if page_group_kind == PageGroupKind::Temporary {
-                    (
-                        logs.maybe_base_page_offset.map_or_else(
-                            || {
-                                logs.temporary_page_groups
-                                    .front()
-                                    .expect("The temporary log always has a page group; qed")
-                                    .index
-                            },
-                            |base_page_offset| base_page_offset / page_group_size,
-                        ),
-                        logs.maybe_base_page_offset,
-                        logs.temporary_page_groups
-                            .iter()
-                            .rev()
-                            .nth(1)
-                            .map_or(0, |temporary_page_group| {
-                                temporary_page_group.num_orphaned_pages
-                            }),
-                    )
-                } else {
-                    (0, None, 0)
-                };
-
-            Some(StorageItemContainer {
-                sequence_number: log_end.next_sequence_number,
-                storage_item: StorageItemPageGroupHeader::new(
-                    self.database_parameters,
-                    page_group_kind,
-                    logs.shard_index,
-                    self.next_global_header_index,
-                    LogStarts {
-                        permanent: permanent_log_start,
-                        temporary: temporary_log_start,
-                    },
-                    maybe_base_page_offset,
-                    previous_page_group_orphaned_pages,
-                )
-                .map_err(io::Error::other)?,
-            })
+            Some(self.page_group_header(logs, page_group_kind)?)
         } else {
             None
         };
+
+        let num_header_pages = u32::from(maybe_page_group_header.is_some());
         let container = StorageItemContainer {
-            sequence_number: log_end.next_sequence_number
-                + u64::from(maybe_page_group_header.is_some()),
+            sequence_number: log_end.next_sequence_number + u64::from(num_header_pages),
             storage_item,
         };
-        let num_pages = layout.num_pages;
+        let write_page_offset = log_end.page_group_index * self.database_parameters.page_group_size
+            + log_end.inner_next_page_offset;
+        let location = WriteLocation {
+            page_offset: write_page_offset + num_header_pages,
+            num_pages: layout.num_pages,
+        };
 
-        // Without write buffer entries, a buffer is allocated on demand below
-        let maybe_buffer = if self.write_buffer_size == 0 {
-            None
-        } else {
-            // Wait for a free write buffer entry and take its buffer
-            let buffer = future::poll_fn(|cx| {
-                loop {
-                    if let Some(buffer) = self.free_write_buffers.pop() {
-                        return Poll::Ready(Ok::<_, io::Error>(buffer));
-                    }
-                    ready!(self.poll_finished_writes(cx))?;
-                }
+        let session_value = self.session_value;
+        let link = self
+            .write_pages(write_page_offset, location, |buffer| {
+                container.write_pages_to_buffer(
+                    layout,
+                    maybe_page_group_header.as_ref(),
+                    log_end.last_link,
+                    committed_link,
+                    session_value,
+                    buffer,
+                )
             })
             .await?;
 
-            Some(buffer)
-        };
-
         let log_end = &mut logs.log_ends[page_group_kind];
-        let write_page_offset =
-            log_end.page_group_index * page_group_size + log_end.inner_next_page_offset;
-        // +1 when the page group header is written in front of the storage item
-        let page_offset = write_page_offset + u32::from(maybe_page_group_header.is_some());
         log_end.next_sequence_number = container.sequence_number + 1;
-        // Add a page that corresponds to the page group header
-        log_end.inner_next_page_offset += num_pages + u32::from(maybe_page_group_header.is_some());
-
-        let is_buffered = maybe_buffer.is_some();
-        let mut buffer = maybe_buffer.unwrap_or(OwnedPages::EMPTY);
-        let result = container.write_pages_to_buffer(
-            layout,
-            maybe_page_group_header.as_ref(),
-            previous_link,
-            committed_link,
-            self.session_value,
-            &mut buffer,
-        );
-        let link = match result {
-            Ok(link) => link,
-            Err(error) => {
-                if is_buffered {
-                    self.free_write_buffers.push(buffer);
-                }
-                return Err(error);
-            }
-        };
-        logs.log_ends[page_group_kind].last_link = link;
-        let submission_index = self.next_submission_index;
-        self.next_submission_index += 1;
+        log_end.last_link = link;
+        log_end.inner_next_page_offset += num_header_pages + layout.num_pages;
         if maybe_page_group_header.is_some() {
             self.next_global_header_index += 1;
+            if page_group_kind == PageGroupKind::Temporary {
+                self.free_page_groups_in_front_of_base(logs);
+            }
         }
-        if page_group_kind == PageGroupKind::Temporary && maybe_page_group_header.is_some() {
-            self.free_page_groups_in_front_of_base(logs);
-        }
-        let location = WriteLocation {
-            page_offset,
-            num_pages,
-        };
 
-        // Without write buffer entries, wait for the write to finish
-        if !is_buffered {
+        Ok(location)
+    }
+
+    /// Page group header for the empty page group that the `page_group_kind` log of `logs` ends in.
+    /// It gets the next global header index. Fails if no global header index is left.
+    fn page_group_header(
+        &self,
+        logs: &Logs,
+        page_group_kind: PageGroupKind,
+    ) -> io::Result<StorageItemContainer<StorageItemPageGroupHeader>> {
+        if self.next_global_header_index == u64::MAX {
+            return Err(io::Error::other(
+                "No global header index is left for another page group header",
+            ));
+        }
+
+        let permanent_log_start = *logs
+            .permanent_page_groups
+            .first()
+            .expect("The permanent log always has a page group; qed");
+        // Only temporary page group headers record where the temporary log starts, the base block
+        // and orphaned blocks. The header goes into the page group the log ends in. So the previous
+        // page group is the second to last one.
+        let (temporary_log_start, maybe_base_page_offset, previous_page_group_orphaned_pages) =
+            if page_group_kind == PageGroupKind::Temporary {
+                (
+                    logs.maybe_base_page_offset.map_or_else(
+                        || {
+                            logs.temporary_page_groups
+                                .front()
+                                .expect("The temporary log always has a page group; qed")
+                                .index
+                        },
+                        |base_page_offset| {
+                            base_page_offset / self.database_parameters.page_group_size
+                        },
+                    ),
+                    logs.maybe_base_page_offset,
+                    logs.temporary_page_groups
+                        .iter()
+                        .rev()
+                        .nth(1)
+                        .map_or(0, |temporary_page_group| {
+                            temporary_page_group.num_orphaned_pages
+                        }),
+                )
+            } else {
+                (0, None, 0)
+            };
+
+        Ok(StorageItemContainer {
+            sequence_number: logs.log_ends[page_group_kind].next_sequence_number,
+            storage_item: StorageItemPageGroupHeader::new(
+                self.database_parameters,
+                page_group_kind,
+                logs.shard_index,
+                self.next_global_header_index,
+                LogStarts {
+                    permanent: permanent_log_start,
+                    temporary: temporary_log_start,
+                },
+                maybe_base_page_offset,
+                previous_page_group_orphaned_pages,
+            )
+            .map_err(io::Error::other)?,
+        })
+    }
+
+    /// Write the pages that `write_to_buffer` puts into a buffer at `page_offset`.
+    ///
+    /// `write_to_buffer` returns the link of the storage item in the pages, which is returned once
+    /// the write is submitted. `location` is where that storage item is, see
+    /// [`Self::is_write_in_flight()`].
+    ///
+    /// Without write buffer entries, the write finishes before this returns.
+    async fn write_pages<WriteToBuffer>(
+        &mut self,
+        page_offset: u32,
+        location: WriteLocation,
+        write_to_buffer: WriteToBuffer,
+    ) -> io::Result<StorageItemLink>
+    where
+        WriteToBuffer: FnOnce(&mut OwnedPages) -> io::Result<StorageItemLink>,
+    {
+        // Without write buffer entries, a buffer is allocated on demand
+        if self.write_buffer_size == 0 {
+            let mut buffer = OwnedPages::EMPTY;
+            let link = write_to_buffer(&mut buffer)?;
+            self.next_submission_index += 1;
             let (result, _buffer) = self
                 .storage_backend
-                .write(buffer.into_shared(), write_page_offset)
+                .write(buffer.into_shared(), page_offset)
                 .await
                 .map_err(|_cancelled| {
                     io::Error::new(
@@ -1130,19 +1141,39 @@ where
                 })?;
             result?;
 
-            return Ok(location);
+            return Ok(link);
         }
 
+        // Wait for a free write buffer entry and take its buffer
+        let mut buffer = future::poll_fn(|cx| {
+            loop {
+                if let Some(buffer) = self.free_write_buffers.pop() {
+                    return Poll::Ready(Ok::<_, io::Error>(buffer));
+                }
+                ready!(self.poll_finished_writes(cx))?;
+            }
+        })
+        .await?;
+        let link = match write_to_buffer(&mut buffer) {
+            Ok(link) => link,
+            Err(error) => {
+                self.free_write_buffers.push(buffer);
+                return Err(error);
+            }
+        };
+
+        let submission_index = self.next_submission_index;
+        self.next_submission_index += 1;
         let receiver = self
             .storage_backend
-            .write(buffer.into_shared(), write_page_offset);
+            .write(buffer.into_shared(), page_offset);
         self.writes_in_flight.push(WriteInFlight {
             location,
             submission_index,
             receiver,
         });
 
-        Ok(location)
+        Ok(link)
     }
 
     /// Move the temporary page groups of `logs` in front of the page group of the base block to the
