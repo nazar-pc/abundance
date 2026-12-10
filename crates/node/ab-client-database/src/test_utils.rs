@@ -23,14 +23,15 @@ use ab_client_api::{BlockDetails, ChainInfoWrite, PersistBlockError};
 use ab_core_primitives::block::body::owned::{
     OwnedIntermediateShardBlockInfo, OwnedLeafShardBlockInfo,
 };
+use ab_core_primitives::block::header::owned::GenericOwnedBlockHeader;
 use ab_core_primitives::block::header::{
     BlockHeaderBeaconChainInfo, BlockHeaderConsensusInfo, BlockHeaderEd25519Seal,
     BlockHeaderFixedConsensusParameters, BlockHeaderPrefix, BlockHeaderSeal,
     OwnedBlockHeaderConsensusParameters,
 };
 use ab_core_primitives::block::owned::{
-    OwnedBeaconChainBlock, OwnedBeaconChainBlockBuilder, OwnedIntermediateShardBlock,
-    OwnedLeafShardBlock,
+    GenericOwnedBlock, OwnedBeaconChainBlock, OwnedBeaconChainBlockBuilder,
+    OwnedIntermediateShardBlock, OwnedLeafShardBlock,
 };
 use ab_core_primitives::block::{BlockNumber, BlockRoot, BlockTimestamp};
 use ab_core_primitives::ed25519::{Ed25519PublicKey, Ed25519Signature};
@@ -917,11 +918,14 @@ pub(crate) fn block_confirmation_depth(database: &Database) -> u64 {
 }
 
 /// Persist `block` and return its root
-pub(crate) fn persist_beacon_chain_block(
-    database: &Database,
-    block: OwnedBeaconChainBlock,
-) -> Result<BlockRoot, PersistBlockError> {
-    let block_root = *block.header.root();
+pub(crate) fn persist_owned_block<Block>(
+    database: &ClientDatabase<Block, MemoryStorageBackend>,
+    block: Block,
+) -> Result<BlockRoot, PersistBlockError>
+where
+    Block: GenericOwnedBlock,
+{
+    let block_root = *block.header().root();
     let block_details = BlockDetails {
         mmr_with_block: Arc::new(BlockMerkleMountainRange::new()),
         system_contract_states: [].into_iter().collect(),
@@ -939,7 +943,7 @@ pub(crate) fn persist_block(
     parent_root: BlockRoot,
     salt: u64,
 ) -> Result<BlockRoot, PersistBlockError> {
-    persist_beacon_chain_block(database, beacon_chain_block(number, parent_root, salt))
+    persist_owned_block(database, beacon_chain_block(number, parent_root, salt))
 }
 
 /// Persist a chain of blocks with `numbers` on top of `parent_root`, returns their roots

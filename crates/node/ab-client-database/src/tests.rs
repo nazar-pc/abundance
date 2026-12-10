@@ -24,7 +24,7 @@ use crate::test_utils::{
     beacon_chain_block, beacon_chain_block_with_shard_segments, block_confirmation_depth, block_on,
     database_options, database_parameters, genesis_block_builder, highest_persisted_number,
     min_num_pages, open_database, open_database_with_options, open_storage_backend_adapter,
-    persist_beacon_chain_block, persist_block, persist_chain, reopen, run_workers, segment_header,
+    persist_block, persist_chain, persist_owned_block, reopen, run_workers, segment_header,
     super_segment, super_segment_header, take_worker_error, temporary_segment_headers,
     write_permanent_storage_item, write_temporary_storage_item,
 };
@@ -1265,9 +1265,9 @@ fn shard_segment_roots_are_read_through_ancestry_of_forks() {
     };
 
     let genesis_root = database.best_root();
-    let c1 = persist_beacon_chain_block(&database, block_with_segment(genesis_root, 1)).unwrap();
+    let c1 = persist_owned_block(&database, block_with_segment(genesis_root, 1)).unwrap();
     let c3 = *persist_chain(&database, c1, 2..=3, 0).last().unwrap();
-    let a1 = persist_beacon_chain_block(&database, block_with_segment(genesis_root, 2)).unwrap();
+    let a1 = persist_owned_block(&database, block_with_segment(genesis_root, 2)).unwrap();
     let a2 = persist_block(&database, 2, a1, 1).unwrap();
     assert_eq!(database.best_root(), c3);
 
@@ -1313,7 +1313,7 @@ fn shard_segment_roots_survive_persisting_and_reopen() {
 
     let mut chain = vec![database.best_root()];
     chain.push(
-        persist_beacon_chain_block(
+        persist_owned_block(
             &database,
             beacon_chain_block_with_shard_segments(
                 1,
@@ -1345,7 +1345,7 @@ fn shard_segment_roots_survive_persisting_and_reopen() {
     );
     chain.push(persist_block(&database, 2, chain[1], 0).unwrap());
     chain.push(
-        persist_beacon_chain_block(
+        persist_owned_block(
             &database,
             beacon_chain_block_with_shard_segments(
                 3,
@@ -5245,7 +5245,7 @@ fn replay_keeps_only_the_starting_block_and_its_descendants() {
         );
     }
     assert_matches!(
-        persist_beacon_chain_block(&database, o103),
+        persist_owned_block(&database, o103),
         Err(PersistBlockError::MissingParent)
     );
 }
