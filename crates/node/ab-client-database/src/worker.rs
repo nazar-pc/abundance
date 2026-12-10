@@ -203,9 +203,30 @@ where
                 Event::WritesFinished => {
                     self.persist_written_blocks().await;
                 }
-                Event::Task(task) => {
-                    self.write_task(task).await?;
-                }
+                Event::Task(task) => match task {
+                    Task::Blocks {
+                        maybe_new_base,
+                        blocks,
+                        scheduled_sender,
+                    } => {
+                        self.write_blocks(maybe_new_base, blocks, scheduled_sender)
+                            .await?;
+                    }
+                    Task::Segments {
+                        shard_max_local_segment_indices,
+                        segment_headers,
+                        super_segment_headers,
+                        scheduled_sender,
+                    } => {
+                        self.write_segments(
+                            shard_max_local_segment_indices,
+                            segment_headers,
+                            super_segment_headers,
+                            scheduled_sender,
+                        )
+                        .await?;
+                    }
+                },
                 Event::ChannelClosed => {
                     // Blocks that weren't sent yet are not written, so restarts don't add to the
                     // size of the database (see the crate documentation)
@@ -217,93 +238,90 @@ where
         self.storage_backend_adapter.finish_writes().await
     }
 
-    /// Write storage items of `task` and notify its sender once all of them are submitted
-    async fn write_task(&mut self, task: Task) -> io::Result<()> {
-        let scheduled_sender = match task {
-            Task::Blocks {
-                maybe_new_base,
-                blocks,
-                scheduled_sender,
-            } => {
-                if let Some(NewBase {
-                    segments,
-                    page_offset,
-                }) = maybe_new_base
-                {
-                    if !segments.is_empty() {
-                        self.storage_backend_adapter
-                            .write_temporary_storage_item(
-                                &mut self.logs,
-                                StorageItemTemporary::Segments(segments),
-                            )
-                            .await?;
-                    }
-                    self.logs.set_base(page_offset);
-                }
+    /// Write `maybe_new_base` and `blocks`, see [`Task::Blocks`]
+    async fn write_blocks(
+        &mut self,
+        maybe_new_base: Option<NewBase>,
+        blocks: Vec<BlockToWrite>,
+        scheduled_sender: oneshot::Sender<()>,
+    ) -> io::Result<()> {
+        let storage_backend_adapter = &mut self.storage_backend_adapter;
+        let logs = &mut self.logs;
 
-                for block in blocks {
-                    let BlockToWrite {
-                        root,
-                        number,
-                        storage_item,
-                        num_orphaned_pages,
-                    } = block;
-
-                    let write_location = self
-                        .storage_backend_adapter
-                        .write_temporary_storage_item(
-                            &mut self.logs,
-                            StorageItemTemporary::Block(storage_item),
-                        )
-                        .await?;
-                    self.logs.add_orphaned_pages(num_orphaned_pages);
-                    self.blocks_in_flight.push(BlockInFlight {
-                        root,
-                        number,
-                        write_location,
-                    });
-                }
-
-                scheduled_sender
+        if let Some(NewBase {
+            segments,
+            page_offset,
+        }) = maybe_new_base
+        {
+            if !segments.is_empty() {
+                storage_backend_adapter
+                    .write_temporary_storage_item(logs, StorageItemTemporary::Segments(segments))
+                    .await?;
             }
-            Task::Segments {
-                shard_max_local_segment_indices,
-                segment_headers,
-                super_segment_headers,
-                scheduled_sender,
-            } => {
-                let segment_headers_after_pages = write_header_pages(
-                    &mut self.storage_backend_adapter,
-                    &mut self.logs,
-                    &segment_headers,
-                )
-                .await?;
-                let super_segment_headers_after_pages = write_header_pages(
-                    &mut self.storage_backend_adapter,
-                    &mut self.logs,
-                    &super_segment_headers,
-                )
-                .await?;
-                // The rest is one storage item, unless it is empty. The next temporary storage item
-                // commits the pages written above.
-                let segments = StorageItemTemporarySegments {
-                    shard_max_local_segment_indices,
-                    segment_headers: segment_headers_after_pages.to_vec(),
-                    super_segment_headers: super_segment_headers_after_pages.to_vec(),
-                };
-                if !segments.is_empty() {
-                    self.storage_backend_adapter
-                        .write_temporary_storage_item(
-                            &mut self.logs,
-                            StorageItemTemporary::Segments(segments),
-                        )
-                        .await?;
-                }
+            logs.set_base(page_offset);
+        }
 
-                scheduled_sender
-            }
+        for block in blocks {
+            let BlockToWrite {
+                root,
+                number,
+                storage_item,
+                num_orphaned_pages,
+            } = block;
+
+            let write_location = storage_backend_adapter
+                .write_temporary_storage_item(logs, StorageItemTemporary::Block(storage_item))
+                .await?;
+            logs.add_orphaned_pages(num_orphaned_pages);
+            self.blocks_in_flight.push(BlockInFlight {
+                root,
+                number,
+                write_location,
+            });
+        }
+
+        self.notify_scheduled(scheduled_sender).await;
+
+        Ok(())
+    }
+
+    /// Write `shard_max_local_segment_indices`, `segment_headers` and `super_segment_headers`, see
+    /// [`Task::Segments`]
+    async fn write_segments(
+        &mut self,
+        shard_max_local_segment_indices: Vec<ShardMaxLocalSegmentIndex>,
+        segment_headers: Vec<SegmentHeader>,
+        super_segment_headers: Vec<SuperSegmentHeader>,
+        scheduled_sender: oneshot::Sender<()>,
+    ) -> io::Result<()> {
+        let storage_backend_adapter = &mut self.storage_backend_adapter;
+        let logs = &mut self.logs;
+
+        let segment_headers_after_pages =
+            write_header_pages(storage_backend_adapter, logs, &segment_headers).await?;
+        let super_segment_headers_after_pages =
+            write_header_pages(storage_backend_adapter, logs, &super_segment_headers).await?;
+        // The rest is one storage item, unless it is empty. The next temporary storage item commits
+        // the pages written above.
+        let segments = StorageItemTemporarySegments {
+            shard_max_local_segment_indices,
+            segment_headers: segment_headers_after_pages.to_vec(),
+            super_segment_headers: super_segment_headers_after_pages.to_vec(),
         };
+        if !segments.is_empty() {
+            storage_backend_adapter
+                .write_temporary_storage_item(logs, StorageItemTemporary::Segments(segments))
+                .await?;
+        }
 
+        self.notify_scheduled(scheduled_sender).await;
+
+        Ok(())
+    }
+
+    /// Mark blocks whose writes finished as persisted, then notify the sender of a task that all
+    /// writes of the task are submitted
+    async fn notify_scheduled(&mut self, scheduled_sender: oneshot::Sender<()>) {
         // Writes of blocks may have finished while the task waited for writes to finish, without
         // write buffer entries all of them did. Orphaned blocks in temporary page groups the task
         // freed are reported here too.
@@ -311,8 +329,6 @@ where
 
         // The sender may have stopped waiting
         let _: Result<(), ()> = scheduled_sender.send(());
-
-        Ok(())
     }
 
     /// Mark blocks whose writes finished as persisted, and report orphaned blocks in freed
