@@ -5,8 +5,9 @@ use crate::page_group::next_page_group::StorageItemNextPageGroup;
 use crate::page_group::page_group_header::{DatabaseParameters, StorageItemPageGroupHeader};
 use crate::page_group::{PageGroupKind, StorageItemVariant, UniqueStorageItem};
 use crate::storage_backend::{ClientDatabaseStorageBackend, OwnedPages, SharedPages};
-use crate::storage_item::{EncodedStorageItem, StorageItem, StorageItemLink};
+use crate::storage_item::{EncodedStorageItem, StorageItem, StorageItemContainer, StorageItemLink};
 use ab_core_primitives::shard::ShardIndex;
+use std::collections::BTreeMap;
 use std::marker::PhantomData;
 use tracing::debug;
 
@@ -57,14 +58,16 @@ where
 /// A storage item is accepted if it is complete, has the next sequence number and links to the
 /// last accepted storage item, the log ends at the first one that isn't. Nothing is decoded before
 /// it is accepted. Next page group entries are followed to the page group they name. That page
-/// group enters the log only if its page group header is accepted and is of the database, the
-/// shard and the page group kind of the log. Otherwise the log ends in front of the next page group
-/// entry.
+/// group enters the log only if it is in `page_group_headers` and its page group header is
+/// accepted. That header must have the database, the shard and the page group kind of the log.
+/// Otherwise the log ends in front of the next page group entry.
 #[derive(Debug)]
 pub(super) struct LogStream<'a, StorageBackend, SI> {
     storage_backend: &'a StorageBackend,
     database_parameters: DatabaseParameters,
     shard_index: ShardIndex,
+    /// Page group headers of the shard by page group index, the log only enters these page groups
+    page_group_headers: &'a BTreeMap<u32, StorageItemContainer<StorageItemPageGroupHeader>>,
     num_page_groups: u32,
     /// Where the log continues after the last accepted storage item
     log_end: LogEnd,
@@ -81,17 +84,29 @@ where
     SI: UniqueStorageItem,
 {
     /// Read page group `page_group_index`, where the log of `shard_index` starts after the page
-    /// group header.
+    /// group header. The log only enters page groups of `page_group_headers`, which are page group
+    /// headers of the shard by page group index.
     ///
-    /// Returns `None` if the page group doesn't start with a page group header of the database, the
-    /// shard and the page group kind of the log. A permanent page group header must also have
-    /// sequence number 0 and link to nothing, since the permanent log starts with it.
+    /// Returns `None` if the page group isn't one of them or doesn't start with a page group header
+    /// of the database, the shard and the page group kind of the log. A permanent page group header
+    /// must also have sequence number 0 and link to nothing, since the permanent log starts with
+    /// it.
     pub(super) async fn new(
         storage_backend: &'a StorageBackend,
         database_parameters: DatabaseParameters,
         shard_index: ShardIndex,
+        page_group_headers: &'a BTreeMap<u32, StorageItemContainer<StorageItemPageGroupHeader>>,
         page_group_index: u32,
     ) -> Result<Option<Self>, ClientDatabaseError> {
+        if !page_group_headers.contains_key(&page_group_index) {
+            debug!(
+                page_group_kind = ?SI::PAGE_GROUP_KIND,
+                page_group_index,
+                "Log can't start in a page group it may not enter"
+            );
+            return Ok(None);
+        }
+
         let page_group_size = database_parameters.page_group_size;
         let pages = read_pages(
             storage_backend,
@@ -134,6 +149,7 @@ where
             storage_backend,
             database_parameters,
             shard_index,
+            page_group_headers,
             num_page_groups: storage_backend.num_pages() / page_group_size,
             log_end,
             maybe_pages: Some(pages),
@@ -241,7 +257,8 @@ where
 
     /// Read the page group of [`LogEnd::page_group_index`] into `buffer` and accept its header.
     ///
-    /// Returns `None` if the header is not accepted, which ends the log.
+    /// Returns `None` if the log may not enter the page group or the header is not accepted, which
+    /// ends the log.
     async fn read_page_group(
         &mut self,
         buffer: OwnedPages,
@@ -269,6 +286,17 @@ where
                 page_group_index = self.log_end.page_group_index,
                 "Page group header belongs to another database, shard or page group kind, the log \
                 ends here"
+            );
+            return Ok(None);
+        }
+        if !self
+            .page_group_headers
+            .contains_key(&self.log_end.page_group_index)
+        {
+            debug!(
+                page_group_kind = ?SI::PAGE_GROUP_KIND,
+                page_group_index = self.log_end.page_group_index,
+                "Log may not enter the page group, the log ends here"
             );
             return Ok(None);
         }

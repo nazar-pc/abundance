@@ -1,4 +1,4 @@
-//! Client database of a single shard.
+//! Client database of the beacon chain and the shards a node runs. They share one storage backend.
 //!
 //! ## Architecture
 //!
@@ -12,11 +12,10 @@
 //! Pages are grouped into page groups of [`ClientDatabaseFormatOptions::page_group_size`] pages,
 //! which are the unit of allocation. A page group is either permanent or temporary. Permanent page
 //! groups are never freed while their database instance is open. So data only goes there in whole
-//! pages, like segment headers once there are enough of them, or once per database, like its chain
-//! parameters.
-//! Temporary page groups store blocks and everything else until it becomes outdated or moves to
-//! permanent page groups, and are freed whole once nothing in them is needed anymore. The database
-//! starts with one permanent and one temporary page group.
+//! pages, like segment headers once there are enough of them, or once per database, like the chain
+//! parameters of the beacon chain. Temporary page groups store blocks and everything else until it
+//! becomes outdated or moves to permanent page groups, and are freed whole once nothing in them is
+//! needed anymore. A database instance starts with one permanent and one temporary page group.
 //!
 //! Page groups of each kind form an append-only log. A page group holds storage items, each
 //! occupying whole pages: a page group header first, then storage items in the order they were
@@ -30,11 +29,11 @@
 //! without extra complexity. Permanent storage items written after the last temporary storage item
 //! are not committed: [`ClientDatabase::open()`] ignores them, and later writes overwrite them.
 //!
-//! The first permanent storage item after the header holds the chain parameters of the database:
-//! the root of the genesis block of the chain it stores and the block confirmation depth, which
-//! must stay the same (see [`ClientDatabaseOptions`]). [`ClientDatabase::open()`] writes them when
-//! the database doesn't have them, and otherwise refuses to open the database with other values
-//! before anything else is replayed.
+//! The first permanent storage item of the beacon chain after the header holds the chain parameters
+//! of the database: the root of the genesis block of the beacon chain and the block confirmation
+//! depth, which must stay the same (see [`ClientDatabaseOptions`]). [`ClientDatabase::open()`]
+//! writes them when the database doesn't have them, and otherwise refuses to open the database with
+//! other values before anything else is replayed. Other shards store none (see [Shards](#shards)).
 //!
 //! Segment headers and super segment headers are all kept in memory. Each page they fill is written
 //! to permanent page groups once. Full pages from one persist go into as few storage items as
@@ -115,27 +114,61 @@
 //! awaiting anything in between, so a dropped future either changed nothing or its task is written
 //! completely. A block stays in memory until its write finishes.
 //!
-//! The channel of an instance closes once all its handles are dropped. The worker writes the tasks
-//! still in it, then closes the instance. The worker returns once no instance is left and
-//! everything sent to it is written. Blocks that weren't sent to it yet are lost, like after a
-//! crash. Writing them on shutdown would make the size of the database depend on the number of
-//! restarts, and the node may stop the worker before the last database handle is dropped anyway.
-//! They are synced again after a restart.
+//! The worker returns once no database instance is left (see [Closing](#closing)) and everything
+//! sent to it is written. Blocks that weren't sent to it yet are lost, like after a crash. Writing
+//! them on shutdown would make the size of the database depend on the number of restarts, and the
+//! node may stop the worker before the last database handle is dropped anyway. They are synced
+//! again after a restart.
 //!
 //! If a write fails, the worker returns early, and from then on methods that write return
 //! `Unavailable` errors.
 //!
 //! ## Shards
 //!
-//! [`ClientDatabase::open()`] returns the database instance of the beacon chain.
+//! [`ClientDatabase::open()`] returns the database instance of the beacon chain. Intermediate
+//! shards are opened from it with [`ClientDatabase::open_intermediate_shard()`]. Leaf shards are
+//! opened from their intermediate shard with [`ClientDatabase::open_leaf_shard()`]. All database
+//! instances share the storage backend and the worker. A child holds a handle of its parent, so all
+//! handles of a parent are dropped only after the ones of its children.
 //!
 //! ### Closing
 //!
-//! [`ClientDatabase::open()`] closes the logs of every other shard it finds. Their page groups go
-//! to the back of the free page groups, tagged with their shard. Temporary page groups go first,
-//! then permanent ones, newest first within each kind. The logs stay on disk until these page
-//! groups are reused. Nothing is written for this, so a crash right after changes nothing. The
-//! shards are listed in [`OpenedClientDatabase::closed_shards`].
+//! A database instance closes once all its handles are dropped. The worker writes the tasks still
+//! in its channel, then moves its page groups to the back of the free page groups, tagged with its
+//! shard. Temporary page groups go first, then permanent ones, newest first within each kind. Its
+//! logs stay on disk until these page groups are reused, so the shard can be opened again with
+//! whatever is left of them. Nothing is written when a database instance closes, so a crash right
+//! after changes nothing.
+//!
+//! The beacon chain closes only when the node stops, and its page groups are not freed then.
+//!
+//! [`ClientDatabase::open()`] handles the logs of every other shard it finds the same way: their
+//! page groups go to the back of the free page groups, tagged with their shard, and the shards are
+//! listed in [`OpenedClientDatabase::closed_shards`].
+//!
+//! ### Opening
+//!
+//! A shard is opened the same way whether it is new or closed:
+//!
+//! 1. The worker first finishes closing database instances whose handles were all dropped, so a
+//!    shard dropped just before can be opened again.
+//! 2. The worker refuses the shard if the shard is open already, or if it doesn't fit. Every
+//!    database instance claims the page groups of its minimum size, or the page groups it holds if
+//!    there are more. A shard fits if its claim and the claims of all open database instances
+//!    together don't exceed the page groups of the storage backend. So no database instance runs
+//!    out of free page groups.
+//! 3. It waits for writes to the shard's page groups to finish, then takes them out of the free
+//!    page groups and hands them to the caller. No other database instance writes them while the
+//!    caller replays them.
+//! 4. The caller replays them like [`ClientDatabase::open()`] replays the beacon chain, except that
+//!    replay only enters these page groups, and shards store no chain parameters.
+//! 5. Page groups that are not on the replayed logs go to the front of the free page groups. If
+//!    nothing was replayed, the shard starts with empty logs in two free page groups. The page
+//!    group header of the permanent log is written right away. Replay needs it where temporary page
+//!    group headers say the permanent log starts.
+//!
+//! If opening is cancelled or replay fails, the taken page groups return to the back of the free
+//! page groups, still tagged with the shard.
 //!
 //! ## Design constraints
 //!
@@ -189,9 +222,9 @@
 //! [`ClientDatabase::min_num_pages()`]). More space is allowed.
 //!
 //! The minimum size is the sum of:
-//! * Permanent page groups for the chain parameters, and for segment headers of history up to
-//!   `upper_bound_history_size` and super segment headers of history up to
-//!   `upper_bound_global_history_size`.
+//! * Permanent page groups for the chain parameters and super segment headers of history up to
+//!   `upper_bound_global_history_size` (beacon chain only), and for segment headers of history up
+//!   to `upper_bound_history_size`.
 //! * Temporary page groups for the blocks within the retention horizon. It keeps whichever reaches
 //!   further back:
 //!   * the blocks consensus looks up, each assumed to be of `max_block_size`;
@@ -231,6 +264,7 @@ mod test_utils;
 mod tests;
 pub mod worker;
 
+use crate::page_group::page_group_header::DatabaseParameters;
 use crate::page_group::permanent::StorageItemPermanent;
 use crate::page_group::permanent::chain_parameters::StorageItemPermanentChainParameters;
 use crate::page_group::temporary::StorageItemTemporary;
@@ -240,7 +274,9 @@ use crate::state::block_tree::FullBlock;
 use crate::state::replay::Replay;
 use crate::state::{State, SuperSegmentsToWrite};
 use crate::storage_backend::ClientDatabaseStorageBackend;
-use crate::storage_backend_adapter::{StorageBackendAdapter, read_database_parameters};
+use crate::storage_backend_adapter::{
+    Logs, StorageBackendAdapter, read_database_parameters, replay_closed_logs,
+};
 use crate::worker::{ClientDatabaseWorker, InstanceState, Task};
 use ab_client_api::{
     BeaconChainInfo, BeaconChainInfoWrite, BlockDetails, ChainInfo, ChainInfoWrite,
@@ -250,7 +286,9 @@ use ab_client_api::{
 use ab_core_primitives::block::body::owned::GenericOwnedBlockBody;
 use ab_core_primitives::block::header::GenericBlockHeader;
 use ab_core_primitives::block::header::owned::GenericOwnedBlockHeader;
-use ab_core_primitives::block::owned::{GenericOwnedBlock, OwnedBeaconChainBlock};
+use ab_core_primitives::block::owned::{
+    GenericOwnedBlock, OwnedBeaconChainBlock, OwnedIntermediateShardBlock, OwnedLeafShardBlock,
+};
 use ab_core_primitives::block::{BlockNumber, BlockRoot, GenericBlock};
 use ab_core_primitives::segments::{
     HistorySize, LocalSegmentIndex, RecordedHistorySegment, SegmentHeader, SegmentIndex,
@@ -259,8 +297,10 @@ use ab_core_primitives::segments::{
 use ab_core_primitives::shard::{RealShardKind, ShardIndex};
 use async_lock::RwLock as AsyncRwLock;
 use rand::rngs::SysError;
+use std::any::Any;
 use std::num::{NonZeroU8, NonZeroU32, NonZeroU64, NonZeroUsize};
 use std::pin::{Pin, pin};
+use std::sync::Arc as StdArc;
 use std::task::Poll;
 use std::{future, io};
 use tokio::sync::{mpsc, oneshot};
@@ -465,6 +505,25 @@ pub struct ClientDatabaseOptions<GBB, StorageBackend> {
     pub storage_backend: StorageBackend,
 }
 
+/// Options for [`ClientDatabase::open_intermediate_shard()`] and
+/// [`ClientDatabase::open_leaf_shard()`].
+///
+/// The other options are the ones of the beacon chain (see [`ClientDatabaseOptions`]).
+#[derive(Debug, Copy, Clone)]
+pub struct ClientDatabaseShardOptions<GBB> {
+    /// Max block size in bytes: the largest block of the shard that block verification accepts.
+    /// Beacon chain state determines it.
+    ///
+    /// The minimum size of the database instance depends on it (see the crate documentation).
+    /// Clamped to the sizes of the smallest and the largest encodable block.
+    pub max_block_size: u32,
+    /// Genesis block builder of the shard, see [`ClientDatabaseOptions::genesis_block_builder`].
+    ///
+    /// Shards store no chain parameters, so nothing checks that the database instance of the shard
+    /// stores the chain of this genesis block.
+    pub genesis_block_builder: GBB,
+}
+
 /// What [`ClientDatabase::open()`] returns: the database instance of the beacon chain, the worker
 /// and the closed shards
 #[derive(Debug)]
@@ -576,6 +635,10 @@ pub enum InvalidStorageItemError {
         /// The number of headers that fit into a page
         num_headers_per_page: usize,
     },
+    /// Chain parameters in a log of a shard other than the beacon chain. Only the beacon chain
+    /// stores them.
+    #[error("Only the beacon chain stores chain parameters")]
+    ShardChainParameters,
     /// Headers of a storage item don't start right after the headers in pages
     #[error(
         "Headers starting at header {first_header_position} must start right after \
@@ -713,6 +776,38 @@ pub enum ClientDatabaseError {
     /// The minimum size of the database doesn't fit into a storage backend
     #[error("The minimum size of the database doesn't fit into a storage backend")]
     MinSizeOverflow,
+    /// Shard can't be opened from this database instance: it is not an intermediate shard opened
+    /// from the beacon chain or a leaf shard of the intermediate shard it is opened from (see
+    /// [`ClientDatabase::open_intermediate_shard()`] and [`ClientDatabase::open_leaf_shard()`])
+    #[error("Shard {shard_index} is not a child shard")]
+    NotChildShard {
+        /// Shard index
+        shard_index: ShardIndex,
+    },
+    /// Shard already has an open database instance, which stays open while any of its handles is
+    /// alive
+    #[error("Shard {shard_index} is already open")]
+    ShardAlreadyOpen {
+        /// Shard index
+        shard_index: ShardIndex,
+    },
+    /// The database instance of the shard doesn't fit next to the open ones, see the crate
+    /// documentation
+    #[error(
+        "Shard needs {num_shard_page_groups} page groups, {num_claimed_page_groups} of \
+        {num_page_groups} page groups are claimed already"
+    )]
+    InsufficientCapacity {
+        /// The number of page groups of the storage backend
+        num_page_groups: u32,
+        /// The number of page groups that database instances claim
+        num_claimed_page_groups: u32,
+        /// The number of page groups that the database instance of the shard would claim
+        num_shard_page_groups: u32,
+    },
+    /// Worker returned, see [`ClientDatabaseWorker::run()`]
+    #[error("Worker returned")]
+    WorkerStopped,
     /// Storage backend is smaller than the minimum size of the database
     #[error(
         "Storage backend has {num_pages} pages, the database needs at least {min_num_pages}: \
@@ -776,7 +871,7 @@ pub enum ClientDatabaseFormatError {
     },
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct ClientDatabaseInnerOptions {
     write_buffer_size: usize,
     block_confirmation_depth: BlockNumber,
@@ -959,6 +1054,12 @@ where
     /// under the state lock, so tasks are in the channel in the order of state updates.
     task_sender: mpsc::Sender<Task>,
     options: ClientDatabaseInnerOptions,
+    shard_index: ShardIndex,
+    database_parameters: DatabaseParameters,
+    /// Database instance of the parent shard, `None` for the beacon chain.
+    ///
+    /// Holding it keeps the parent open until this instance is dropped.
+    _parent: Option<StdArc<dyn Any + Send + Sync>>,
 }
 
 impl<Block, StorageBackend> Inner<Block, StorageBackend>
@@ -994,7 +1095,7 @@ pub struct ClientDatabase<Block, StorageBackend>
 where
     Block: GenericOwnedBlock,
 {
-    inner: Arc<Inner<Block, StorageBackend>>,
+    inner: StdArc<Inner<Block, StorageBackend>>,
 }
 
 impl<Block, StorageBackend> Clone for ClientDatabase<Block, StorageBackend>
@@ -1003,7 +1104,7 @@ where
 {
     fn clone(&self) -> Self {
         Self {
-            inner: self.inner.clone(),
+            inner: StdArc::clone(&self.inner),
         }
     }
 }
@@ -1603,7 +1704,7 @@ where
         };
         let mut replay = Replay::new(
             &inner_options,
-            chain_parameters,
+            Some(chain_parameters),
             database_parameters.page_group_size,
         );
 
@@ -1644,6 +1745,7 @@ where
             InstanceState::BeaconChain(Arc::clone(&state)),
             logs,
             task_receiver,
+            min_size.num_page_groups(),
         );
 
         let inner = Inner {
@@ -1651,14 +1753,169 @@ where
             storage_backend,
             task_sender,
             options: inner_options,
+            shard_index: ShardIndex::BEACON_CHAIN,
+            database_parameters,
+            _parent: None,
         };
 
         Ok(OpenedClientDatabase {
             beacon_chain: Self {
-                inner: Arc::new(inner),
+                inner: StdArc::new(inner),
             },
             worker,
             closed_shards,
+        })
+    }
+
+    /// Open the database instance of intermediate shard `shard_index` on the storage backend of
+    /// the beacon chain, see the crate documentation.
+    ///
+    /// Returns an error if `shard_index` is not an intermediate shard, if the shard is already
+    /// open, or if its database instance doesn't fit. If the returned future is dropped before it
+    /// finishes, the shard stays closed.
+    pub async fn open_intermediate_shard<GBB>(
+        &self,
+        shard_index: ShardIndex,
+        options: ClientDatabaseShardOptions<GBB>,
+    ) -> Result<ClientDatabase<OwnedIntermediateShardBlock, StorageBackend>, ClientDatabaseError>
+    where
+        StorageBackend: Clone,
+        GBB: FnOnce() -> GenesisBlockBuilderResult<OwnedIntermediateShardBlock>,
+    {
+        if !shard_index.is_intermediate_shard() {
+            return Err(ClientDatabaseError::NotChildShard { shard_index });
+        }
+
+        self.open_child(shard_index, options, InstanceState::IntermediateShard)
+            .await
+    }
+}
+
+impl<StorageBackend> ClientDatabase<OwnedIntermediateShardBlock, StorageBackend>
+where
+    StorageBackend: ClientDatabaseStorageBackend,
+{
+    /// Open the database instance of leaf shard `shard_index`, a child shard of this intermediate
+    /// shard, on the same storage backend.
+    ///
+    /// See [`ClientDatabase::open_intermediate_shard()`], which works the same way.
+    pub async fn open_leaf_shard<GBB>(
+        &self,
+        shard_index: ShardIndex,
+        options: ClientDatabaseShardOptions<GBB>,
+    ) -> Result<ClientDatabase<OwnedLeafShardBlock, StorageBackend>, ClientDatabaseError>
+    where
+        StorageBackend: Clone,
+        GBB: FnOnce() -> GenesisBlockBuilderResult<OwnedLeafShardBlock>,
+    {
+        if !shard_index.is_child_of(self.inner.shard_index) {
+            return Err(ClientDatabaseError::NotChildShard { shard_index });
+        }
+
+        self.open_child(shard_index, options, InstanceState::LeafShard)
+            .await
+    }
+}
+
+impl<Block, StorageBackend> ClientDatabase<Block, StorageBackend>
+where
+    Block: GenericOwnedBlock,
+    StorageBackend: ClientDatabaseStorageBackend + Clone,
+{
+    /// Open the database instance of `shard_index`, a child shard of this one, with `options`.
+    /// `instance_state` wraps the state of the instance for the worker.
+    ///
+    /// The worker takes the page groups of the closed logs of the shard, and this method replays
+    /// them. If the returned future is dropped or replay fails, the channel of the child closes.
+    /// The worker then returns the taken page groups to the shard.
+    async fn open_child<ChildBlock, GBB>(
+        &self,
+        shard_index: ShardIndex,
+        options: ClientDatabaseShardOptions<GBB>,
+        instance_state: fn(Arc<AsyncRwLock<State<ChildBlock>>>) -> InstanceState,
+    ) -> Result<ClientDatabase<ChildBlock, StorageBackend>, ClientDatabaseError>
+    where
+        ChildBlock: GenericOwnedBlock,
+        GBB: FnOnce() -> GenesisBlockBuilderResult<ChildBlock>,
+    {
+        let ClientDatabaseShardOptions {
+            max_block_size,
+            genesis_block_builder,
+        } = options;
+        let inner_options = ClientDatabaseInnerOptions {
+            max_block_size,
+            ..self.inner.options.clone()
+        };
+        let database_parameters = self.inner.database_parameters;
+        let min_size =
+            MinSize::new::<ChildBlock>(&inner_options, database_parameters.page_group_size)?;
+
+        let (task_sender, task_receiver) = mpsc::channel(1);
+        let (reply_sender, reply_receiver) = oneshot::channel();
+        self.inner
+            .task_sender
+            .send(Task::OpenShard {
+                shard_index,
+                num_min_page_groups: min_size.num_page_groups(),
+                task_receiver,
+                reply_sender,
+            })
+            .await
+            .map_err(|_error| ClientDatabaseError::WorkerStopped)?;
+        let taken_page_groups = reply_receiver
+            .await
+            .map_err(|_cancelled| ClientDatabaseError::WorkerStopped)??;
+
+        let GenesisBlockBuilderResult {
+            block: genesis_block,
+            system_contract_states: genesis_system_contract_states,
+        } = genesis_block_builder();
+
+        let mut replay = Replay::new(&inner_options, None, database_parameters.page_group_size);
+        let mut maybe_logs = replay_closed_logs(
+            &self.inner.storage_backend,
+            database_parameters,
+            shard_index,
+            &taken_page_groups,
+            |storage_item| replay.add_storage_item(storage_item),
+        )
+        .await?;
+        // Writing continues in the page group the temporary log ends in, with the orphaned blocks
+        // replayed there
+        if let Some(logs) = &mut maybe_logs {
+            logs.add_orphaned_pages(
+                replay.num_orphaned_pages_in(logs.last_temporary_page_group_index()),
+            );
+        }
+
+        let state = Arc::new(AsyncRwLock::new(replay.into_state(
+            genesis_block,
+            genesis_system_contract_states,
+            maybe_logs.as_ref().and_then(Logs::base_page_offset),
+            maybe_logs.as_ref().map_or(0, Logs::num_orphaned_pages),
+        )?));
+
+        task_sender
+            .send(Task::Attach {
+                maybe_logs,
+                state: instance_state(Arc::clone(&state)),
+            })
+            .await
+            .map_err(|_error| ClientDatabaseError::WorkerStopped)?;
+
+        let parent = StdArc::clone(&self.inner);
+        let inner = Inner {
+            state,
+            storage_backend: self.inner.storage_backend.clone(),
+            task_sender,
+            options: inner_options,
+            shard_index,
+            database_parameters,
+            _parent: Some(parent),
+        };
+
+        Ok(ClientDatabase {
+            inner: StdArc::new(inner),
         })
     }
 }

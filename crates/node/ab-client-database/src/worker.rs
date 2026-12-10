@@ -2,6 +2,7 @@
 //!
 //! [`ClientDatabase`]: crate::ClientDatabase
 
+use crate::ClientDatabaseError;
 use crate::page_group::PagedHeader;
 use crate::page_group::slice::StorageItemSlice;
 use crate::page_group::temporary::StorageItemTemporary;
@@ -14,9 +15,12 @@ use crate::storage_backend_adapter::{Logs, StorageBackendAdapter, WriteLocation}
 use ab_client_api::BlockDetails;
 use ab_core_primitives::block::body::owned::GenericOwnedBlockBody;
 use ab_core_primitives::block::header::owned::GenericOwnedBlockHeader;
-use ab_core_primitives::block::owned::{GenericOwnedBlock, OwnedBeaconChainBlock};
+use ab_core_primitives::block::owned::{
+    GenericOwnedBlock, OwnedBeaconChainBlock, OwnedIntermediateShardBlock, OwnedLeafShardBlock,
+};
 use ab_core_primitives::block::{BlockNumber, BlockRoot};
 use ab_core_primitives::segments::{SegmentHeader, SuperSegmentHeader};
+use ab_core_primitives::shard::ShardIndex;
 use async_lock::RwLock as AsyncRwLock;
 use std::task::Poll;
 use std::{future, io};
@@ -81,9 +85,11 @@ pub(crate) struct NewBase {
     pub(crate) page_offset: u32,
 }
 
-/// Storage items of a single database method call, which are written in this order.
+/// Task that a database instance sends to the worker over its channel.
 ///
-/// `scheduled_sender` is notified once all writes of the task are submitted.
+/// A task that writes holds the storage items of a single database method call. The worker writes
+/// them in the order its variant documents. Its `scheduled_sender` is notified once all writes of
+/// the task are submitted.
 #[derive(Debug)]
 pub(crate) enum Task {
     /// The new base block with the storage item to write again first, then blocks from older to
@@ -105,6 +111,28 @@ pub(crate) enum Task {
         /// ones. Empty without new super segments.
         super_segment_headers: Vec<SuperSegmentHeader>,
         scheduled_sender: oneshot::Sender<()>,
+    },
+    /// Open the database instance of `shard_index`, a child shard of the sender.
+    /// `num_min_page_groups` is the number of page groups of the minimum size of the new instance.
+    ///
+    /// The worker checks that the shard can be opened (see the crate documentation). Then it takes
+    /// the page groups of the closed logs of the shard and replies with their indices, or it
+    /// replies with the error. The new instance receives its tasks with `task_receiver`.
+    OpenShard {
+        shard_index: ShardIndex,
+        num_min_page_groups: u32,
+        task_receiver: mpsc::Receiver<Task>,
+        reply_sender: oneshot::Sender<Result<Vec<u32>, ClientDatabaseError>>,
+    },
+    /// The first task of an instance that is opened: attach `maybe_logs` and `state` to it.
+    ///
+    /// `maybe_logs` are the logs replayed from the page groups taken for the instance, `None` if
+    /// nothing was replayed. Taken page groups that are not on the logs become plain free page
+    /// groups. Without logs, empty logs start in two free page groups. The caller doesn't wait for
+    /// this task: every later task of the instance comes after it in the channel.
+    Attach {
+        maybe_logs: Option<Logs>,
+        state: InstanceState,
     },
 }
 
@@ -149,19 +177,73 @@ async fn update_state_after_writes<Block, StorageBackend>(
 #[derive(Debug)]
 pub(crate) enum InstanceState {
     BeaconChain(Arc<AsyncRwLock<State<OwnedBeaconChainBlock>>>),
+    IntermediateShard(Arc<AsyncRwLock<State<OwnedIntermediateShardBlock>>>),
+    LeafShard(Arc<AsyncRwLock<State<OwnedLeafShardBlock>>>),
 }
 
-/// Database instance of a shard, whose tasks the worker writes
+/// Database instance of a shard, whose tasks the worker handles
 #[derive(Debug)]
 struct Instance {
+    shard_index: ShardIndex,
+    task_receiver: mpsc::Receiver<Task>,
+    /// The number of page groups of the minimum size of the database instance
+    num_min_page_groups: u32,
+    kind: InstanceKind,
+}
+
+impl Instance {
+    /// The number of page groups the instance claims: the page groups of its minimum size, or the
+    /// page groups it holds if there are more
+    fn claim(&self) -> u32 {
+        let num_page_groups = match &self.kind {
+            InstanceKind::Opening { taken_page_groups } => taken_page_groups.len(),
+            InstanceKind::Open(open_instance) => open_instance.logs.num_page_groups(),
+        };
+        let num_page_groups = u32::try_from(num_page_groups)
+            .expect("Page groups are distinct and their indices fit into `u32`; qed");
+
+        self.num_min_page_groups.max(num_page_groups)
+    }
+
+    /// Page groups taken for the instance while it is opening, `None` once it is open
+    fn taken_page_groups(&self) -> Option<&[u32]> {
+        match &self.kind {
+            InstanceKind::Opening { taken_page_groups } => Some(taken_page_groups),
+            InstanceKind::Open(_open_instance) => None,
+        }
+    }
+
+    /// The instance once it is open, `None` while it is opening
+    fn open_mut(&mut self) -> Option<&mut OpenInstance> {
+        match &mut self.kind {
+            InstanceKind::Opening {
+                taken_page_groups: _,
+            } => None,
+            InstanceKind::Open(open_instance) => Some(open_instance),
+        }
+    }
+}
+
+/// Whether a database instance is opening or open
+#[derive(Debug)]
+enum InstanceKind {
+    /// The caller replays the page groups taken for the instance, see [`Task::Attach`]
+    Opening {
+        taken_page_groups: Vec<u32>,
+    },
+    Open(OpenInstance),
+}
+
+/// Database instance that is open
+#[derive(Debug)]
+struct OpenInstance {
     state: InstanceState,
     logs: Logs,
-    task_receiver: mpsc::Receiver<Task>,
     /// Blocks whose writes were submitted and that are not persisted yet
     blocks_in_flight: Vec<BlockInFlight>,
 }
 
-impl Instance {
+impl OpenInstance {
     /// Mark blocks whose writes finished as persisted, and report orphaned blocks in freed
     /// temporary page groups
     async fn persist_written_blocks<StorageBackend>(
@@ -183,6 +265,26 @@ impl Instance {
 
         match &self.state {
             InstanceState::BeaconChain(state) => {
+                update_state_after_writes(
+                    state,
+                    num_freed_orphaned_pages,
+                    &mut self.blocks_in_flight,
+                    storage_backend_adapter,
+                    block_confirmation_depth,
+                )
+                .await;
+            }
+            InstanceState::IntermediateShard(state) => {
+                update_state_after_writes(
+                    state,
+                    num_freed_orphaned_pages,
+                    &mut self.blocks_in_flight,
+                    storage_backend_adapter,
+                    block_confirmation_depth,
+                )
+                .await;
+            }
+            InstanceState::LeafShard(state) => {
                 update_state_after_writes(
                     state,
                     num_freed_orphaned_pages,
@@ -233,23 +335,29 @@ impl<StorageBackend> ClientDatabaseWorker<StorageBackend>
 where
     StorageBackend: ClientDatabaseStorageBackend,
 {
-    /// Worker with one instance. `state` is its state in memory. Its tasks arrive on
-    /// `task_receiver` and are written to `logs`.
+    /// Worker with one instance, the beacon chain. `state` is its state in memory. Its tasks arrive
+    /// on `task_receiver` and are written to `logs`. `num_min_page_groups` is the number of page
+    /// groups of its minimum size.
     pub(crate) fn new(
         storage_backend_adapter: StorageBackendAdapter<StorageBackend>,
         block_confirmation_depth: BlockNumber,
         state: InstanceState,
         logs: Logs,
         task_receiver: mpsc::Receiver<Task>,
+        num_min_page_groups: u32,
     ) -> Self {
         Self {
             storage_backend_adapter,
             block_confirmation_depth,
             instances: vec![Instance {
-                state,
-                logs,
+                shard_index: ShardIndex::BEACON_CHAIN,
                 task_receiver,
-                blocks_in_flight: Vec::new(),
+                num_min_page_groups,
+                kind: InstanceKind::Open(OpenInstance {
+                    state,
+                    logs,
+                    blocks_in_flight: Vec::new(),
+                }),
             }],
             next_instance_index: 0,
         }
@@ -330,19 +438,223 @@ where
                             )
                             .await?;
                         }
+                        Task::OpenShard {
+                            shard_index,
+                            num_min_page_groups,
+                            task_receiver,
+                            reply_sender,
+                        } => {
+                            self.open_shard(
+                                shard_index,
+                                num_min_page_groups,
+                                task_receiver,
+                                reply_sender,
+                            )
+                            .await?;
+                        }
+                        Task::Attach { maybe_logs, state } => {
+                            self.attach(instance_index, maybe_logs, state).await?;
+                        }
                     }
                 }
                 Event::ChannelClosed { instance_index } => {
                     // Blocks that weren't sent yet are not written, so restarts don't add to the
-                    // size of the database (see the crate documentation). Page groups of the beacon
-                    // chain are not freed: it closes when the node stops, and its first page group
-                    // holds the page group header that defines the database.
-                    self.instances.swap_remove(instance_index);
+                    // size of the database (see the crate documentation)
+                    self.close_instance(instance_index);
                 }
             }
         }
 
         self.storage_backend_adapter.finish_writes().await
+    }
+
+    /// Open the instance of `shard_index`, see [`Task::OpenShard`]
+    async fn open_shard(
+        &mut self,
+        shard_index: ShardIndex,
+        num_min_page_groups: u32,
+        task_receiver: mpsc::Receiver<Task>,
+        reply_sender: oneshot::Sender<Result<Vec<u32>, ClientDatabaseError>>,
+    ) -> io::Result<()> {
+        // A shard whose last handle was dropped before is closed first, so it can be opened again
+        self.settle_closed_instances().await?;
+        if let Err(error) = self.check_can_open(shard_index, num_min_page_groups) {
+            // The caller may have stopped waiting
+            let _: Result<(), _> = reply_sender.send(Err(error));
+            return Ok(());
+        }
+
+        let taken_page_groups = self
+            .storage_backend_adapter
+            .take_closed_page_groups(shard_index)
+            .await?;
+        self.instances.push(Instance {
+            shard_index,
+            task_receiver,
+            num_min_page_groups,
+            kind: InstanceKind::Opening {
+                taken_page_groups: taken_page_groups.clone(),
+            },
+        });
+        // If the caller stopped waiting, the channel of the instance is closed, and closing the
+        // instance returns the taken page groups
+        let _: Result<(), _> = reply_sender.send(Ok(taken_page_groups));
+
+        Ok(())
+    }
+
+    /// Check that `shard_index` is not open and that its claim fits next to the claims of other
+    /// instances. `num_min_page_groups` is the number of page groups of its minimum size.
+    fn check_can_open(
+        &self,
+        shard_index: ShardIndex,
+        num_min_page_groups: u32,
+    ) -> Result<(), ClientDatabaseError> {
+        if self
+            .instances
+            .iter()
+            .any(|instance| instance.shard_index == shard_index)
+        {
+            return Err(ClientDatabaseError::ShardAlreadyOpen { shard_index });
+        }
+
+        let num_page_groups = self.storage_backend_adapter.num_page_groups();
+        let num_claimed_page_groups = self
+            .instances
+            .iter()
+            .map(Instance::claim)
+            .fold(0, u32::saturating_add);
+        // The shard takes the page groups of its closed logs, which may be more than its minimum
+        // size
+        let num_shard_page_groups = num_min_page_groups.max(
+            self.storage_backend_adapter
+                .num_closed_page_groups(shard_index),
+        );
+        if num_claimed_page_groups.saturating_add(num_shard_page_groups) > num_page_groups {
+            return Err(ClientDatabaseError::InsufficientCapacity {
+                num_page_groups,
+                num_claimed_page_groups,
+                num_shard_page_groups,
+            });
+        }
+
+        Ok(())
+    }
+
+    /// Attach `maybe_logs` and `state` to the instance at `instance_index`, see [`Task::Attach`]
+    async fn attach(
+        &mut self,
+        instance_index: usize,
+        maybe_logs: Option<Logs>,
+        state: InstanceState,
+    ) -> io::Result<()> {
+        let instance = &self.instances[instance_index];
+        let shard_index = instance.shard_index;
+        let taken_page_groups = instance
+            .taken_page_groups()
+            .expect(
+                "`open_child()` sends `Task::Attach` first, before the instance has a handle; qed",
+            )
+            .to_vec();
+        let logs = if let Some(logs) = maybe_logs {
+            let page_groups_of_logs = logs.page_group_indices().collect::<Vec<_>>();
+            let page_groups_off_logs = taken_page_groups
+                .into_iter()
+                .filter(|page_group_index| !page_groups_of_logs.contains(page_group_index))
+                .collect::<Vec<_>>();
+            self.storage_backend_adapter
+                .free_first(&page_groups_off_logs);
+            logs
+        } else {
+            self.storage_backend_adapter.free_first(&taken_page_groups);
+            self.storage_backend_adapter.start_logs(shard_index).await?
+        };
+
+        self.instances[instance_index].kind = InstanceKind::Open(OpenInstance {
+            state,
+            logs,
+            blocks_in_flight: Vec::new(),
+        });
+
+        Ok(())
+    }
+
+    /// Write the tasks left in closed channels and close their instances
+    async fn settle_closed_instances(&mut self) -> io::Result<()> {
+        let mut instance_index = 0;
+        while let Some(instance) = self.instances.get(instance_index) {
+            if !instance.task_receiver.is_closed() {
+                instance_index += 1;
+                continue;
+            }
+
+            while let Ok(task) = self.instances[instance_index].task_receiver.try_recv() {
+                match task {
+                    Task::Blocks {
+                        maybe_new_base,
+                        blocks,
+                        scheduled_sender,
+                    } => {
+                        self.write_blocks(instance_index, maybe_new_base, blocks, scheduled_sender)
+                            .await?;
+                    }
+                    Task::Segments {
+                        shard_max_local_segment_indices,
+                        segment_headers,
+                        super_segment_headers,
+                        scheduled_sender,
+                    } => {
+                        self.write_segments(
+                            instance_index,
+                            shard_max_local_segment_indices,
+                            segment_headers,
+                            super_segment_headers,
+                            scheduled_sender,
+                        )
+                        .await?;
+                    }
+                    Task::Attach { maybe_logs, state } => {
+                        self.attach(instance_index, maybe_logs, state).await?;
+                    }
+                    // The channel is closed, so no handle is left to wait for the reply
+                    Task::OpenShard {
+                        shard_index: _,
+                        num_min_page_groups: _,
+                        task_receiver: _,
+                        reply_sender: _,
+                    } => {}
+                }
+            }
+            self.close_instance(instance_index);
+        }
+
+        Ok(())
+    }
+
+    /// Close the instance at `instance_index`, whose channel is closed and empty. Its page groups
+    /// go to the back of the free page groups, tagged with its shard.
+    ///
+    /// Page groups of the beacon chain are not freed: it closes when the node stops, and its first
+    /// page group holds the page group header that defines the database.
+    fn close_instance(&mut self, instance_index: usize) {
+        let Instance {
+            shard_index,
+            task_receiver: _,
+            num_min_page_groups: _,
+            kind,
+        } = self.instances.swap_remove(instance_index);
+        match kind {
+            InstanceKind::Opening { taken_page_groups } => {
+                self.storage_backend_adapter
+                    .free_closed_logs(shard_index, taken_page_groups);
+            }
+            InstanceKind::Open(open_instance) => {
+                if shard_index != ShardIndex::BEACON_CHAIN {
+                    self.storage_backend_adapter
+                        .free_closed_logs(shard_index, open_instance.logs.page_group_indices());
+                }
+            }
+        }
     }
 
     /// Write `maybe_new_base` and `blocks` of the instance at `instance_index`, see
@@ -355,7 +667,9 @@ where
         scheduled_sender: oneshot::Sender<()>,
     ) -> io::Result<()> {
         let storage_backend_adapter = &mut self.storage_backend_adapter;
-        let instance = &mut self.instances[instance_index];
+        let instance = self.instances[instance_index]
+            .open_mut()
+            .expect("Only an instance that is open has handles that send write tasks; qed");
         let logs = &mut instance.logs;
 
         if let Some(NewBase {
@@ -406,7 +720,10 @@ where
         scheduled_sender: oneshot::Sender<()>,
     ) -> io::Result<()> {
         let storage_backend_adapter = &mut self.storage_backend_adapter;
-        let logs = &mut self.instances[instance_index].logs;
+        let logs = &mut self.instances[instance_index]
+            .open_mut()
+            .expect("Only an instance that is open has handles that send write tasks; qed")
+            .logs;
 
         let segment_headers_after_pages =
             write_header_pages(storage_backend_adapter, logs, &segment_headers).await?;
@@ -445,7 +762,7 @@ where
     /// Mark blocks of all instances whose writes finished as persisted, and report orphaned blocks
     /// in freed temporary page groups
     async fn persist_written_blocks(&mut self) {
-        for instance in &mut self.instances {
+        for instance in self.instances.iter_mut().filter_map(Instance::open_mut) {
             instance
                 .persist_written_blocks(
                     &self.storage_backend_adapter,

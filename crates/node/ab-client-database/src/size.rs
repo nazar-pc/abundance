@@ -60,9 +60,9 @@ fn max_pages_per_byte(min_block_size: u32, num_extra_pages: u64) -> (u64, u64) {
 /// `num_global_segments` segments in the history of all shards: the chain parameters, and full
 /// pages of segment headers and of super segment headers.
 ///
-/// Only the beacon chain writes super segment headers. Each super segment confirms at least one new
-/// segment of some shard, so there are no more super segments than segments in the history of all
-/// shards. Returns `None` on overflow.
+/// Only the beacon chain writes chain parameters and super segment headers. Each super segment
+/// confirms at least one new segment of some shard, so there are no more super segments than
+/// segments in the history of all shards. Returns `None` on overflow.
 fn num_permanent_pages(
     num_segments: u64,
     num_global_segments: u64,
@@ -76,7 +76,7 @@ fn num_permanent_pages(
 
     (num_segments / SEGMENT_HEADERS_PER_PAGE)
         .checked_add(num_super_segment_header_pages)?
-        .checked_add(1)
+        .checked_add(u64::from(is_beacon_chain))
 }
 
 /// The number of pages of the temporary log of a database of `Block`s with `options`.
@@ -241,6 +241,12 @@ pub(crate) struct MinSize {
 }
 
 impl MinSize {
+    /// The number of page groups of both kinds
+    pub(crate) fn num_page_groups(&self) -> u32 {
+        // `Self::new()` checks that their sum fits
+        self.num_permanent_page_groups + self.num_temporary_page_groups
+    }
+
     /// Minimum size of a database of `Block`s with `options` and page groups of `page_group_size`
     /// pages.
     ///

@@ -15,11 +15,12 @@ use crate::storage_item::fields::{AppendingFieldsWriter, FieldsWriter};
 use crate::worker::ClientDatabaseWorkerError;
 use crate::{
     ClientDatabase, ClientDatabaseError, ClientDatabaseFormatOptions, ClientDatabaseInnerOptions,
-    ClientDatabaseOptions, GenesisBlockBuilderResult, OpenedClientDatabase,
+    ClientDatabaseOptions, ClientDatabaseShardOptions, GenesisBlockBuilderResult,
+    OpenedClientDatabase,
 };
 use ab_aligned_buffer::SharedAlignedBuffer;
 use ab_aligned_buffer::alignment::Align16;
-use ab_client_api::{BlockDetails, ChainInfoWrite, PersistBlockError};
+use ab_client_api::{BlockDetails, ChainInfo, ChainInfoWrite, PersistBlockError};
 use ab_core_primitives::block::body::owned::{
     OwnedIntermediateShardBlockInfo, OwnedLeafShardBlockInfo,
 };
@@ -484,6 +485,9 @@ impl MemoryStorageBackend {
 }
 
 pub(crate) type Database = ClientDatabase<OwnedBeaconChainBlock, MemoryStorageBackend>;
+pub(crate) type IntermediateShardDatabase =
+    ClientDatabase<OwnedIntermediateShardBlock, MemoryStorageBackend>;
+pub(crate) type LeafShardDatabase = ClientDatabase<OwnedLeafShardBlock, MemoryStorageBackend>;
 
 fn consensus_info() -> BlockHeaderConsensusInfo {
     BlockHeaderConsensusInfo {
@@ -559,16 +563,70 @@ pub(crate) struct IntermediateShardBlockSegments<'a> {
     pub(crate) leaf_shard_blocks: &'a [(ShardIndex, &'a [(LocalSegmentIndex, SegmentRoot)])],
 }
 
-/// Header prefix of a shard block of `shard_index` at `number`
-fn shard_header_prefix(shard_index: ShardIndex, number: u64) -> BlockHeaderPrefix {
+/// Header prefix of a shard block of `shard_index` at `number` on top of `parent_root`, `salt`
+/// makes blocks with the same number and parent unique
+fn shard_header_prefix(
+    shard_index: ShardIndex,
+    number: u64,
+    parent_root: BlockRoot,
+    salt: u64,
+) -> BlockHeaderPrefix {
     BlockHeaderPrefix {
         number: BlockNumber::from(number),
         shard_index,
         padding_0: [0; _],
-        timestamp: BlockTimestamp::default(),
-        parent_root: BlockRoot::default(),
+        timestamp: BlockTimestamp::from_millis(salt),
+        parent_root,
         mmr_root: Blake3Hash::default(),
     }
+}
+
+/// Beacon chain info of shard blocks of tests
+const SHARD_BLOCK_BEACON_CHAIN_INFO: BlockHeaderBeaconChainInfo = BlockHeaderBeaconChainInfo {
+    number: BlockNumber::ZERO,
+    root: BlockRoot::new(Blake3Hash::new([0; _])),
+};
+
+/// Minimal block of intermediate shard `shard_index` at `number` on top of `parent_root`, `salt`
+/// makes blocks with the same number and parent unique
+pub(crate) fn intermediate_shard_block(
+    shard_index: ShardIndex,
+    number: u64,
+    parent_root: BlockRoot,
+    salt: u64,
+) -> OwnedIntermediateShardBlock {
+    OwnedIntermediateShardBlock::init([].into_iter(), [].into_iter())
+        .unwrap()
+        .with_header(
+            &shard_header_prefix(shard_index, number, parent_root, salt),
+            Blake3Hash::default(),
+            &consensus_info(),
+            &SHARD_BLOCK_BEACON_CHAIN_INFO,
+        )
+        .unwrap()
+        .with_seal(BlockHeaderSeal::Ed25519(&seal()))
+        .unwrap()
+}
+
+/// Minimal block of leaf shard `shard_index` at `number` on top of `parent_root`, `salt` makes
+/// blocks with the same number and parent unique
+pub(crate) fn leaf_shard_block(
+    shard_index: ShardIndex,
+    number: u64,
+    parent_root: BlockRoot,
+    salt: u64,
+) -> OwnedLeafShardBlock {
+    OwnedLeafShardBlock::init([].into_iter())
+        .unwrap()
+        .with_header(
+            &shard_header_prefix(shard_index, number, parent_root, salt),
+            Blake3Hash::default(),
+            &consensus_info(),
+            &SHARD_BLOCK_BEACON_CHAIN_INFO,
+        )
+        .unwrap()
+        .with_seal(BlockHeaderSeal::Ed25519(&seal()))
+        .unwrap()
 }
 
 /// Info of an intermediate shard block at `number` with `segments`, whose leaf shard blocks are
@@ -577,20 +635,16 @@ fn intermediate_shard_block_info(
     number: u64,
     segments: &IntermediateShardBlockSegments<'_>,
 ) -> OwnedIntermediateShardBlockInfo {
-    let beacon_chain_info = BlockHeaderBeaconChainInfo {
-        number: BlockNumber::ZERO,
-        root: BlockRoot::default(),
-    };
     let leaf_shard_block_infos = (0..)
         .zip(segments.leaf_shard_blocks)
         .map(|(leaf_number, &(shard_index, own_segments))| {
             let block = OwnedLeafShardBlock::init(own_segments.iter().copied())
                 .unwrap()
                 .with_header(
-                    &shard_header_prefix(shard_index, leaf_number),
+                    &shard_header_prefix(shard_index, leaf_number, BlockRoot::default(), 0),
                     Blake3Hash::default(),
                     &consensus_info(),
-                    &beacon_chain_info,
+                    &SHARD_BLOCK_BEACON_CHAIN_INFO,
                 )
                 .unwrap()
                 .with_seal(BlockHeaderSeal::Ed25519(&seal()))
@@ -607,10 +661,10 @@ fn intermediate_shard_block_info(
     )
     .unwrap()
     .with_header(
-        &shard_header_prefix(segments.shard_index, number),
+        &shard_header_prefix(segments.shard_index, number, BlockRoot::default(), 0),
         Blake3Hash::default(),
         &consensus_info(),
-        &beacon_chain_info,
+        &SHARD_BLOCK_BEACON_CHAIN_INFO,
     )
     .unwrap()
     .with_seal(BlockHeaderSeal::Ed25519(&seal()))
@@ -800,6 +854,76 @@ pub(crate) fn reopen(database: Database, storage_backend: &MemoryStorageBackend)
         ..database_options(storage_backend)
     })
     .unwrap()
+}
+
+/// Test options of the database instance of intermediate shard `shard_index`
+pub(crate) fn intermediate_shard_options(
+    shard_index: ShardIndex,
+) -> ClientDatabaseShardOptions<
+    impl FnOnce() -> GenesisBlockBuilderResult<OwnedIntermediateShardBlock>,
+> {
+    ClientDatabaseShardOptions {
+        max_block_size: MAX_BLOCK_SIZE,
+        genesis_block_builder: move || GenesisBlockBuilderResult {
+            block: intermediate_shard_block(shard_index, 0, BlockRoot::default(), 0),
+            system_contract_states: [].into_iter().collect(),
+        },
+    }
+}
+
+/// Open the database instance of intermediate shard `shard_index` with the test options
+pub(crate) fn open_intermediate_shard(
+    database: &Database,
+    shard_index: ShardIndex,
+) -> Result<IntermediateShardDatabase, ClientDatabaseError> {
+    block_on(database.open_intermediate_shard(shard_index, intermediate_shard_options(shard_index)))
+}
+
+/// Open the database instance of leaf shard `shard_index` with the test options
+pub(crate) fn open_leaf_shard(
+    database: &IntermediateShardDatabase,
+    shard_index: ShardIndex,
+) -> Result<LeafShardDatabase, ClientDatabaseError> {
+    block_on(database.open_leaf_shard(
+        shard_index,
+        ClientDatabaseShardOptions {
+            max_block_size: MAX_BLOCK_SIZE,
+            genesis_block_builder: move || GenesisBlockBuilderResult {
+                block: leaf_shard_block(shard_index, 0, BlockRoot::default(), 0),
+                system_contract_states: [].into_iter().collect(),
+            },
+        },
+    ))
+}
+
+/// Persist a chain of blocks with `numbers` on top of the best block of `database` and return their
+/// roots. `build_block` builds each block from its number and the root of its parent.
+pub(crate) fn persist_chain_with<Block, BuildBlock>(
+    database: &ClientDatabase<Block, MemoryStorageBackend>,
+    numbers: RangeInclusive<u64>,
+    mut build_block: BuildBlock,
+) -> Vec<BlockRoot>
+where
+    Block: GenericOwnedBlock,
+    BuildBlock: FnMut(u64, BlockRoot) -> Block,
+{
+    let mut parent_root = database.best_root();
+    numbers
+        .map(|number| {
+            parent_root = persist_owned_block(database, build_block(number, parent_root)).unwrap();
+            parent_root
+        })
+        .collect()
+}
+
+/// The number of page groups of the minimum size of a database instance of `Block`s with the test
+/// options and page groups of `page_group_size` pages
+pub(crate) fn num_min_page_groups<Block>(page_group_size: NonZeroU32) -> u32
+where
+    Block: GenericOwnedBlock,
+{
+    ClientDatabase::<Block, ()>::min_num_pages(&database_options(&()), page_group_size).unwrap()
+        / page_group_size
 }
 
 /// Storage backend adapter with the logs of the beacon chain

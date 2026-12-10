@@ -1,3 +1,5 @@
+mod shards;
+
 use crate::page_group::PageGroupKind;
 use crate::page_group::page_group_header::StorageItemPageGroupHeader;
 use crate::page_group::permanent::StorageItemPermanent;

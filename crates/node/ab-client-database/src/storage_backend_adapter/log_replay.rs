@@ -13,9 +13,7 @@ use std::cmp;
 use std::collections::BTreeMap;
 use tracing::{debug, error};
 
-/// Permanent or temporary storage item replayed by [`StorageBackendAdapter::open()`]
-///
-/// [`StorageBackendAdapter::open()`]: super::StorageBackendAdapter::open
+/// Permanent or temporary storage item replayed by [`replay_logs()`]
 #[derive(Debug)]
 pub(crate) enum ReplayedStorageItem {
     /// Replay starts over, everything replayed before is discarded
@@ -40,10 +38,12 @@ impl ReplayedLogs {
     /// Logs of the beacon chain that start empty.
     ///
     /// The permanent log starts after the page group header of the first page group, which defines
-    /// the database. The temporary log starts in `temporary_page_group_index`.
+    /// the database. The temporary log starts in `temporary_page_group_index`. `page_group_headers`
+    /// are page group headers of the beacon chain by page group index.
     pub(super) async fn empty<StorageBackend>(
         storage_backend: &StorageBackend,
         database_parameters: DatabaseParameters,
+        page_group_headers: &BTreeMap<u32, StorageItemContainer<StorageItemPageGroupHeader>>,
         temporary_page_group_index: u32,
     ) -> Result<Self, ClientDatabaseError>
     where
@@ -53,6 +53,7 @@ impl ReplayedLogs {
             storage_backend,
             database_parameters,
             ShardIndex::BEACON_CHAIN,
+            page_group_headers,
             0,
         )
         .await?
@@ -124,8 +125,9 @@ pub(super) fn is_log_start(
 /// `tried_page_group_index` records (see the crate documentation).
 ///
 /// Returns `None` if the logs can't start there, or if the temporary log doesn't reach the tried
-/// page group. `page_group_headers` are page group headers of the shard by page group index. The
-/// storage item handler gets [`ReplayedStorageItem::Start`] before anything is replayed.
+/// page group. `page_group_headers` are page group headers of the shard by page group index. Replay
+/// only enters these page groups. The storage item handler gets [`ReplayedStorageItem::Start`]
+/// before anything is replayed.
 pub(super) async fn replay_logs<StorageBackend, StorageItemHandler>(
     storage_backend: &StorageBackend,
     database_parameters: DatabaseParameters,
@@ -188,6 +190,7 @@ where
         storage_backend,
         database_parameters,
         shard_index,
+        page_group_headers,
         permanent_log_start,
     );
     let Some(mut permanent_log_stream) = permanent_log_stream_fut.await? else {
@@ -201,6 +204,7 @@ where
         storage_backend,
         database_parameters,
         shard_index,
+        page_group_headers,
         permanent_log_start,
     );
     let Some(mut permanent_log_probe) = permanent_log_probe_fut.await? else {
@@ -211,6 +215,7 @@ where
         storage_backend,
         database_parameters,
         shard_index,
+        page_group_headers,
         temporary_log_start,
     );
     let Some(mut temporary_log_stream) = temporary_log_stream_fut.await? else {
@@ -323,8 +328,8 @@ where
 
     if !newest_first.is_empty() {
         error!(
-            "Temporary log can't start at any temporary page group header, the database starts \
-            empty"
+            %shard_index,
+            "Temporary log can't start at any temporary page group header, the logs start empty"
         );
     }
     storage_item_handler(ReplayedStorageItem::Start)?;
