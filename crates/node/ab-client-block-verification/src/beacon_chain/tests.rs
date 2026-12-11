@@ -10,6 +10,7 @@ use ab_core_primitives::block::header::{
 use ab_core_primitives::pot::{PotCheckpoints, PotOutput, PotSeed, SlotNumber};
 use ab_core_primitives::shard::NumShards;
 use ab_core_primitives::solutions::SolutionRange;
+#[cfg(not(miri))]
 use core::assert_matches;
 #[cfg(not(miri))]
 use core::iter;

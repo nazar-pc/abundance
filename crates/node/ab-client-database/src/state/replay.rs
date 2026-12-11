@@ -86,11 +86,13 @@ where
     Block: GenericOwnedBlock,
 {
     options: &'a ClientDatabaseInnerOptions,
-    /// Chain parameters the database is opened with
-    chain_parameters: StorageItemPermanentChainParameters,
+    /// Chain parameters the database of the beacon chain is opened with. `None` for other shards,
+    /// which store no chain parameters.
+    maybe_chain_parameters: Option<StorageItemPermanentChainParameters>,
     /// The number of pages in a page group
     page_group_size: u32,
-    /// Whether stored chain parameters were replayed, which match `chain_parameters` then
+    /// Whether stored chain parameters were replayed. If they were, they match
+    /// `maybe_chain_parameters`.
     has_chain_parameters: bool,
     block_tree: BlockTree<Block>,
     segment_headers_cache: SegmentHeadersCache,
@@ -109,16 +111,17 @@ impl<'a, Block> Replay<'a, Block>
 where
     Block: GenericOwnedBlock,
 {
-    /// Nothing replayed yet, for a database with page groups of `page_group_size` pages opened with
-    /// `chain_parameters`
+    /// Nothing replayed yet, for a database with page groups of `page_group_size` pages.
+    /// `maybe_chain_parameters` are the chain parameters of the beacon chain, `None` for other
+    /// shards.
     pub(crate) fn new(
         options: &'a ClientDatabaseInnerOptions,
-        chain_parameters: StorageItemPermanentChainParameters,
+        maybe_chain_parameters: Option<StorageItemPermanentChainParameters>,
         page_group_size: u32,
     ) -> Self {
         Self {
             options,
-            chain_parameters,
+            maybe_chain_parameters,
             page_group_size,
             has_chain_parameters: false,
             block_tree: BlockTree::default(),
@@ -132,7 +135,8 @@ where
         }
     }
 
-    /// Whether stored chain parameters were replayed, a database without them is empty
+    /// Whether stored chain parameters were replayed. A database of the beacon chain without them
+    /// is empty.
     pub(crate) fn has_chain_parameters(&self) -> bool {
         self.has_chain_parameters
     }
@@ -305,10 +309,10 @@ where
         );
     }
 
-    /// Add a storage item that [`ClientDatabase::open()`] replays.
+    /// Add a storage item that [`ClientDatabase::open()`] or opening a shard replays.
     ///
-    /// Stored chain parameters must match the ones the database is opened with, and temporary
-    /// storage items must follow them.
+    /// Stored chain parameters must match the ones the database of the beacon chain is opened with,
+    /// and temporary storage items must follow them. Other shards store no chain parameters.
     ///
     /// [`ClientDatabase::open()`]: crate::ClientDatabase::open
     pub(crate) fn add_storage_item(
@@ -317,7 +321,11 @@ where
     ) -> Result<(), ClientDatabaseError> {
         match storage_item {
             ReplayedStorageItem::Start => {
-                *self = Self::new(self.options, self.chain_parameters, self.page_group_size);
+                *self = Self::new(
+                    self.options,
+                    self.maybe_chain_parameters,
+                    self.page_group_size,
+                );
                 Ok(())
             }
             ReplayedStorageItem::Permanent(StorageItemHandlerArg {
@@ -326,8 +334,14 @@ where
                 num_pages: _,
             }) => match storage_item {
                 StorageItemPermanent::ChainParameters(stored_chain_parameters) => {
-                    self.chain_parameters
-                        .check_stored(&stored_chain_parameters)?;
+                    let Some(chain_parameters) = &self.maybe_chain_parameters else {
+                        return Err(ClientDatabaseError::InvalidStorageItem {
+                            storage_item: "chain parameters",
+                            page_offset,
+                            error: InvalidStorageItemError::ShardChainParameters,
+                        });
+                    };
+                    chain_parameters.check_stored(&stored_chain_parameters)?;
                     self.has_chain_parameters = true;
                     Ok(())
                 }
@@ -348,9 +362,9 @@ where
                 page_offset,
                 num_pages,
             }) => {
-                // The chain parameters are committed first, so they are checked before anything
-                // else is replayed
-                if !self.has_chain_parameters {
+                // The chain parameters of the beacon chain are committed first, so they are checked
+                // before anything else is replayed
+                if self.maybe_chain_parameters.is_some() && !self.has_chain_parameters {
                     return Err(
                         ClientDatabaseError::TemporaryStorageItemBeforeChainParameters {
                             page_offset,
@@ -396,7 +410,7 @@ where
     ) -> Result<State<Block>, ClientDatabaseError> {
         let Self {
             options,
-            chain_parameters: _,
+            maybe_chain_parameters: _,
             page_group_size,
             has_chain_parameters: _,
             mut block_tree,

@@ -1,3 +1,5 @@
+mod shards;
+
 use crate::page_group::PageGroupKind;
 use crate::page_group::page_group_header::StorageItemPageGroupHeader;
 use crate::page_group::permanent::StorageItemPermanent;
@@ -24,7 +26,7 @@ use crate::test_utils::{
     beacon_chain_block, beacon_chain_block_with_shard_segments, block_confirmation_depth, block_on,
     database_options, database_parameters, genesis_block_builder, highest_persisted_number,
     min_num_pages, open_database, open_database_with_options, open_storage_backend_adapter,
-    persist_beacon_chain_block, persist_block, persist_chain, reopen, run_workers, segment_header,
+    persist_block, persist_chain, persist_owned_block, reopen, run_workers, segment_header,
     super_segment, super_segment_header, take_worker_error, temporary_segment_headers,
     write_permanent_storage_item, write_temporary_storage_item,
 };
@@ -1265,9 +1267,9 @@ fn shard_segment_roots_are_read_through_ancestry_of_forks() {
     };
 
     let genesis_root = database.best_root();
-    let c1 = persist_beacon_chain_block(&database, block_with_segment(genesis_root, 1)).unwrap();
+    let c1 = persist_owned_block(&database, block_with_segment(genesis_root, 1)).unwrap();
     let c3 = *persist_chain(&database, c1, 2..=3, 0).last().unwrap();
-    let a1 = persist_beacon_chain_block(&database, block_with_segment(genesis_root, 2)).unwrap();
+    let a1 = persist_owned_block(&database, block_with_segment(genesis_root, 2)).unwrap();
     let a2 = persist_block(&database, 2, a1, 1).unwrap();
     assert_eq!(database.best_root(), c3);
 
@@ -1313,7 +1315,7 @@ fn shard_segment_roots_survive_persisting_and_reopen() {
 
     let mut chain = vec![database.best_root()];
     chain.push(
-        persist_beacon_chain_block(
+        persist_owned_block(
             &database,
             beacon_chain_block_with_shard_segments(
                 1,
@@ -1345,7 +1347,7 @@ fn shard_segment_roots_survive_persisting_and_reopen() {
     );
     chain.push(persist_block(&database, 2, chain[1], 0).unwrap());
     chain.push(
-        persist_beacon_chain_block(
+        persist_owned_block(
             &database,
             beacon_chain_block_with_shard_segments(
                 3,
@@ -3437,8 +3439,8 @@ fn temporary_page_group_header_left_from_a_tail_cut_off_after_a_crash_does_not_l
     // writes after it reach the pages, so the tail of the log after it is cut off. After
     // reopening, blocks of a fork are persisted at the end of the log, which take fewer page
     // groups than the tail did. So a temporary page group header of the tail is left with a higher
-    // sequence number than any temporary page group header of the log, and it is the first one
-    // tried when the log starts.
+    // sequence number than any temporary page group header of the log. Temporary page group
+    // headers written after reopening have higher global header indices, so they are tried first.
     let writes = crash_and_reopen_while_freeing(None, None).writes;
     // Writes to the last page of a page group are next page group entries of the temporary log,
     // since the permanent log stays in the first page group and every storage item takes a single
@@ -3472,19 +3474,31 @@ fn temporary_page_group_header_left_from_a_tail_cut_off_after_a_crash_does_not_l
         &storage_backend.writes()[num_writes_before..],
         FREEING_PAGE_GROUP_SIZE,
     );
-    let (_sequence_number, newest_page_group_index) = (0..storage_backend.num_pages()
-        / FREEING_PAGE_GROUP_SIZE)
-        .filter_map(|page_group_index| {
-            let page_group_header =
-                temporary_page_group_header(&storage_backend, page_group_index)?;
+    let newest_page_group_index =
+        |key: fn(&StorageItemContainer<StorageItemPageGroupHeader>) -> u64| {
+            let (_key, newest_page_group_index) = (0..storage_backend.num_pages()
+                / FREEING_PAGE_GROUP_SIZE)
+                .filter_map(|page_group_index| {
+                    let page_group_header =
+                        temporary_page_group_header(&storage_backend, page_group_index)?;
 
-            Some((page_group_header.sequence_number, page_group_index))
-        })
-        .max()
-        .unwrap();
+                    Some((key(&page_group_header), page_group_index))
+                })
+                .max()
+                .unwrap();
+
+            newest_page_group_index
+        };
+    let highest_sequence_number_page_group_index =
+        newest_page_group_index(|container| container.sequence_number);
     assert!(
-        tail_page_groups.contains(&newest_page_group_index)
-            && !rewritten_page_groups.contains(&newest_page_group_index)
+        tail_page_groups.contains(&highest_sequence_number_page_group_index)
+            && !rewritten_page_groups.contains(&highest_sequence_number_page_group_index)
+    );
+    assert!(
+        rewritten_page_groups.contains(&newest_page_group_index(|container| {
+            container.storage_item.global_header_index
+        }))
     );
 
     let database = reopen(database, &storage_backend);
@@ -4552,6 +4566,7 @@ fn page_group_too_small_for_storage_items_is_rejected() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "Size checks are safe code, too slow under Miri")]
 fn storage_item_must_fit_into_page_group_with_page_group_header() {
     // With page groups of 8 pages, the largest storage item takes 6 pages next to the page group
     // header and the next page group entry. The highest local segment indices of shards are the
@@ -4771,6 +4786,7 @@ fn future_dropped_before_sending_its_task_changes_nothing() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "Cancellation is safe code, too slow under Miri")]
 fn future_dropped_after_sending_its_task_is_written_completely() {
     // Each future is dropped while the worker waits to write the first storage item of its task,
     // since a held back write of segment headers persisted right before occupies the only write
@@ -5090,6 +5106,7 @@ fn super_segment_headers_are_found_by_block_number_and_segment_index() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "Reopening is safe code, too slow under Miri")]
 fn first_block_on_fresh_database_replaces_genesis_block() {
     // c100 (with an unknown parent, replaces genesis) - c101 .. c106 (best block, `c100 .. c103`
     // are persisted)
@@ -5233,7 +5250,7 @@ fn replay_keeps_only_the_starting_block_and_its_descendants() {
         );
     }
     assert_matches!(
-        persist_beacon_chain_block(&database, o103),
+        persist_owned_block(&database, o103),
         Err(PersistBlockError::MissingParent)
     );
 }
@@ -5391,6 +5408,7 @@ fn persisted_block_read_fails_on_failed_backend_read() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "Read errors are safe code, too slow under Miri")]
 fn persisted_block_read_fails_on_storage_item_that_is_not_block() {
     // The write location of the block is replaced with that of another storage item
     let (storage_backend, database, block_root) = database_with_persisted_block();

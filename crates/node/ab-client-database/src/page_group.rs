@@ -54,21 +54,11 @@ const impl TryFrom<u8> for StorageItemVariant {
 #[derive(Debug, Copy, Clone, Eq, PartialEq, TrivialType, enum_map::Enum)]
 #[repr(u8)]
 pub(crate) enum PageGroupKind {
-    /// These pages are stored permanently and are never freed
+    /// Pages that are never freed while their database instance is open
     Permanent = 0,
     /// These pages are temporary and are freed over time as blocks become buried deeper in
     /// blockchain history
     Temporary = 1,
-}
-
-impl PageGroupKind {
-    /// Index of the page group the log of this kind starts in
-    pub(crate) const fn first_page_group_index(self) -> u32 {
-        match self {
-            Self::Permanent => 0,
-            Self::Temporary => 1,
-        }
-    }
 }
 
 /// Storage items of page groups of one kind

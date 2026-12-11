@@ -8,12 +8,12 @@ use crate::page_group::temporary::StorageItemTemporary;
 use crate::storage_backend::ClientDatabaseStorageBackend;
 use crate::storage_backend_adapter::log_stream::{LogEnd, LogStream, StorageItemHandlerArg};
 use crate::storage_item::{StorageItemContainer, StorageItemLink};
+use ab_core_primitives::shard::ShardIndex;
+use std::cmp;
 use std::collections::BTreeMap;
-use tracing::debug;
+use tracing::{debug, error};
 
-/// Permanent or temporary storage item replayed by [`StorageBackendAdapter::open()`]
-///
-/// [`StorageBackendAdapter::open()`]: super::StorageBackendAdapter::open
+/// Permanent or temporary storage item replayed by [`replay_logs()`]
 #[derive(Debug)]
 pub(crate) enum ReplayedStorageItem {
     /// Replay starts over, everything replayed before is discarded
@@ -28,20 +28,23 @@ pub(super) struct ReplayedLogs {
     /// Indices of page groups of the permanent log
     pub(super) permanent_page_groups: Vec<u32>,
     pub(super) temporary_log_end: LogEnd,
-    /// Indices of page groups of the temporary log
+    /// Indices of page groups of the temporary log, from the one it starts in
     pub(super) temporary_page_groups: Vec<u32>,
-    /// Sequence number the temporary log starts at
-    pub(super) start_sequence_number: u64,
     /// Page offset of the base block, `None` without one
     pub(super) maybe_base_page_offset: Option<u32>,
 }
 
 impl ReplayedLogs {
-    /// Logs that start empty, the temporary log at `next_sequence_number`
+    /// Logs of the beacon chain that start empty.
+    ///
+    /// The permanent log starts after the page group header of the first page group, which defines
+    /// the database. The temporary log starts in `temporary_page_group_index`. `page_group_headers`
+    /// are page group headers of the beacon chain by page group index.
     pub(super) async fn empty<StorageBackend>(
         storage_backend: &StorageBackend,
         database_parameters: DatabaseParameters,
-        next_sequence_number: u64,
+        page_group_headers: &BTreeMap<u32, StorageItemContainer<StorageItemPageGroupHeader>>,
+        temporary_page_group_index: u32,
     ) -> Result<Self, ClientDatabaseError>
     where
         StorageBackend: ClientDatabaseStorageBackend,
@@ -49,24 +52,24 @@ impl ReplayedLogs {
         let (permanent_log_end, permanent_page_groups) = LogStream::<_, StorageItemPermanent>::new(
             storage_backend,
             database_parameters,
-            PageGroupKind::Permanent.first_page_group_index(),
+            ShardIndex::BEACON_CHAIN,
+            page_group_headers,
             0,
         )
         .await?
+        .expect("`read_database_parameters()` checked the first page group header; qed")
         .finish();
-        let first_page_group_index = PageGroupKind::Temporary.first_page_group_index();
 
         Ok(Self {
             permanent_log_end,
             permanent_page_groups,
             temporary_log_end: LogEnd {
-                next_sequence_number,
+                next_sequence_number: 0,
                 last_link: StorageItemLink::NONE,
-                page_group_index: first_page_group_index,
+                page_group_index: temporary_page_group_index,
                 inner_next_page_offset: 0,
             },
-            temporary_page_groups: vec![first_page_group_index],
-            start_sequence_number: next_sequence_number,
+            temporary_page_groups: vec![temporary_page_group_index],
             maybe_base_page_offset: None,
         })
     }
@@ -92,16 +95,44 @@ where
     Ok(true)
 }
 
-/// Replay both logs from the base block recorded in the temporary page group header of
-/// `tried_page_group_index` (see the crate documentation), `None` unless the temporary log reaches
-/// that page group.
+/// Whether the log of `page_group_kind` can still start in page group `page_group_index`.
 ///
-/// `temporary_page_group_headers` are temporary page group headers of the database by page group
-/// index. The storage item handler gets [`ReplayedStorageItem::Start`] before anything is replayed.
+/// The temporary page group header of `tried_page_group_index` records where the log starts. Page
+/// group `page_group_index` must still hold a page group header of `page_group_kind` with a lower
+/// global header index than the tried one. Otherwise it was reused after the tried header was
+/// written. The temporary log can also start in the tried page group itself.
+pub(super) fn is_log_start(
+    page_group_headers: &BTreeMap<u32, StorageItemContainer<StorageItemPageGroupHeader>>,
+    tried_page_group_index: u32,
+    page_group_index: u32,
+    page_group_kind: PageGroupKind,
+) -> bool {
+    let Some(tried_page_group_header) = page_group_headers.get(&tried_page_group_index) else {
+        return false;
+    };
+
+    page_group_headers
+        .get(&page_group_index)
+        .is_some_and(|container| {
+            container.storage_item.page_group_kind == page_group_kind
+                && (page_group_index == tried_page_group_index
+                    || container.storage_item.global_header_index
+                        < tried_page_group_header.storage_item.global_header_index)
+        })
+}
+
+/// Replay both logs of `shard_index` from the page groups that the temporary page group header of
+/// `tried_page_group_index` records (see the crate documentation).
+///
+/// Returns `None` if the logs can't start there, or if the temporary log doesn't reach the tried
+/// page group. `page_group_headers` are page group headers of the shard by page group index. Replay
+/// only enters these page groups. The storage item handler gets [`ReplayedStorageItem::Start`]
+/// before anything is replayed.
 pub(super) async fn replay_logs<StorageBackend, StorageItemHandler>(
     storage_backend: &StorageBackend,
     database_parameters: DatabaseParameters,
-    temporary_page_group_headers: &BTreeMap<u32, StorageItemContainer<StorageItemPageGroupHeader>>,
+    shard_index: ShardIndex,
+    page_group_headers: &BTreeMap<u32, StorageItemContainer<StorageItemPageGroupHeader>>,
     tried_page_group_index: u32,
     storage_item_handler: &mut StorageItemHandler,
 ) -> Result<Option<ReplayedLogs>, ClientDatabaseError>
@@ -110,61 +141,89 @@ where
     StorageItemHandler: FnMut(ReplayedStorageItem) -> Result<(), ClientDatabaseError>,
 {
     let page_group_size = database_parameters.page_group_size;
-    let Some(tried_page_group_header) = temporary_page_group_headers.get(&tried_page_group_index)
+
+    let Some(tried_page_group_header) = page_group_headers
+        .get(&tried_page_group_index)
+        .map(|container| container.storage_item)
     else {
         return Ok(None);
     };
-    let maybe_base_page_offset = tried_page_group_header.storage_item.base_page_offset();
-    let start_page_group_index = maybe_base_page_offset.map_or(
-        PageGroupKind::Temporary.first_page_group_index(),
-        |base_page_offset| base_page_offset / page_group_size,
-    );
-    let Some(start_page_group_header) = temporary_page_group_headers.get(&start_page_group_index)
-    else {
-        debug!(
-            tried_page_group_index,
-            start_page_group_index,
-            "Temporary log can't start in a page group without a temporary page group header"
-        );
-        return Ok(None);
-    };
-    // The start page group's temporary page group header must be older than the tried one,
-    // otherwise the start page group was reused since
-    if start_page_group_index != tried_page_group_index
-        && start_page_group_header.sequence_number >= tried_page_group_header.sequence_number
+    let maybe_base_page_offset = tried_page_group_header.base_page_offset();
+    let temporary_log_start = tried_page_group_header.temporary_log_start;
+    let permanent_log_start = tried_page_group_header.permanent_log_start;
+
+    if let Some(base_page_offset) = maybe_base_page_offset
+        && base_page_offset / page_group_size != temporary_log_start
     {
         debug!(
             tried_page_group_index,
-            start_page_group_index, "Page group the temporary log would start in was reused"
+            base_page_offset,
+            temporary_log_start,
+            "Base block is not in the page group the temporary log starts in"
         );
         return Ok(None);
     }
 
-    storage_item_handler(ReplayedStorageItem::Start)?;
-    let mut permanent_log_stream = LogStream::<_, StorageItemPermanent>::new(
+    let is_temporary_log_start = is_log_start(
+        page_group_headers,
+        tried_page_group_index,
+        temporary_log_start,
+        PageGroupKind::Temporary,
+    );
+    let is_permanent_log_start = is_log_start(
+        page_group_headers,
+        tried_page_group_index,
+        permanent_log_start,
+        PageGroupKind::Permanent,
+    );
+    if !(is_temporary_log_start && is_permanent_log_start) {
+        debug!(
+            tried_page_group_index,
+            temporary_log_start,
+            permanent_log_start,
+            "Page group the temporary or the permanent log would start in was reused"
+        );
+        return Ok(None);
+    }
+
+    let permanent_log_stream_fut = LogStream::<_, StorageItemPermanent>::new(
         storage_backend,
         database_parameters,
-        PageGroupKind::Permanent.first_page_group_index(),
-        0,
-    )
-    .await?;
+        shard_index,
+        page_group_headers,
+        permanent_log_start,
+    );
+    let Some(mut permanent_log_stream) = permanent_log_stream_fut.await? else {
+        return Ok(None);
+    };
+
     // Reads ahead of `permanent_log_stream`, so permanent storage items are replayed only once the
     // permanent log reaches the one a temporary storage item links to. This reads the permanent log
     // twice and holds one more page group buffer.
-    let mut permanent_log_probe = LogStream::<_, StorageItemPermanent>::new(
+    let permanent_log_probe_fut = LogStream::<_, StorageItemPermanent>::new(
         storage_backend,
         database_parameters,
-        PageGroupKind::Permanent.first_page_group_index(),
-        0,
-    )
-    .await?;
-    let mut temporary_log_stream = LogStream::<_, StorageItemTemporary>::new(
+        shard_index,
+        page_group_headers,
+        permanent_log_start,
+    );
+    let Some(mut permanent_log_probe) = permanent_log_probe_fut.await? else {
+        return Ok(None);
+    };
+
+    let temporary_log_stream_fut = LogStream::<_, StorageItemTemporary>::new(
         storage_backend,
         database_parameters,
-        start_page_group_index,
-        start_page_group_header.sequence_number,
-    )
-    .await?;
+        shard_index,
+        page_group_headers,
+        temporary_log_start,
+    );
+    let Some(mut temporary_log_stream) = temporary_log_stream_fut.await? else {
+        return Ok(None);
+    };
+
+    storage_item_handler(ReplayedStorageItem::Start)?;
+
     let skipped_page_offsets = maybe_base_page_offset.map_or(0..0, |base_page_offset| {
         base_page_offset / page_group_size * page_group_size..base_page_offset
     });
@@ -206,6 +265,7 @@ where
         );
         return Ok(None);
     }
+
     let (permanent_log_end, permanent_page_groups) = permanent_log_stream.finish();
 
     Ok(Some(ReplayedLogs {
@@ -213,7 +273,66 @@ where
         permanent_page_groups,
         temporary_log_end,
         temporary_page_groups,
-        start_sequence_number: start_page_group_header.sequence_number,
         maybe_base_page_offset,
     }))
+}
+
+/// Replay both logs of `shard_index` from the newest temporary page group header of
+/// `page_group_headers` they can start at.
+///
+/// Temporary page group headers are tried with [`replay_logs()`], newest first by global header
+/// index. The first one the temporary log reaches is accepted. If none is, the storage item handler
+/// gets [`ReplayedStorageItem::Start`] and `None` is returned. The logs then start empty. An error
+/// is logged if there were temporary page group headers.
+pub(super) async fn replay_newest_logs<StorageBackend, StorageItemHandler>(
+    storage_backend: &StorageBackend,
+    database_parameters: DatabaseParameters,
+    shard_index: ShardIndex,
+    page_group_headers: &BTreeMap<u32, StorageItemContainer<StorageItemPageGroupHeader>>,
+    storage_item_handler: &mut StorageItemHandler,
+) -> Result<Option<ReplayedLogs>, ClientDatabaseError>
+where
+    StorageBackend: ClientDatabaseStorageBackend,
+    StorageItemHandler: FnMut(ReplayedStorageItem) -> Result<(), ClientDatabaseError>,
+{
+    let mut newest_first = page_group_headers
+        .iter()
+        .filter(|(_page_group_index, page_group_header)| {
+            page_group_header.storage_item.page_group_kind == PageGroupKind::Temporary
+        })
+        .map(|(&page_group_index, page_group_header)| {
+            (
+                page_group_header.storage_item.global_header_index,
+                page_group_index,
+            )
+        })
+        .collect::<Vec<_>>();
+    newest_first.sort_unstable_by_key(|&(global_header_index, page_group_index)| {
+        cmp::Reverse((global_header_index, page_group_index))
+    });
+
+    for &(_global_header_index, page_group_index) in &newest_first {
+        if let Some(replayed_logs) = replay_logs(
+            storage_backend,
+            database_parameters,
+            shard_index,
+            page_group_headers,
+            page_group_index,
+            storage_item_handler,
+        )
+        .await?
+        {
+            return Ok(Some(replayed_logs));
+        }
+    }
+
+    if !newest_first.is_empty() {
+        error!(
+            %shard_index,
+            "Temporary log can't start at any temporary page group header, the logs start empty"
+        );
+    }
+    storage_item_handler(ReplayedStorageItem::Start)?;
+
+    Ok(None)
 }
