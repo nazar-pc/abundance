@@ -8,7 +8,7 @@ authors: [ nazar-pc ]
 ---
 
 Last week was lighter on code changes and more heavy on research. Specifically, I've been looking into commitment
-schemes generally and Blake3 hash function in particular, which was already used in the codebase, but turns out can be
+schemes generally and BLAKE3 hash function in particular, which was already used in the codebase, but turns out can be
 applied in more interesting ways than just a hash function.
 
 <!--more-->
@@ -59,37 +59,37 @@ reason why reward address (tied to Sr25519 signature scheme) was removed from `S
 
 [PR 169]: https://github.com/nazar-pc/abundance/pull/169
 
-## Blake3
+## BLAKE3
 
-[Blake3] is a modern and very fast hash function. The reason it is fast is not only because the underlying primitives
+[BLAKE3] is a modern and very fast hash function. The reason it is fast is not only because the underlying primitives
 are fast, but also because it is actually based on Merkle Tree internally, rather than more common (in hash functions)
 [Merkle-Damgård construction]. Its design allows for both instruction-level and multi-threading parallelism.
 
-[Blake3]: https://github.com/BLAKE3-team/BLAKE3
+[BLAKE3]: https://github.com/BLAKE3-team/BLAKE3
 
 [Merkle-Damgård construction]: https://en.wikipedia.org/wiki/Merkle-Damg%C3%A5rd_construction
 
 Most use cases probably use it as a regular hash function due to its speed, but it can also be used in a more advanced
 way as an actual tree! In fact, [Bao] project uses it for verified streaming, meaning it can verify downloaded contents
-as it is being downloaded without waiting for the whole file to be downloaded before hash can eb checked. Bao was
-originally based on already fast [blake2] served as a prototype for blake3 initially, while these days it is rebased on
-blake3. The neat thing is that the hash of the file in Bao is the same as if the file was simply hashed with blake3!
+as it is being downloaded without waiting for the whole file to be downloaded before hash can be checked. Bao was
+originally based on already fast [blake2] served as a prototype for BLAKE3 initially, while these days it is rebased on
+BLAKE3. The neat thing is that the hash of the file in Bao is the same as if the file was simply hashed with BLAKE3!
 
 [bao]: https://github.com/oconnor663/bao
 
 [blake2]: https://www.blake2.net/
 
-So blake3 has a Merkle Tree internally, and we need Merkle Tree to commit to some data. Does this mean we can use blake3
-directly instead of building a custom Merkle Tree and use blake3 as a regular hash? Turns out it is not trivial, but
+So BLAKE3 has a Merkle Tree internally, and we need Merkle Tree to commit to some data. Does this mean we can use BLAKE3
+directly instead of building a custom Merkle Tree and use BLAKE3 as a regular hash? Turns out it is not trivial, but
 yes! And not only that, the cost to create such a tree is basically the hashing of the data, very nice!
 
-Blake3 is already used in the codebase as it was used in [Subspace reference implementation] in many places.
+BLAKE3 is already used in the codebase as it was used in [Subspace reference implementation] in many places.
 
 [Subspace reference implementation]: https://github.com/autonomys/subspace
 
-Exposing such Merkle Tree will require some low-level access to blake3 primitives and non-trivial logic, so that is
+Exposing such Merkle Tree will require some low-level access to BLAKE3 primitives and non-trivial logic, so that is
 delayed for now. However, [PR 171] already introduced the first (of likely multiple) Merkle Tree implementation that
-will be upgraded to take advantage of blake3 properties later.
+will be upgraded to take advantage of BLAKE3 properties later.
 
 [PR 171]: https://github.com/nazar-pc/abundance/pull/171
 
