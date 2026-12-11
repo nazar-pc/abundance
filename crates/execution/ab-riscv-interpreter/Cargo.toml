@@ -22,6 +22,7 @@ links = "ab-riscv-interpreter"
 
 [package.metadata.docs.rs]
 all-features = false
+features = ["alloc"]
 
 [[example]]
 name = "dot-product"
