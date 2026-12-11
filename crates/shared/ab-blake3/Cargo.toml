@@ -21,7 +21,7 @@ include = [
 ]
 
 [package.metadata.docs.rs]
-all-features = true
+all-features = false
 
 # TODO: Would be nice to have benchmarks here
 
