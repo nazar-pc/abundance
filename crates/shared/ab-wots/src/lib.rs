@@ -21,6 +21,9 @@
 //! declare it with [`WotsHasher::LANES`], and chains are walked in batches that keep all lanes
 //! busy.
 //!
+//! `examples/blake3` in the repository implements a SIMD-accelerated hasher with BLAKE3 and shows
+//! how to sign and verify with both schemes.
+//!
 //! Instantiations of specifications are behind optional features: `sha2` enables WOTS+ of FIPS 205
 //! (SLH-DSA) with SHA2 in the `sha2` module, `shake` enables WOTS+ of FIPS 205 and WOTS+C of
 //! SPHINCS+C with SHAKE in the `shake` module. No features are enabled by default, without them the

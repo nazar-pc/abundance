@@ -7,28 +7,21 @@
     min_adt_const_params
 )]
 
-#[cfg(feature = "shake")]
-use ab_wots::HASH_BYTES;
-#[cfg(any(feature = "sha2", feature = "shake"))]
-use ab_wots::WotsHasher;
+#[path = "../examples/blake3/hasher.rs"]
+mod blake3_hasher;
+
+use crate::blake3_hasher::Blake3Hasher;
 #[cfg(any(feature = "sha2", feature = "shake"))]
 use ab_wots::fips205::KeyAddress;
 #[cfg(feature = "sha2")]
 use ab_wots::sha2::Sha2Hasher;
 #[cfg(feature = "shake")]
 use ab_wots::shake::ShakeHasher;
-#[cfg(any(feature = "sha2", feature = "shake"))]
 use ab_wots::wots_plus::WotsPlus;
-use ab_wots::wots_plus_c::WotsPlusCParams;
-#[cfg(feature = "shake")]
-use ab_wots::wots_plus_c::{HASH_LEN, WotsCHasher, WotsPlusC};
-use ab_wots::{HashLen, Winternitz};
-#[cfg(any(feature = "sha2", feature = "shake"))]
-use criterion::BenchmarkGroup;
-#[cfg(any(feature = "sha2", feature = "shake"))]
+use ab_wots::wots_plus_c::{HASH_LEN, WotsCHasher, WotsPlusC, WotsPlusCParams};
+use ab_wots::{HashLen, Winternitz, WotsHasher};
 use criterion::measurement::WallTime;
-use criterion::{Criterion, Throughput, criterion_group, criterion_main};
-#[cfg(any(feature = "sha2", feature = "shake"))]
+use criterion::{BenchmarkGroup, Criterion, Throughput, criterion_group, criterion_main};
 use std::hint::black_box;
 
 /// Number of keys and messages that every benchmark processes, all at once in batch verification
@@ -39,7 +32,8 @@ const SPHINCS_C_128F: WotsPlusCParams = WotsPlusCParams::new(HashLen::N16, Winte
 const SPHINCS_C_128S: WotsPlusCParams = WotsPlusCParams::new(HashLen::N16, Winternitz::W128);
 
 fn criterion_benchmark(c: &mut Criterion) {
-    // The compiler can't prove lack of panics in Keccak of the `shake` crate on some platforms
+    // The compiler can't prove lack of panics in `blake3::Hasher` used by the BLAKE3 hasher and in
+    // Keccak of the `shake` crate on some platforms
     if cfg!(feature = "no-panic") {
         return;
     }
@@ -70,6 +64,13 @@ fn wots_plus_group<const N: HashLen, const W: Winternitz>(c: &mut Criterion) {
         &[2; _],
         &fips205_keys(),
     );
+    wots_plus::<N, W, _>(
+        &mut group,
+        "blake3",
+        Blake3Hasher::new(&[1; _]),
+        &[2; _],
+        &blake3_keys(),
+    );
 }
 
 /// Group of WOTS+C benchmarks with all available hashers
@@ -78,17 +79,23 @@ fn wots_plus_c_group<const PARAMS: WotsPlusCParams>(c: &mut Criterion, params_na
     group.throughput(Throughput::Elements(u64::try_from(BATCH).unwrap()));
 
     #[cfg(feature = "shake")]
-    wots_plus_c::<PARAMS, _>(
+    wots_plus_c::<PARAMS, _, _>(
         &mut group,
         "shake",
         ShakeHasher::new(&[1; _]),
         &[2; _],
         &fips205_keys(),
     );
+    wots_plus_c::<PARAMS, _, _>(
+        &mut group,
+        "blake3",
+        Blake3Hasher::new(&[1; _]),
+        &[2; _],
+        &blake3_keys(),
+    );
 }
 
 /// Pseudorandom message `index`, whose digits are spread like those of a message hash
-#[cfg(any(feature = "sha2", feature = "shake"))]
 fn message<const LEN: usize>(index: usize) -> [u8; LEN] {
     let mut state = u64::try_from(index).unwrap();
     core::array::from_fn(|_| {
@@ -111,7 +118,11 @@ fn fips205_keys() -> [KeyAddress; BATCH] {
     })
 }
 
-#[cfg(any(feature = "sha2", feature = "shake"))]
+/// Addresses of keys of the BLAKE3 hasher
+fn blake3_keys() -> [blake3_hasher::KeyAddress; BATCH] {
+    core::array::from_fn(|key| u64::try_from(key).unwrap())
+}
+
 fn wots_plus<const N: HashLen, const W: Winternitz, Hasher>(
     group: &mut BenchmarkGroup<'_, WallTime>,
     hasher_name: &str,
@@ -166,16 +177,14 @@ fn wots_plus<const N: HashLen, const W: Winternitz, Hasher>(
     });
 }
 
-#[cfg(feature = "shake")]
-fn wots_plus_c<const PARAMS: WotsPlusCParams, Hasher>(
+fn wots_plus_c<const PARAMS: WotsPlusCParams, const MESSAGE_BYTES: usize, Hasher>(
     group: &mut BenchmarkGroup<'_, WallTime>,
     hasher_name: &str,
     hasher: Hasher,
     secret_seed: &Hasher::SecretSeed,
     keys: &[Hasher::KeyAddress; BATCH],
 ) where
-    Hasher:
-        WotsCHasher<{ HASH_LEN::<PARAMS> }, Message = [u8; HASH_BYTES::<{ HASH_LEN::<PARAMS> }>]>,
+    Hasher: WotsCHasher<{ HASH_LEN::<PARAMS> }, Message = [u8; MESSAGE_BYTES]>,
 {
     let wots = WotsPlusC::<PARAMS, _>::new(hasher);
     let messages = core::array::from_fn::<_, BATCH, _>(message);

@@ -11,9 +11,11 @@ authors = ["Nazar Mokrynskyi <nazar@mokrynskyi.com>"]
 edition = "2024"
 include = [
     "/benches",
+    "/examples",
     "/src",
     "/tests",
     "/Cargo.toml",
+    "/README.md",
 ]
 
 [package.metadata.docs.rs]
@@ -37,6 +39,8 @@ transparent-wrapper = { workspace = true }
 [dev-dependencies]
 # Tests use instantiations of all specifications
 ab-wots = { path = ".", features = ["sha2", "shake"] }
+ab-blake3 = { workspace = true }
+blake3 = { workspace = true }
 criterion = { workspace = true }
 hex = { workspace = true }
 sha2 = { workspace = true }
