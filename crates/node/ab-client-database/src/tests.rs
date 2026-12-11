@@ -4566,6 +4566,7 @@ fn page_group_too_small_for_storage_items_is_rejected() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "Size checks are safe code, too slow under Miri")]
 fn storage_item_must_fit_into_page_group_with_page_group_header() {
     // With page groups of 8 pages, the largest storage item takes 6 pages next to the page group
     // header and the next page group entry. The highest local segment indices of shards are the
@@ -4785,6 +4786,7 @@ fn future_dropped_before_sending_its_task_changes_nothing() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "Cancellation is safe code, too slow under Miri")]
 fn future_dropped_after_sending_its_task_is_written_completely() {
     // Each future is dropped while the worker waits to write the first storage item of its task,
     // since a held back write of segment headers persisted right before occupies the only write
@@ -5104,6 +5106,7 @@ fn super_segment_headers_are_found_by_block_number_and_segment_index() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "Reopening is safe code, too slow under Miri")]
 fn first_block_on_fresh_database_replaces_genesis_block() {
     // c100 (with an unknown parent, replaces genesis) - c101 .. c106 (best block, `c100 .. c103`
     // are persisted)
@@ -5405,6 +5408,7 @@ fn persisted_block_read_fails_on_failed_backend_read() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "Read errors are safe code, too slow under Miri")]
 fn persisted_block_read_fails_on_storage_item_that_is_not_block() {
     // The write location of the block is replaced with that of another storage item
     let (storage_backend, database, block_root) = database_with_persisted_block();

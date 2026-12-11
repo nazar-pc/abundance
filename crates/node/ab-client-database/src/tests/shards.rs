@@ -64,6 +64,7 @@ fn persist_intermediate_shard_chain(
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "Opening shards is safe code, too slow under Miri")]
 fn shard_is_replayed_when_it_is_opened_again() {
     // Intermediate shard 1 persists blocks 1 to 10, which writes blocks up to 7. Its instance is
     // dropped and opened again right away, then again after the database is reopened, when it is a
@@ -186,6 +187,7 @@ fn shard_that_does_not_fit_is_not_opened() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "Opening shards is safe code, too slow under Miri")]
 fn cancelled_opening_leaves_the_shard_closed() {
     // Opening the shard again is cancelled while it replays the page groups the worker took for
     // it. They go back to the shard, so the next opening replays the blocks the shard wrote.
@@ -217,6 +219,7 @@ fn cancelled_opening_leaves_the_shard_closed() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "Opening shards is safe code, too slow under Miri")]
 fn shards_dropped_before_a_restart_are_closed_shards() {
     // There is room for one intermediate shard. Intermediate shard 1 is dropped, and intermediate
     // shard 2 is opened right away, as if the node rotated shards, then dropped too. After a
@@ -338,6 +341,7 @@ fn shard_claims_the_page_groups_of_its_logs_beyond_its_minimum_size() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "Opening shards is safe code, too slow under Miri")]
 fn shard_without_logs_to_replay_starts_them_in_the_page_groups_taken_for_it() {
     // Intermediate shard 1 starts its permanent log in page group 2 and its temporary log in page
     // group 3, and writes blocks 1 and 2. The page group header of page group 2 is corrupted after
@@ -368,6 +372,7 @@ fn shard_without_logs_to_replay_starts_them_in_the_page_groups_taken_for_it() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "Opening shards is safe code, too slow under Miri")]
 fn failed_replay_leaves_the_shard_closed() {
     // Replay of the page groups the worker took for intermediate shard 1 fails to read them. They
     // go back to the shard, so the next opening replays the blocks the shard wrote.
@@ -390,6 +395,7 @@ fn failed_replay_leaves_the_shard_closed() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "Opening shards is safe code, too slow under Miri")]
 fn write_left_in_the_channel_of_a_dropped_shard_is_written_before_another_shard_opens() {
     // Intermediate shard 1 persists blocks 1 to 10. The last persist sends block 7 to the worker,
     // but the worker doesn't run before the shard is dropped. Opening intermediate shard 2 writes

@@ -608,6 +608,7 @@ fn storage_item_that_continues_the_log_but_cannot_be_decoded_is_an_error() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "Replay errors are safe code, too slow under Miri")]
 fn invalid_storage_items_that_continue_the_log_are_an_error() {
     // Each of them writes an invalid storage item right after the log end, bypassing the storage
     // backend adapter
