@@ -1,4 +1,4 @@
-use super::{WotsPlusCParams, digits};
+use super::{MIN_RANDOMIZER_BITS, MIN_RANDOMIZER_BYTES, WotsPlusCParams, digits};
 use crate::{HashLen, Winternitz};
 
 const N16_W16: WotsPlusCParams = WotsPlusCParams::new(HashLen::N16, Winternitz::W16);
@@ -192,6 +192,65 @@ fn zero_digits_spanning_bytes() {
     digest[15] = 0x00;
     digest[14] = 0x1f;
     assert!(digits::<PARAMS>(&digest).is_none());
+}
+
+/// Values are from an independent implementation with arbitrary precision integers
+#[test]
+fn min_randomizer_bits() {
+    const N24_W16: WotsPlusCParams = WotsPlusCParams::new(HashLen::N24, Winternitz::W16);
+    const N32_W16: WotsPlusCParams = WotsPlusCParams::new(HashLen::N32, Winternitz::W16);
+    const N16_W128: WotsPlusCParams = WotsPlusCParams::new(HashLen::N16, Winternitz::W128);
+    const N32_W128: WotsPlusCParams = WotsPlusCParams::new(HashLen::N32, Winternitz::W128);
+    const N16_W16_ZERO_DIGITS: WotsPlusCParams = N16_W16.with_zero_digits(2).unwrap();
+    const N32_W2_ZERO_DIGITS: WotsPlusCParams = WotsPlusCParams::new(HashLen::N32, Winternitz::W2)
+        .with_zero_digits(255)
+        .unwrap();
+
+    assert_eq!(MIN_RANDOMIZER_BITS::<N16_W16>, 68);
+    assert_eq!(MIN_RANDOMIZER_BYTES::<N16_W16>, 9);
+    assert_eq!(MIN_RANDOMIZER_BITS::<N24_W16>, 100);
+    assert_eq!(MIN_RANDOMIZER_BYTES::<N24_W16>, 13);
+    assert_eq!(MIN_RANDOMIZER_BITS::<N32_W16>, 132);
+    assert_eq!(MIN_RANDOMIZER_BYTES::<N32_W16>, 17);
+    // Like SPHINCS+C-128s, more signing attempts
+    assert_eq!(MIN_RANDOMIZER_BITS::<N16_W128>, 70);
+    // The largest of all parameters without zero digits
+    assert_eq!(MIN_RANDOMIZER_BITS::<N32_W128>, 135);
+    assert_eq!(MIN_RANDOMIZER_BYTES::<N32_W128>, 17);
+    // Zero digits make valid digests rarer
+    assert_eq!(MIN_RANDOMIZER_BITS::<N16_W16_ZERO_DIGITS>, 71);
+    // A single valid digest, the randomizer must be as long as the digest
+    assert_eq!(MIN_RANDOMIZER_BITS::<N32_W2_ZERO_DIGITS>, 256);
+    assert_eq!(MIN_RANDOMIZER_BYTES::<N32_W2_ZERO_DIGITS>, 32);
+}
+
+/// Target sums other than the average make valid digests rarer, values are from an independent
+/// implementation with arbitrary precision integers
+#[test]
+fn min_randomizer_bits_target_sums() {
+    const N16_W16_SUM_0: WotsPlusCParams = N16_W16.with_target_sum(0).unwrap();
+    const N16_W16_SUM_10: WotsPlusCParams = N16_W16.with_target_sum(10).unwrap();
+    const N16_W16_SUM_470: WotsPlusCParams = N16_W16.with_target_sum(470).unwrap();
+    const N16_W16_SUM_480: WotsPlusCParams = N16_W16.with_target_sum(480).unwrap();
+    const N32_W256_SUM_100: WotsPlusCParams = WotsPlusCParams::new(HashLen::N32, Winternitz::W256)
+        .with_target_sum(100)
+        .unwrap();
+    const N16_W2_SUM_1: WotsPlusCParams = WotsPlusCParams::new(HashLen::N16, Winternitz::W2)
+        .with_target_sum(1)
+        .unwrap();
+    const N24_W128_SUM_3000: WotsPlusCParams = WotsPlusCParams::new(HashLen::N24, Winternitz::W128)
+        .with_target_sum(3000)
+        .unwrap();
+
+    // A single valid digest
+    assert_eq!(MIN_RANDOMIZER_BITS::<N16_W16_SUM_0>, 128);
+    assert_eq!(MIN_RANDOMIZER_BITS::<N16_W16_SUM_480>, 128);
+    // Sums at the same distance from both ends have the same number of combinations
+    assert_eq!(MIN_RANDOMIZER_BITS::<N16_W16_SUM_10>, 113);
+    assert_eq!(MIN_RANDOMIZER_BITS::<N16_W16_SUM_470>, 113);
+    assert_eq!(MIN_RANDOMIZER_BITS::<N32_W256_SUM_100>, 207);
+    assert_eq!(MIN_RANDOMIZER_BITS::<N16_W2_SUM_1>, 125);
+    assert_eq!(MIN_RANDOMIZER_BITS::<N24_W128_SUM_3000>, 122);
 }
 
 /// SPHINCS+C-192s and SPHINCS+C-256s only require 2 of the bits after the last digit to be zero,

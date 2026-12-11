@@ -18,7 +18,9 @@ use ab_wots::sha2::Sha2Hasher;
 #[cfg(feature = "shake")]
 use ab_wots::shake::ShakeHasher;
 use ab_wots::wots_plus::WotsPlus;
-use ab_wots::wots_plus_c::{HASH_LEN, WotsCHasher, WotsPlusC, WotsPlusCParams};
+use ab_wots::wots_plus_c::{
+    HASH_LEN, MIN_RANDOMIZER_BYTES, WotsCHasher, WotsPlusC, WotsPlusCParams,
+};
 use ab_wots::{HashLen, Winternitz, WotsHasher};
 use criterion::measurement::WallTime;
 use criterion::{BenchmarkGroup, Criterion, Throughput, criterion_group, criterion_main};
@@ -64,10 +66,11 @@ fn wots_plus_group<const N: HashLen, const W: Winternitz>(c: &mut Criterion) {
         &[2; _],
         &fips205_keys(),
     );
+    // Randomizers are only used by WOTS+C
     wots_plus::<N, W, _>(
         &mut group,
         "blake3",
-        Blake3Hasher::new(&[1; _]),
+        Blake3Hasher::<_, 0>::new(&[1; _]),
         &[2; _],
         &blake3_keys(),
     );
@@ -89,7 +92,7 @@ fn wots_plus_c_group<const PARAMS: WotsPlusCParams>(c: &mut Criterion, params_na
     wots_plus_c::<PARAMS, _, _>(
         &mut group,
         "blake3",
-        Blake3Hasher::new(&[1; _]),
+        Blake3Hasher::<_, { MIN_RANDOMIZER_BYTES::<PARAMS> }>::new(&[1; _]),
         &[2; _],
         &blake3_keys(),
     );

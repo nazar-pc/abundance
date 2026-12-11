@@ -35,8 +35,8 @@
 //! address, the message and the attempt number with a keyed hash, such that attackers can't predict
 //! them, and signatures with one key reveal nothing about randomizers of other keys. They must also
 //! be long enough that attackers can't guess which of the randomizers that result in valid digests
-//! the signer uses, `n` bytes are always enough (about `4n` bits plus `log2` of the expected number
-//! of signing attempts are needed).
+//! the signer uses: [`MIN_RANDOMIZER_BYTES`] is the minimum for given parameters, and `n` bytes are
+//! always enough.
 //!
 //! The message is typically a hash of what is actually signed. If attackers can influence what is
 //! signed and that hash is deterministic, they only need a collision of it, so its output must be
@@ -46,10 +46,12 @@
 //! Signing tries attempts until a message digest is valid, so the time it takes reveals the number
 //! of attempts, which doesn't help forging signatures.
 
+mod combinations;
 #[cfg(test)]
 mod tests;
 
 use crate::chains::{ChainJob, KEYS_CHAINS, compress_public_keys, walk_chains};
+use crate::wots_plus_c::combinations::digit_combinations;
 use crate::{ChainPosition, HASH_BYTES, HashLen, NUM_LANES, Winternitz, WotsHasher};
 use core::marker::ConstParamTy;
 
@@ -60,6 +62,37 @@ pub const CHAINS<const PARAMS: WotsPlusCParams>: usize = usize::from(PARAMS.chai
 /// Size of [`WotsPlusCSignature`] in bytes
 pub const SIGNATURE_BYTES<const PARAMS: WotsPlusCParams, const RANDOMIZER_BYTES: usize>: usize =
     RANDOMIZER_BYTES + CHAINS::<PARAMS> * HASH_BYTES::<{ HASH_LEN::<PARAMS> }>;
+/// Minimum number of bits of randomizers that attackers can't predict, such that WOTS+C with
+/// `PARAMS` keeps its security level when attackers choose the signed messages.
+///
+/// Forging a signature of a message that attackers can't influence takes about `2^checked_bits`
+/// hash evaluations, where `checked_bits` is `chains * log2(w) + zero_bits`. An attacker who
+/// chooses messages can instead search for messages with randomizers whose valid digests have the
+/// same digits, a birthday search over the `valid_digests` combinations of digits that sum up to
+/// the target sum, where every valid digest takes `attempts = 2^checked_bits / valid_digests` hash
+/// evaluations on average. Unpredictable randomizers make a collision useless unless the signer
+/// happens to use its randomizer, out of the `2^randomizer_bits / attempts` randomizers that result
+/// in valid digests of the message. As long as that number is at least `sqrt(valid_digests)`, which
+/// is equivalent to `2^randomizer_bits * sqrt(valid_digests)` being at least `2^checked_bits`, such
+/// searches with any number of messages and randomizers take about `2^checked_bits` hash
+/// evaluations per forged signature or more. This is the smallest number of bits for which that
+/// holds.
+///
+/// It assumes that randomizers are derived from the secret seed, the key address, the message and
+/// the attempt number, such that signatures with one key reveal nothing about randomizers of other
+/// keys, and that message digests depend on the key address. The number of valid digests is
+/// computed exactly with integer arithmetic, and the result is rounded up. Randomizers that
+/// attackers can predict, like attempt numbers, don't help regardless of their length. The bound
+/// follows from generic attacks like the above, the best of which are within a small constant
+/// factor of `2^checked_bits` at the minimum, rather than from a published security proof.
+pub const MIN_RANDOMIZER_BITS<const PARAMS: WotsPlusCParams>: u32 = PARAMS.min_randomizer_bits();
+/// [`MIN_RANDOMIZER_BITS`] rounded up to bytes, usable as [`WotsCHasher::RANDOMIZER_BYTES`]
+pub const MIN_RANDOMIZER_BYTES<const PARAMS: WotsPlusCParams>: usize = {
+    let Ok(bytes) = usize::try_from(MIN_RANDOMIZER_BITS::<PARAMS>.div_ceil(u8::BITS)) else {
+        panic!("At most 512 bits, which fit into `usize`; qed");
+    };
+    bytes
+};
 
 /// Parameters of WOTS+C.
 ///
@@ -210,6 +243,28 @@ impl WotsPlusCParams {
         let max_sum = Self::max_sum(chains, w);
         max_sum - max_sum / 2
     }
+
+    /// See [`MIN_RANDOMIZER_BITS`]
+    const fn min_randomizer_bits(self) -> u32 {
+        let checked_bits =
+            u32::from(Self::digit_bits(self.chains, self.w)) + u32::from(self.zero_bits);
+        let Some(valid_digests_log2) =
+            digit_combinations(self.chains, self.w, self.target_sum).ilog2()
+        else {
+            panic!(
+                "The target sum doesn't exceed the largest sum of digits (guaranteed by \
+                constructors), so at least one combination of digits has it; qed"
+            );
+        };
+
+        // The work of the attack is `2^randomizer_bits * sqrt(valid_digests)`, which must be at
+        // least `2^checked_bits`. The logarithm is rounded down, which only ever increases the
+        // result.
+        (2 * checked_bits)
+            .checked_sub(valid_digests_log2)
+            .expect("There are at most `2^digit_bits` combinations of digits; qed")
+            .div_ceil(2)
+    }
 }
 
 /// Digits of a message digest, or `None` if the digest is not valid: it doesn't end with
@@ -290,7 +345,8 @@ pub type SigningAttempt<const N: HashLen, const RANDOMIZER_BYTES: usize> =
 /// and 2 zero bits (SPHINCS+C-128s). Verification computes a single digest. Hashers that can hash
 /// many inputs at once should override [`Self::signing_attempts()`].
 pub trait WotsCHasher<const N: HashLen>: WotsHasher<N> {
-    /// Size of the randomizer in bytes
+    /// Size of the randomizer in bytes, at least [`MIN_RANDOMIZER_BYTES`] for randomizers derived
+    /// from the secret seed
     const RANDOMIZER_BYTES: usize;
 
     /// Message to sign, typically a hash of the actual message, see the

@@ -28,22 +28,31 @@ const PUBLIC_KEY: u8 = 2;
 const MESSAGE_DIGEST: u8 = 3;
 /// Domain separator of randomizers of WOTS+C
 const RANDOMIZER: u8 = 4;
-/// Size of the randomizer of WOTS+C, long enough that attackers can't guess which one the signer
-/// uses even with `N32`, but short enough that a message digest input fits into a single block
-const RANDOMIZER_BYTES: usize = 20;
 
 /// Address of a one-time key: its index among all keys of the same public seed
 pub(crate) type KeyAddress = u64;
 
-/// BLAKE3 hasher for a public seed
+/// BLAKE3 hasher for a public seed with randomizers of WOTS+C of `RANDOMIZER_BYTES` bytes.
+///
+/// The randomizer size is typically
+/// [`MIN_RANDOMIZER_BYTES`](ab_wots::wots_plus_c::MIN_RANDOMIZER_BYTES) of the parameters of
+/// WOTS+C, it must be small enough that a message digest input fits into a single block, and it
+/// doesn't matter for WOTS+.
 #[derive(Debug, Clone)]
-pub(crate) struct Blake3Hasher<const N: HashLen> {
+pub(crate) struct Blake3Hasher<const N: HashLen, const RANDOMIZER_BYTES: usize> {
     public_seed: [u8; KEY_LEN],
 }
 
-impl<const N: HashLen> Blake3Hasher<N> {
+impl<const N: HashLen, const RANDOMIZER_BYTES: usize> Blake3Hasher<N, RANDOMIZER_BYTES> {
     /// Create a new instance for `public_seed`, which is a BLAKE3 key regardless of `N`
     pub(crate) fn new(public_seed: &[u8; KEY_LEN]) -> Self {
+        const {
+            assert!(
+                1 + size_of::<KeyAddress>() + RANDOMIZER_BYTES + OUT_LEN <= BLOCK_LEN,
+                "Message digest input must fit into a single block"
+            );
+        }
+
         Self {
             public_seed: *public_seed,
         }
@@ -54,31 +63,35 @@ impl<const N: HashLen> Blake3Hasher<N> {
 ///
 /// Every batch writes the same parts of blocks, so their zero padding is written only once. Not
 /// [`Debug`], since blocks and hashes contain secret values.
-pub(crate) struct Blake3Scratch<const N: HashLen> {
+pub(crate) struct Blake3Scratch<const N: HashLen, const RANDOMIZER_BYTES: usize> {
     /// Blocks of chain steps or message digests
-    blocks: [[u8; BLOCK_LEN]; NUM_LANES::<N, Blake3Hasher<N>>],
+    blocks: [[u8; BLOCK_LEN]; NUM_LANES::<N, Blake3Hasher<N, RANDOMIZER_BYTES>>],
     /// Blocks of randomizers, which are hashed before message digests
-    randomizer_blocks: [[u8; BLOCK_LEN]; NUM_LANES::<N, Blake3Hasher<N>>],
-    hashes: [[u8; OUT_LEN]; NUM_LANES::<N, Blake3Hasher<N>>],
+    randomizer_blocks: [[u8; BLOCK_LEN]; NUM_LANES::<N, Blake3Hasher<N, RANDOMIZER_BYTES>>],
+    hashes: [[u8; OUT_LEN]; NUM_LANES::<N, Blake3Hasher<N, RANDOMIZER_BYTES>>],
 }
 
-impl<const N: HashLen> Default for Blake3Scratch<N> {
+impl<const N: HashLen, const RANDOMIZER_BYTES: usize> Default
+    for Blake3Scratch<N, RANDOMIZER_BYTES>
+{
     fn default() -> Self {
         Self {
-            blocks: [[0; BLOCK_LEN]; NUM_LANES::<N, Blake3Hasher<N>>],
-            randomizer_blocks: [[0; BLOCK_LEN]; NUM_LANES::<N, Blake3Hasher<N>>],
-            hashes: [[0; OUT_LEN]; NUM_LANES::<N, Blake3Hasher<N>>],
+            blocks: [[0; BLOCK_LEN]; NUM_LANES::<N, Blake3Hasher<N, RANDOMIZER_BYTES>>],
+            randomizer_blocks: [[0; BLOCK_LEN]; NUM_LANES::<N, Blake3Hasher<N, RANDOMIZER_BYTES>>],
+            hashes: [[0; OUT_LEN]; NUM_LANES::<N, Blake3Hasher<N, RANDOMIZER_BYTES>>],
         }
     }
 }
 
-impl<const N: HashLen> WotsHasher<N> for Blake3Hasher<N> {
+impl<const N: HashLen, const RANDOMIZER_BYTES: usize> WotsHasher<N>
+    for Blake3Hasher<N, RANDOMIZER_BYTES>
+{
     /// AVX-512 hashes 16 blocks at once, AVX2 hashes 8 blocks twice
     const LANES: Lanes = Lanes::L16;
 
     type KeyAddress = KeyAddress;
     type SecretSeed = [u8; KEY_LEN];
-    type Scratch = Blake3Scratch<N>;
+    type Scratch = Blake3Scratch<N, RANDOMIZER_BYTES>;
 
     /// All secrets of a key are read from a single BLAKE3 output of arbitrary length
     fn chain_secrets<const CHAINS: usize>(
@@ -109,7 +122,7 @@ impl<const N: HashLen> WotsHasher<N> for Blake3Hasher<N> {
     fn chain_steps(
         &self,
         steps: &mut [ChainStep<'_, KeyAddress, N>; NUM_LANES::<N, Self>],
-        scratch: &mut Blake3Scratch<N>,
+        scratch: &mut Blake3Scratch<N, RANDOMIZER_BYTES>,
     ) {
         for (block, step) in scratch.blocks.iter_mut().zip(steps.iter()) {
             write_chain_step(block, step);
@@ -134,7 +147,9 @@ impl<const N: HashLen> WotsHasher<N> for Blake3Hasher<N> {
     }
 }
 
-impl<const N: HashLen> WotsCHasher<N> for Blake3Hasher<N> {
+impl<const N: HashLen, const RANDOMIZER_BYTES: usize> WotsCHasher<N>
+    for Blake3Hasher<N, RANDOMIZER_BYTES>
+{
     const RANDOMIZER_BYTES: usize = gca!(RANDOMIZER_BYTES);
 
     /// 32-byte BLAKE3 hash of what is actually signed, which limits security against messages that
@@ -177,7 +192,7 @@ impl<const N: HashLen> WotsCHasher<N> for Blake3Hasher<N> {
         key: &KeyAddress,
         message: &Self::Message,
         attempts: &[u32; NUM_LANES::<N, Self>],
-        scratch: &mut Blake3Scratch<N>,
+        scratch: &mut Blake3Scratch<N, RANDOMIZER_BYTES>,
     ) -> [SigningAttempt<N, RANDOMIZER_BYTES>; NUM_LANES::<N, Self>] {
         for (block, &attempt) in scratch.randomizer_blocks.iter_mut().zip(attempts) {
             write_randomizer_input(block, *key, attempt, message);
@@ -266,7 +281,7 @@ fn write_randomizer_input(
 
 /// Write a message digest input to the start of a BLAKE3 block: domain separator, key address,
 /// randomizer and the message. The rest of the block is padding, which must be zero.
-fn write_message_digest_input(
+fn write_message_digest_input<const RANDOMIZER_BYTES: usize>(
     block: &mut [u8; BLOCK_LEN],
     key: KeyAddress,
     randomizer: &[u8; RANDOMIZER_BYTES],
@@ -298,9 +313,11 @@ fn truncate<const N: HashLen>(hash: &[u8; OUT_LEN]) -> [u8; HASH_BYTES::<N>] {
         .expect("Hash output length is at most 32 bytes; qed")
 }
 
-/// The first [`RANDOMIZER_BYTES`] bytes of a BLAKE3 hash
-fn truncate_randomizer(hash: &[u8; OUT_LEN]) -> [u8; RANDOMIZER_BYTES] {
+/// The first `RANDOMIZER_BYTES` bytes of a BLAKE3 hash
+fn truncate_randomizer<const RANDOMIZER_BYTES: usize>(
+    hash: &[u8; OUT_LEN],
+) -> [u8; RANDOMIZER_BYTES] {
     *hash
         .first_chunk()
-        .expect("Randomizer is shorter than a hash; qed")
+        .expect("Randomizer is shorter than a hash (asserted in `Blake3Hasher::new()`); qed")
 }

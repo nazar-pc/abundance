@@ -20,16 +20,19 @@ mod hasher;
 use crate::hasher::Blake3Hasher;
 use ab_blake3::{KEY_LEN, OUT_LEN};
 use ab_wots::wots_plus::WotsPlus;
-use ab_wots::wots_plus_c::{WotsPlusC, WotsPlusCParams};
+use ab_wots::wots_plus_c::{MIN_RANDOMIZER_BYTES, WotsPlusC, WotsPlusCParams};
 use ab_wots::{HASH_BYTES, HashLen, Winternitz};
 
 /// Hash output length of both schemes
 const N: HashLen = HashLen::N16;
 /// Winternitz parameter of both schemes
 const W: Winternitz = Winternitz::W16;
-/// WOTS+C parameters with as many chains as there are digits in the message digest, without zero
-/// bits
+/// WOTS+C parameters with as many chains as there are digits in the message digest
 const PARAMS: WotsPlusCParams = WotsPlusCParams::new(N, W);
+
+/// Hasher of both schemes, whose randomizers of WOTS+C are long enough to sign messages that
+/// attackers can influence with `PARAMS`
+type Hasher = Blake3Hasher<N, { MIN_RANDOMIZER_BYTES::<PARAMS> }>;
 
 fn main() {
     // `blake3::Hasher` used by the hasher doesn't allow the compiler to prove lack of panics
@@ -53,7 +56,7 @@ fn wots_plus(
     secret_seed: &[u8; KEY_LEN],
     message_hash: &[u8; OUT_LEN],
 ) {
-    let wots = WotsPlus::<N, W, _>::new(Blake3Hasher::new(public_seed));
+    let wots = WotsPlus::<N, W, _>::new(Hasher::new(public_seed));
 
     // WOTS+ signs `N` bytes, which is a truncated hash here. Two messages with the same truncated
     // hash can be found in about `2^(4 * N)` hash evaluations, so attackers must not be able to
@@ -94,7 +97,7 @@ fn wots_plus_c(
     secret_seed: &[u8; KEY_LEN],
     message_hash: &[u8; OUT_LEN],
 ) {
-    let wots = WotsPlusC::<PARAMS, _>::new(Blake3Hasher::new(public_seed));
+    let wots = WotsPlusC::<PARAMS, _>::new(Hasher::new(public_seed));
 
     // The same seeds are used for WOTS+ above, whose keys have the same chains for the same
     // addresses, so WOTS+C keys must use different addresses
