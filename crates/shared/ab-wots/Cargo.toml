@@ -1,0 +1,31 @@
+[package]
+name = "ab-wots"
+description = "Generic high-performance WOTS+ hash-based one-time signatures"
+keywords = ["crypto", "signature", "wots", "post-quantum", "no-std"]
+categories = ["algorithms", "cryptography", "no-std::no-alloc"]
+repository = "https://github.com/nazar-pc/abundance"
+homepage = "https://github.com/nazar-pc/abundance/tree/main/crates/shared/ab-wots"
+license = "0BSD"
+version = "0.1.0"
+authors = ["Nazar Mokrynskyi <nazar@mokrynskyi.com>"]
+edition = "2024"
+include = [
+    "/src",
+    "/tests",
+    "/Cargo.toml",
+]
+
+[package.metadata.docs.rs]
+all-features = true
+
+[dependencies]
+array-reshape = { workspace = true }
+no-panic = { workspace = true, optional = true }
+transparent-wrapper = { workspace = true }
+
+[features]
+# Check that code can't panic under any conditions
+no-panic = ["dep:no-panic"]
+
+[lints]
+workspace = true
