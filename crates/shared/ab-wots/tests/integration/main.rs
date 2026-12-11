@@ -9,3 +9,4 @@
 
 mod test_hasher;
 mod wots_plus;
+mod wots_plus_c;

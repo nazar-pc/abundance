@@ -1,4 +1,4 @@
-//! Generic high-performance WOTS+ hash-based one-time signatures.
+//! Generic high-performance WOTS+ and WOTS+C hash-based one-time signatures.
 //!
 //! Winternitz one-time signatures are built from hash chains: a secret value is hashed `w - 1`
 //! times, where `w` is the Winternitz parameter, and the public key is a hash of the ends of all
@@ -7,12 +7,15 @@
 //! `w - 1 - d` times and compares the hash of the resulting chain ends with the public key.
 //!
 //! Anyone can hash a signature value further, which turns digit `d` into any larger digit, so the
-//! digits of a valid signature must be impossible to increase without decreasing others.
-//! [WOTS+](wots_plus) appends checksum digits that decrease whenever message digits increase.
+//! digits of a valid signature must be impossible to increase without decreasing others:
+//! * [WOTS+](wots_plus) appends checksum digits that decrease whenever message digits increase
+//! * [WOTS+C](wots_plus_c) hashes the message with different randomizers until its digits sum up to
+//!   a fixed target, which removes the checksum chains and makes verification cost constant
 //!
-//! It is generic over the Winternitz parameter ([`Winternitz`]), the hash output length
-//! ([`HashLen`]) and the hash functions ([`WotsHasher`]), whose documentation explains what
-//! implementations have to do.
+//! Both schemes are generic over the Winternitz parameter ([`Winternitz`]), the hash output length
+//! ([`HashLen`]) and the hash functions ([`WotsHasher`],
+//! [`WotsCHasher`](wots_plus_c::WotsCHasher)), whose documentation explains what implementations
+//! have to do.
 //!
 //! Chains are independent, so hashers that can hash many inputs at once (like BLAKE3 with SIMD)
 //! declare it with [`WotsHasher::LANES`], and chains are walked in batches that keep all lanes
@@ -42,9 +45,10 @@
 //! must be twice the security level.
 //!
 //! Chain secrets and values of chains below the signed positions are secret. Their copies on the
-//! stack and in [`WotsHasher::Scratch`] are not cleared after use. Signing and key generation
-//! only branch on and index memory with the message, addresses and parameters, which are public,
-//! hashers decide whether hashing itself is constant time.
+//! stack and in [`WotsHasher::Scratch`] are not cleared after use. Key generation and signing only
+//! branch on and index memory with the message, addresses and parameters, which are public, except
+//! that WOTS+C signing also depends on which attempts result in valid message digests, see
+//! [WOTS+C](wots_plus_c#security). Hashers decide whether hashing itself is constant time.
 
 #![no_std]
 #![expect(incomplete_features, reason = "generic_const_*")]
@@ -64,6 +68,7 @@
 
 mod chains;
 pub mod wots_plus;
+pub mod wots_plus_c;
 
 use core::fmt;
 use core::marker::ConstParamTy;
@@ -281,7 +286,8 @@ impl<KeyAddress, const N: HashLen> Clone for ChainStep<'_, KeyAddress, N> {
 
 impl<KeyAddress, const N: HashLen> Copy for ChainStep<'_, KeyAddress, N> {}
 
-/// Hash functions of WOTS+.
+/// Hash functions of WOTS+, see [`WotsCHasher`](wots_plus_c::WotsCHasher) for the additional hash
+/// function of WOTS+C.
 ///
 /// WOTS+ uses three hash functions with `n`-byte outputs, which FIPS 205 calls `PRF`, `F` and
 /// `T_len`:

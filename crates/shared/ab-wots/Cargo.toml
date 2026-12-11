@@ -1,6 +1,6 @@
 [package]
 name = "ab-wots"
-description = "Generic high-performance WOTS+ hash-based one-time signatures"
+description = "Generic high-performance WOTS+ and WOTS+C hash-based one-time signatures"
 keywords = ["crypto", "signature", "wots", "post-quantum", "no-std"]
 categories = ["algorithms", "cryptography", "no-std::no-alloc"]
 repository = "https://github.com/nazar-pc/abundance"
