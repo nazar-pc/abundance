@@ -61,6 +61,7 @@ blake3 = [
     "dep:array-reshape",
 ]
 # Check that code can't panic under any conditions
+# Only for testing: requires release builds with LTO and other flags of the `no-panic` CI job
 no-panic = [
     "blake3",
     "dep:no-panic",

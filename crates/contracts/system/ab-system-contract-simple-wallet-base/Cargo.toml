@@ -54,6 +54,7 @@ payload-builder = [
 #  * functions that call methods of the executor through `Env` are not annotated, since `no_panic`
 #    can't prove lack of panics in them
 # Check that code can't panic under any conditions
+# Only for testing: requires release builds with LTO and other flags of the `no-panic` CI job
 no-panic = [
     "dep:no-panic-const",
     # Helps with testing on CPUs without AVX512 support

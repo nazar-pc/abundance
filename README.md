@@ -31,6 +31,8 @@ While this repository is focused on blockchain R&D, there are some useful Rust c
   Tree) using BLAKE3 (can be generalized to other hash functions if necessary)
 * [`ab-riscv-primitives`] - composable RISC-V primitives (instructions, registers) and abstractions around them
 * [`ab-riscv-interpreter`] - composable and generic RISC-V interpreter
+* [`ab-wots`] - high-performance WOTS+ and WOTS+C hash-based one-time signatures, generic over hash function and
+  parameters (with SIMD-friendly batching)
 
 [`ab-aligned-buffer`]: https://docs.rs/ab-aligned-buffer
 
@@ -47,6 +49,8 @@ While this repository is focused on blockchain R&D, there are some useful Rust c
 [`ab-riscv-primitives`]: https://docs.rs/ab-riscv-primitives
 
 [`ab-riscv-interpreter`]: https://docs.rs/ab-riscv-interpreter
+
+[`ab-wots`]: https://docs.rs/ab-wots
 
 [rust-gpu]: https://github.com/rust-gpu/rust-gpu
 

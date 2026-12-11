@@ -1,0 +1,60 @@
+[package]
+name = "ab-wots"
+description = "Generic high-performance WOTS+ and WOTS+C hash-based one-time signatures"
+keywords = ["crypto", "signature", "wots", "post-quantum", "no-std"]
+categories = ["algorithms", "cryptography", "no-std::no-alloc"]
+repository = "https://github.com/nazar-pc/abundance"
+homepage = "https://github.com/nazar-pc/abundance/tree/main/crates/shared/ab-wots"
+license = "0BSD"
+version = "0.1.0"
+authors = ["Nazar Mokrynskyi <nazar@mokrynskyi.com>"]
+edition = "2024"
+include = [
+    "/benches",
+    "/examples",
+    "/src",
+    "/tests",
+    "/Cargo.toml",
+    "/CHANGELOG.md",
+    "/README.md",
+]
+
+[package.metadata.docs.rs]
+all-features = true
+
+[lib]
+# Necessary for CLI options to work on benches
+bench = false
+
+[[bench]]
+name = "wots"
+harness = false
+
+[dependencies]
+array-reshape = { workspace = true }
+no-panic = { workspace = true, optional = true }
+sha2 = { workspace = true, optional = true }
+shake = { workspace = true, optional = true }
+transparent-wrapper = { workspace = true }
+
+[dev-dependencies]
+# Tests use instantiations of all specifications
+ab-wots = { path = ".", features = ["sha2", "shake"] }
+ab-blake3 = { workspace = true }
+blake3 = { workspace = true }
+criterion = { workspace = true }
+hex = { workspace = true }
+sha2 = { workspace = true }
+shake = { workspace = true }
+
+[features]
+# Check that code can't panic under any conditions
+# Only for testing: requires release builds with LTO and other flags of the `no-panic` CI job
+no-panic = ["dep:no-panic"]
+# FIPS 205 instantiation of WOTS+ with SHA2
+sha2 = ["dep:sha2"]
+# FIPS 205 instantiation of WOTS+ and SPHINCS+C instantiation of WOTS+C with SHAKE
+shake = ["dep:shake"]
+
+[lints]
+workspace = true

@@ -54,6 +54,7 @@ alloc = []
 #    with lots of extensions, many of which are too large, but is also trivially panic-free and only calls panic-free
 #    methods
 # Check that code can't panic under any conditions
+# Only for testing: requires release builds with LTO and other flags of the `no-panic` CI job
 no-panic = [
     "dep:no-panic-const",
     "ab-riscv-primitives/no-panic",
