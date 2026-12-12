@@ -42,7 +42,7 @@ impl TestSegment {
             record_root
         });
         let merkle_tree =
-            BalancedMerkleTree::<{ RecordedHistorySegment::NUM_PIECES }>::new(&record_roots);
+            BalancedMerkleTree::<{ RecordedHistorySegment::NUM_PIECES }>::new((), &record_roots);
 
         Self {
             shard_index,

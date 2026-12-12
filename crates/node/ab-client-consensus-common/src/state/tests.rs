@@ -33,15 +33,19 @@ where
 fn single_slot() {
     let state = GlobalState::new(&[slot(5, 7, b"a")]);
 
-    let owner_root = StateOwnerContractsSparseMerkleTree::compute_root_only([
-        empty(7),
-        Leaf::OccupiedOwned {
-            leaf: contents_hash(b"a"),
-        },
-    ])
+    let owner_root = StateOwnerContractsSparseMerkleTree::compute_root_only(
+        (),
+        [
+            empty(7),
+            Leaf::OccupiedOwned {
+                leaf: contents_hash(b"a"),
+            },
+        ],
+    )
     .unwrap();
     // A lone leaf has only empty siblings
     assert!(StateOwnerContractsSparseMerkleTree::verify(
+        (),
         &owner_root,
         &[[0; 32]; _],
         7,
@@ -51,13 +55,14 @@ fn single_slot() {
     let state_root = state.root();
     assert_eq!(
         *state_root,
-        StateOwnersSparseMerkleTree::compute_root_only([
-            empty(5),
-            Leaf::OccupiedOwned { leaf: owner_root },
-        ])
+        StateOwnersSparseMerkleTree::compute_root_only(
+            (),
+            [empty(5), Leaf::OccupiedOwned { leaf: owner_root }]
+        )
         .unwrap()
     );
     assert!(StateOwnersSparseMerkleTree::verify(
+        (),
         &state_root,
         &[[0; 32]; _],
         5,
@@ -76,42 +81,54 @@ fn adjacent_and_sparse_slots() {
         slot(3, 6, b"e"),
     ]);
 
-    let owner_0_root = StateOwnerContractsSparseMerkleTree::compute_root_only([
-        Leaf::OccupiedOwned {
-            leaf: contents_hash(b"a"),
-        },
-        empty(1),
-        Leaf::OccupiedOwned {
-            leaf: contents_hash(b"b"),
-        },
-    ])
+    let owner_0_root = StateOwnerContractsSparseMerkleTree::compute_root_only(
+        (),
+        [
+            Leaf::OccupiedOwned {
+                leaf: contents_hash(b"a"),
+            },
+            empty(1),
+            Leaf::OccupiedOwned {
+                leaf: contents_hash(b"b"),
+            },
+        ],
+    )
     .unwrap();
-    let owner_1_root = StateOwnerContractsSparseMerkleTree::compute_root_only([
-        empty(1),
-        Leaf::OccupiedOwned {
-            leaf: contents_hash(b"c"),
-        },
-    ])
+    let owner_1_root = StateOwnerContractsSparseMerkleTree::compute_root_only(
+        (),
+        [
+            empty(1),
+            Leaf::OccupiedOwned {
+                leaf: contents_hash(b"c"),
+            },
+        ],
+    )
     .unwrap();
-    let owner_3_root = StateOwnerContractsSparseMerkleTree::compute_root_only([
-        empty(5),
-        Leaf::OccupiedOwned {
-            leaf: contents_hash(b"d"),
-        },
-        Leaf::OccupiedOwned {
-            leaf: contents_hash(b"e"),
-        },
-    ])
+    let owner_3_root = StateOwnerContractsSparseMerkleTree::compute_root_only(
+        (),
+        [
+            empty(5),
+            Leaf::OccupiedOwned {
+                leaf: contents_hash(b"d"),
+            },
+            Leaf::OccupiedOwned {
+                leaf: contents_hash(b"e"),
+            },
+        ],
+    )
     .unwrap();
 
     assert_eq!(
         *state.root(),
-        StateOwnersSparseMerkleTree::compute_root_only([
-            Leaf::OccupiedOwned { leaf: owner_0_root },
-            Leaf::OccupiedOwned { leaf: owner_1_root },
-            empty(1),
-            Leaf::OccupiedOwned { leaf: owner_3_root },
-        ])
+        StateOwnersSparseMerkleTree::compute_root_only(
+            (),
+            [
+                Leaf::OccupiedOwned { leaf: owner_0_root },
+                Leaf::OccupiedOwned { leaf: owner_1_root },
+                empty(1),
+                Leaf::OccupiedOwned { leaf: owner_3_root },
+            ]
+        )
         .unwrap()
     );
 }
@@ -125,33 +142,42 @@ fn address_space_edges() {
         slot(u128::MAX, u128::MAX, b"c"),
     ]);
 
-    let owner_0_root = StateOwnerContractsSparseMerkleTree::compute_root_only([
-        Leaf::OccupiedOwned {
-            leaf: contents_hash(b"a"),
-        },
-        empty(u128::MAX - 1),
-        Leaf::OccupiedOwned {
-            leaf: contents_hash(b"b"),
-        },
-    ])
+    let owner_0_root = StateOwnerContractsSparseMerkleTree::compute_root_only(
+        (),
+        [
+            Leaf::OccupiedOwned {
+                leaf: contents_hash(b"a"),
+            },
+            empty(u128::MAX - 1),
+            Leaf::OccupiedOwned {
+                leaf: contents_hash(b"b"),
+            },
+        ],
+    )
     .unwrap();
-    let owner_max_root = StateOwnerContractsSparseMerkleTree::compute_root_only([
-        empty(u128::MAX),
-        Leaf::OccupiedOwned {
-            leaf: contents_hash(b"c"),
-        },
-    ])
+    let owner_max_root = StateOwnerContractsSparseMerkleTree::compute_root_only(
+        (),
+        [
+            empty(u128::MAX),
+            Leaf::OccupiedOwned {
+                leaf: contents_hash(b"c"),
+            },
+        ],
+    )
     .unwrap();
 
     assert_eq!(
         *state.root(),
-        StateOwnersSparseMerkleTree::compute_root_only([
-            Leaf::OccupiedOwned { leaf: owner_0_root },
-            empty(u128::MAX - 1),
-            Leaf::OccupiedOwned {
-                leaf: owner_max_root
-            },
-        ])
+        StateOwnersSparseMerkleTree::compute_root_only(
+            (),
+            [
+                Leaf::OccupiedOwned { leaf: owner_0_root },
+                empty(u128::MAX - 1),
+                Leaf::OccupiedOwned {
+                    leaf: owner_max_root
+                },
+            ]
+        )
         .unwrap()
     );
 }

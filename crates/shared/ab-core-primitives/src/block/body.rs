@@ -89,6 +89,7 @@ where
     Iter: IntoIterator<Item = &'a SegmentRoot, IntoIter: TrustedLen>,
 {
     let root = SegmentRootsMerkleTree::compute_root_only::<MAX_SEGMENTS, _, _>(
+        (),
         segment_roots.into_iter().copied(),
     );
 
@@ -183,11 +184,14 @@ impl<'a> OwnSegments<'a> {
     /// Compute the root of own segments
     #[inline]
     pub fn root(&self) -> Blake3Hash {
-        let root = OwnSegmentsMerkleTree::compute_root_only(&[
-            single_block_hash(self.first_local_segment_index.as_bytes())
-                .expect("Less than a single block worth of bytes; qed"),
-            *compute_segments_root::<{ u64::from(u8::MAX) }, _>(self.segment_roots),
-        ]);
+        let root = OwnSegmentsMerkleTree::compute_root_only(
+            (),
+            &[
+                single_block_hash(self.first_local_segment_index.as_bytes())
+                    .expect("Less than a single block worth of bytes; qed"),
+                *compute_segments_root::<{ u64::from(u8::MAX) }, _>(self.segment_roots),
+            ],
+        );
 
         Blake3Hash::new(root)
     }
@@ -199,20 +203,23 @@ impl<'a> OwnSegments<'a> {
     /// shard block header).
     #[inline]
     pub fn root_with_shard_index(&self, shard_index: ShardIndex) -> Blake3Hash {
-        let root = ShardOwnSegmentsMerkleTree::compute_root_only(&[
-            {
-                const {
-                    assert!((ShardIndex::SIZE + LocalSegmentIndex::SIZE) as usize <= BLOCK_LEN);
-                }
-                let mut pair = [0u8; (ShardIndex::SIZE + LocalSegmentIndex::SIZE) as usize];
-                pair[..ShardIndex::SIZE as usize].copy_from_slice(shard_index.as_bytes());
-                pair[ShardIndex::SIZE as usize..]
-                    .copy_from_slice(self.first_local_segment_index.as_bytes());
+        let root = ShardOwnSegmentsMerkleTree::compute_root_only(
+            (),
+            &[
+                {
+                    const {
+                        assert!((ShardIndex::SIZE + LocalSegmentIndex::SIZE) as usize <= BLOCK_LEN);
+                    }
+                    let mut pair = [0u8; (ShardIndex::SIZE + LocalSegmentIndex::SIZE) as usize];
+                    pair[..ShardIndex::SIZE as usize].copy_from_slice(shard_index.as_bytes());
+                    pair[ShardIndex::SIZE as usize..]
+                        .copy_from_slice(self.first_local_segment_index.as_bytes());
 
-                single_block_hash(&pair).expect("Less than a single block worth of bytes; qed")
-            },
-            *compute_segments_root::<{ u64::from(u8::MAX) }, _>(self.segment_roots),
-        ]);
+                    single_block_hash(&pair).expect("Less than a single block worth of bytes; qed")
+                },
+                *compute_segments_root::<{ u64::from(u8::MAX) }, _>(self.segment_roots),
+            ],
+        );
 
         Blake3Hash::new(root)
     }
@@ -245,6 +252,7 @@ where
     }
 
     LeafShardsSegmentsMerkleTree::compute_root_only_sparse::<{ u64::from(u16::MAX) }, _, _>(
+        (),
         u64::from(num_leaf_shard_blocks),
         leaves,
     )
@@ -257,11 +265,14 @@ fn intermediate_shard_body_root(
     leaf_shards_segments_root: &Blake3Hash,
     leaf_shard_blocks_root: &Blake3Hash,
 ) -> Blake3Hash {
-    Blake3Hash::new(IntermediateShardBodyMerkleTree::compute_root_only_array(&[
-        *own_segments.map_or_default(OwnSegments::root),
-        **leaf_shards_segments_root,
-        **leaf_shard_blocks_root,
-    ]))
+    Blake3Hash::new(IntermediateShardBodyMerkleTree::compute_root_only_array(
+        (),
+        &[
+            *own_segments.map_or_default(OwnSegments::root),
+            **leaf_shards_segments_root,
+            **leaf_shard_blocks_root,
+        ],
+    ))
 }
 
 /// Counts of an intermediate shard block, which a beacon chain body stores in a table separate from
@@ -785,18 +796,24 @@ impl<'a> IntermediateShardBlocksInfo<'a> {
             { u64::from(u16::MAX) },
             _,
             _,
-        >(self.iter().map(|shard_block_info| {
-            // The hasher doesn't depend on the number of leaves, so this is the inner node over the
-            // first two leaves of the body tree of the intermediate shard block, which commits to
-            // the same segments
-            IntermediateShardBodyMerkleTree::compute_root_only_array(&[
-                *shard_block_info
-                    .own_segments
-                    .as_ref()
-                    .map_or_default(OwnSegments::root),
-                *shard_block_info.leaf_shards_segments_root(),
-            ])
-        }))
+        >(
+            (),
+            self.iter().map(|shard_block_info| {
+                // The hasher doesn't depend on the number of leaves, so this is the inner node over
+                // the first two leaves of the body tree of the intermediate shard block, which
+                // commits to the same segments
+                IntermediateShardBodyMerkleTree::compute_root_only_array(
+                    (),
+                    &[
+                        *shard_block_info
+                            .own_segments
+                            .as_ref()
+                            .map_or_default(OwnSegments::root),
+                        *shard_block_info.leaf_shards_segments_root(),
+                    ],
+                )
+            }),
+        )
         .unwrap_or_default();
 
         Blake3Hash::new(root)
@@ -812,6 +829,7 @@ impl<'a> IntermediateShardBlocksInfo<'a> {
             _,
             _,
         >(
+            (),
             self.iter()
                 .map(|shard_block_info| **shard_block_info.header.root()),
         )
@@ -981,12 +999,15 @@ impl<'a> BeaconChainBody<'a> {
         &self,
         intermediate_shard_blocks_root: &Blake3Hash,
     ) -> Blake3Hash {
-        let root = BeaconChainBodyMerkleTree::compute_root_only(&[
-            *self.own_segments.as_ref().map_or_default(OwnSegments::root),
-            *self.intermediate_shard_blocks.segments_root(),
-            **intermediate_shard_blocks_root,
-            blake3::hash(PotCheckpoints::slice_as_bytes(self.pot_checkpoints)).into(),
-        ]);
+        let root = BeaconChainBodyMerkleTree::compute_root_only(
+            (),
+            &[
+                *self.own_segments.as_ref().map_or_default(OwnSegments::root),
+                *self.intermediate_shard_blocks.segments_root(),
+                **intermediate_shard_blocks_root,
+                blake3::hash(PotCheckpoints::slice_as_bytes(self.pot_checkpoints)).into(),
+            ],
+        );
 
         Blake3Hash::new(root)
     }
@@ -997,10 +1018,13 @@ fn leaf_shard_body_root(
     own_segments: Option<&OwnSegments<'_>>,
     transactions_root: &Blake3Hash,
 ) -> Blake3Hash {
-    Blake3Hash::new(LeafShardBodyMerkleTree::compute_root_only(&[
-        *own_segments.map_or_default(OwnSegments::root),
-        **transactions_root,
-    ]))
+    Blake3Hash::new(LeafShardBodyMerkleTree::compute_root_only(
+        (),
+        &[
+            *own_segments.map_or_default(OwnSegments::root),
+            **transactions_root,
+        ],
+    ))
 }
 
 /// Information about leaf shard block
@@ -1303,6 +1327,7 @@ impl<'a> LeafShardBlocksInfo<'a> {
     pub fn headers_root(&self) -> Blake3Hash {
         let root =
             ChildLeafShardBlocksMerkleTree::compute_root_only::<{ u64::from(u16::MAX) }, _, _>(
+                (),
                 self.iter()
                     .map(|shard_block_info| **shard_block_info.header.root()),
             )
@@ -1575,6 +1600,7 @@ impl<'a> Transactions<'a> {
     #[inline]
     pub fn root(&self) -> Blake3Hash {
         let root = TransactionsMerkleTree::compute_root_only::<{ u64::from(u32::MAX) }, _, _>(
+            (),
             self.iter().map(|transaction| ***transaction.hash()),
         )
         .unwrap_or_default();

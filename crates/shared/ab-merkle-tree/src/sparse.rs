@@ -5,8 +5,8 @@
 //! hashing function is customized and returns all zeroes when both left and right branch are all
 //! zeroes, otherwise inner nodes are hashed like in a Balanced Merkle Tree.
 
-use crate::MerkleHasher;
 use crate::batching::{BUFFER_NUM_LEAVES, PARALLEL_PAIRS, perfect_subtree_root};
+use crate::{MerkleHasher, SizeIndependentMerkleHasher};
 use core::marker::PhantomCovariant;
 use core::mem::MaybeUninit;
 use core::num::NonZeroU128;
@@ -233,7 +233,8 @@ where
 /// non-empty leaves actually present.
 ///
 /// Inner nodes are hashed with `H` (except when both children are empty), which is created with
-/// [`Default`] since the number of leaves is always `2^BITS`. Nodes of all zeroes are empty, so `H`
+/// [`SizeIndependentMerkleHasher`] from the context that methods that hash take as their first
+/// argument, since the number of leaves is always `2^BITS`. Nodes of all zeroes are empty, so `H`
 /// must not hash nodes into all zeroes (cryptographic hashes practically never do), otherwise the
 /// root is ambiguous and may depend on [`MerkleHasher::PARALLEL_PAIRS`].
 #[derive(Debug)]
@@ -244,7 +245,7 @@ pub struct SparseMerkleTree<const BITS: u8, H>(PhantomCovariant<H>);
 impl<const BITS: u8, H> SparseMerkleTree<BITS, H>
 where
     [(); ENSURE_SUPPORTED_BITS::<BITS>]:,
-    H: MerkleHasher + Default,
+    H: SizeIndependentMerkleHasher,
 {
     const ZERO: [u8; H::OUT_LEN] = [0; H::OUT_LEN];
 
@@ -259,7 +260,10 @@ where
     /// Returns `None` if too many leaves were provided.
     #[inline]
     #[cfg_attr(feature = "no-panic", no_panic::no_panic)]
-    pub fn compute_root_only<'a, Iter>(leaves: Iter) -> Option<[u8; H::OUT_LEN]>
+    pub fn compute_root_only<'a, Iter>(
+        context: H::Context,
+        leaves: Iter,
+    ) -> Option<[u8; H::OUT_LEN]>
     where
         H: 'a,
         Iter: IntoIterator<Item = Leaf<'a, H>> + 'a,
@@ -268,7 +272,7 @@ where
         //  due to https://github.com/rust-lang/rust/issues/164019, remove once fixed
         const { ENSURE_SUPPORTED_BITS::<BITS> };
 
-        let hasher = H::default();
+        let hasher = H::new(context);
 
         // Stack of intermediate nodes per tree level
         let mut stack = [[0u8; H::OUT_LEN]; _];
@@ -747,6 +751,7 @@ where
     #[inline]
     #[cfg_attr(feature = "no-panic", no_panic::no_panic)]
     pub fn verify(
+        context: H::Context,
         root: &[u8; H::OUT_LEN],
         proof: &[[u8; H::OUT_LEN]; PROOF_ELEMENTS::<BITS>],
         leaf_index: u128,
@@ -761,7 +766,7 @@ where
             return false;
         }
 
-        let hasher = H::default();
+        let hasher = H::new(context);
         let mut computed_root = leaf;
 
         let mut position = leaf_index;

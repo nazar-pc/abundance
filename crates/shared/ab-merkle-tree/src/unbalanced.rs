@@ -1,5 +1,5 @@
 use crate::batching::{BUFFER_NUM_LEAVES, hash_buffered_leaves};
-use crate::{MerkleHasher, NewMerkleHasherForTreeSize};
+use crate::{MerkleHasher, MerkleHasherForTreeSize, SizeIndependentMerkleHasher};
 #[cfg(feature = "alloc")]
 use alloc::boxed::Box;
 #[cfg(feature = "alloc")]
@@ -49,9 +49,10 @@ const USIZE_TO_U64<const N: usize>: u64 = N as u64;
 /// L0  L1   L2  L3   L4  L5    L6
 /// ```
 ///
-/// Inner nodes are hashed with `H`, which is created from the number of leaves. That is why methods
-/// that take an iterator of leaves require a [`TrustedLen`] iterator. Variants with `dynamic_len`
-/// in their name accept any iterator instead, but only support hashers that implement [`Default`].
+/// Inner nodes are hashed with `H`, which is created from the context that methods that hash take
+/// as their first argument and the number of leaves. That is why methods that take an iterator of
+/// leaves require a [`TrustedLen`] iterator. Variants with `dynamic_len` in their name accept any
+/// iterator instead, but only support hashers that implement [`SizeIndependentMerkleHasher`].
 #[derive(Debug)]
 pub struct UnbalancedMerkleTree<H>(PhantomCovariant<H>);
 
@@ -69,15 +70,16 @@ where
     #[inline]
     #[cfg_attr(feature = "no-panic", no_panic::no_panic)]
     pub fn compute_root_only<'a, const MAX_N: u64, Item, Iter>(
+        context: H::Context,
         leaves: Iter,
     ) -> Option<[u8; H::OUT_LEN]>
     where
-        H: NewMerkleHasherForTreeSize,
+        H: MerkleHasherForTreeSize,
         Item: Into<[u8; H::OUT_LEN]>,
         Iter: IntoIterator<Item = Item, IntoIter: TrustedLen> + 'a,
     {
         let leaves = leaves.into_iter();
-        let hasher = Self::hasher_for_leaves(&leaves)?;
+        let hasher = Self::hasher_for_leaves(context, &leaves)?;
 
         Self::compute_root_only_with::<MAX_N, _, _>(&hasher, leaves)
     }
@@ -86,14 +88,15 @@ where
     #[inline]
     #[cfg_attr(feature = "no-panic", no_panic::no_panic)]
     pub fn compute_root_only_dynamic_len<'a, const MAX_N: u64, Item, Iter>(
+        context: H::Context,
         leaves: Iter,
     ) -> Option<[u8; H::OUT_LEN]>
     where
-        H: Default,
+        H: SizeIndependentMerkleHasher,
         Item: Into<[u8; H::OUT_LEN]>,
         Iter: IntoIterator<Item = Item> + 'a,
     {
-        let hasher = H::default();
+        let hasher = H::new(context);
 
         Self::compute_root_only_with::<MAX_N, _, _>(&hasher, leaves)
     }
@@ -313,11 +316,12 @@ where
     #[inline]
     #[cfg_attr(feature = "no-panic", no_panic::no_panic)]
     pub fn compute_root_only_sparse<const MAX_N: u64, Item, Iter>(
+        context: H::Context,
         num_leaves: u64,
         leaves: Iter,
     ) -> Option<[u8; H::OUT_LEN]>
     where
-        H: NewMerkleHasherForTreeSize,
+        H: MerkleHasherForTreeSize,
         Item: Into<[u8; H::OUT_LEN]>,
         Iter: IntoIterator<Item = (u64, Item)>,
     {
@@ -327,7 +331,7 @@ where
             return None;
         }
 
-        let hasher = H::new_for_tree_size(num_leaves);
+        let hasher = H::new_for_tree_size(context, num_leaves);
         // Stack of intermediate nodes per tree level
         let mut stack = [[0u8; H::OUT_LEN]; STACK_SIZE::<MAX_N>];
         // Roots of perfect subtrees of zero leaves per height, filled up to `zeros_height`
@@ -449,9 +453,12 @@ where
     /// is the same as the array length.
     #[inline(always)]
     #[cfg_attr(feature = "no-panic", no_panic::no_panic)]
-    pub fn compute_root_only_array<const N: usize, Item>(leaves: &[Item; N]) -> [u8; H::OUT_LEN]
+    pub fn compute_root_only_array<const N: usize, Item>(
+        context: H::Context,
+        leaves: &[Item; N],
+    ) -> [u8; H::OUT_LEN]
     where
-        H: const NewMerkleHasherForTreeSize,
+        H: MerkleHasherForTreeSize,
         [(); SUPPORTED_LEAVES_ARRAY_SIZE::<N>]:,
         Item: Into<[u8; H::OUT_LEN]> + Copy,
     {
@@ -459,7 +466,7 @@ where
         //  due to https://github.com/rust-lang/rust/issues/164019, remove once fixed
         const { SUPPORTED_LEAVES_ARRAY_SIZE::<N> };
 
-        let hasher = const { H::new_for_tree_size(N as u64) };
+        let hasher = H::new_for_tree_size(context, USIZE_TO_U64::<N>);
         // Iterating over indices rather than with `leaves.iter().copied()` allows the compiler to
         // prove that the root always exists on aarch64 and riscv64 too
         let leaves = (0..N).map(|index| *leaves.get(index).expect("Index is within array; qed"));
@@ -478,16 +485,17 @@ where
     #[inline]
     #[cfg(feature = "alloc")]
     pub fn compute_root_and_proof<'a, const MAX_N: u64, Item, Iter>(
+        context: H::Context,
         leaves: Iter,
         target_index: usize,
     ) -> Option<([u8; H::OUT_LEN], Vec<[u8; H::OUT_LEN]>)>
     where
-        H: NewMerkleHasherForTreeSize,
+        H: MerkleHasherForTreeSize,
         Item: Into<[u8; H::OUT_LEN]>,
         Iter: IntoIterator<Item = Item, IntoIter: TrustedLen> + 'a,
     {
         let leaves = leaves.into_iter();
-        let hasher = Self::hasher_for_leaves(&leaves)?;
+        let hasher = Self::hasher_for_leaves(context, &leaves)?;
 
         Self::compute_root_and_proof_with::<MAX_N, _, _>(&hasher, leaves, target_index)
     }
@@ -497,15 +505,16 @@ where
     #[inline]
     #[cfg(feature = "alloc")]
     pub fn compute_root_and_proof_dynamic_len<'a, const MAX_N: u64, Item, Iter>(
+        context: H::Context,
         leaves: Iter,
         target_index: usize,
     ) -> Option<([u8; H::OUT_LEN], Vec<[u8; H::OUT_LEN]>)>
     where
-        H: Default,
+        H: SizeIndependentMerkleHasher,
         Item: Into<[u8; H::OUT_LEN]>,
         Iter: IntoIterator<Item = Item> + 'a,
     {
-        let hasher = H::default();
+        let hasher = H::new(context);
 
         Self::compute_root_and_proof_with::<MAX_N, _, _>(&hasher, leaves, target_index)
     }
@@ -561,17 +570,18 @@ where
     #[inline]
     #[cfg_attr(feature = "no-panic", no_panic::no_panic)]
     pub fn compute_root_and_proof_in<'a, 'proof, const MAX_N: u64, Item, Iter>(
+        context: H::Context,
         leaves: Iter,
         target_index: usize,
         proof: &'proof mut [MaybeUninit<[u8; H::OUT_LEN]>; PROOF_ELEMENTS::<MAX_N>],
     ) -> Option<([u8; H::OUT_LEN], &'proof mut [[u8; H::OUT_LEN]])>
     where
-        H: NewMerkleHasherForTreeSize,
+        H: MerkleHasherForTreeSize,
         Item: Into<[u8; H::OUT_LEN]>,
         Iter: IntoIterator<Item = Item, IntoIter: TrustedLen> + 'a,
     {
         let leaves = leaves.into_iter();
-        let hasher = Self::hasher_for_leaves(&leaves)?;
+        let hasher = Self::hasher_for_leaves(context, &leaves)?;
 
         Self::compute_root_and_proof_in_with::<MAX_N, _, _>(&hasher, leaves, target_index, proof)
     }
@@ -582,16 +592,17 @@ where
     #[inline]
     #[cfg_attr(feature = "no-panic", no_panic::no_panic)]
     pub fn compute_root_and_proof_dynamic_len_in<'a, 'proof, const MAX_N: u64, Item, Iter>(
+        context: H::Context,
         leaves: Iter,
         target_index: usize,
         proof: &'proof mut [MaybeUninit<[u8; H::OUT_LEN]>; PROOF_ELEMENTS::<MAX_N>],
     ) -> Option<([u8; H::OUT_LEN], &'proof mut [[u8; H::OUT_LEN]])>
     where
-        H: Default,
+        H: SizeIndependentMerkleHasher,
         Item: Into<[u8; H::OUT_LEN]>,
         Iter: IntoIterator<Item = Item> + 'a,
     {
-        let hasher = H::default();
+        let hasher = H::new(context);
 
         Self::compute_root_and_proof_in_with::<MAX_N, _, _>(&hasher, leaves, target_index, proof)
     }
@@ -972,6 +983,7 @@ where
     #[inline]
     #[cfg_attr(feature = "no-panic", no_panic::no_panic)]
     pub fn verify(
+        context: H::Context,
         root: &[u8; H::OUT_LEN],
         proof: &[[u8; H::OUT_LEN]],
         leaf_index: u64,
@@ -979,13 +991,13 @@ where
         num_leaves: u64,
     ) -> bool
     where
-        H: NewMerkleHasherForTreeSize,
+        H: MerkleHasherForTreeSize,
     {
         if leaf_index >= num_leaves {
             return false;
         }
 
-        let hasher = H::new_for_tree_size(num_leaves);
+        let hasher = H::new_for_tree_size(context, num_leaves);
         let mut current = leaf;
         let mut position = leaf_index;
         let mut proof_pos = 0;
@@ -1029,13 +1041,13 @@ where
         proof_pos == proof.len() && current == *root
     }
 
-    /// Create a hasher for a tree with `leaves`.
+    /// Create a hasher from `context` for a tree with `leaves`.
     ///
     /// Returns `None` if there are more than `usize::MAX` leaves.
     #[inline(always)]
-    fn hasher_for_leaves<Iter>(leaves: &Iter) -> Option<H>
+    fn hasher_for_leaves<Iter>(context: H::Context, leaves: &Iter) -> Option<H>
     where
-        H: NewMerkleHasherForTreeSize,
+        H: MerkleHasherForTreeSize,
         Iter: TrustedLen,
     {
         // `TrustedLen` guarantees that the iterator yields exactly this many leaves. An empty list
@@ -1043,6 +1055,6 @@ where
         // hashers that ignore the number of leaves.
         let (_lower, upper) = leaves.size_hint();
 
-        Some(H::new_for_tree_size(upper? as u64))
+        Some(H::new_for_tree_size(context, u64::try_from(upper?).ok()?))
     }
 }

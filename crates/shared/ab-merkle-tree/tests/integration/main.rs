@@ -11,6 +11,7 @@
 mod balanced;
 #[cfg(feature = "blake3")]
 mod blake3;
+mod context_hasher;
 mod mmr;
 mod size_dependent_hasher;
 mod sparse;

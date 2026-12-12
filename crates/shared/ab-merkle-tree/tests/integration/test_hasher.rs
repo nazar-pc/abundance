@@ -1,6 +1,9 @@
 //! Fast hashers that tests use instead of BLAKE3
 
-use ab_merkle_tree::{MerkleHasher, NewMerkleHasherForTreeSize, balanced, mmr, sparse, unbalanced};
+use ab_merkle_tree::{
+    MerkleHasher, MerkleHasherForTreeSize, SizeIndependentMerkleHasher, balanced, mmr, sparse,
+    unbalanced,
+};
 use array_reshape::Flatten;
 use core::gca;
 
@@ -21,6 +24,8 @@ pub(crate) struct TestHasher;
 impl MerkleHasher for TestHasher {
     const OUT_LEN: usize = OUT_LEN;
 
+    type Context = ();
+
     fn hash_pair(&self, pair: &[[u8; OUT_LEN]; 2]) -> [u8; OUT_LEN] {
         hash_pair_with_seed(0, pair)
     }
@@ -33,6 +38,8 @@ pub(crate) struct SingleLeafTestHasher;
 
 impl MerkleHasher for SingleLeafTestHasher {
     const OUT_LEN: usize = OUT_LEN;
+
+    type Context = ();
 
     fn hash_pair(&self, pair: &[[u8; OUT_LEN]; 2]) -> [u8; OUT_LEN] {
         hash_pair_with_seed(0, pair)
@@ -52,6 +59,8 @@ pub(crate) struct ParallelTestHasher<const PARALLEL_PAIRS: usize>;
 impl<const PARALLEL_PAIRS: usize> MerkleHasher for ParallelTestHasher<PARALLEL_PAIRS> {
     const OUT_LEN: usize = gca!(OUT_LEN);
     const PARALLEL_PAIRS: usize = gca!(PARALLEL_PAIRS);
+
+    type Context = ();
 
     fn hash_pair(&self, pair: &[[u8; OUT_LEN]; 2]) -> [u8; OUT_LEN] {
         hash_pair_with_seed(0, pair)
@@ -73,20 +82,22 @@ impl<const PARALLEL_PAIRS: usize> MerkleHasher for ParallelTestHasher<PARALLEL_P
     }
 }
 
-/// Hasher that depends on the tree size, it only implements [`NewMerkleHasherForTreeSize`]
+/// Hasher that depends on the tree size, it only implements [`MerkleHasherForTreeSize`]
 #[derive(Debug, Copy, Clone)]
 pub(crate) struct TreeSizeTestHasher {
     num_leaves: u64,
 }
 
-const impl NewMerkleHasherForTreeSize for TreeSizeTestHasher {
-    fn new_for_tree_size(num_leaves: u64) -> Self {
+const impl MerkleHasherForTreeSize for TreeSizeTestHasher {
+    fn new_for_tree_size((): Self::Context, num_leaves: u64) -> Self {
         Self { num_leaves }
     }
 }
 
 impl MerkleHasher for TreeSizeTestHasher {
     const OUT_LEN: usize = OUT_LEN;
+
+    type Context = ();
 
     fn hash_pair(&self, pair: &[[u8; OUT_LEN]; 2]) -> [u8; OUT_LEN] {
         hash_pair_with_seed(self.num_leaves, pair)
@@ -102,15 +113,17 @@ impl MerkleHasher for TreeSizeTestHasher {
 #[derive(Debug, Copy, Clone)]
 pub(crate) struct ParallelTreeSizeTestHasher(TreeSizeTestHasher);
 
-const impl NewMerkleHasherForTreeSize for ParallelTreeSizeTestHasher {
-    fn new_for_tree_size(num_leaves: u64) -> Self {
-        Self(TreeSizeTestHasher::new_for_tree_size(num_leaves))
+const impl MerkleHasherForTreeSize for ParallelTreeSizeTestHasher {
+    fn new_for_tree_size(context: Self::Context, num_leaves: u64) -> Self {
+        Self(TreeSizeTestHasher::new_for_tree_size(context, num_leaves))
     }
 }
 
 impl MerkleHasher for ParallelTreeSizeTestHasher {
     const OUT_LEN: usize = OUT_LEN;
     const PARALLEL_PAIRS: usize = 4;
+
+    type Context = ();
 
     fn hash_pair(&self, pair: &[[u8; OUT_LEN]; 2]) -> [u8; OUT_LEN] {
         self.0.hash_pair(pair)
@@ -133,6 +146,30 @@ impl MerkleHasher for ParallelTreeSizeTestHasher {
 
     fn hash_single_leaf(&self, leaf: &[u8; OUT_LEN]) -> [u8; OUT_LEN] {
         self.0.hash_single_leaf(leaf)
+    }
+}
+
+/// Hasher that doesn't depend on the tree size, but depends on its context, which is a reference
+/// like contexts of hashers with large state are, and hashes pairs in parallel
+#[derive(Debug, Copy, Clone)]
+pub(crate) struct ContextTestHasher<'a> {
+    seed: &'a u64,
+}
+
+impl<'a> MerkleHasher for ContextTestHasher<'a> {
+    const OUT_LEN: usize = OUT_LEN;
+    const PARALLEL_PAIRS: usize = 4;
+
+    type Context = &'a u64;
+
+    fn hash_pair(&self, pair: &[[u8; OUT_LEN]; 2]) -> [u8; OUT_LEN] {
+        hash_pair_with_seed(*self.seed, pair)
+    }
+}
+
+impl SizeIndependentMerkleHasher for ContextTestHasher<'_> {
+    fn new(context: Self::Context) -> Self {
+        Self { seed: context }
     }
 }
 

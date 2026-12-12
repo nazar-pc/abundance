@@ -115,7 +115,7 @@ fn piece_is_valid() {
                         [position as u8; _]
                     }
                 });
-            let merkle_tree = BalancedMerkleTree::new(&record_roots);
+            let merkle_tree = BalancedMerkleTree::new((), &record_roots);
             let record_proof = merkle_tree
                 .all_proofs()
                 .nth(usize::from(piece_position))

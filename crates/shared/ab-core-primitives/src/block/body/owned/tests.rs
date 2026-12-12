@@ -821,10 +821,10 @@ impl TestLeafShardBlock {
                 OwnSegments::new_unchecked(*first_local_segment_index, segment_roots).root()
             },
         );
-        let body_root = Blake3Hash::new(LeafShardBodyMerkleTree::compute_root_only(&[
-            *own_segments_root,
-            *transactions_root,
-        ]));
+        let body_root = Blake3Hash::new(LeafShardBodyMerkleTree::compute_root_only(
+            (),
+            &[*own_segments_root, *transactions_root],
+        ));
 
         Self {
             header: leaf_shard_header(shard_index, number, body_root),
@@ -1073,17 +1073,20 @@ impl TestIntermediateShardBlock {
                 *OwnSegments::new_unchecked(*first_local_segment_index, segment_roots)
                     .root_with_shard_index(*leaf_shard_index);
         }
-        let leaf_shards_root =
-            LeafShardsSegmentsMerkleTree::compute_root_only::<{ u64::from(u16::MAX) }, _, _>(
-                leaf_shards_leaves.iter().copied(),
-            )
-            .unwrap_or_default();
-        let body_root =
-            Blake3Hash::new(IntermediateShardBodyMerkleTree::compute_root_only_array(&[
+        let leaf_shards_root = LeafShardsSegmentsMerkleTree::compute_root_only::<
+            { u64::from(u16::MAX) },
+            _,
+            _,
+        >((), leaf_shards_leaves.iter().copied())
+        .unwrap_or_default();
+        let body_root = Blake3Hash::new(IntermediateShardBodyMerkleTree::compute_root_only_array(
+            (),
+            &[
                 *own_segments_root,
                 leaf_shards_root,
                 *leaf_shard_blocks_root,
-            ]));
+            ],
+        ));
 
         Self {
             header: intermediate_shard_header(
@@ -1623,21 +1626,24 @@ fn beacon_chain_segments_root_commits_to_intermediate_shard_body_nodes() {
 
         // The inner node over own segments and segments of leaf shards in the body tree of the
         // intermediate shard block
-        let segments_node = IntermediateShardBodyMerkleTree::compute_root_only_array(&[
-            *intermediate_shard_body
-                .own_segments()
-                .as_ref()
-                .map_or_default(OwnSegments::root),
-            *intermediate_shard_body.leaf_shard_blocks().segments_root(),
-        ]);
+        let segments_node = IntermediateShardBodyMerkleTree::compute_root_only_array(
+            (),
+            &[
+                *intermediate_shard_body
+                    .own_segments()
+                    .as_ref()
+                    .map_or_default(OwnSegments::root),
+                *intermediate_shard_body.leaf_shard_blocks().segments_root(),
+            ],
+        );
         // The header of the block stores the root of leaf shard blocks and the body root, which
         // are expensive to compute again under Miri
         let header = block.header.header();
         assert_eq!(
-            IntermediateShardBodyMerkleTree::compute_root_only_array(&[
-                segments_node,
-                **header.leaf_shard_blocks_root(),
-            ]),
+            IntermediateShardBodyMerkleTree::compute_root_only_array(
+                (),
+                &[segments_node, **header.leaf_shard_blocks_root()]
+            ),
             *header.result.body_root
         );
 
@@ -1647,7 +1653,7 @@ fn beacon_chain_segments_root_commits_to_intermediate_shard_body_nodes() {
                 { u64::from(u16::MAX) },
                 _,
                 _,
-            >([segments_node])
+            >((), [segments_node])
             .unwrap()
         );
     }
@@ -1675,7 +1681,7 @@ fn intermediate_shard_block_roots_are_tree_roots_of_header_roots() {
                 { u64::from(u16::MAX) },
                 _,
                 _,
-            >(block_roots.iter().copied())
+            >((), block_roots.iter().copied())
             .unwrap()
         );
         if let [block_root] = block_roots.as_slice() {

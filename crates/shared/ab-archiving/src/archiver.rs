@@ -789,25 +789,26 @@ impl Archiver {
             //
             // `parity_chunks` is only used for deriving a root and is fully overwritten by erasure
             // coding, so it is reused between pieces.
-            let process_piece =
-                |parity_chunks: &mut Record, piece: &mut InnerPiece, record_root: &mut [u8; _]| {
-                    self.erasure_coding
-                        .extend(&piece.record, parity_chunks)
-                        .expect(
-                            "Erasure coding instance is deliberately configured to support this \
+            let process_piece = |parity_chunks: &mut Record,
+                                 piece: &mut InnerPiece,
+                                 record_root: &mut [u8; _]| {
+                self.erasure_coding
+                    .extend(&piece.record, parity_chunks)
+                    .expect(
+                        "Erasure coding instance is deliberately configured to support this \
                             input; qed",
-                        );
+                    );
 
-                    let source_chunks_root = *piece.record.source_chunks_root();
-                    let parity_chunks_root = BalancedMerkleTree::compute_root_only(parity_chunks);
+                let source_chunks_root = *piece.record.source_chunks_root();
+                let parity_chunks_root = BalancedMerkleTree::compute_root_only((), parity_chunks);
 
-                    *record_root = BalancedMerkleTree::compute_root_only(&[
-                        source_chunks_root,
-                        parity_chunks_root,
-                    ]);
+                *record_root = BalancedMerkleTree::compute_root_only(
+                    (),
+                    &[source_chunks_root, parity_chunks_root],
+                );
 
-                    piece.header.parity_chunks_root = RecordChunksRoot::from(parity_chunks_root);
-                };
+                piece.header.parity_chunks_root = RecordChunksRoot::from(parity_chunks_root);
+            };
 
             #[cfg(not(feature = "parallel"))]
             {
@@ -828,7 +829,7 @@ impl Archiver {
                 });
         }
 
-        let segment_merkle_tree = BalancedMerkleTree::new_boxed(&record_roots);
+        let segment_merkle_tree = BalancedMerkleTree::new_boxed((), &record_roots);
 
         let segment_root = SegmentRoot::from(segment_merkle_tree.root());
 

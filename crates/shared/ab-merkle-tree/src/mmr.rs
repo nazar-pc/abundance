@@ -1,5 +1,5 @@
-use crate::MerkleHasher;
 use crate::unbalanced::UnbalancedMerkleTree;
+use crate::{MerkleHasher, SizeIndependentMerkleHasher};
 #[cfg(feature = "alloc")]
 use alloc::boxed::Box;
 #[cfg(feature = "alloc")]
@@ -33,6 +33,8 @@ struct LayoutHasher<const OUT_LEN: usize>;
 
 impl<const OUT_LEN: usize> MerkleHasher for LayoutHasher<OUT_LEN> {
     const OUT_LEN: usize = OUT_LEN;
+
+    type Context = ();
 
     fn hash_pair(
         &self,
@@ -199,7 +201,9 @@ where
 /// usage.
 ///
 /// Inner nodes are hashed with `H`, which must not depend on the tree size since it changes as
-/// leaves are added.
+/// leaves are added. `H` must not have a context either: stored peaks are only meaningful together
+/// with the context they were hashed with, so every method call would have to pass the same
+/// context.
 #[derive(Debug, Copy, Clone)]
 #[repr(C)]
 pub struct MerkleMountainRange<const MAX_N: u64, H>
@@ -214,7 +218,7 @@ where
 impl<const MAX_N: u64, H> Default for MerkleMountainRange<MAX_N, H>
 where
     [(); STACK_SIZE::<MAX_N>]:,
-    H: MerkleHasher + Default,
+    H: SizeIndependentMerkleHasher<Context = ()>,
 {
     #[inline(always)]
     #[cfg_attr(feature = "no-panic", no_panic::no_panic)]
@@ -227,7 +231,7 @@ where
 impl<const MAX_N: u64, H> MerkleMountainRange<MAX_N, H>
 where
     [(); STACK_SIZE::<MAX_N>]:,
-    H: MerkleHasher + Default,
+    H: SizeIndependentMerkleHasher<Context = ()>,
 {
     /// Create an empty instance
     #[inline(always)]
@@ -322,7 +326,7 @@ where
             return None;
         }
 
-        let hasher = H::default();
+        let hasher = H::new(());
         let mut root;
         let mut stack_bits = self.num_leaves;
         {
@@ -401,7 +405,7 @@ where
             return false;
         }
 
-        let hasher = H::default();
+        let hasher = H::new(());
         let mut current = *leaf;
 
         // Every bit set to `1` corresponds to an active Merkle Tree level
@@ -433,7 +437,7 @@ where
         Item: Into<[u8; H::OUT_LEN]>,
         Iter: IntoIterator<Item = Item> + 'a,
     {
-        let hasher = H::default();
+        let hasher = H::new(());
 
         // TODO: This can be optimized further
         for leaf in leaves {
@@ -516,7 +520,7 @@ where
         leaf: &[u8; H::OUT_LEN],
         proof: &mut [MaybeUninit<[u8; H::OUT_LEN]>; MAX_PROOF_ELEMENTS::<MAX_N>],
     ) -> Option<([u8; H::OUT_LEN], usize)> {
-        let hasher = H::default();
+        let hasher = H::new(());
         let mut proof_length = 0;
 
         let current_target_level;
@@ -630,6 +634,6 @@ where
         //  due to https://github.com/rust-lang/rust/issues/164019, remove once fixed
         const { STACK_SIZE::<MAX_N> };
 
-        UnbalancedMerkleTree::<H>::verify(root, proof, leaf_index, leaf, num_leaves)
+        UnbalancedMerkleTree::<H>::verify((), root, proof, leaf_index, leaf, num_leaves)
     }
 }

@@ -471,7 +471,7 @@ impl Record {
     /// Derive source chunks root on-demand
     #[inline(always)]
     pub fn source_chunks_root(&self) -> RecordChunksRoot {
-        RecordChunksRoot(BalancedMerkleTree::compute_root_only(self))
+        RecordChunksRoot(BalancedMerkleTree::compute_root_only((), self))
     }
 }
 
@@ -684,6 +684,7 @@ impl RecordRoot {
         position: PiecePosition,
     ) -> bool {
         BalancedMerkleTree::<{ RecordedHistorySegment::NUM_PIECES }>::verify(
+            (),
             segment_root,
             record_proof,
             usize::from(position),
@@ -1176,10 +1177,13 @@ impl InnerPiece {
     /// It is re-derived on every call of this function.
     #[inline]
     pub fn record_root(&self) -> RecordRoot {
-        let record_merkle_tree_root = BalancedMerkleTree::compute_root_only(&[
-            *self.record.source_chunks_root(),
-            *self.header.parity_chunks_root,
-        ]);
+        let record_merkle_tree_root = BalancedMerkleTree::compute_root_only(
+            (),
+            &[
+                *self.record.source_chunks_root(),
+                *self.header.parity_chunks_root,
+            ],
+        );
 
         RecordRoot::from(record_merkle_tree_root)
     }

@@ -1,3 +1,28 @@
+# 0.5.0
+
+Breaking changes:
+
+* `MerkleHasher::Context` is the runtime state hashers are created from, `()` for hashers without state, which every
+  hasher has to define
+* Methods of `BalancedMerkleTree`, `UnbalancedMerkleTree` and `SparseMerkleTree` that hash take the context of the
+  hasher as their first argument, pass `()` for hashers without state
+* `NewMerkleHasherForTreeSize` is renamed to `MerkleHasherForTreeSize`, its `new_for_tree_size()` takes the context of
+  the hasher as its first argument, it requires `MerkleHasher` and is implemented for all hashers that implement
+  `SizeIndependentMerkleHasher` instead of `Default`
+* `MerkleMountainRange` and methods that previously required `Default` require `SizeIndependentMerkleHasher`,
+  `MerkleMountainRange` only supports hashers without a context
+
+New features:
+
+* `SizeIndependentMerkleHasher` creates hashers that don't depend on the tree size from their context, it is
+  implemented for all hashers without a context that implement `Default`
+
+Other changes:
+
+* `BalancedMerkleTree` and `UnbalancedMerkleTree::compute_root_only_array()` create the hasher at runtime and no longer
+  require a `const` implementation of `MerkleHasherForTreeSize`. Hashers without a context still compile to the same
+  code, but work done by constructors of size-dependent hashers is no longer done at compile time
+
 # 0.4.0
 
 Breaking changes:

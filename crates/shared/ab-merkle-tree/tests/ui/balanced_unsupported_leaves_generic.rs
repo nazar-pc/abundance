@@ -14,20 +14,21 @@ use ab_merkle_tree::blake3::BalancedMerkleTree;
 use core::mem::MaybeUninit;
 
 fn root<const N: usize>(leaves: &[[u8; 32]; N]) -> [u8; 32] {
-    BalancedMerkleTree::compute_root_only(leaves)
+    BalancedMerkleTree::compute_root_only((), leaves)
 }
 
 fn verify<const N: usize>(proof: &[[u8; 32]; PROOF_ELEMENTS::<N>]) -> bool {
-    BalancedMerkleTree::<N>::verify(&[0; 32], proof, 0, [0; 32])
+    BalancedMerkleTree::<N>::verify((), &[0; 32], proof, 0, [0; 32])
 }
 
 fn new<const N: usize>(leaves: &[[u8; 32]; N]) -> [u8; 32] {
-    BalancedMerkleTree::new(leaves).root()
+    BalancedMerkleTree::new((), leaves).root()
 }
 
 // Creating memory to call it with would already fail on the layout of the tree, so the function
 // is only instantiated here
 fn new_in<'a, const N: usize>() -> for<'b> fn(
+    (),
     &'b mut MaybeUninit<BalancedMerkleTree<'a, N>>,
     &'a [[u8; 32]; N],
 ) -> &'b mut BalancedMerkleTree<'a, N> {

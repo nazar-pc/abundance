@@ -289,6 +289,7 @@ where
                 .map_err(ProvingError::RecordReadingError)?;
 
             let record_merkle_tree = BalancedMerkleTree::<{ Record::NUM_S_BUCKETS }>::new_boxed(
+                (),
                 sector_record_chunks
                     .extended_record
                     .as_s_buckets()

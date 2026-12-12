@@ -928,6 +928,7 @@ impl Solution {
         };
 
         if !BalancedMerkleTree::<{ SolutionShardCommitment::NUM_LEAVES }>::verify(
+            (),
             &self.shard_commitment.root,
             self.shard_commitment.proof.peel_ref(),
             shard_commitment_index as usize,
@@ -964,6 +965,7 @@ impl Solution {
 
         // Check that chunk belongs to the record
         if !BalancedMerkleTree::<{ Record::NUM_S_BUCKETS }>::verify(
+            (),
             &self.record_root,
             &self.chunk_proof,
             usize::from(s_bucket_audit_index),

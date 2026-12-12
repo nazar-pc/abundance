@@ -1,6 +1,6 @@
 use crate::trees::{BlockMerkleMountainRangeHasher, TransactionsMerkleHasher};
 use ab_blake3::{KEY_LEN, OUT_LEN};
-use ab_merkle_tree::{MerkleHasher, NewMerkleHasherForTreeSize};
+use ab_merkle_tree::{MerkleHasher, MerkleHasherForTreeSize};
 use chacha20::ChaCha8Rng;
 use chacha20::rand_core::{Rng, SeedableRng};
 
@@ -59,7 +59,7 @@ fn sized_hasher() {
     );
     assert_ne!(KEY, TransactionsMerkleHasher::key(6));
 
-    let hasher = TransactionsMerkleHasher::new_for_tree_size(5);
+    let hasher = TransactionsMerkleHasher::new_for_tree_size((), 5);
     test_hasher::<1, _>(&hasher, &KEY);
     test_hasher::<3, _>(&hasher, &KEY);
     test_hasher::<16, _>(&hasher, &KEY);
@@ -68,7 +68,7 @@ fn sized_hasher() {
     // Commits to the tree size, so a single leaf is hashed with the key for one leaf
     let [[leaf, _]] = random_pairs::<1>();
     assert_eq!(
-        TransactionsMerkleHasher::new_for_tree_size(1).hash_single_leaf(&leaf),
+        TransactionsMerkleHasher::new_for_tree_size((), 1).hash_single_leaf(&leaf),
         ab_blake3::const_keyed_hash(&TransactionsMerkleHasher::key(1), &leaf)
     );
 }
