@@ -266,6 +266,42 @@ where
         }
     }
 
+    /// Compute the root of the tree from the `leaf` at `leaf_index` and its `proof`.
+    ///
+    /// Returns `None` if `leaf_index` is out of range.
+    #[inline]
+    #[cfg_attr(feature = "no-panic", no_panic::no_panic)]
+    pub fn root_from_proof(
+        context: H::Context,
+        proof: &[[u8; H::OUT_LEN]; PROOF_ELEMENTS::<N>],
+        leaf_index: usize,
+        leaf: [u8; H::OUT_LEN],
+    ) -> Option<[u8; H::OUT_LEN]> {
+        // TODO: Technically redundant with the where-clause, which is not enforced in generic code
+        //  due to https://github.com/rust-lang/rust/issues/164019, remove once fixed
+        const { TREE_SIZE_WITHOUT_LEAVES::<N> };
+
+        if leaf_index >= N {
+            return None;
+        }
+
+        let hasher = Self::new_hasher(context);
+        let mut computed_root = leaf;
+
+        let mut position = leaf_index;
+        for hash in proof {
+            computed_root = if position.is_multiple_of(2) {
+                hasher.hash_pair(&[computed_root, *hash])
+            } else {
+                hasher.hash_pair(&[*hash, computed_root])
+            };
+
+            position /= 2;
+        }
+
+        Some(computed_root)
+    }
+
     /// Verify previously generated proof
     #[inline]
     #[cfg_attr(feature = "no-panic", no_panic::no_panic)]

@@ -515,6 +515,18 @@ fn test_basic(number_of_leaves: u64) {
         proof
     };
 
+    assert_eq!(
+        UnbalancedMerkleTree::root_from_proof(
+            (),
+            &random_proof,
+            number_of_leaves,
+            random_hash,
+            number_of_leaves
+        ),
+        None,
+        "number_of_leaves {number_of_leaves}"
+    );
+
     let proof_buffer = &mut [MaybeUninit::uninit(); _];
 
     // Merkle Mountain Range aggregates leaves incrementally, so after adding `leaf_index + 1`
@@ -612,15 +624,29 @@ fn test_basic(number_of_leaves: u64) {
             SimpleUnbalancedMerkleTree::verify(&root, &proof, leaf_index, leaf, leaves.len()),
             "number_of_leaves {number_of_leaves} leaf_index {leaf_index}"
         );
+        let leaf_index_u64 = u64::try_from(leaf_index).unwrap();
+        let num_leaves_u64 = u64::try_from(leaves.len()).unwrap();
         assert!(
-            UnbalancedMerkleTree::verify(
+            UnbalancedMerkleTree::verify((), &root, &proof, leaf_index_u64, leaf, num_leaves_u64),
+            "number_of_leaves {number_of_leaves} leaf_index {leaf_index}"
+        );
+        assert_eq!(
+            UnbalancedMerkleTree::root_from_proof((), &proof, leaf_index_u64, leaf, num_leaves_u64),
+            Some(root),
+            "number_of_leaves {number_of_leaves} leaf_index {leaf_index}"
+        );
+        // A proof with an extra element is rejected
+        let mut long_proof = proof.clone();
+        long_proof.push(random_hash);
+        assert_eq!(
+            UnbalancedMerkleTree::root_from_proof(
                 (),
-                &root,
-                &proof,
-                leaf_index as u64,
+                &long_proof,
+                leaf_index_u64,
                 leaf,
-                leaves.len() as u64
+                num_leaves_u64
             ),
+            None,
             "number_of_leaves {number_of_leaves} leaf_index {leaf_index}"
         );
 

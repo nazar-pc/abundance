@@ -130,6 +130,11 @@ fn context_hasher_proofs() {
             !Balanced::<N>::verify(&other_seed, &root, &proof, leaf_index, leaf),
             "leaf_index {leaf_index}"
         );
+        assert_eq!(
+            Balanced::<N>::root_from_proof(&seed, &proof, leaf_index, leaf),
+            Some(root),
+            "leaf_index {leaf_index}"
+        );
 
         let (unbalanced_root, unbalanced_proof) =
             Unbalanced::compute_root_and_proof_in::<NUM_LEAVES, _, _>(
@@ -149,6 +154,11 @@ fn context_hasher_proofs() {
         );
         assert!(
             !Unbalanced::verify(&other_seed, &root, &proof, leaf_index, leaf, NUM_LEAVES),
+            "leaf_index {leaf_index}"
+        );
+        assert_eq!(
+            Unbalanced::root_from_proof(&seed, &proof, leaf_index, leaf, NUM_LEAVES),
+            Some(root),
             "leaf_index {leaf_index}"
         );
 

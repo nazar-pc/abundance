@@ -16,6 +16,9 @@ New features:
 
 * `SizeIndependentMerkleHasher` creates hashers that don't depend on the tree size from their context, it is
   implemented for all hashers without a context that implement `Default`
+* `BalancedMerkleTree::root_from_proof()` and `UnbalancedMerkleTree::root_from_proof()` compute the root from a leaf
+  and its proof, which is useful when the root is an input of further computation rather than a known value to compare
+  with
 
 Other changes:
 

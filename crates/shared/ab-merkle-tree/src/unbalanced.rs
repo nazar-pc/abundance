@@ -979,6 +979,71 @@ where
         }
     }
 
+    /// Compute the root of a tree with `num_leaves` leaves from the `leaf` at `leaf_index` and its
+    /// `proof`.
+    ///
+    /// Returns `None` if `leaf_index` is out of range or the number of proof elements doesn't match
+    /// the position of the leaf in the tree.
+    #[inline]
+    #[cfg_attr(feature = "no-panic", no_panic::no_panic)]
+    pub fn root_from_proof(
+        context: H::Context,
+        proof: &[[u8; H::OUT_LEN]],
+        leaf_index: u64,
+        leaf: [u8; H::OUT_LEN],
+        num_leaves: u64,
+    ) -> Option<[u8; H::OUT_LEN]>
+    where
+        H: MerkleHasherForTreeSize,
+    {
+        if leaf_index >= num_leaves {
+            return None;
+        }
+
+        let hasher = H::new_for_tree_size(context, num_leaves);
+        let mut current = leaf;
+        let mut position = leaf_index;
+        let mut proof_pos = 0;
+        let mut level_size = num_leaves;
+
+        // Rebuild the path to the root
+        while level_size > 1 {
+            let is_left = position.is_multiple_of(2);
+            let is_last = position == level_size - 1;
+
+            if is_left && !is_last {
+                // Left node with a right sibling
+                if proof_pos >= proof.len() {
+                    // Missing sibling
+                    return None;
+                }
+                current = hasher.hash_pair(&[current, proof[proof_pos]]);
+                proof_pos += 1;
+            } else if !is_left {
+                // Right node with a left sibling
+                if proof_pos >= proof.len() {
+                    // Missing sibling
+                    return None;
+                }
+                current = hasher.hash_pair(&[proof[proof_pos], current]);
+                proof_pos += 1;
+            } else {
+                // Last node, no sibling, keep current
+            }
+
+            position /= 2;
+            // Size of next level
+            level_size = level_size.div_ceil(2);
+        }
+
+        if num_leaves == 1 {
+            current = hasher.hash_single_leaf(&current);
+        }
+
+        // Proof must be fully used
+        (proof_pos == proof.len()).then_some(current)
+    }
+
     /// Verify a Merkle proof for a leaf at the given index
     #[inline]
     #[cfg_attr(feature = "no-panic", no_panic::no_panic)]

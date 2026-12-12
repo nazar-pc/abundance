@@ -164,9 +164,20 @@ fn test_basic<const N: usize, const N_U64: u64>() {
     let proof_buffer_unbalanced = &mut [MaybeUninit::uninit(); _];
     let proof_buffer_mmr = &mut [MaybeUninit::uninit(); _];
 
+    assert_eq!(
+        BalancedMerkleTree::<N>::root_from_proof((), &random_proof, N, random_hash),
+        None,
+        "N {N}"
+    );
+
     for (leaf_index, (proof, leaf)) in tree.all_proofs().zip(leaves).enumerate() {
         assert!(
             BalancedMerkleTree::<N>::verify((), &root, &proof, leaf_index, leaf),
+            "N {N} leaf_index {leaf_index}"
+        );
+        assert_eq!(
+            BalancedMerkleTree::<N>::root_from_proof((), &proof, leaf_index, leaf),
+            Some(root),
             "N {N} leaf_index {leaf_index}"
         );
         // Proof is empty for a single leaf and will never fail
