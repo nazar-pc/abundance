@@ -22,7 +22,7 @@ figured out, just not implemented yet.
 
 [PR 348]: https://github.com/nazar-pc/abundance/pull/348
 
-[in the last update]: ../2025-07-20-sparse-merkle-tree-and-client-database-preparation.md
+[in the last update]: ../2025-07-20-sparse-merkle-tree-and-client-database-preparation
 
 You can see the last update and PR description for more details. Despite how incomplete it is, I'm happy it landed and
 can finally build on top of that foundation.
