@@ -1,0 +1,213 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Client database of the beacon chain and the shards a node runs. They share one storage backend."><title>ab_client_database - Rust</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../static.files/rustdoc-1e18a8e7.css"><meta name="rustdoc-vars" data-root-path="../" data-static-root-path="../static.files/" data-current-crate="ab_client_database" data-themes="" data-resource-suffix="" data-rustdoc-version="1.102.0-nightly (c82ce1563 2026-11-27)" data-channel="nightly" data-search-js="search-085293d4.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-9b351432.js" ><script src="../static.files/storage-41dd4d93.js"></script><script defer src="../crates.js"></script><script defer src="../static.files/main-419f3a3f.js"></script><noscript><link rel="stylesheet" href="../static.files/noscript-101b5a15.css"></noscript><link rel="alternate icon" type="image/png" href="../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../static.files/favicon-044be391.svg"></head><body class="rustdoc mod crate"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><rustdoc-topbar><h2><a href="#">Crate ab_client_database</a></h2></rustdoc-topbar><nav class="sidebar"><div class="sidebar-crate"><h2><a href="../ab_client_database/index.html">ab_<wbr>client_<wbr>database</a><span class="version">0.0.1</span></h2></div><div class="sidebar-elems"><ul class="block"><li><a id="all-types" href="all.html">All Items</a></li></ul><section id="rustdoc-toc"><h3><a href="#">Sections</a></h3><ul class="block top-toc"><li><a href="#architecture" title="Architecture">Architecture</a></li><li><a href="#worker" title="Worker">Worker</a></li><li><a href="#shards" title="Shards">Shards</a><ul><li><a href="#closing" title="Closing">Closing</a></li><li><a href="#opening" title="Opening">Opening</a></li></ul></li><li><a href="#design-constraints" title="Design constraints">Design constraints</a></li><li><a href="#size" title="Size">Size</a></li></ul><h3><a href="#modules">Crate Items</a></h3><ul class="block"><li><a href="#modules" title="Modules">Modules</a></li><li><a href="#structs" title="Structs">Structs</a></li><li><a href="#enums" title="Enums">Enums</a></li></ul></section><div id="rustdoc-modnav"></div></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><div class="width-limiter"><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1>Crate <span>ab_<wbr>client_<wbr>database</span>&nbsp;<button id="copy-path" title="Copy item path to clipboard">Copy item path</button></h1><rustdoc-toolbar></rustdoc-toolbar><span class="sub-heading"><a class="src" href="../src/ab_client_database/lib.rs.html#1-1935">Source</a> </span></div><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>Client database of the beacon chain and the shards a node runs. They share one storage backend.</p>
+<h3 id="architecture"><a class="doc-anchor" href="#architecture">§</a>Architecture</h3>
+<p>The database is stored on a <a href="storage_backend/trait.ClientDatabaseStorageBackend.html" title="trait ab_client_database::storage_backend::ClientDatabaseStorageBackend"><code>ClientDatabaseStorageBackend</code></a>, a file preallocated to its full
+size or a raw block device, so no write fails due to lack of disk space. It is read and written
+in whole pages of <a href="crate::storage_backend::OwnedPages::ALIGN"><code>OwnedPages::ALIGN</code></a> bytes, which is a multiple of the sector size of modern
+SSDs, and has to be formatted with <a href="struct.ClientDatabase.html#method.format" title="associated function ab_client_database::ClientDatabase::format"><code>ClientDatabase::format()</code></a> before it can be opened.</p>
+<p>Pages are grouped into page groups of <a href="struct.ClientDatabaseFormatOptions.html#structfield.page_group_size" title="field ab_client_database::ClientDatabaseFormatOptions::page_group_size"><code>ClientDatabaseFormatOptions::page_group_size</code></a> pages,
+which are the unit of allocation. A page group is either permanent or temporary. Permanent page
+groups are never freed while their database instance is open. So data only goes there in whole
+pages, like segment headers once there are enough of them, or once per database, like the chain
+parameters of the beacon chain. Temporary page groups store blocks and everything else until it
+becomes outdated or moves to permanent page groups, and are freed whole once nothing in them is
+needed anymore. A database instance starts with one permanent and one temporary page group.</p>
+<p>Page groups of each kind form an append-only log. A page group holds storage items, each
+occupying whole pages: a page group header first, then storage items in the order they were
+written. The last page is left for a “next page group” storage item, which names the page group
+the log continues in. Every storage item holds its sequence number and a link to the previous
+storage item of the log, so the log can only be read in the order it was written.</p>
+<p>Every temporary storage item records the link to the last permanent storage item written in
+front of it, which commits that permanent storage item and the ones before it. This effectively
+determines the end of the permanent log and allows replaying both in the original write order
+without extra complexity. Permanent storage items written after the last temporary storage item
+are not committed: <a href="struct.ClientDatabase.html#method.open" title="associated function ab_client_database::ClientDatabase::open"><code>ClientDatabase::open()</code></a> ignores them, and later writes overwrite them.</p>
+<p>The first permanent storage item of the beacon chain after the header holds the chain parameters
+of the database: the root of the genesis block of the beacon chain and the block confirmation
+depth, which must stay the same (see <a href="struct.ClientDatabaseOptions.html" title="struct ab_client_database::ClientDatabaseOptions"><code>ClientDatabaseOptions</code></a>). <a href="struct.ClientDatabase.html#method.open" title="associated function ab_client_database::ClientDatabase::open"><code>ClientDatabase::open()</code></a>
+writes them when the database doesn’t have them, and otherwise refuses to open the database with
+other values before anything else is replayed. Other shards store none (see <a href="#shards">Shards</a>).</p>
+<p>Segment headers and super segment headers are all kept in memory. Each page they fill is written
+to permanent page groups once. Full pages from one persist go into as few storage items as
+possible. Each storage item takes the rest of the permanent page group, or fewer pages if fewer
+are left. So no page is left unused at the end of a permanent page group. The headers after the
+last page go to a temporary storage item, together with the highest local segment indices of
+shards that changed. The next temporary storage item, usually that one, commits the pages
+written in front of it.</p>
+<p>The block lifecycle in <a href="struct.ClientDatabaseOptions.html" title="struct ab_client_database::ClientDatabaseOptions"><code>ClientDatabaseOptions</code></a> describes which blocks are kept in memory and
+when they are written to disk. The oldest block in memory is the base block. It is checked with
+every new best block, but the worker is only notified of it once it is persisted and then each
+time it moves to another page group, so about once per page group. The new base block takes
+effect when the next temporary page group header is written.
+Each temporary page group header records the base block at that time, and the number of pages of
+orphaned blocks in the previous temporary page group (see the block lifecycle in
+<a href="struct.ClientDatabaseOptions.html" title="struct ab_client_database::ClientDatabaseOptions"><code>ClientDatabaseOptions</code></a>). Writing it frees the temporary page groups in front of the page
+group of the base block. Some of their contents are still needed, so the worker writes them
+again as one temporary storage item before it sets the new base block: the highest local segment
+indices of shards last written in front of the base block, and the segment headers and super
+segment headers after the last page. The latter take less than a page each, so they are simply
+written again every time.</p>
+<p>Every page group header records the shard whose log the page group is on and a global header
+index. Sequence numbers order storage items within a log, global header indices order page group
+headers across logs.</p>
+<p>Every page group header records the page group the permanent log of its shard starts in. The
+permanent log of the beacon chain starts with the first page group, which holds the page group
+header that defines the database. A temporary page group header also records the page group its
+temporary log starts in: the page group of the base block, or the page group the log was started
+in when there is no base block.</p>
+<p><a href="struct.ClientDatabase.html#method.open" title="associated function ab_client_database::ClientDatabase::open"><code>ClientDatabase::open()</code></a> reads the first page of every page group. It tries temporary page
+group headers newest first by global header index. It skips a header in these cases:</p>
+<ul>
+<li>The base block is outside the page group the temporary log starts in.</li>
+<li>A page group where a log starts was reused after the header was written. That page group must
+still hold a page group header of the same shard and page group kind with a lower global
+header index. The tried page group itself counts for the temporary log.</li>
+<li>The page group header where the permanent log starts doesn’t have sequence number 0, or links
+to a previous storage item.</li>
+</ul>
+<p>Otherwise it replays both logs from the page groups the header records. Blocks in front of the
+base block are skipped. The first header the temporary log reaches is accepted. If none is, both
+logs start empty.</p>
+<p>Both logs are replayed together: every temporary storage item comes after the permanent storage
+items it commits. If the permanent log doesn’t reach the one it records, both logs end in front
+of it. The state in memory is reconstructed from their storage items. Page groups on neither log
+are free. Orphaned blocks in the page group the temporary log ends in are counted again from the
+blocks replayed there. Writing continues after the last storage item of the temporary log and
+the last committed permanent storage item, overwriting whatever is left there. The base block
+recorded in the accepted temporary page group header counts as the last one the worker was
+notified of. Replay starts at it, and the storage item written again when it was set comes after
+it in the log.</p>
+<p>The newest temporary page group header of a closed shard (see <a href="#shards">Shards</a>) records where
+its logs start. Replay falls back to older temporary page group headers after a crash, so the
+temporary page group headers from that start on count too. A page group of the shard is stale if
+its global header index is lower than the one of every page group where these headers record
+that the log of its kind starts. Starts where a log can’t start anymore don’t count. A stale
+page group was freed by the shard while it was open, or left by an earlier instance of the
+shard. Stale page groups are plain free. So are page groups of a shard without a temporary page
+group header, which has nothing to replay, and page groups whose page group header names an
+invalid or phantom shard.</p>
+<h3 id="worker"><a class="doc-anchor" href="#worker">§</a>Worker</h3>
+<p><a href="struct.ClientDatabase.html#method.open" title="associated function ab_client_database::ClientDatabase::open"><code>ClientDatabase::open()</code></a> returns a <a href="worker/struct.ClientDatabaseWorker.html" title="struct ab_client_database::worker::ClientDatabaseWorker"><code>ClientDatabaseWorker</code></a> together with the database, which
+the caller runs. The worker is the only writer of the storage backend, for every database
+instance on it. Each instance sends tasks to the worker over its own channel. The worker writes
+tasks one at a time. It writes the tasks of each instance in the order they were sent, and takes
+instances in turn.</p>
+<p>A method that writes updates the state in memory and sends a task to the worker without
+awaiting anything in between, so a dropped future either changed nothing or its task is written
+completely. A block stays in memory until its write finishes.</p>
+<p>The worker returns once no database instance is left (see <a href="#closing">Closing</a>) and everything
+sent to it is written. Blocks that weren’t sent to it yet are lost, like after a crash. Writing
+them on shutdown would make the size of the database depend on the number of restarts, and the
+node may stop the worker before the last database handle is dropped anyway. They are synced
+again after a restart.</p>
+<p>If a write fails, the worker returns early, and from then on methods that write return
+<code>Unavailable</code> errors.</p>
+<h3 id="shards"><a class="doc-anchor" href="#shards">§</a>Shards</h3>
+<p><a href="struct.ClientDatabase.html#method.open" title="associated function ab_client_database::ClientDatabase::open"><code>ClientDatabase::open()</code></a> returns the database instance of the beacon chain. Intermediate
+shards are opened from it with <a href="struct.ClientDatabase.html#method.open_intermediate_shard" title="method ab_client_database::ClientDatabase::open_intermediate_shard"><code>ClientDatabase::open_intermediate_shard()</code></a>. Leaf shards are
+opened from their intermediate shard with <a href="struct.ClientDatabase.html#method.open_leaf_shard" title="method ab_client_database::ClientDatabase::open_leaf_shard"><code>ClientDatabase::open_leaf_shard()</code></a>. All database
+instances share the storage backend and the worker. A child holds a handle of its parent, so all
+handles of a parent are dropped only after the ones of its children.</p>
+<h4 id="closing"><a class="doc-anchor" href="#closing">§</a>Closing</h4>
+<p>A database instance closes once all its handles are dropped. The worker writes the tasks still
+in its channel, then moves its page groups to the back of the free page groups, tagged with its
+shard. Temporary page groups go first, then permanent ones, newest first within each kind. Its
+logs stay on disk until these page groups are reused, so the shard can be opened again with
+whatever is left of them. Nothing is written when a database instance closes, so a crash right
+after changes nothing.</p>
+<p>The beacon chain closes only when the node stops, and its page groups are not freed then.</p>
+<p><a href="struct.ClientDatabase.html#method.open" title="associated function ab_client_database::ClientDatabase::open"><code>ClientDatabase::open()</code></a> handles the logs of every other shard it finds the same way: their
+page groups go to the back of the free page groups, tagged with their shard, and the shards are
+listed in <a href="struct.OpenedClientDatabase.html#structfield.closed_shards" title="field ab_client_database::OpenedClientDatabase::closed_shards"><code>OpenedClientDatabase::closed_shards</code></a>.</p>
+<h4 id="opening"><a class="doc-anchor" href="#opening">§</a>Opening</h4>
+<p>A shard is opened the same way whether it is new or closed:</p>
+<ol>
+<li>The worker first finishes closing database instances whose handles were all dropped, so a
+shard dropped just before can be opened again.</li>
+<li>The worker refuses the shard if the shard is open already, or if it doesn’t fit. Every
+database instance claims the page groups of its minimum size, or the page groups it holds if
+there are more. A shard fits if its claim and the claims of all open database instances
+together don’t exceed the page groups of the storage backend. So no database instance runs
+out of free page groups.</li>
+<li>It waits for writes to the shard’s page groups to finish, then takes them out of the free
+page groups and hands them to the caller. No other database instance writes them while the
+caller replays them.</li>
+<li>The caller replays them like <a href="struct.ClientDatabase.html#method.open" title="associated function ab_client_database::ClientDatabase::open"><code>ClientDatabase::open()</code></a> replays the beacon chain, except that
+replay only enters these page groups, and shards store no chain parameters.</li>
+<li>Page groups that are not on the replayed logs go to the front of the free page groups. If
+nothing was replayed, the shard starts with empty logs in two free page groups. The page
+group header of the permanent log is written right away. Replay needs it where temporary page
+group headers say the permanent log starts.</li>
+</ol>
+<p>If opening is cancelled or replay fails, the taken page groups return to the back of the free
+page groups, still tagged with the shard.</p>
+<h3 id="design-constraints"><a class="doc-anchor" href="#design-constraints">§</a>Design constraints</h3>
+<p>Disk usage is fixed by the size of the storage backend, so the space the database needs has an
+upper bound that follows from protocol parameters, and storage is reused one page group at a
+time.</p>
+<p>RAM usage has an upper bound too, which matters as much as disk usage, since a node participates
+in several shards, each with its own database instance on the same storage. Only blocks that
+consensus, the archiver and other nodes still need are kept in memory, the most recent of them
+with their details (see the retention horizon in <a href="struct.ClientDatabaseOptions.html" title="struct ab_client_database::ClientDatabaseOptions"><code>ClientDatabaseOptions</code></a>). A new fork is only
+supposed to start being imported if it is going to become the new best block, which limits how
+many forks are in memory.</p>
+<p>The blockchain is replicated by every node, after a crash the node re-syncs whatever didn’t make
+it to disk. So writes don’t need hard durability: nothing waits for data to reach the disk
+(there is no <code>fsync</code>), and nothing should add latency for it. Writes that are in flight complete
+in any order, so after a crash any of them may be missing while later ones are present. The
+first storage item that is broken (incomplete, corrupted, out of sequence or not linked to the
+previous one) is where the log ends, which is not an error. Storage items left over from before,
+like the ones after the end of the log or in a reused page group, never continue the log, so
+nothing has to be erased to keep them out. That holds even when the storage item in front of
+them is written again the same way, like a block imported again, since every storage item has a
+random value chosen when the database was opened or formatted. A storage item that continues the
+log, but can’t be decoded or is not valid where it is, is an error though, since checksums leave
+nothing but a bug as the cause, like a change of the format without a change of the database
+version. Pruning and confirmation are not recorded either, <a href="struct.ClientDatabase.html#method.open" title="associated function ab_client_database::ClientDatabase::open"><code>ClientDatabase::open()</code></a> prunes and
+confirms blocks again as it replays them, and the best block after opening doesn’t have to be
+the best block before shutdown. Written blocks record the best block number though, so forks
+still can’t revert blocks that were final before shutdown. Headers after the last page are
+written again with later storage items, <a href="struct.ClientDatabase.html#method.open" title="associated function ab_client_database::ClientDatabase::open"><code>ClientDatabase::open()</code></a> replays them once. Only the
+highest local segment indices of shards that changed are written, <a href="struct.ClientDatabase.html#method.open" title="associated function ab_client_database::ClientDatabase::open"><code>ClientDatabase::open()</code></a>
+merges them. A known block is never written again, so a block that continues the log a second
+time is an error.</p>
+<p>A crash can lose a write while a temporary page group header written after it reaches the disk.
+<a href="struct.ClientDatabase.html#method.open" title="associated function ab_client_database::ClientDatabase::open"><code>ClientDatabase::open()</code></a> then starts from an older temporary page group header, whose base
+block may be in page groups that the newer one freed. So a freed page group is only reused once
+every write up to the temporary page group header that freed it finished. Free page groups are
+reused in the order they were freed, also after reopening.</p>
+<p>Storage backend read and write errors are fatal by design: if the storage backend fails, the
+node is broken and can’t make progress anyway, so it is expected to stop. Nothing tries to
+recover from such errors (for example, the worker returns after a write failed), and there is no
+need to add recovery logic.</p>
+<h3 id="size"><a class="doc-anchor" href="#size">§</a>Size</h3>
+<p><a href="struct.ClientDatabase.html#method.open" title="associated function ab_client_database::ClientDatabase::open"><code>ClientDatabase::open()</code></a> refuses a storage backend smaller than the minimum size, which
+follows from <a href="struct.ClientDatabaseOptions.html" title="struct ab_client_database::ClientDatabaseOptions"><code>ClientDatabaseOptions</code></a> and the page group size (see
+<a href="struct.ClientDatabase.html#method.min_num_pages" title="associated function ab_client_database::ClientDatabase::min_num_pages"><code>ClientDatabase::min_num_pages()</code></a>). More space is allowed.</p>
+<p>The minimum size is the sum of:</p>
+<ul>
+<li>Permanent page groups for the chain parameters and super segment headers of history up to
+<code>upper_bound_global_history_size</code> (beacon chain only), and for segment headers of history up
+to <code>upper_bound_history_size</code>.</li>
+<li>Temporary page groups for the blocks within the retention horizon. It keeps whichever reaches
+further back:
+<ul>
+<li>the blocks consensus looks up, each assumed to be of <code>max_block_size</code>;</li>
+<li>the blocks of the retained segments. Their total size is at most the size of those segments,
+but every block takes whole pages, so they are counted as blocks of the size that wastes the
+most space.</li>
+</ul>
+</li>
+<li>Temporary page groups for segment headers and super segments written along with those blocks.</li>
+<li>Temporary page groups for orphaned blocks: <code>orphaned_blocks_budget</code>, plus
+<code>block_confirmation_depth - soft_confirmation_depth - 1</code> blocks of <code>max_block_size</code>. Blocks
+written once confirmed after the budget is exceeded can take that extra space.</li>
+<li>Three more temporary page groups: the page group of the base block, the page group being
+filled, and the next page group, which is taken before the base block moves and frees older
+ones.</li>
+</ul>
+<p>Not every page of a page group is usable: page group headers, next page group entries, unused
+space at the end of a page group, and the storage item written again when the base block moves
+result in additional overhead and are accounted for.</p>
+</div></details><h2 id="modules" class="section-header">Modules<a href="#modules" class="anchor">§</a></h2><dl class="item-table"><dt><a class="mod" href="storage_backend/index.html" title="mod ab_client_database::storage_backend">storage_<wbr>backend</a></dt><dt><a class="mod" href="worker/index.html" title="mod ab_client_database::worker">worker</a></dt><dd>Worker of <a href="struct.ClientDatabase.html" title="struct ab_client_database::ClientDatabase"><code>ClientDatabase</code></a>, see the crate documentation</dd></dl><h2 id="structs" class="section-header">Structs<a href="#structs" class="anchor">§</a></h2><dl class="item-table"><dt><a class="struct" href="struct.ClientDatabase.html" title="struct ab_client_database::ClientDatabase">Client<wbr>Database</a></dt><dd>Client database</dd><dt><a class="struct" href="struct.ClientDatabaseFormatOptions.html" title="struct ab_client_database::ClientDatabaseFormatOptions">Client<wbr>Database<wbr>Format<wbr>Options</a></dt><dd>Options for <a href="struct.ClientDatabase.html#method.format" title="associated function ab_client_database::ClientDatabase::format"><code>ClientDatabase::format()</code></a></dd><dt><a class="struct" href="struct.ClientDatabaseOptions.html" title="struct ab_client_database::ClientDatabaseOptions">Client<wbr>Database<wbr>Options</a></dt><dd>Options for <a href="struct.ClientDatabase.html" title="struct ab_client_database::ClientDatabase"><code>ClientDatabase</code></a>.</dd><dt><a class="struct" href="struct.ClientDatabaseShardOptions.html" title="struct ab_client_database::ClientDatabaseShardOptions">Client<wbr>Database<wbr>Shard<wbr>Options</a></dt><dd>Options for <a href="struct.ClientDatabase.html#method.open_intermediate_shard" title="method ab_client_database::ClientDatabase::open_intermediate_shard"><code>ClientDatabase::open_intermediate_shard()</code></a> and
+<a href="struct.ClientDatabase.html#method.open_leaf_shard" title="method ab_client_database::ClientDatabase::open_leaf_shard"><code>ClientDatabase::open_leaf_shard()</code></a>.</dd><dt><a class="struct" href="struct.GenesisBlockBuilderResult.html" title="struct ab_client_database::GenesisBlockBuilderResult">Genesis<wbr>Block<wbr>Builder<wbr>Result</a></dt><dt><a class="struct" href="struct.OpenedClientDatabase.html" title="struct ab_client_database::OpenedClientDatabase">Opened<wbr>Client<wbr>Database</a></dt><dd>What <a href="struct.ClientDatabase.html#method.open" title="associated function ab_client_database::ClientDatabase::open"><code>ClientDatabase::open()</code></a> returns: the database instance of the beacon chain, the worker
+and the closed shards</dd></dl><h2 id="enums" class="section-header">Enums<a href="#enums" class="anchor">§</a></h2><dl class="item-table"><dt><a class="enum" href="enum.ClientDatabaseError.html" title="enum ab_client_database::ClientDatabaseError">Client<wbr>Database<wbr>Error</a></dt><dt><a class="enum" href="enum.ClientDatabaseFormatError.html" title="enum ab_client_database::ClientDatabaseFormatError">Client<wbr>Database<wbr>Format<wbr>Error</a></dt><dd>Error for <a href="struct.ClientDatabase.html#method.format" title="associated function ab_client_database::ClientDatabase::format"><code>ClientDatabase::format()</code></a></dd><dt><a class="enum" href="enum.InvalidStorageItemError.html" title="enum ab_client_database::InvalidStorageItemError">Invalid<wbr>Storage<wbr>Item<wbr>Error</a></dt><dd>Why a storage item is not valid, see <a href="enum.ClientDatabaseError.html#variant.InvalidStorageItem" title="variant ab_client_database::ClientDatabaseError::InvalidStorageItem"><code>ClientDatabaseError::InvalidStorageItem</code></a></dd><dt><a class="enum" href="enum.PageGroupSizeError.html" title="enum ab_client_database::PageGroupSizeError">Page<wbr>Group<wbr>Size<wbr>Error</a></dt><dd>Invalid page group size, see <a href="struct.ClientDatabaseFormatOptions.html#structfield.page_group_size" title="field ab_client_database::ClientDatabaseFormatOptions::page_group_size"><code>ClientDatabaseFormatOptions::page_group_size</code></a></dd></dl><script type="text/json" id="notable-traits-data">{"&[u8]":"<h3>Notable traits for <code>&amp;[<a class=\"primitive\" href=\"https://doc.rust-lang.org/nightly/std/primitive.u8.html\">u8</a>]</code></h3><pre><code><div class=\"where\">impl <a class=\"trait\" href=\"https://doc.rust-lang.org/nightly/alloc/io/read/trait.Read.html\" title=\"trait alloc::io::read::Read\">Read</a> for &amp;[<a class=\"primitive\" href=\"https://doc.rust-lang.org/nightly/std/primitive.u8.html\">u8</a>]</div></code></pre>","&mut [u8]":"<h3>Notable traits for <code>&amp;mut [<a class=\"primitive\" href=\"https://doc.rust-lang.org/nightly/std/primitive.u8.html\">u8</a>]</code></h3><pre><code><div class=\"where\">impl <a class=\"trait\" href=\"https://doc.rust-lang.org/nightly/core/io/write/trait.Write.html\" title=\"trait core::io::write::Write\">Write</a> for &amp;mut [<a class=\"primitive\" href=\"https://doc.rust-lang.org/nightly/std/primitive.u8.html\">u8</a>]</div></code></pre>"}</script></section></div></main></body></html>
