@@ -29,16 +29,16 @@ fn balanced<const N: usize>(c: &mut Criterion) {
 
     c.bench_function(&format!("{N}/balanced/new"), |b| {
         b.iter(|| {
-            BalancedMerkleTree::new_in(black_box(&mut instance), black_box(&input));
+            BalancedMerkleTree::new_in((), black_box(&mut instance), black_box(&input));
         });
     });
     c.bench_function(&format!("{N}/balanced/compute-root-only"), |b| {
         b.iter(|| {
-            black_box(BalancedMerkleTree::compute_root_only(black_box(&input)));
+            black_box(BalancedMerkleTree::compute_root_only((), black_box(&input)));
         });
     });
 
-    let tree = &*BalancedMerkleTree::<N>::new_in(black_box(&mut instance), black_box(&input));
+    let tree = &*BalancedMerkleTree::<N>::new_in((), black_box(&mut instance), black_box(&input));
 
     c.bench_function(&format!("{N}/balanced/all-proofs"), |b| {
         b.iter(|| {
@@ -53,6 +53,7 @@ fn balanced<const N: usize>(c: &mut Criterion) {
         b.iter(|| {
             for (index, proof) in all_proofs.iter().enumerate() {
                 black_box(BalancedMerkleTree::<N>::verify(
+                    (),
                     black_box(&root),
                     black_box(proof),
                     black_box(index),

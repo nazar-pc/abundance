@@ -1,5 +1,5 @@
 use ab_blake3::{BLOCK_LEN, KEY_LEN, MAX_SIMD_DEGREE, OUT_LEN};
-use ab_merkle_tree::{MerkleHasher, NewMerkleHasherForTreeSize};
+use ab_merkle_tree::{MerkleHasher, MerkleHasherForTreeSize};
 use array_reshape::FlattenEach;
 use const_fn_specialization::const_fn_specialization;
 use core::gca;
@@ -13,6 +13,8 @@ pub struct Blake3StaticMerkleHasher<const KEY: [u8; KEY_LEN]>;
 impl<const KEY: [u8; KEY_LEN]> MerkleHasher for Blake3StaticMerkleHasher<KEY> {
     const OUT_LEN: usize = gca!(OUT_LEN);
     const PARALLEL_PAIRS: usize = MAX_SIMD_DEGREE;
+
+    type Context = ();
 
     #[inline(always)]
     fn hash_pair(&self, pair: &[[u8; OUT_LEN]; 2]) -> [u8; OUT_LEN] {
@@ -75,6 +77,8 @@ impl<const BASE_KEY: [u8; KEY_LEN]> MerkleHasher for Blake3SizedMerkleHasher<BAS
     const OUT_LEN: usize = gca!(OUT_LEN);
     const PARALLEL_PAIRS: usize = MAX_SIMD_DEGREE;
 
+    type Context = ();
+
     #[inline(always)]
     fn hash_pair(&self, pair: &[[u8; OUT_LEN]; 2]) -> [u8; OUT_LEN] {
         ab_blake3::single_block_keyed_hash(self.node_key(), pair.as_flattened())
@@ -101,11 +105,11 @@ impl<const BASE_KEY: [u8; KEY_LEN]> MerkleHasher for Blake3SizedMerkleHasher<BAS
     }
 }
 
-const impl<const BASE_KEY: [u8; KEY_LEN]> NewMerkleHasherForTreeSize
+const impl<const BASE_KEY: [u8; KEY_LEN]> MerkleHasherForTreeSize
     for Blake3SizedMerkleHasher<BASE_KEY>
 {
     #[inline(always)]
-    fn new_for_tree_size(num_leaves: u64) -> Self {
+    fn new_for_tree_size((): Self::Context, num_leaves: u64) -> Self {
         Self {
             key: Self::key(num_leaves),
         }

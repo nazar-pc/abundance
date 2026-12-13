@@ -196,6 +196,7 @@ fn mmr_peak_merging_boundaries() {
             // so the reference must be computed over that same sub-prefix, not the full one
             let (expected_root, expected_proof) =
                 UnbalancedMerkleTree::compute_root_and_proof_in::<MAX_N, _, _>(
+                    (),
                     prefix[..=leaf_index].iter().copied(),
                     leaf_index,
                     unbalanced_proof_buffer,
@@ -229,7 +230,8 @@ fn mmr_peak_merging_boundaries() {
         );
         assert_eq!(
             mmr.root().unwrap(),
-            UnbalancedMerkleTree::compute_root_only::<MAX_N, _, _>(prefix.iter().copied()).unwrap(),
+            UnbalancedMerkleTree::compute_root_only::<MAX_N, _, _>((), prefix.iter().copied())
+                .unwrap(),
             "num_leaves {num_leaves}"
         );
     }
@@ -314,6 +316,7 @@ fn mmr_hash_single_leaf() {
             .add_leaf_and_compute_proof_in(leaf, mmr_proof_buffer)
             .unwrap();
         let (expected_root, expected_proof) = Unbalanced::compute_root_and_proof_in::<MAX_N, _, _>(
+            (),
             leaves[..=leaf_index].iter().copied(),
             leaf_index,
             unbalanced_proof_buffer,

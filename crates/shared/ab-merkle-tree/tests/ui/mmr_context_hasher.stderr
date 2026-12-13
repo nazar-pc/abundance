@@ -1,0 +1,22 @@
+error[E0599]: the associated function or constant `new` exists for struct `MerkleMountainRange<4, ContextHasher<'_>>`, but its trait bounds were not satisfied
+  --> tests/ui/mmr_context_hasher.rs:30:50
+   |
+ 8 | struct ContextHasher<'a>(&'a [u8; 32]);
+   | ------------------------ doesn't satisfy `<ContextHasher<'_> as MerkleHasher>::Context = ()`
+...
+30 |     MerkleMountainRange::<4, ContextHasher<'_>>::new();
+   |                                                  ^^^ associated function or constant cannot be called on `MerkleMountainRange<4, ContextHasher<'_>>` due to unsatisfied trait bounds
+   |
+  ::: src/mmr.rs
+   |
+   | pub struct MerkleMountainRange<const MAX_N: u64, H>
+   | --------------------------------------------------- doesn't satisfy `_: MerkleHasher` or `_: SizeIndependentMerkleHasher`
+   |
+   = note: the following trait bounds were not satisfied:
+           `<ContextHasher<'_> as MerkleHasher>::Context = ()`
+           `MerkleMountainRange<4, ContextHasher<'_>>: MerkleHasher`
+           which is required by `MerkleMountainRange<4, ContextHasher<'_>>: SizeIndependentMerkleHasher`
+           `&MerkleMountainRange<4, ContextHasher<'_>>: MerkleHasher`
+           which is required by `&MerkleMountainRange<4, ContextHasher<'_>>: SizeIndependentMerkleHasher`
+           `&mut MerkleMountainRange<4, ContextHasher<'_>>: MerkleHasher`
+           which is required by `&mut MerkleMountainRange<4, ContextHasher<'_>>: SizeIndependentMerkleHasher`

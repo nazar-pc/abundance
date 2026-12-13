@@ -3,7 +3,7 @@
 use crate::test_hasher::{OUT_LEN, ParallelTreeSizeTestHasher, TestHasher, TreeSizeTestHasher};
 use ab_merkle_tree::balanced::BalancedMerkleTree;
 use ab_merkle_tree::unbalanced::UnbalancedMerkleTree;
-use ab_merkle_tree::{MerkleHasher, NewMerkleHasherForTreeSize};
+use ab_merkle_tree::{MerkleHasher, MerkleHasherForTreeSize};
 use chacha20::ChaCha8Rng;
 use chacha20::rand_core::{Rng, SeedableRng};
 use core::iter;
@@ -39,31 +39,36 @@ fn reference_root(hasher: TreeSizeTestHasher, leaves: &[[u8; OUT_LEN]]) -> [u8; 
 
 fn test_balanced<const N: usize>() {
     let leaves = random_leaves::<N>();
-    let tree = Balanced::<N>::new(&leaves);
+    let tree = Balanced::<N>::new((), &leaves);
     let root = tree.root();
 
-    assert_eq!(Balanced::<N>::compute_root_only(&leaves), root, "N {N}");
+    assert_eq!(Balanced::<N>::compute_root_only((), &leaves), root, "N {N}");
     assert_eq!(
-        Unbalanced::compute_root_only::<1024, _, _>(leaves.iter().copied()),
+        Unbalanced::compute_root_only::<1024, _, _>((), leaves.iter().copied()),
         Some(root),
         "N {N}"
     );
-    assert_eq!(Unbalanced::compute_root_only_array(&leaves), root, "N {N}");
+    assert_eq!(
+        Unbalanced::compute_root_only_array((), &leaves),
+        root,
+        "N {N}"
+    );
     // The hasher is created for the number of leaves in the tree
-    let hasher = TreeSizeTestHasher::new_for_tree_size(N as u64);
+    let hasher = TreeSizeTestHasher::new_for_tree_size((), u64::try_from(N).unwrap());
     assert_eq!(reference_root(hasher, &leaves), root, "N {N}");
-    let hasher = TreeSizeTestHasher::new_for_tree_size(N as u64 + 1);
+    let hasher = TreeSizeTestHasher::new_for_tree_size((), u64::try_from(N).unwrap() + 1);
     assert_ne!(reference_root(hasher, &leaves), root, "N {N}");
 
     let proof_buffer = &mut [MaybeUninit::uninit(); _];
     for (leaf_index, (proof, leaf)) in tree.all_proofs().zip(leaves).enumerate() {
         assert!(
-            Balanced::<N>::verify(&root, &proof, leaf_index, leaf),
+            Balanced::<N>::verify((), &root, &proof, leaf_index, leaf),
             "N {N} leaf_index {leaf_index}"
         );
 
         let (unbalanced_root, unbalanced_proof) =
             Unbalanced::compute_root_and_proof_in::<1024, _, _>(
+                (),
                 leaves.iter().copied(),
                 leaf_index,
                 proof_buffer,
@@ -72,7 +77,14 @@ fn test_balanced<const N: usize>() {
         assert_eq!(unbalanced_root, root, "N {N} leaf_index {leaf_index}");
         assert_eq!(unbalanced_proof, proof, "N {N} leaf_index {leaf_index}");
         assert!(
-            Unbalanced::verify(&root, &proof, leaf_index as u64, leaf, N as u64),
+            Unbalanced::verify(
+                (),
+                &root,
+                &proof,
+                u64::try_from(leaf_index).unwrap(),
+                leaf,
+                u64::try_from(N).unwrap(),
+            ),
             "N {N} leaf_index {leaf_index}"
         );
     }
@@ -100,21 +112,10 @@ fn size_dependent_hasher_balanced_large() {
 fn size_dependent_hasher_rejects_wrong_num_leaves() {
     let leaves = random_leaves::<5>();
 
-    let root = Unbalanced::compute_root_only_array(&leaves);
+    let root = Unbalanced::compute_root_only_array((), &leaves);
     let proof_buffer = &mut [MaybeUninit::uninit(); _];
-    let (proof_root, proof) =
-        Unbalanced::compute_root_and_proof_in::<5, _, _>(leaves.iter().copied(), 0, proof_buffer)
-            .unwrap();
-    assert_eq!(proof_root, root);
-
-    assert!(Unbalanced::verify(&root, proof, 0, leaves[0], 5));
-    assert!(!Unbalanced::verify(&root, proof, 0, leaves[0], 6));
-
-    // A hasher that ignores the tree size accepts a proof of the same shape with the wrong number
-    // of leaves, so the rejection above comes from the hasher
-    let root = SizeIndependent::compute_root_only_array(&leaves);
-    let proof_buffer = &mut [MaybeUninit::uninit(); _];
-    let (proof_root, proof) = SizeIndependent::compute_root_and_proof_in::<5, _, _>(
+    let (proof_root, proof) = Unbalanced::compute_root_and_proof_in::<5, _, _>(
+        (),
         leaves.iter().copied(),
         0,
         proof_buffer,
@@ -122,8 +123,24 @@ fn size_dependent_hasher_rejects_wrong_num_leaves() {
     .unwrap();
     assert_eq!(proof_root, root);
 
-    assert!(SizeIndependent::verify(&root, proof, 0, leaves[0], 5));
-    assert!(SizeIndependent::verify(&root, proof, 0, leaves[0], 6));
+    assert!(Unbalanced::verify((), &root, proof, 0, leaves[0], 5));
+    assert!(!Unbalanced::verify((), &root, proof, 0, leaves[0], 6));
+
+    // A hasher that ignores the tree size accepts a proof of the same shape with the wrong number
+    // of leaves, so the rejection above comes from the hasher
+    let root = SizeIndependent::compute_root_only_array((), &leaves);
+    let proof_buffer = &mut [MaybeUninit::uninit(); _];
+    let (proof_root, proof) = SizeIndependent::compute_root_and_proof_in::<5, _, _>(
+        (),
+        leaves.iter().copied(),
+        0,
+        proof_buffer,
+    )
+    .unwrap();
+    assert_eq!(proof_root, root);
+
+    assert!(SizeIndependent::verify((), &root, proof, 0, leaves[0], 5));
+    assert!(SizeIndependent::verify((), &root, proof, 0, leaves[0], 6));
 }
 
 /// The root of a tree with a single leaf is the leaf hashed by the hasher, so the root of a larger
@@ -133,28 +150,28 @@ fn size_dependent_hasher_single_leaf() {
     let leaves = random_leaves::<2>();
     let [leaf, _] = leaves;
 
-    let root = Unbalanced::compute_root_only_array(&[leaf]);
+    let root = Unbalanced::compute_root_only_array((), &[leaf]);
     assert_eq!(
         root,
-        TreeSizeTestHasher::new_for_tree_size(1).hash_single_leaf(&leaf)
+        TreeSizeTestHasher::new_for_tree_size((), 1).hash_single_leaf(&leaf)
     );
 
     let proof_buffer = &mut [MaybeUninit::uninit(); _];
     let (proof_root, proof) =
-        Unbalanced::compute_root_and_proof_in::<1, _, _>(iter::once(leaf), 0, proof_buffer)
+        Unbalanced::compute_root_and_proof_in::<1, _, _>((), iter::once(leaf), 0, proof_buffer)
             .unwrap();
     assert_eq!(proof_root, root);
     assert!(proof.is_empty());
-    assert!(Unbalanced::verify(&root, proof, 0, leaf, 1));
+    assert!(Unbalanced::verify((), &root, proof, 0, leaf, 1));
 
     // The root of two leaves claimed to be the only leaf
-    let root = Unbalanced::compute_root_only_array(&leaves);
-    assert!(!Unbalanced::verify(&root, &[], 0, root, 1));
+    let root = Unbalanced::compute_root_only_array((), &leaves);
+    assert!(!Unbalanced::verify((), &root, &[], 0, root, 1));
 
     // A hasher that keeps a single leaf unchanged accepts it, so the rejection above comes from the
     // hasher
-    let root = SizeIndependent::compute_root_only_array(&leaves);
-    assert!(SizeIndependent::verify(&root, &[], 0, root, 1));
+    let root = SizeIndependent::compute_root_only_array((), &leaves);
+    assert!(SizeIndependent::verify((), &root, &[], 0, root, 1));
 }
 
 /// Hashing pairs in parallel doesn't change roots and proofs of a hasher that depends on the tree
@@ -167,13 +184,14 @@ fn size_dependent_hasher_parallel() {
     for num_leaves in [0, 1, 2, 3, 5, 8, 31, 32, 33] {
         let leaves = &leaves[..num_leaves];
         assert_eq!(
-            ParallelUnbalanced::compute_root_only::<64, _, _>(leaves.iter().copied()),
-            Unbalanced::compute_root_only::<64, _, _>(leaves.iter().copied()),
+            ParallelUnbalanced::compute_root_only::<64, _, _>((), leaves.iter().copied()),
+            Unbalanced::compute_root_only::<64, _, _>((), leaves.iter().copied()),
             "num_leaves {num_leaves}"
         );
 
         for target_index in 0..=num_leaves {
             let expected = Unbalanced::compute_root_and_proof_in::<64, _, _>(
+                (),
                 leaves.iter().copied(),
                 target_index,
                 &mut [MaybeUninit::uninit(); _],
@@ -182,6 +200,7 @@ fn size_dependent_hasher_parallel() {
 
             let proof_buffer = &mut [MaybeUninit::uninit(); _];
             let computed = ParallelUnbalanced::compute_root_and_proof_in::<64, _, _>(
+                (),
                 leaves.iter().copied(),
                 target_index,
                 proof_buffer,
@@ -189,6 +208,7 @@ fn size_dependent_hasher_parallel() {
             if let Some((root, proof)) = &computed {
                 assert!(
                     Unbalanced::verify(
+                        (),
                         root,
                         proof,
                         target_index as u64,
@@ -207,6 +227,7 @@ fn size_dependent_hasher_parallel() {
             #[cfg(feature = "alloc")]
             assert_eq!(
                 ParallelUnbalanced::compute_root_and_proof::<64, _, _>(
+                    (),
                     leaves.iter().copied(),
                     target_index
                 ),
@@ -221,26 +242,32 @@ fn size_dependent_hasher_parallel() {
 #[test]
 fn size_dependent_hasher_iterator_length() {
     let leaves = random_leaves::<5>();
-    let root = Unbalanced::compute_root_only_array(&leaves);
+    let root = Unbalanced::compute_root_only_array((), &leaves);
 
     // Adapters of `TrustedLen` iterators are `TrustedLen` too
     assert_eq!(
         Unbalanced::compute_root_only::<5, _, _>(
+            (),
             iter::once(leaves[0]).chain(leaves[1..].iter().copied())
         ),
         Some(root)
     );
     assert_eq!(
-        Unbalanced::compute_root_only::<4, _, _>(leaves.iter().copied()),
+        Unbalanced::compute_root_only::<4, _, _>((), leaves.iter().copied()),
         None
     );
     assert_eq!(
-        Unbalanced::compute_root_only::<5, _, _>(iter::empty::<[u8; OUT_LEN]>()),
+        Unbalanced::compute_root_only::<5, _, _>((), iter::empty::<[u8; OUT_LEN]>()),
         None
     );
     let proof_buffer = &mut [MaybeUninit::uninit(); _];
     assert_eq!(
-        Unbalanced::compute_root_and_proof_in::<4, _, _>(leaves.iter().copied(), 0, proof_buffer),
+        Unbalanced::compute_root_and_proof_in::<4, _, _>(
+            (),
+            leaves.iter().copied(),
+            0,
+            proof_buffer
+        ),
         None
     );
 }

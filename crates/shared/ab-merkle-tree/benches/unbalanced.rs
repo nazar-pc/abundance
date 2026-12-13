@@ -37,6 +37,7 @@ fn unbalanced<const MAX_N: u64>(c: &mut Criterion) {
     c.bench_function(&format!("{MAX_N}/unbalanced/compute-root-only"), |b| {
         b.iter(|| {
             black_box(UnbalancedMerkleTree::compute_root_only::<MAX_N, _, _>(
+                (),
                 black_box(input.iter().copied()),
             ));
         });
@@ -52,6 +53,7 @@ fn unbalanced<const MAX_N: u64>(c: &mut Criterion) {
                 for &i in &indices {
                     black_box(
                         UnbalancedMerkleTree::compute_root_and_proof_in::<MAX_N, _, _>(
+                            (),
                             black_box(input.iter().copied()),
                             black_box(i),
                             black_box(&mut proof),
@@ -62,13 +64,15 @@ fn unbalanced<const MAX_N: u64>(c: &mut Criterion) {
         });
 
         let root =
-            UnbalancedMerkleTree::compute_root_only::<MAX_N, _, _>(input.iter().copied()).unwrap();
+            UnbalancedMerkleTree::compute_root_only::<MAX_N, _, _>((), input.iter().copied())
+                .unwrap();
         let mut proofs = Vec::new();
 
         for &i in &indices {
             let mut proof = Box::new([MaybeUninit::uninit(); _]);
 
             let proof = UnbalancedMerkleTree::compute_root_and_proof_in::<MAX_N, _, _>(
+                (),
                 input.iter().copied(),
                 i,
                 &mut proof,
@@ -84,6 +88,7 @@ fn unbalanced<const MAX_N: u64>(c: &mut Criterion) {
             b.iter(|| {
                 for (&index, proof) in indices.iter().zip(&proofs) {
                     black_box(UnbalancedMerkleTree::verify(
+                        (),
                         black_box(&root),
                         black_box(proof),
                         black_box(index as u64),
@@ -104,6 +109,7 @@ fn unbalanced<const MAX_N: u64>(c: &mut Criterion) {
             |b| {
                 b.iter(|| {
                     black_box(UnbalancedMerkleTree::compute_root_only::<MAX_N, _, _>(
+                        (),
                         black_box(input.iter().copied()),
                     ));
                 });
@@ -119,6 +125,7 @@ fn unbalanced<const MAX_N: u64>(c: &mut Criterion) {
                     for i in (0..input.len()).step_by(100) {
                         black_box(
                             UnbalancedMerkleTree::compute_root_and_proof_in::<MAX_N, _, _>(
+                                (),
                                 black_box(input.iter().copied()),
                                 black_box(i),
                                 black_box(&mut proof),

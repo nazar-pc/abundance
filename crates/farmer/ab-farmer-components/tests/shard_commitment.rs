@@ -43,7 +43,7 @@ fn shard_commitments_match_xof_stream() {
                 { SolutionShardCommitment::NUM_LEAVES as u64 },
                 _,
                 _,
-            >(leaves)
+            >((), leaves)
             .unwrap(),
         )
     };
@@ -82,6 +82,7 @@ fn shard_commitments_match_xof_stream() {
         assert_eq!(shard_commitment.leaf, expected_leaf);
         assert!(
             BalancedMerkleTree::<{ SolutionShardCommitment::NUM_LEAVES }>::verify(
+                (),
                 &expected_root,
                 shard_commitment.proof.peel_ref(),
                 leaf_index as usize,

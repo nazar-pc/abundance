@@ -343,6 +343,7 @@ impl SuperSegment {
             _,
             _,
         >(
+            (),
             // TODO: Hash multiple entries at once with SIMD once
             //  https://github.com/BLAKE3-team/BLAKE3/issues/478 is resolved
             segment_roots.iter().map(ShardSegmentRootWithPosition::hash),
@@ -372,6 +373,7 @@ impl SuperSegment {
             _,
             _,
         >(
+            (),
             // TODO: Hash multiple entries at once with SIMD once
             //  https://github.com/BLAKE3-team/BLAKE3/issues/478 is resolved
             self.segment_roots
@@ -738,6 +740,7 @@ impl SegmentRoot {
             return false;
         }
         SuperSegmentMerkleTree::verify(
+            (),
             super_segment_root,
             segment_proof,
             u64::from(segment_position),

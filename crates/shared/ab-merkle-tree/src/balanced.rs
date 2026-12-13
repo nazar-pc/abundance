@@ -1,5 +1,5 @@
 use crate::batching::{BATCH_NUM_LEAVES, PARALLEL_PAIRS, hash_pairs, perfect_subtree_root};
-use crate::{MerkleHasher, NewMerkleHasherForTreeSize};
+use crate::{MerkleHasher, MerkleHasherForTreeSize};
 #[cfg(feature = "alloc")]
 use alloc::boxed::Box;
 use core::iter::TrustedLen;
@@ -50,7 +50,8 @@ const ROOT_ONLY_LARGE_STACK_SIZE<const N: usize, H: MerkleHasher>: usize = {
 /// With all parameters of the tree known statically, it results in the most efficient version of
 /// the code being generated for a given set of parameters.
 ///
-/// Inner nodes are hashed with `H`.
+/// Inner nodes are hashed with `H`, which is created from the context that methods that hash take
+/// as their first argument and the number of leaves.
 #[derive(Debug)]
 pub struct BalancedMerkleTree<'a, const N: usize, H>
 where
@@ -64,21 +65,21 @@ where
 impl<'a, const N: usize, H> BalancedMerkleTree<'a, N, H>
 where
     [(); TREE_SIZE_WITHOUT_LEAVES::<N>]:,
-    H: MerkleHasher + const NewMerkleHasherForTreeSize,
+    H: MerkleHasherForTreeSize,
 {
     /// Create a new tree from a fixed set of elements.
     ///
     /// The data structure is statically allocated and might be too large to fit on the stack!
     /// If that is the case, use `new_boxed()` method.
     #[cfg_attr(feature = "no-panic", no_panic::no_panic)]
-    pub fn new(leaves: &'a [[u8; H::OUT_LEN]; N]) -> Self {
+    pub fn new(context: H::Context, leaves: &'a [[u8; H::OUT_LEN]; N]) -> Self {
         // TODO: Technically redundant with the where-clause, which is not enforced in generic code
         //  due to https://github.com/rust-lang/rust/issues/164019, remove once fixed
         const { TREE_SIZE_WITHOUT_LEAVES::<N> };
 
         let mut tree = [MaybeUninit::<[u8; H::OUT_LEN]>::uninit(); _];
 
-        Self::init_internal(leaves, &mut tree);
+        Self::init_internal(context, leaves, &mut tree);
 
         Self {
             leaves,
@@ -90,6 +91,7 @@ where
     /// Like [`Self::new()`], but used pre-allocated memory for instantiation
     #[cfg_attr(feature = "no-panic", no_panic::no_panic)]
     pub fn new_in<'b>(
+        context: H::Context,
         instance: &'b mut MaybeUninit<Self>,
         leaves: &'a [[u8; H::OUT_LEN]; N],
     ) -> &'b mut Self {
@@ -113,7 +115,7 @@ where
             }
         };
 
-        Self::init_internal(leaves, tree);
+        Self::init_internal(context, leaves, tree);
 
         // SAFETY: Initialized field by field above
         unsafe { instance.assume_init_mut() }
@@ -122,10 +124,10 @@ where
     /// Like [`Self::new()`], but creates heap-allocated instance, avoiding excessive stack usage
     /// for large trees
     #[cfg(feature = "alloc")]
-    pub fn new_boxed(leaves: &'a [[u8; H::OUT_LEN]; N]) -> Box<Self> {
+    pub fn new_boxed(context: H::Context, leaves: &'a [[u8; H::OUT_LEN]; N]) -> Box<Self> {
         let mut instance = Box::<Self>::new_uninit();
 
-        Self::new_in(&mut instance, leaves);
+        Self::new_in(context, &mut instance, leaves);
 
         // SAFETY: Initialized by constructor above
         unsafe { instance.assume_init() }
@@ -133,10 +135,11 @@ where
 
     #[cfg_attr(feature = "no-panic", no_panic::no_panic)]
     fn init_internal(
+        context: H::Context,
         leaves: &[[u8; H::OUT_LEN]; N],
         tree: &mut [MaybeUninit<[u8; H::OUT_LEN]>; TREE_SIZE_WITHOUT_LEAVES::<N>],
     ) {
-        let hasher = const { H::new_for_tree_size(N as u64) };
+        let hasher = Self::new_hasher(context);
         let mut tree_hashes = tree.as_mut_slice();
         let mut level_hashes = leaves.as_slice();
 
@@ -183,12 +186,15 @@ where
     /// method, but is faster and avoids heap allocation when root is the only thing that is needed.
     #[inline]
     #[cfg_attr(feature = "no-panic", no_panic::no_panic)]
-    pub fn compute_root_only(leaves: &[[u8; H::OUT_LEN]; N]) -> [u8; H::OUT_LEN] {
+    pub fn compute_root_only(
+        context: H::Context,
+        leaves: &[[u8; H::OUT_LEN]; N],
+    ) -> [u8; H::OUT_LEN] {
         // TODO: Technically redundant with the where-clause, which is not enforced in generic code
         //  due to https://github.com/rust-lang/rust/issues/164019, remove once fixed
         const { TREE_SIZE_WITHOUT_LEAVES::<N> };
 
-        let hasher = const { H::new_for_tree_size(N as u64) };
+        let hasher = Self::new_hasher(context);
 
         // Trees smaller than a batch are hashed one level at a time
         if N < BATCH_NUM_LEAVES::<H> {
@@ -260,10 +266,47 @@ where
         }
     }
 
+    /// Compute the root of the tree from the `leaf` at `leaf_index` and its `proof`.
+    ///
+    /// Returns `None` if `leaf_index` is out of range.
+    #[inline]
+    #[cfg_attr(feature = "no-panic", no_panic::no_panic)]
+    pub fn root_from_proof(
+        context: H::Context,
+        proof: &[[u8; H::OUT_LEN]; PROOF_ELEMENTS::<N>],
+        leaf_index: usize,
+        leaf: [u8; H::OUT_LEN],
+    ) -> Option<[u8; H::OUT_LEN]> {
+        // TODO: Technically redundant with the where-clause, which is not enforced in generic code
+        //  due to https://github.com/rust-lang/rust/issues/164019, remove once fixed
+        const { TREE_SIZE_WITHOUT_LEAVES::<N> };
+
+        if leaf_index >= N {
+            return None;
+        }
+
+        let hasher = Self::new_hasher(context);
+        let mut computed_root = leaf;
+
+        let mut position = leaf_index;
+        for hash in proof {
+            computed_root = if position.is_multiple_of(2) {
+                hasher.hash_pair(&[computed_root, *hash])
+            } else {
+                hasher.hash_pair(&[*hash, computed_root])
+            };
+
+            position /= 2;
+        }
+
+        Some(computed_root)
+    }
+
     /// Verify previously generated proof
     #[inline]
     #[cfg_attr(feature = "no-panic", no_panic::no_panic)]
     pub fn verify(
+        context: H::Context,
         root: &[u8; H::OUT_LEN],
         proof: &[[u8; H::OUT_LEN]; PROOF_ELEMENTS::<N>],
         leaf_index: usize,
@@ -277,7 +320,7 @@ where
             return false;
         }
 
-        let hasher = const { H::new_for_tree_size(N as u64) };
+        let hasher = Self::new_hasher(context);
         let mut computed_root = leaf;
 
         let mut position = leaf_index;
@@ -292,6 +335,19 @@ where
         }
 
         root == &computed_root
+    }
+
+    /// Create a hasher from `context` for a tree with `N` leaves
+    #[inline(always)]
+    fn new_hasher(context: H::Context) -> H {
+        let num_leaves = const {
+            let Ok(num_leaves) = u64::try_from(N) else {
+                panic!("`usize` is not larger than `u64` on supported platforms; qed");
+            };
+            num_leaves
+        };
+
+        H::new_for_tree_size(context, num_leaves)
     }
 }
 

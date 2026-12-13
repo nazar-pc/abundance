@@ -2,7 +2,7 @@ use crate::test_hasher::{
     BalancedMerkleTree, OUT_LEN, ParallelTestHasher, SparseMerkleTree, hash_pair,
 };
 use ab_merkle_tree::sparse::Leaf;
-use ab_merkle_tree::{MerkleHasher, sparse};
+use ab_merkle_tree::{SizeIndependentMerkleHasher, sparse};
 use chacha20::ChaCha8Rng;
 use chacha20::rand_core::{Rng, SeedableRng};
 use core::iter;
@@ -12,39 +12,57 @@ const ZERO: [u8; OUT_LEN] = [0; OUT_LEN];
 
 #[test]
 fn smt_empty() {
-    assert_eq!(SparseMerkleTree::<1>::compute_root_only([]).unwrap(), ZERO);
     assert_eq!(
-        SparseMerkleTree::<1>::compute_root_only([Leaf::Empty {
-            skip_count: NonZeroU128::new(1).unwrap()
-        }])
+        SparseMerkleTree::<1>::compute_root_only((), []).unwrap(),
+        ZERO
+    );
+    assert_eq!(
+        SparseMerkleTree::<1>::compute_root_only(
+            (),
+            [Leaf::Empty {
+                skip_count: NonZeroU128::new(1).unwrap()
+            }]
+        )
         .unwrap(),
         ZERO
     );
     assert_eq!(
-        SparseMerkleTree::<1>::compute_root_only([
-            Leaf::Empty {
-                skip_count: NonZeroU128::new(1).unwrap()
-            },
-            Leaf::Empty {
-                skip_count: NonZeroU128::new(1).unwrap()
-            },
-        ])
+        SparseMerkleTree::<1>::compute_root_only(
+            (),
+            [
+                Leaf::Empty {
+                    skip_count: NonZeroU128::new(1).unwrap()
+                },
+                Leaf::Empty {
+                    skip_count: NonZeroU128::new(1).unwrap()
+                },
+            ]
+        )
         .unwrap(),
         ZERO
     );
     assert_eq!(
-        SparseMerkleTree::<1>::compute_root_only([Leaf::Empty {
-            skip_count: NonZeroU128::new(2).unwrap()
-        }])
+        SparseMerkleTree::<1>::compute_root_only(
+            (),
+            [Leaf::Empty {
+                skip_count: NonZeroU128::new(2).unwrap()
+            }]
+        )
         .unwrap(),
         ZERO
     );
 
-    assert_eq!(SparseMerkleTree::<2>::compute_root_only([]).unwrap(), ZERO);
     assert_eq!(
-        SparseMerkleTree::<2>::compute_root_only([Leaf::Empty {
-            skip_count: NonZeroU128::new(4).unwrap()
-        }])
+        SparseMerkleTree::<2>::compute_root_only((), []).unwrap(),
+        ZERO
+    );
+    assert_eq!(
+        SparseMerkleTree::<2>::compute_root_only(
+            (),
+            [Leaf::Empty {
+                skip_count: NonZeroU128::new(4).unwrap()
+            }]
+        )
         .unwrap(),
         ZERO
     );
@@ -53,19 +71,25 @@ fn smt_empty() {
 #[test]
 fn smt_too_many_leaves() {
     // 3 leaves is more than 2^1=2
-    assert!(SparseMerkleTree::<1>::compute_root_only([ZERO; 3].iter().map(Leaf::from)).is_none());
     assert!(
-        SparseMerkleTree::<1>::compute_root_only([Leaf::Empty {
-            skip_count: NonZeroU128::new(3).unwrap()
-        }])
+        SparseMerkleTree::<1>::compute_root_only((), [ZERO; 3].iter().map(Leaf::from)).is_none()
+    );
+    assert!(
+        SparseMerkleTree::<1>::compute_root_only(
+            (),
+            [Leaf::Empty {
+                skip_count: NonZeroU128::new(3).unwrap()
+            }]
+        )
         .is_none()
     );
     assert!(
-        SparseMerkleTree::<1>::compute_root_only([ZERO; 2].iter().map(Leaf::from).chain([
-            Leaf::Empty {
+        SparseMerkleTree::<1>::compute_root_only(
+            (),
+            [ZERO; 2].iter().map(Leaf::from).chain([Leaf::Empty {
                 skip_count: NonZeroU128::new(1).unwrap()
-            }
-        ]))
+            }])
+        )
         .is_none()
     );
 }
@@ -88,10 +112,11 @@ fn smt_32_full() {
     // Full tree (unlikely to exist in practice) is identical to the regular Balanced Merkle Tree
     assert_eq!(
         SparseMerkleTree::<BITS>::compute_root_only(
+            (),
             leaves.iter().map(|leaf| Leaf::Occupied { leaf })
         )
         .unwrap(),
-        BalancedMerkleTree::compute_root_only(&leaves)
+        BalancedMerkleTree::compute_root_only((), &leaves)
     );
 }
 
@@ -111,9 +136,10 @@ fn smt_occupied_owned() {
     };
 
     let root_borrowed =
-        SparseMerkleTree::<BITS>::compute_root_only(leaves.iter().map(Leaf::from)).unwrap();
+        SparseMerkleTree::<BITS>::compute_root_only((), leaves.iter().map(Leaf::from)).unwrap();
     // `Leaf::OccupiedOwned` must produce an identical root to `Leaf::Occupied` for the same values
     let root_owned = SparseMerkleTree::<BITS>::compute_root_only(
+        (),
         leaves
             .iter()
             .map(|leaf| Leaf::OccupiedOwned { leaf: *leaf }),
@@ -123,15 +149,16 @@ fn smt_occupied_owned() {
 
     // Mixing borrowed and owned occupied leaves together must still produce the same root as an
     // all-borrowed sequence of the same values
-    let mixed_root = SparseMerkleTree::<BITS>::compute_root_only(leaves.iter().enumerate().map(
-        |(index, leaf)| {
+    let mixed_root = SparseMerkleTree::<BITS>::compute_root_only(
+        (),
+        leaves.iter().enumerate().map(|(index, leaf)| {
             if index.is_multiple_of(2) {
                 Leaf::OccupiedOwned { leaf: *leaf }
             } else {
                 Leaf::Occupied { leaf }
             }
-        },
-    ))
+        }),
+    )
     .unwrap();
     assert_eq!(mixed_root, root_borrowed);
 }
@@ -166,18 +193,21 @@ fn smt_128_bit() {
     const BITS: u8 = u128::BITS as u8;
 
     assert_eq!(
-        SparseMerkleTree::<BITS>::compute_root_only([]).unwrap(),
+        SparseMerkleTree::<BITS>::compute_root_only((), []).unwrap(),
         ZERO
     );
     assert_eq!(
-        SparseMerkleTree::<BITS>::compute_root_only([
-            Leaf::Empty {
-                skip_count: NonZeroU128::MAX
-            },
-            Leaf::Empty {
-                skip_count: NonZeroU128::new(1).unwrap()
-            }
-        ])
+        SparseMerkleTree::<BITS>::compute_root_only(
+            (),
+            [
+                Leaf::Empty {
+                    skip_count: NonZeroU128::MAX
+                },
+                Leaf::Empty {
+                    skip_count: NonZeroU128::new(1).unwrap()
+                }
+            ]
+        )
         .unwrap(),
         ZERO
     );
@@ -195,17 +225,20 @@ fn smt_128_bit() {
         };
 
         assert_eq!(
-            SparseMerkleTree::<BITS>::compute_root_only([Leaf::Occupied { leaf: &first_leaf }])
+            SparseMerkleTree::<BITS>::compute_root_only((), [Leaf::Occupied { leaf: &first_leaf }])
                 .unwrap(),
             correct_root
         );
         assert_eq!(
-            SparseMerkleTree::<BITS>::compute_root_only([
-                Leaf::Occupied { leaf: &first_leaf },
-                Leaf::Empty {
-                    skip_count: NonZeroU128::MAX
-                }
-            ])
+            SparseMerkleTree::<BITS>::compute_root_only(
+                (),
+                [
+                    Leaf::Occupied { leaf: &first_leaf },
+                    Leaf::Empty {
+                        skip_count: NonZeroU128::MAX
+                    }
+                ]
+            )
             .unwrap(),
             correct_root
         );
@@ -223,26 +256,32 @@ fn smt_128_bit() {
         };
 
         assert_eq!(
-            SparseMerkleTree::<BITS>::compute_root_only([
-                Leaf::Empty {
-                    skip_count: NonZeroU128::MAX
-                },
-                Leaf::Occupied { leaf: &last_leaf }
-            ])
+            SparseMerkleTree::<BITS>::compute_root_only(
+                (),
+                [
+                    Leaf::Empty {
+                        skip_count: NonZeroU128::MAX
+                    },
+                    Leaf::Occupied { leaf: &last_leaf }
+                ]
+            )
             .unwrap(),
             correct_root
         );
 
         assert!(
-            SparseMerkleTree::<BITS>::compute_root_only([
-                Leaf::Empty {
-                    skip_count: NonZeroU128::MAX
-                },
-                Leaf::Empty {
-                    skip_count: NonZeroU128::new(1).unwrap()
-                },
-                Leaf::Occupied { leaf: &last_leaf }
-            ])
+            SparseMerkleTree::<BITS>::compute_root_only(
+                (),
+                [
+                    Leaf::Empty {
+                        skip_count: NonZeroU128::MAX
+                    },
+                    Leaf::Empty {
+                        skip_count: NonZeroU128::new(1).unwrap()
+                    },
+                    Leaf::Occupied { leaf: &last_leaf }
+                ]
+            )
             .is_none()
         );
     }
@@ -277,7 +316,7 @@ fn smt_32_verify() {
                 let proof = naive_sparse_merkle_tree_proof(levels_below_root, index);
                 let proof = <[[u8; OUT_LEN]; BITS as usize]>::try_from(proof).unwrap();
                 assert!(
-                    SparseMerkleTree::<BITS>::verify(&root, &proof, index as u128, *leaf),
+                    SparseMerkleTree::<BITS>::verify((), &root, &proof, index as u128, *leaf),
                     "offset={offset} total_skip_size={total_skip_size} index={index}"
                 );
             }
@@ -300,7 +339,7 @@ fn smt_buffered() {
 
 fn test_buffered<H>()
 where
-    H: MerkleHasher + Default,
+    H: SizeIndependentMerkleHasher<Context = ()>,
 {
     let mut rng = ChaCha8Rng::from_seed(Default::default());
 
@@ -382,7 +421,7 @@ fn check_buffered<const BITS: u8, H>(
     runs: &[(u128, usize)],
     trailing_gap: bool,
 ) where
-    H: MerkleHasher + Default,
+    H: SizeIndependentMerkleHasher<Context = ()>,
 {
     let parallel_pairs = H::PARALLEL_PAIRS;
     let mut leaves = Vec::new();
@@ -423,7 +462,7 @@ fn check_buffered<const BITS: u8, H>(
     }
 
     assert_eq!(
-        sparse::SparseMerkleTree::<BITS, H>::compute_root_only(tree_leaves)
+        sparse::SparseMerkleTree::<BITS, H>::compute_root_only((), tree_leaves)
             .unwrap()
             .as_slice(),
         naive_subtree_root::<H>(0, u32::from(BITS), &leaves).as_slice(),
@@ -439,7 +478,7 @@ fn naive_subtree_root<H>(
     leaves: &[(u128, [u8; H::OUT_LEN])],
 ) -> [u8; H::OUT_LEN]
 where
-    H: MerkleHasher + Default,
+    H: SizeIndependentMerkleHasher<Context = ()>,
 {
     let zero = [0u8; H::OUT_LEN];
     if leaves.is_empty() {
@@ -456,7 +495,7 @@ where
     if left == zero && right == zero {
         zero
     } else {
-        H::default().hash_pair(&[left, right])
+        H::new(()).hash_pair(&[left, right])
     }
 }
 
@@ -524,15 +563,18 @@ fn test_32(total_skip_size: usize) {
 
         // Skip one leaf at a time
         assert_eq!(
-            SparseMerkleTree::<BITS>::compute_root_only(modified_leaves.iter().map(|leaf| {
-                if leaf == &ZERO {
-                    Leaf::Empty {
-                        skip_count: NonZeroU128::new(1).unwrap(),
+            SparseMerkleTree::<BITS>::compute_root_only(
+                (),
+                modified_leaves.iter().map(|leaf| {
+                    if leaf == &ZERO {
+                        Leaf::Empty {
+                            skip_count: NonZeroU128::new(1).unwrap(),
+                        }
+                    } else {
+                        Leaf::Occupied { leaf }
                     }
-                } else {
-                    Leaf::Occupied { leaf }
-                }
-            }))
+                })
+            )
             .unwrap(),
             correct_root,
             "offset={offset} total_skip_size={total_skip_size}"
@@ -541,6 +583,7 @@ fn test_32(total_skip_size: usize) {
         // Skip all leaves at once
         assert_eq!(
             SparseMerkleTree::<BITS>::compute_root_only(
+                (),
                 modified_leaves[..offset]
                     .iter()
                     .map(Leaf::from)
@@ -563,7 +606,7 @@ fn test_32(total_skip_size: usize) {
         {
             // Do not specify empty leaves at the end
             assert_eq!(
-                SparseMerkleTree::<BITS>::compute_root_only(stripped.iter().map(Leaf::from))
+                SparseMerkleTree::<BITS>::compute_root_only((), stripped.iter().map(Leaf::from))
                     .unwrap(),
                 correct_root,
                 "offset={offset} total_skip_size={total_skip_size}"
@@ -639,8 +682,8 @@ fn smt_lanes_small() {
 
 fn test_lanes<H, Sequential>()
 where
-    H: MerkleHasher + Default,
-    Sequential: MerkleHasher + Default,
+    H: SizeIndependentMerkleHasher<Context = ()>,
+    Sequential: SizeIndependentMerkleHasher<Context = ()>,
 {
     let mut rng = ChaCha8Rng::from_seed(Default::default());
     let parallel_pairs = H::PARALLEL_PAIRS;
@@ -701,8 +744,8 @@ where
 /// Check all combinations of occupied leaves in a tree of `2^BITS` leaves
 fn test_lanes_exhaustive<const BITS: u8, H, Sequential>(rng: &mut ChaCha8Rng)
 where
-    H: MerkleHasher + Default,
-    Sequential: MerkleHasher + Default,
+    H: SizeIndependentMerkleHasher<Context = ()>,
+    Sequential: SizeIndependentMerkleHasher<Context = ()>,
 {
     for combination in 0..1u32 << (1 << BITS) {
         let indices = (0..1 << BITS)
@@ -719,8 +762,8 @@ where
 /// Check occupied leaves at random and adversarial positions in a tree of `2^BITS` leaves
 fn test_lanes_random<const BITS: u8, H, Sequential>(rng: &mut ChaCha8Rng)
 where
-    H: MerkleHasher + Default,
-    Sequential: MerkleHasher + Default,
+    H: SizeIndependentMerkleHasher<Context = ()>,
+    Sequential: SizeIndependentMerkleHasher<Context = ()>,
 {
     let parallel_pairs = H::PARALLEL_PAIRS as u128;
     let last_leaf = u128::MAX >> (u128::BITS - u32::from(BITS));
@@ -775,8 +818,8 @@ where
 /// and cross boundaries of buffers
 fn test_lanes_mixed<const BITS: u8, H, Sequential>(rng: &mut ChaCha8Rng)
 where
-    H: MerkleHasher + Default,
-    Sequential: MerkleHasher + Default,
+    H: SizeIndependentMerkleHasher<Context = ()>,
+    Sequential: SizeIndependentMerkleHasher<Context = ()>,
 {
     let last_leaf = u128::MAX >> (u128::BITS - u32::from(BITS));
 
@@ -815,8 +858,8 @@ where
 /// Check that too many leaves are rejected while subtrees are in lanes
 fn check_too_many_leaves<H, Sequential>()
 where
-    H: MerkleHasher + Default,
-    Sequential: MerkleHasher + Default,
+    H: SizeIndependentMerkleHasher<Context = ()>,
+    Sequential: SizeIndependentMerkleHasher<Context = ()>,
 {
     let leaf = vec![1; H::OUT_LEN];
     let one = NonZeroU128::new(1).unwrap();
@@ -924,8 +967,8 @@ fn check_lanes<const BITS: u8, H, Sequential>(
     zeroes: bool,
     trailing_gap: bool,
 ) where
-    H: MerkleHasher + Default,
-    Sequential: MerkleHasher + Default,
+    H: SizeIndependentMerkleHasher<Context = ()>,
+    Sequential: SizeIndependentMerkleHasher<Context = ()>,
 {
     let parallel_pairs = H::PARALLEL_PAIRS;
     let values = indices
@@ -1000,7 +1043,7 @@ fn check_lanes<const BITS: u8, H, Sequential>(
 /// Root of a tree of `2^BITS` leaves with items in `layout`, occupied leaves have `values`
 fn layout_root<const BITS: u8, H>(layout: &[Item], values: &[Vec<u8>]) -> Option<Vec<u8>>
 where
-    H: MerkleHasher + Default,
+    H: SizeIndependentMerkleHasher<Context = ()>,
 {
     let values = values
         .iter()
@@ -1024,7 +1067,7 @@ where
         })
         .collect::<Vec<_>>();
 
-    sparse::SparseMerkleTree::<BITS, H>::compute_root_only(leaves).map(|root| root.to_vec())
+    sparse::SparseMerkleTree::<BITS, H>::compute_root_only((), leaves).map(|root| root.to_vec())
 }
 
 /// Random number in `0..=max`

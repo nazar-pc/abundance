@@ -14,6 +14,8 @@ impl MerkleHasher for ZeroPairsHasher {
     const OUT_LEN: usize = 32;
     const PARALLEL_PAIRS: usize = 0;
 
+    type Context = ();
+
     fn hash_pair(&self, pair: &[[u8; 32]; 2]) -> [u8; 32] {
         pair[0]
     }
@@ -26,6 +28,8 @@ struct ThreePairsHasher;
 impl MerkleHasher for ThreePairsHasher {
     const OUT_LEN: usize = 32;
     const PARALLEL_PAIRS: usize = 3;
+
+    type Context = ();
 
     fn hash_pair(&self, pair: &[[u8; 32]; 2]) -> [u8; 32] {
         pair[0]
@@ -40,13 +44,15 @@ impl MerkleHasher for ManyPairsHasher {
     const OUT_LEN: usize = 32;
     const PARALLEL_PAIRS: usize = 128;
 
+    type Context = ();
+
     fn hash_pair(&self, pair: &[[u8; 32]; 2]) -> [u8; 32] {
         pair[0]
     }
 }
 
 fn main() {
-    BalancedMerkleTree::<64, ZeroPairsHasher>::compute_root_only(&[[0; 32]; 64]);
-    BalancedMerkleTree::<64, ThreePairsHasher>::new(&[[0; 32]; 64]);
-    BalancedMerkleTree::<512, ManyPairsHasher>::compute_root_only(&[[0; 32]; 512]);
+    BalancedMerkleTree::<64, ZeroPairsHasher>::compute_root_only((), &[[0; 32]; 64]);
+    BalancedMerkleTree::<64, ThreePairsHasher>::new((), &[[0; 32]; 64]);
+    BalancedMerkleTree::<512, ManyPairsHasher>::compute_root_only((), &[[0; 32]; 512]);
 }

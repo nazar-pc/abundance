@@ -46,6 +46,7 @@ fn sparse_full<const BITS: u8, const N: usize>(c: &mut Criterion) {
     c.bench_function(&format!("{BITS}/sparse/compute-root-only"), |b| {
         b.iter(|| {
             black_box(SparseMerkleTree::<BITS>::compute_root_only(
+                (),
                 black_box(&input).iter().map(|leaf| Leaf::Occupied { leaf }),
             ));
         });
@@ -54,7 +55,7 @@ fn sparse_full<const BITS: u8, const N: usize>(c: &mut Criterion) {
     // A fully occupied Sparse Merkle Tree has the same root and proofs as a Balanced Merkle Tree,
     // which is used here to conveniently generate proofs for the verification benchmark
     let mut instance = Box::new_uninit();
-    let tree = &*BalancedMerkleTree::<N>::new_in(&mut instance, &input);
+    let tree = &*BalancedMerkleTree::<N>::new_in((), &mut instance, &input);
     let root = tree.root();
 
     let indices = (0..N).step_by(100).collect::<Vec<_>>();
@@ -72,6 +73,7 @@ fn sparse_full<const BITS: u8, const N: usize>(c: &mut Criterion) {
         b.iter(|| {
             for (&index, proof) in indices.iter().zip(&proofs) {
                 black_box(SparseMerkleTree::<BITS>::verify(
+                    (),
                     black_box(&root),
                     black_box(proof),
                     black_box(index as u128),
@@ -95,10 +97,13 @@ fn sparse_skip<const BITS: u8>(c: &mut Criterion) {
 
     c.bench_function(&format!("{BITS}/sparse/compute-root-only-skip"), |b| {
         b.iter(|| {
-            black_box(SparseMerkleTree::<BITS>::compute_root_only([
-                black_box(Leaf::Occupied { leaf: &leaf }),
-                black_box(Leaf::Empty { skip_count }),
-            ]));
+            black_box(SparseMerkleTree::<BITS>::compute_root_only(
+                (),
+                [
+                    black_box(Leaf::Occupied { leaf: &leaf }),
+                    black_box(Leaf::Empty { skip_count }),
+                ],
+            ));
         });
     });
 }
@@ -114,6 +119,7 @@ fn sparse_run(c: &mut Criterion) {
     c.bench_function("128/sparse/compute-root-only-run", |b| {
         b.iter(|| {
             black_box(SparseMerkleTree::<128>::compute_root_only(
+                (),
                 [Leaf::Empty { skip_count: offset }]
                     .into_iter()
                     .chain(black_box(&input).iter().map(|leaf| Leaf::Occupied { leaf })),
@@ -152,6 +158,7 @@ fn sparse_scattered(c: &mut Criterion, name: &str, num_isolated: usize, run: u12
     c.bench_function(&format!("128/sparse/compute-root-only-{name}"), |b| {
         b.iter(|| {
             black_box(SparseMerkleTree::<128>::compute_root_only(
+                (),
                 black_box(&input).iter().flat_map(|(gap, leaf)| {
                     gap.map(|skip_count| Leaf::Empty { skip_count })
                         .into_iter()

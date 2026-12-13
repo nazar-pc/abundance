@@ -2,7 +2,9 @@ use crate::test_hasher::{
     MerkleMountainRange, OUT_LEN, ParallelTestHasher, TreeSizeTestHasher, UnbalancedMerkleTree,
     hash_pair,
 };
-use ab_merkle_tree::{MerkleHasher, NewMerkleHasherForTreeSize, unbalanced};
+use ab_merkle_tree::{
+    MerkleHasher, MerkleHasherForTreeSize, SizeIndependentMerkleHasher, unbalanced,
+};
 use chacha20::ChaCha8Rng;
 use chacha20::rand_core::{Rng, SeedableRng};
 use core::mem::MaybeUninit;
@@ -229,18 +231,20 @@ fn mt_unbalanced_too_many_leaves() {
     };
 
     assert!(
-        UnbalancedMerkleTree::compute_root_only::<NUM_LEAVES, _, _>(leaves.iter().copied())
+        UnbalancedMerkleTree::compute_root_only::<NUM_LEAVES, _, _>((), leaves.iter().copied())
             .is_none()
     );
     assert!(
-        UnbalancedMerkleTree::compute_root_only_dynamic_len::<NUM_LEAVES, _, _>(not_trusted_len(
-            &leaves
-        ))
+        UnbalancedMerkleTree::compute_root_only_dynamic_len::<NUM_LEAVES, _, _>(
+            (),
+            not_trusted_len(&leaves)
+        )
         .is_none()
     );
     let proof_buffer = &mut [MaybeUninit::uninit(); _];
     assert!(
         UnbalancedMerkleTree::compute_root_and_proof_in::<NUM_LEAVES, _, _>(
+            (),
             leaves.iter().copied(),
             0,
             proof_buffer
@@ -249,6 +253,7 @@ fn mt_unbalanced_too_many_leaves() {
     );
     assert!(
         UnbalancedMerkleTree::compute_root_and_proof_dynamic_len_in::<NUM_LEAVES, _, _>(
+            (),
             not_trusted_len(&leaves),
             0,
             proof_buffer
@@ -259,6 +264,7 @@ fn mt_unbalanced_too_many_leaves() {
     {
         assert!(
             UnbalancedMerkleTree::compute_root_and_proof::<NUM_LEAVES, _, _>(
+                (),
                 leaves.iter().copied(),
                 0
             )
@@ -266,6 +272,7 @@ fn mt_unbalanced_too_many_leaves() {
         );
         assert!(
             UnbalancedMerkleTree::compute_root_and_proof_dynamic_len::<NUM_LEAVES, _, _>(
+                (),
                 not_trusted_len(&leaves),
                 0
             )
@@ -301,7 +308,7 @@ fn test_array<const N: usize>() {
     }
 
     let root = SimpleUnbalancedMerkleTree::compute_root_only(leaves.iter()).unwrap();
-    let computed_root = UnbalancedMerkleTree::compute_root_only_array(&leaves);
+    let computed_root = UnbalancedMerkleTree::compute_root_only_array((), &leaves);
 
     assert_eq!(root, computed_root, "N {N}");
 }
@@ -329,7 +336,7 @@ fn mt_unbalanced_buffered_small() {
 
 fn test_buffered<H>()
 where
-    H: MerkleHasher + const NewMerkleHasherForTreeSize + Default,
+    H: SizeIndependentMerkleHasher<Context = ()>,
 {
     let mut rng = ChaCha8Rng::from_seed(Default::default());
     let leaves = random_leaves::<H>(&mut rng, 4097);
@@ -348,7 +355,7 @@ where
 
 fn check_buffered<const MAX_N: u64, H>(leaves: &[[u8; H::OUT_LEN]])
 where
-    H: MerkleHasher + NewMerkleHasherForTreeSize + Default,
+    H: SizeIndependentMerkleHasher<Context = ()>,
 {
     let parallel_pairs = H::PARALLEL_PAIRS;
     let num_leaves = leaves.len();
@@ -358,6 +365,7 @@ where
 
     assert_eq!(
         unbalanced::UnbalancedMerkleTree::<H>::compute_root_only::<MAX_N, _, _>(
+            (),
             leaves.iter().copied()
         )
         .map(|root| root.to_vec()),
@@ -368,13 +376,13 @@ where
 
 fn check_buffered_array<const N: usize, H>(leaves: &[[u8; H::OUT_LEN]])
 where
-    H: MerkleHasher + const NewMerkleHasherForTreeSize,
+    H: MerkleHasherForTreeSize<Context = ()>,
 {
     let parallel_pairs = H::PARALLEL_PAIRS;
     let leaves = leaves.first_chunk::<N>().unwrap();
 
     assert_eq!(
-        unbalanced::UnbalancedMerkleTree::<H>::compute_root_only_array(leaves).as_slice(),
+        unbalanced::UnbalancedMerkleTree::<H>::compute_root_only_array((), leaves).as_slice(),
         naive_root::<H>(leaves).as_slice(),
         "PARALLEL_PAIRS {parallel_pairs} N {N}"
     );
@@ -401,9 +409,10 @@ fn mt_unbalanced_buffered_proofs() {
 /// `TestHasher`, which hashes the same pairs one by one
 fn check_buffered_proof<const MAX_N: u64, H>(leaves: &[[u8; H::OUT_LEN]], target_index: usize)
 where
-    H: MerkleHasher + NewMerkleHasherForTreeSize + Default,
+    H: SizeIndependentMerkleHasher<Context = ()>,
 {
     let expected = UnbalancedMerkleTree::compute_root_and_proof_in::<MAX_N, _, _>(
+        (),
         leaves
             .iter()
             .map(|leaf| <[u8; OUT_LEN]>::try_from(leaf.as_slice()).unwrap()),
@@ -413,6 +422,7 @@ where
     .map(|(root, proof)| (root.to_vec(), proof.as_flattened().to_vec()));
 
     let computed = unbalanced::UnbalancedMerkleTree::<H>::compute_root_and_proof_in::<MAX_N, _, _>(
+        (),
         leaves.iter().copied(),
         target_index,
         &mut [MaybeUninit::uninit(); _],
@@ -443,7 +453,7 @@ where
 /// leaves that is smaller than the number of leaves
 fn naive_root<H>(leaves: &[[u8; H::OUT_LEN]]) -> [u8; H::OUT_LEN]
 where
-    H: MerkleHasher + NewMerkleHasherForTreeSize,
+    H: MerkleHasherForTreeSize<Context = ()>,
 {
     fn subtree_root<H>(hasher: &H, leaves: &[[u8; H::OUT_LEN]]) -> [u8; H::OUT_LEN]
     where
@@ -457,7 +467,7 @@ where
         hasher.hash_pair(&[subtree_root(hasher, left), subtree_root(hasher, right)])
     }
 
-    let hasher = H::new_for_tree_size(leaves.len() as u64);
+    let hasher = H::new_for_tree_size((), leaves.len() as u64);
     let root = subtree_root(&hasher, leaves);
     if leaves.len() == 1 {
         hasher.hash_single_leaf(&root)
@@ -479,13 +489,15 @@ fn test_basic(number_of_leaves: u64) {
 
     let root = SimpleUnbalancedMerkleTree::compute_root_only(leaves.iter()).unwrap();
     let computed_root =
-        UnbalancedMerkleTree::compute_root_only::<'_, MAX_N, _, _>(leaves.iter().copied()).unwrap();
+        UnbalancedMerkleTree::compute_root_only::<'_, MAX_N, _, _>((), leaves.iter().copied())
+            .unwrap();
 
     assert_eq!(root, computed_root, "number_of_leaves {number_of_leaves}");
     assert_eq!(
-        UnbalancedMerkleTree::compute_root_only_dynamic_len::<MAX_N, _, _>(not_trusted_len(
-            &leaves
-        )),
+        UnbalancedMerkleTree::compute_root_only_dynamic_len::<MAX_N, _, _>(
+            (),
+            not_trusted_len(&leaves)
+        ),
         Some(root),
         "number_of_leaves {number_of_leaves}"
     );
@@ -502,6 +514,18 @@ fn test_basic(number_of_leaves: u64) {
         }
         proof
     };
+
+    assert_eq!(
+        UnbalancedMerkleTree::root_from_proof(
+            (),
+            &random_proof,
+            number_of_leaves,
+            random_hash,
+            number_of_leaves
+        ),
+        None,
+        "number_of_leaves {number_of_leaves}"
+    );
 
     let proof_buffer = &mut [MaybeUninit::uninit(); _];
 
@@ -528,6 +552,7 @@ fn test_basic(number_of_leaves: u64) {
 
         let (computed_root, computed_proof) =
             UnbalancedMerkleTree::compute_root_and_proof_in::<MAX_N, _, _>(
+                (),
                 leaves.iter().copied(),
                 leaf_index,
                 proof_buffer,
@@ -545,6 +570,7 @@ fn test_basic(number_of_leaves: u64) {
             let proof_buffer = &mut [MaybeUninit::uninit(); _];
             let (computed_root, computed_proof) =
                 UnbalancedMerkleTree::compute_root_and_proof_dynamic_len_in::<MAX_N, _, _>(
+                    (),
                     not_trusted_len(&leaves),
                     leaf_index,
                     proof_buffer,
@@ -561,12 +587,13 @@ fn test_basic(number_of_leaves: u64) {
         }
         #[cfg(feature = "alloc")]
         {
-            let (computed_root, computed_proof) = UnbalancedMerkleTree::compute_root_and_proof::<
-                MAX_N,
-                _,
-                _,
-            >(leaves.iter().copied(), leaf_index)
-            .unwrap();
+            let (computed_root, computed_proof) =
+                UnbalancedMerkleTree::compute_root_and_proof::<MAX_N, _, _>(
+                    (),
+                    leaves.iter().copied(),
+                    leaf_index,
+                )
+                .unwrap();
             assert_eq!(
                 computed_root, root,
                 "number_of_leaves {number_of_leaves} leaf_index {leaf_index}"
@@ -578,6 +605,7 @@ fn test_basic(number_of_leaves: u64) {
 
             let (computed_root, computed_proof) =
                 UnbalancedMerkleTree::compute_root_and_proof_dynamic_len::<MAX_N, _, _>(
+                    (),
                     not_trusted_len(&leaves),
                     leaf_index,
                 )
@@ -596,14 +624,29 @@ fn test_basic(number_of_leaves: u64) {
             SimpleUnbalancedMerkleTree::verify(&root, &proof, leaf_index, leaf, leaves.len()),
             "number_of_leaves {number_of_leaves} leaf_index {leaf_index}"
         );
+        let leaf_index_u64 = u64::try_from(leaf_index).unwrap();
+        let num_leaves_u64 = u64::try_from(leaves.len()).unwrap();
         assert!(
-            UnbalancedMerkleTree::verify(
-                &root,
-                &proof,
-                leaf_index as u64,
+            UnbalancedMerkleTree::verify((), &root, &proof, leaf_index_u64, leaf, num_leaves_u64),
+            "number_of_leaves {number_of_leaves} leaf_index {leaf_index}"
+        );
+        assert_eq!(
+            UnbalancedMerkleTree::root_from_proof((), &proof, leaf_index_u64, leaf, num_leaves_u64),
+            Some(root),
+            "number_of_leaves {number_of_leaves} leaf_index {leaf_index}"
+        );
+        // A proof with an extra element is rejected
+        let mut long_proof = proof.clone();
+        long_proof.push(random_hash);
+        assert_eq!(
+            UnbalancedMerkleTree::root_from_proof(
+                (),
+                &long_proof,
+                leaf_index_u64,
                 leaf,
-                leaves.len() as u64
+                num_leaves_u64
             ),
+            None,
             "number_of_leaves {number_of_leaves} leaf_index {leaf_index}"
         );
 
@@ -620,6 +663,7 @@ fn test_basic(number_of_leaves: u64) {
             );
             assert!(
                 !UnbalancedMerkleTree::verify(
+                    (),
                     &root,
                     &random_proof,
                     leaf_index as u64,
@@ -642,6 +686,7 @@ fn test_basic(number_of_leaves: u64) {
             );
             assert!(
                 !UnbalancedMerkleTree::verify(
+                    (),
                     &root,
                     &[[0; OUT_LEN]],
                     leaf_index as u64,
@@ -665,6 +710,7 @@ fn test_basic(number_of_leaves: u64) {
             );
             assert!(
                 !UnbalancedMerkleTree::verify(
+                    (),
                     &root,
                     &proof,
                     bad_leaf_index as u64,
@@ -681,6 +727,7 @@ fn test_basic(number_of_leaves: u64) {
         );
         assert!(
             !UnbalancedMerkleTree::verify(
+                (),
                 &root,
                 &proof,
                 leaf_index as u64 + 1,
@@ -702,6 +749,7 @@ fn test_basic(number_of_leaves: u64) {
         );
         assert!(
             !UnbalancedMerkleTree::verify(
+                (),
                 &root,
                 &proof,
                 leaf_index as u64,
@@ -744,7 +792,14 @@ fn test_basic(number_of_leaves: u64) {
             "number_of_leaves {number_of_leaves} leaf_index {leaf_index}"
         );
         assert!(
-            UnbalancedMerkleTree::verify(&mmr_root, mmr_proof, leaf_index as u64, leaf, num_leaves),
+            UnbalancedMerkleTree::verify(
+                (),
+                &mmr_root,
+                mmr_proof,
+                leaf_index as u64,
+                leaf,
+                num_leaves
+            ),
             "number_of_leaves {number_of_leaves} leaf_index {leaf_index}"
         );
         assert!(
@@ -894,6 +949,7 @@ fn test_basic(number_of_leaves: u64) {
 
     assert!(
         UnbalancedMerkleTree::compute_root_and_proof_in::<MAX_N, _, _>(
+            (),
             leaves.iter().copied(),
             leaves.len(),
             proof_buffer
@@ -903,6 +959,7 @@ fn test_basic(number_of_leaves: u64) {
     #[cfg(feature = "alloc")]
     assert!(
         UnbalancedMerkleTree::compute_root_and_proof::<MAX_N, _, _>(
+            (),
             leaves.iter().copied(),
             leaves.len(),
         )
@@ -910,17 +967,21 @@ fn test_basic(number_of_leaves: u64) {
     );
 
     let empty: [[u8; OUT_LEN]; 0] = [];
-    assert!(UnbalancedMerkleTree::compute_root_only::<MAX_N, _, _>(empty).is_none());
+    assert!(UnbalancedMerkleTree::compute_root_only::<MAX_N, _, _>((), empty).is_none());
     assert!(
-        UnbalancedMerkleTree::compute_root_only_dynamic_len::<MAX_N, _, _>(not_trusted_len(&empty))
-            .is_none()
+        UnbalancedMerkleTree::compute_root_only_dynamic_len::<MAX_N, _, _>(
+            (),
+            not_trusted_len(&empty)
+        )
+        .is_none()
     );
     assert!(
-        UnbalancedMerkleTree::compute_root_and_proof_in::<MAX_N, _, _>(empty, 0, proof_buffer)
+        UnbalancedMerkleTree::compute_root_and_proof_in::<MAX_N, _, _>((), empty, 0, proof_buffer)
             .is_none()
     );
     assert!(
         UnbalancedMerkleTree::compute_root_and_proof_dynamic_len_in::<MAX_N, _, _>(
+            (),
             not_trusted_len(&empty),
             0,
             proof_buffer
@@ -929,9 +990,12 @@ fn test_basic(number_of_leaves: u64) {
     );
     #[cfg(feature = "alloc")]
     {
-        assert!(UnbalancedMerkleTree::compute_root_and_proof::<MAX_N, _, _>(empty, 0).is_none());
+        assert!(
+            UnbalancedMerkleTree::compute_root_and_proof::<MAX_N, _, _>((), empty, 0).is_none()
+        );
         assert!(
             UnbalancedMerkleTree::compute_root_and_proof_dynamic_len::<MAX_N, _, _>(
+                (),
                 not_trusted_len(&empty),
                 0
             )
@@ -947,14 +1011,16 @@ static NUM_HASHES: AtomicU32 = AtomicU32::new(0);
 #[derive(Debug, Copy, Clone)]
 struct CountingTestHasher(TreeSizeTestHasher);
 
-impl NewMerkleHasherForTreeSize for CountingTestHasher {
-    fn new_for_tree_size(num_leaves: u64) -> Self {
-        Self(TreeSizeTestHasher::new_for_tree_size(num_leaves))
+impl MerkleHasherForTreeSize for CountingTestHasher {
+    fn new_for_tree_size(context: Self::Context, num_leaves: u64) -> Self {
+        Self(TreeSizeTestHasher::new_for_tree_size(context, num_leaves))
     }
 }
 
 impl MerkleHasher for CountingTestHasher {
     const OUT_LEN: usize = OUT_LEN;
+
+    type Context = ();
 
     fn hash_pair(&self, pair: &[[u8; OUT_LEN]; 2]) -> [u8; OUT_LEN] {
         NUM_HASHES.fetch_add(1, Ordering::Relaxed);
@@ -1004,12 +1070,14 @@ fn check_sparse_root(rng: &mut ChaCha8Rng, num_leaves: u64, positions: &[u64]) {
     for &(position, leaf) in &leaves {
         dense_leaves[position as usize] = leaf;
     }
-    let dense_root =
-        TreeSizeUnbalanced::compute_root_only::<SPARSE_MAX_N, _, _>(dense_leaves.iter().copied());
+    let dense_root = TreeSizeUnbalanced::compute_root_only::<SPARSE_MAX_N, _, _>(
+        (),
+        dense_leaves.iter().copied(),
+    );
     assert!(dense_root.is_some(), "num_leaves {num_leaves}");
 
     assert_eq!(
-        TreeSizeUnbalanced::compute_root_only_sparse::<SPARSE_MAX_N, _, _>(num_leaves, leaves),
+        TreeSizeUnbalanced::compute_root_only_sparse::<SPARSE_MAX_N, _, _>((), num_leaves, leaves),
         dense_root,
         "num_leaves {num_leaves} positions {positions:?}"
     );
@@ -1068,7 +1136,7 @@ fn sparse_root_rejects_invalid_indices() {
     let a = [1; OUT_LEN];
     let b = [2; OUT_LEN];
     let root = |num_leaves, leaves: Vec<(u64, [u8; OUT_LEN])>| {
-        TreeSizeUnbalanced::compute_root_only_sparse::<8, _, _>(num_leaves, leaves)
+        TreeSizeUnbalanced::compute_root_only_sparse::<8, _, _>((), num_leaves, leaves)
     };
 
     assert!(root(8, vec![(1, a), (3, b)]).is_some());
@@ -1106,7 +1174,7 @@ fn sparse_root_hashes_zero_runs_as_subtrees() {
             SPARSE_MAX_N,
             _,
             _,
-        >(SPARSE_MAX_N, leaves);
+        >((), SPARSE_MAX_N, leaves);
         assert!(root.is_some());
         u64::from(NUM_HASHES.load(Ordering::Relaxed))
     };

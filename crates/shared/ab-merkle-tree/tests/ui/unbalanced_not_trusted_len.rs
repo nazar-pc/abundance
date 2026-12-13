@@ -7,8 +7,9 @@ use core::mem::MaybeUninit;
 fn main() {
     let leaves = [[0u8; 32]; 4];
 
-    UnbalancedMerkleTree::compute_root_only::<4, _, _>(leaves.iter().copied().filter_map(Some));
+    UnbalancedMerkleTree::compute_root_only::<4, _, _>((), leaves.iter().copied().filter_map(Some));
     UnbalancedMerkleTree::compute_root_and_proof_in::<4, _, _>(
+        (),
         leaves.iter().copied().filter_map(Some),
         0,
         &mut [MaybeUninit::uninit(); 2],

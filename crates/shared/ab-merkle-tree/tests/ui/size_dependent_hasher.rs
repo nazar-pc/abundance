@@ -6,20 +6,22 @@
 use ab_merkle_tree::mmr::{MerkleMountainRange, MmrPeaks};
 use ab_merkle_tree::sparse::SparseMerkleTree;
 use ab_merkle_tree::unbalanced::UnbalancedMerkleTree;
-use ab_merkle_tree::{MerkleHasher, NewMerkleHasherForTreeSize};
+use ab_merkle_tree::{MerkleHasher, MerkleHasherForTreeSize};
 use core::mem::MaybeUninit;
 
 #[derive(Debug, Copy, Clone)]
 struct TreeSizeHasher(u64);
 
-const impl NewMerkleHasherForTreeSize for TreeSizeHasher {
-    fn new_for_tree_size(num_leaves: u64) -> Self {
+const impl MerkleHasherForTreeSize for TreeSizeHasher {
+    fn new_for_tree_size((): Self::Context, num_leaves: u64) -> Self {
         Self(num_leaves)
     }
 }
 
 impl MerkleHasher for TreeSizeHasher {
     const OUT_LEN: usize = 32;
+
+    type Context = ();
 
     fn hash_pair(&self, pair: &[[u8; 32]; 2]) -> [u8; 32] {
         let Self(num_leaves) = self;
@@ -38,11 +40,12 @@ fn main() {
     });
     MerkleMountainRange::<4, TreeSizeHasher>::verify(&[0; 32], &[], 0, [0; 32], 1);
 
-    SparseMerkleTree::<4, TreeSizeHasher>::compute_root_only([]);
-    SparseMerkleTree::<4, TreeSizeHasher>::verify(&[0; 32], &[[0; 32]; 4], 0, [0; 32]);
+    SparseMerkleTree::<4, TreeSizeHasher>::compute_root_only((), []);
+    SparseMerkleTree::<4, TreeSizeHasher>::verify((), &[0; 32], &[[0; 32]; 4], 0, [0; 32]);
 
-    UnbalancedMerkleTree::<TreeSizeHasher>::compute_root_only_dynamic_len::<4, _, _>([[0; 32]]);
+    UnbalancedMerkleTree::<TreeSizeHasher>::compute_root_only_dynamic_len::<4, _, _>((), [[0; 32]]);
     UnbalancedMerkleTree::<TreeSizeHasher>::compute_root_and_proof_dynamic_len_in::<4, _, _>(
+        (),
         [[0; 32]],
         0,
         &mut [MaybeUninit::uninit(); 2],

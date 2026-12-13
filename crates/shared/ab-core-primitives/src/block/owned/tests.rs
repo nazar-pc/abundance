@@ -662,6 +662,7 @@ fn child_block_roots_are_tree_roots_of_header_roots() {
         assert_eq!(
             *leaf_shard_blocks_root,
             ChildLeafShardBlocksMerkleTree::compute_root_only::<{ u64::from(u16::MAX) }, _, _>(
+                (),
                 leaf_shard_block_roots.iter().copied()
             )
             .unwrap()

@@ -858,14 +858,17 @@ impl<'a> BeaconChainHeader<'a> {
                 seal,
             } = shared;
 
-            let block_root = BeaconChainHeaderMerkleTree::compute_root_only_array(&[
-                prefix.hash(),
-                result.hash(),
-                consensus_info.hash(),
-                seal.hash(),
-                **intermediate_shard_blocks_root,
-                consensus_parameters.hash(),
-            ]);
+            let block_root = BeaconChainHeaderMerkleTree::compute_root_only_array(
+                (),
+                &[
+                    prefix.hash(),
+                    result.hash(),
+                    consensus_info.hash(),
+                    seal.hash(),
+                    **intermediate_shard_blocks_root,
+                    consensus_parameters.hash(),
+                ],
+            );
 
             BlockRoot::new(Blake3Hash::new(block_root))
         };
@@ -1098,14 +1101,17 @@ impl<'a> IntermediateShardHeader<'a> {
                 seal,
             } = shared;
 
-            let block_root = IntermediateShardHeaderMerkleTree::compute_root_only_array(&[
-                prefix.hash(),
-                result.hash(),
-                consensus_info.hash(),
-                seal.hash(),
-                beacon_chain_info.hash(),
-                **leaf_shard_blocks_root,
-            ]);
+            let block_root = IntermediateShardHeaderMerkleTree::compute_root_only_array(
+                (),
+                &[
+                    prefix.hash(),
+                    result.hash(),
+                    consensus_info.hash(),
+                    seal.hash(),
+                    beacon_chain_info.hash(),
+                    **leaf_shard_blocks_root,
+                ],
+            );
 
             BlockRoot::new(Blake3Hash::new(block_root))
         };
@@ -1319,13 +1325,16 @@ impl<'a> LeafShardHeader<'a> {
                 seal,
             } = shared;
 
-            let block_root = LeafShardHeaderMerkleTree::compute_root_only_array(&[
-                prefix.hash(),
-                result.hash(),
-                consensus_info.hash(),
-                seal.hash(),
-                beacon_chain_info.hash(),
-            ]);
+            let block_root = LeafShardHeaderMerkleTree::compute_root_only_array(
+                (),
+                &[
+                    prefix.hash(),
+                    result.hash(),
+                    consensus_info.hash(),
+                    seal.hash(),
+                    beacon_chain_info.hash(),
+                ],
+            );
 
             BlockRoot::new(Blake3Hash::new(block_root))
         };

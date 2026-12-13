@@ -67,6 +67,7 @@ impl GlobalState {
         let mut previous_owner = None;
 
         let maybe_state_root = StateOwnersSparseMerkleTree::compute_root_only(
+            (),
             self.state.iter().flat_map(|(&owner, state)| {
                 let owner = u128::from(owner);
                 // Owners are strictly increasing due to `BTreeMap`, hence no underflow
@@ -80,6 +81,7 @@ impl GlobalState {
                 let mut previous_contract = None;
 
                 let maybe_owner_root = StateOwnerContractsSparseMerkleTree::compute_root_only(
+                    (),
                     state.iter().flat_map(|(&contract, contents)| {
                         let contract = u128::from(contract);
                         // Contracts are strictly increasing due to `BTreeMap`, hence no underflow

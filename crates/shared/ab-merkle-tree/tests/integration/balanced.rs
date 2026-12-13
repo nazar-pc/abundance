@@ -2,7 +2,7 @@ use crate::test_hasher::{
     BalancedMerkleTree, MerkleMountainRange, OUT_LEN, ParallelTestHasher, UnbalancedMerkleTree,
 };
 use ab_merkle_tree::balanced::PROOF_ELEMENTS;
-use ab_merkle_tree::{MerkleHasher, NewMerkleHasherForTreeSize, balanced};
+use ab_merkle_tree::{MerkleHasherForTreeSize, balanced};
 use chacha20::ChaCha8Rng;
 use chacha20::rand_core::{Rng, SeedableRng};
 use core::mem::MaybeUninit;
@@ -60,7 +60,7 @@ fn test_parallel_pairs<const N: usize>() {
         leaves
     };
 
-    let expected_tree = BalancedMerkleTree::new(&leaves);
+    let expected_tree = BalancedMerkleTree::new((), &leaves);
 
     test_parallel_pairs_hasher::<N, ParallelTestHasher<8>>(&leaves, &expected_tree);
     test_parallel_pairs_hasher::<N, ParallelTestHasher<32>>(&leaves, &expected_tree);
@@ -70,11 +70,11 @@ fn test_parallel_pairs_hasher<const N: usize, H>(
     leaves: &[[u8; H::OUT_LEN]; N],
     expected_tree: &BalancedMerkleTree<'_, N>,
 ) where
-    H: MerkleHasher + const NewMerkleHasherForTreeSize,
+    H: MerkleHasherForTreeSize<Context = ()>,
 {
     let parallel_pairs = H::PARALLEL_PAIRS;
     let expected_root = expected_tree.root();
-    let tree = balanced::BalancedMerkleTree::<N, H>::new(leaves);
+    let tree = balanced::BalancedMerkleTree::<N, H>::new((), leaves);
 
     assert_eq!(
         tree.root().as_slice(),
@@ -82,7 +82,7 @@ fn test_parallel_pairs_hasher<const N: usize, H>(
         "N {N} PARALLEL_PAIRS {parallel_pairs}"
     );
     assert_eq!(
-        balanced::BalancedMerkleTree::<N, H>::compute_root_only(leaves).as_slice(),
+        balanced::BalancedMerkleTree::<N, H>::compute_root_only((), leaves).as_slice(),
         expected_root.as_slice(),
         "N {N} PARALLEL_PAIRS {parallel_pairs}"
     );
@@ -109,14 +109,14 @@ fn test_basic<const N: usize, const N_U64: u64>() {
         leaves
     };
 
-    let tree = BalancedMerkleTree::new(&leaves);
+    let tree = BalancedMerkleTree::new((), &leaves);
     let root = tree.root();
     #[cfg(feature = "alloc")]
-    assert_eq!(BalancedMerkleTree::new_boxed(&leaves).root(), root);
+    assert_eq!(BalancedMerkleTree::new_boxed((), &leaves).root(), root);
 
-    assert_eq!(BalancedMerkleTree::compute_root_only(&leaves), root);
+    assert_eq!(BalancedMerkleTree::compute_root_only((), &leaves), root);
     assert_eq!(
-        UnbalancedMerkleTree::compute_root_only::<N_U64, _, _>(leaves.iter().copied()).unwrap(),
+        UnbalancedMerkleTree::compute_root_only::<N_U64, _, _>((), leaves.iter().copied()).unwrap(),
         root
     );
     {
@@ -164,30 +164,41 @@ fn test_basic<const N: usize, const N_U64: u64>() {
     let proof_buffer_unbalanced = &mut [MaybeUninit::uninit(); _];
     let proof_buffer_mmr = &mut [MaybeUninit::uninit(); _];
 
+    assert_eq!(
+        BalancedMerkleTree::<N>::root_from_proof((), &random_proof, N, random_hash),
+        None,
+        "N {N}"
+    );
+
     for (leaf_index, (proof, leaf)) in tree.all_proofs().zip(leaves).enumerate() {
         assert!(
-            BalancedMerkleTree::<N>::verify(&root, &proof, leaf_index, leaf),
+            BalancedMerkleTree::<N>::verify((), &root, &proof, leaf_index, leaf),
+            "N {N} leaf_index {leaf_index}"
+        );
+        assert_eq!(
+            BalancedMerkleTree::<N>::root_from_proof((), &proof, leaf_index, leaf),
+            Some(root),
             "N {N} leaf_index {leaf_index}"
         );
         // Proof is empty for a single leaf and will never fail
         if N > 1 {
             assert!(
-                !BalancedMerkleTree::<N>::verify(&root, &random_proof, leaf_index, leaf),
+                !BalancedMerkleTree::<N>::verify((), &root, &random_proof, leaf_index, leaf),
                 "N {N} leaf_index {leaf_index}"
             );
         }
         if let Some(bad_leaf_index) = leaf_index.checked_sub(1) {
             assert!(
-                !BalancedMerkleTree::<N>::verify(&root, &proof, bad_leaf_index, leaf),
+                !BalancedMerkleTree::<N>::verify((), &root, &proof, bad_leaf_index, leaf),
                 "N {N} leaf_index {leaf_index}"
             );
         }
         assert!(
-            !BalancedMerkleTree::<N>::verify(&root, &proof, leaf_index + 1, leaf),
+            !BalancedMerkleTree::<N>::verify((), &root, &proof, leaf_index + 1, leaf),
             "N {N} leaf_index {leaf_index}"
         );
         assert!(
-            !BalancedMerkleTree::<N>::verify(&root, &proof, leaf_index, random_hash),
+            !BalancedMerkleTree::<N>::verify((), &root, &proof, leaf_index, random_hash),
             "N {N} leaf_index {leaf_index}"
         );
 
@@ -195,6 +206,7 @@ fn test_basic<const N: usize, const N_U64: u64>() {
         // successfully
         let (unbalanced_root, unbalanced_proof) =
             UnbalancedMerkleTree::compute_root_and_proof_in::<N_U64, _, _>(
+                (),
                 leaves.iter().copied(),
                 leaf_index,
                 proof_buffer_unbalanced,
@@ -210,6 +222,7 @@ fn test_basic<const N: usize, const N_U64: u64>() {
         {
             let (unbalanced_root, unbalanced_proof) =
                 UnbalancedMerkleTree::compute_root_and_proof::<N_U64, _, _>(
+                    (),
                     leaves.iter().copied(),
                     leaf_index,
                 )
@@ -222,28 +235,42 @@ fn test_basic<const N: usize, const N_U64: u64>() {
             );
         }
         assert!(
-            UnbalancedMerkleTree::verify(&root, &proof, leaf_index as u64, leaf, N_U64),
+            UnbalancedMerkleTree::verify((), &root, &proof, leaf_index as u64, leaf, N_U64),
             "N {N} leaf_index {leaf_index}"
         );
         // Proof is empty for a single leaf and will never fail
         if N > 1 {
             assert!(
-                !UnbalancedMerkleTree::verify(&root, &random_proof, leaf_index as u64, leaf, N_U64),
+                !UnbalancedMerkleTree::verify(
+                    (),
+                    &root,
+                    &random_proof,
+                    leaf_index as u64,
+                    leaf,
+                    N_U64
+                ),
                 "N {N} leaf_index {leaf_index}"
             );
         }
         if let Some(bad_leaf_index) = leaf_index.checked_sub(1) {
             assert!(
-                !UnbalancedMerkleTree::verify(&root, &proof, bad_leaf_index as u64, leaf, N_U64),
+                !UnbalancedMerkleTree::verify(
+                    (),
+                    &root,
+                    &proof,
+                    bad_leaf_index as u64,
+                    leaf,
+                    N_U64
+                ),
                 "N {N} leaf_index {leaf_index}"
             );
         }
         assert!(
-            !UnbalancedMerkleTree::verify(&root, &proof, leaf_index as u64 + 1, leaf, N_U64),
+            !UnbalancedMerkleTree::verify((), &root, &proof, leaf_index as u64 + 1, leaf, N_U64),
             "N {N} leaf_index {leaf_index}"
         );
         assert!(
-            !UnbalancedMerkleTree::verify(&root, &proof, leaf_index as u64, random_hash, N_U64),
+            !UnbalancedMerkleTree::verify((), &root, &proof, leaf_index as u64, random_hash, N_U64),
             "N {N} leaf_index {leaf_index}"
         );
 
@@ -273,6 +300,7 @@ fn test_basic<const N: usize, const N_U64: u64>() {
         );
         assert!(
             UnbalancedMerkleTree::verify(
+                (),
                 &expected_mmr_root,
                 expected_mmr_proof,
                 leaf_index as u64,

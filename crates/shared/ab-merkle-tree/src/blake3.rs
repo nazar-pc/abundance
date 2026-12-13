@@ -36,6 +36,8 @@ impl MerkleHasher for Blake3MerkleHasher {
     const OUT_LEN: usize = OUT_LEN;
     const PARALLEL_PAIRS: usize = MAX_SIMD_DEGREE;
 
+    type Context = ();
+
     #[inline(always)]
     #[cfg_attr(feature = "no-panic", no_panic::no_panic)]
     fn hash_pair(&self, pair: &[[u8; OUT_LEN]; 2]) -> [u8; OUT_LEN] {

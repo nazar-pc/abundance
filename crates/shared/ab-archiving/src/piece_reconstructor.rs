@@ -137,10 +137,12 @@ impl PiecesReconstructor {
                     self.erasure_coding.extend(&piece.record, parity_chunks)?;
 
                     let source_chunks_root = *piece.record.source_chunks_root();
-                    let parity_chunks_root = BalancedMerkleTree::compute_root_only(parity_chunks);
+                    let parity_chunks_root =
+                        BalancedMerkleTree::compute_root_only((), parity_chunks);
 
                     let record_root =
-                        BalancedMerkleTree::new(&[source_chunks_root, parity_chunks_root]).root();
+                        BalancedMerkleTree::new((), &[source_chunks_root, parity_chunks_root])
+                            .root();
 
                     (record_root, parity_chunks_root)
                 };
@@ -180,7 +182,7 @@ impl PiecesReconstructor {
                 )?;
         }
 
-        let segment_merkle_tree = BalancedMerkleTree::new_boxed(&record_roots);
+        let segment_merkle_tree = BalancedMerkleTree::new_boxed((), &record_roots);
 
         reconstructed_pieces
             .iter_mut()

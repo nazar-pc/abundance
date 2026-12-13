@@ -117,7 +117,7 @@ pub fn derive_shard_commitments_root(
         { SolutionShardCommitment::NUM_LEAVES as u64 },
         _,
         _,
-    >(leaves)
+    >((), leaves)
     .expect("List of leaves is not empty; qed");
 
     ShardCommitmentHash::new(root)
@@ -157,7 +157,7 @@ pub fn derive_solution_shard_commitment(
         { SolutionShardCommitment::NUM_LEAVES as u64 },
         _,
         _,
-    >(leaves, leaf_index, &mut proof)
+    >((), leaves, leaf_index, &mut proof)
     .expect("Index is always within the list of leaves; qed");
     debug_assert_eq!(computed_proof.len(), proof.len());
 
