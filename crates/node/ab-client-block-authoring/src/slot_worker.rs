@@ -42,6 +42,8 @@ pub struct NewSlotInfo {
     pub proof_of_time: PotOutput,
     /// Acceptable solution range for block authoring
     pub solution_range: SolutionRange,
+    /// Shard rotation
+    pub shard_rotation_index: ShardRotationIndex,
     /// Shard membership entropy
     pub shard_membership_entropy: ShardMembershipEntropy,
     /// The number of shards in the network
@@ -53,6 +55,7 @@ pub struct NewSlotInfo {
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
 struct SolutionParameters {
     solution_range: SolutionRange,
+    shard_rotation_index: ShardRotationIndex,
     shard_membership_entropy: ShardMembershipEntropy,
     num_shards: NumShards,
 }
@@ -236,6 +239,7 @@ where
                     solution_range: consensus_parameters
                         .next_solution_range
                         .unwrap_or(consensus_parameters.fixed_parameters.solution_range),
+                    shard_rotation_index,
                     shard_membership_entropy,
                     num_shards: consensus_parameters.fixed_parameters.num_shards,
                 }
@@ -247,6 +251,7 @@ where
                     slot,
                     proof_of_time: checkpoints.output(),
                     solution_range: solution_parameters.solution_range,
+                    shard_rotation_index: solution_parameters.shard_rotation_index,
                     shard_membership_entropy: solution_parameters.shard_membership_entropy,
                     num_shards: solution_parameters.num_shards,
                 };

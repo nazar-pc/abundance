@@ -6,7 +6,9 @@ use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pot::SlotNumber;
 use ab_core_primitives::segments::HistorySize;
 use ab_core_primitives::shard::NumShards;
-use ab_core_primitives::solutions::{ShardMembershipEntropy, Solution, SolutionRange};
+use ab_core_primitives::solutions::{
+    ShardMembershipEntropy, ShardRotationIndex, Solution, SolutionRange,
+};
 use ab_farmer_components::FarmerProtocolInfo;
 use ab_networking::libp2p::Multiaddr;
 use parity_scale_codec::{Decode, Encode, EncodeLike, Input, Output};
@@ -114,6 +116,8 @@ pub struct SlotInfo {
     pub global_challenge: Blake3Hash,
     /// Acceptable solution range for farmer audits
     pub solution_range: SolutionRange,
+    /// Shard rotation, which determines the shard membership commitment revealed in a solution
+    pub shard_rotation_index: ShardRotationIndex,
     /// Shard membership entropy
     pub shard_membership_entropy: ShardMembershipEntropy,
     /// The number of shards in the network

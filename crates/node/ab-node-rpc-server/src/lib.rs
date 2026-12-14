@@ -499,6 +499,7 @@ where
             slot,
             proof_of_time,
             solution_range,
+            shard_rotation_index,
             shard_membership_entropy,
             num_shards,
         } = new_slot_info;
@@ -517,6 +518,7 @@ where
             slot,
             global_challenge,
             solution_range: solution_range.to_leaf_shard(num_shards),
+            shard_rotation_index,
             shard_membership_entropy,
             num_shards,
         };
