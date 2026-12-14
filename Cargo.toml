@@ -159,6 +159,7 @@ ab-merkle-tree = { opt-level = 3 }
 ab-proof-of-space = { opt-level = 3 }
 ab-proof-of-time = { opt-level = 3 }
 ab-riscv-macros = { opt-level = 3 }
+ab-wots = { opt-level = 3 }
 blake3 = { opt-level = 3 }
 prettyplease = { opt-level = 3 }
 proc-macro2 = { opt-level = 3 }
