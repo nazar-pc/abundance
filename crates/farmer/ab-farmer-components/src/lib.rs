@@ -7,9 +7,7 @@
     const_block_items,
     const_convert,
     const_trait_impl,
-    gen_blocks,
     iter_array_chunks,
-    maybe_uninit_array_assume_init,
     maybe_uninit_fill,
     portable_simd,
     try_blocks
@@ -24,7 +22,6 @@ pub mod proving;
 pub mod reading;
 pub mod sector;
 mod segment_reconstruction;
-pub mod shard_commitment;
 
 use crate::file_ext::FileExt;
 use ab_aligned_buffer::OwnedAlignedBuffer;

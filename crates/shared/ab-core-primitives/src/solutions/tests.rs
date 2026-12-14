@@ -1,4 +1,7 @@
 use crate::block::BlockNumber;
+use crate::farm_commitments::{
+    FarmCommitmentsHashingKeys, ShardMembershipCommitmentChain, ShardMembershipCommitmentsSeed,
+};
 use crate::hashes::Blake3Hash;
 use crate::pieces::{PieceIndex, PieceOffset, PiecePosition, RecordProof, RecordRoot};
 use crate::segments::{
@@ -8,9 +11,10 @@ use crate::segments::{
 };
 use crate::shard::ShardIndex;
 use crate::solutions::{
-    ShardMembershipCommitment, ShardRotationIndex, Solution, SolutionVerifyError,
-    SolutionVerifyPieceParams,
+    ShardCommitmentHash, ShardMembershipCommitment, ShardMembershipCommitmentProof,
+    ShardRotationIndex, Solution, SolutionVerifyError, SolutionVerifyPieceParams,
 };
+use crate::trees::ShardMembershipCommitmentsMerkleTree;
 use ab_merkle_tree::blake3::BalancedMerkleTree;
 use blake3::OUT_LEN;
 use core::array;
@@ -26,6 +30,8 @@ const RECENT_HISTORY_FRACTION: (HistorySize, HistorySize) = (
 const HISTORY_SIZE: HistorySize = HistorySize::new(NonZeroU64::new(60).unwrap());
 /// Max segment index of the super segment before the one with the last segments of history
 const PREVIOUS_MAX_SEGMENT_INDEX: SegmentIndex = SegmentIndex::from(56);
+/// Piece verification only needs the root to be the same everywhere
+const FARM_COMMITMENTS_ROOT: ShardCommitmentHash = ShardCommitmentHash::new([7; _]);
 
 /// A segment with arbitrary record roots instead of the ones of actual records, which is enough
 /// for piece verification
@@ -130,7 +136,7 @@ fn piece_offsets(
     solution: &Solution,
     segment_index: SegmentIndex,
 ) -> [(PieceOffset, PieceIndex); 2] {
-    let sector_id = solution.sector_id();
+    let sector_id = solution.sector_id(&FARM_COMMITMENTS_ROOT);
     let find_piece_offset = |recent_history_only: bool| {
         (PieceOffset::ZERO..)
             .take(usize::from(MAX_PIECES_IN_SECTOR))
@@ -207,7 +213,10 @@ fn verify_piece() {
                 segment_position,
                 piece_position,
             );
-            assert_eq!(correct_solution.verify_piece(&params), Ok(()));
+            assert_eq!(
+                correct_solution.verify_piece(&FARM_COMMITMENTS_ROOT, &params),
+                Ok(())
+            );
 
             // A piece at the same position, but in a different segment of the same super segment
             for other_segment_position in (0..segments.len() as u32)
@@ -222,14 +231,14 @@ fn verify_piece() {
                     piece_position,
                 );
                 assert_eq!(
-                    other_solution.verify_piece(&params),
+                    other_solution.verify_piece(&FARM_COMMITMENTS_ROOT, &params),
                     Err(SolutionVerifyError::SegmentNotInSuperSegment)
                 );
             }
 
             // A super segment that doesn't contain the segment of the piece
             assert_eq!(
-                correct_solution.verify_piece(&other_params),
+                correct_solution.verify_piece(&FARM_COMMITMENTS_ROOT, &other_params),
                 Err(SolutionVerifyError::PieceSegmentNotInSuperSegment {
                     segment_index,
                     max_segment_index: other_super_segment.header.max_segment_index.as_inner(),
@@ -245,7 +254,7 @@ fn verify_piece() {
                 piece_position,
             );
             assert_eq!(
-                other_solution.verify_piece(&other_params),
+                other_solution.verify_piece(&FARM_COMMITMENTS_ROOT, &other_params),
                 Err(SolutionVerifyError::PieceSegmentNotInSuperSegment {
                     segment_index,
                     max_segment_index: other_super_segment.header.max_segment_index.as_inner(),
@@ -329,4 +338,87 @@ fn shard_rotation_index_shard_membership_commitment() {
             "Shard rotation index {shard_rotation_index}"
         );
     }
+}
+
+#[test]
+fn solution_size() {
+    assert_eq!(size_of::<Solution>(), 1864);
+}
+
+#[test]
+fn farm_commitments_root() {
+    let shard_membership_commitments_seed = ShardMembershipCommitmentsSeed::new([1; _]);
+    let solution = Solution {
+        public_key_hash: Blake3Hash::new([2; _]),
+        history_size: HISTORY_SIZE,
+        ..Solution::genesis_solution()
+    };
+    let hashing_keys =
+        FarmCommitmentsHashingKeys::derive(&solution.public_key_hash, solution.history_size);
+    let chain_index = 3;
+    let rotation_in_chain = 5;
+    let shard_rotation_index = ShardRotationIndex::from(
+        u64::from(chain_index) * u64::from(ShardMembershipCommitment::CHAIN_LENGTH)
+            + u64::from(rotation_in_chain),
+    );
+
+    // Only the chain of the rotation is hashed, other chain ends are arbitrary
+    let chain = ShardMembershipCommitmentChain::new(
+        &hashing_keys,
+        &shard_membership_commitments_seed,
+        chain_index,
+    );
+    // Later rotations of a chain reveal earlier values of it
+    let shard_membership_commitment = chain
+        .clone()
+        .nth(usize::from(
+            ShardMembershipCommitment::CHAIN_LENGTH - 1 - rotation_in_chain,
+        ))
+        .unwrap();
+    let mut chain_ends =
+        [[9; ShardMembershipCommitment::SIZE]; ShardMembershipCommitment::NUM_CHAINS];
+    chain_ends[usize::from(chain_index)] = chain.chain_end();
+    let tree = ShardMembershipCommitmentsMerkleTree::new(
+        &hashing_keys.shard_membership_commitments_tree_key,
+        &chain_ends,
+    );
+    let proof = ShardMembershipCommitmentProof::from(
+        tree.all_proofs().nth(usize::from(chain_index)).unwrap(),
+    );
+    let expected_farm_commitments_root = hashing_keys.farm_commitments_root(&tree.root());
+
+    let solution = Solution {
+        shard_membership_commitment,
+        shard_membership_commitment_proof: proof,
+        ..solution
+    };
+    assert_eq!(
+        solution.farm_commitments_root(shard_rotation_index),
+        expected_farm_commitments_root
+    );
+
+    // Any other rotation, shard membership commitment or proof results in a different root
+    for other_shard_rotation_index in [
+        u64::from(shard_rotation_index) - 1,
+        u64::from(shard_rotation_index) + 1,
+        u64::from(shard_rotation_index) + u64::from(ShardMembershipCommitment::CHAIN_LENGTH),
+    ] {
+        assert_ne!(
+            solution.farm_commitments_root(ShardRotationIndex::from(other_shard_rotation_index)),
+            expected_farm_commitments_root,
+            "Shard rotation index {other_shard_rotation_index}"
+        );
+    }
+    let mut other_solution = solution;
+    other_solution.shard_membership_commitment[0] ^= 1;
+    assert_ne!(
+        other_solution.farm_commitments_root(shard_rotation_index),
+        expected_farm_commitments_root
+    );
+    let mut other_solution = solution;
+    other_solution.shard_membership_commitment_proof[7][0] ^= 1;
+    assert_ne!(
+        other_solution.farm_commitments_root(shard_rotation_index),
+        expected_farm_commitments_root
+    );
 }

@@ -1,6 +1,7 @@
 //! Farm identity
 
 use ab_core_primitives::ed25519::{Ed25519PublicKey, Ed25519Signature};
+use ab_core_primitives::farm_commitments::ShardMembershipCommitmentsSeed;
 use ab_core_primitives::hashes::Blake3Hash;
 use ed25519_dalek::{Signer, SigningKey, VerifyingKey};
 use parity_scale_codec::{Decode, Encode};
@@ -51,6 +52,9 @@ impl fmt::Debug for Identity {
 
 impl Identity {
     pub(crate) const FILE_NAME: &'static str = "identity.bin";
+    /// Context of [`Self::shard_membership_commitments_seed()`]
+    const SHARD_MEMBERSHIP_COMMITMENTS_SEED_CONTEXT: &'static str =
+        "abundance 2026-12-13 shard membership commitments seed";
 
     /// Size of the identity file on disk
     pub fn file_size() -> usize {
@@ -121,9 +125,12 @@ impl Identity {
         Ed25519PublicKey::from(VerifyingKey::from(&self.signing_key))
     }
 
-    /// Seed used for deriving shard commitments
-    pub fn shard_commitments_seed(&self) -> Blake3Hash {
-        Blake3Hash::from(blake3::hash(&self.secret_key()))
+    /// Secret seed of shard membership commitment chains of the farm
+    pub fn shard_membership_commitments_seed(&self) -> ShardMembershipCommitmentsSeed {
+        ShardMembershipCommitmentsSeed::new(blake3::derive_key(
+            Self::SHARD_MEMBERSHIP_COMMITMENTS_SEED_CONTEXT,
+            &self.secret_key(),
+        ))
     }
 
     /// Returns the secret key of the identity

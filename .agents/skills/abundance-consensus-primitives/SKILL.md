@@ -140,6 +140,14 @@ details, this is the intent behind them:
   since a value chosen by the farmer or a peer is one more check every verifier has to remember. Finding the super
   segment header with a binary search by segment index is cheap enough, don't add the super segment index back to
   save it.
+- A solution reveals the shard membership commitment of its farm for the shard rotation of the block, with a proof of
+  its chain end in the shard membership commitments tree. Verifiers hash it forward to the chain end, recompute the farm
+  commitments root with `Solution::farm_commitments_root()` and derive both `SectorId` and the shard from that root.
+  The roots are not in the solution and there is no separate check of the shard membership commitment or its proof: a
+  wrong one results in a different root, which shows up as a wrong shard or an invalid proof of space. The rotation
+  index follows from the beacon chain block number, like the shard membership entropy, so it isn't in the solution
+  either. Which shard membership commitment a farm reveals depends only on the rotation index, so farmers receive it in
+  `SlotInfo` and don't need to know anything else about shards.
 - Block production doesn't verify solutions again, block import does that, and so does every other node. The slot
   worker in `ab-client-block-authoring` uses the first solution for a slot, more than one per slot is assumed too rare
   to be worth handling.

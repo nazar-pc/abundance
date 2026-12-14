@@ -217,7 +217,7 @@ fn max_allocation_is_enough_for_largest_headers() {
         assert_eq!(buffer.capacity(), OwnedBeaconChainHeader::MAX_ALLOCATION);
         assert_eq!(buffer.len() == buffer.capacity(), largest);
     }
-    assert_eq!(OwnedBeaconChainHeader::MAX_ALLOCATION, 2846);
+    assert_eq!(OwnedBeaconChainHeader::MAX_ALLOCATION, 2286);
 
     // Intermediate shard headers have a fixed size
     let header = OwnedIntermediateShardHeader::from_parts(
@@ -236,7 +236,7 @@ fn max_allocation_is_enough_for_largest_headers() {
         OwnedIntermediateShardHeader::MAX_ALLOCATION
     );
     assert_eq!(buffer.len(), buffer.capacity());
-    assert_eq!(OwnedIntermediateShardHeader::MAX_ALLOCATION, 2785);
+    assert_eq!(OwnedIntermediateShardHeader::MAX_ALLOCATION, 2225);
 
     let header = OwnedLeafShardHeader::from_parts(
         &prefix(1 | (1 << 10)),

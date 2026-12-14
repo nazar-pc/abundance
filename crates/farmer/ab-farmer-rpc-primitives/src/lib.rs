@@ -2,13 +2,11 @@
 
 use ab_core_primitives::block::BlockRoot;
 use ab_core_primitives::block::header::OwnedBlockHeaderSeal;
+use ab_core_primitives::farm_commitments::ShardMembershipCommitmentsSeed;
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pot::SlotNumber;
 use ab_core_primitives::segments::HistorySize;
-use ab_core_primitives::shard::NumShards;
-use ab_core_primitives::solutions::{
-    ShardMembershipEntropy, ShardRotationIndex, Solution, SolutionRange,
-};
+use ab_core_primitives::solutions::{ShardRotationIndex, Solution, SolutionRange};
 use ab_farmer_components::FarmerProtocolInfo;
 use ab_networking::libp2p::Multiaddr;
 use parity_scale_codec::{Decode, Encode, EncodeLike, Input, Output};
@@ -118,10 +116,6 @@ pub struct SlotInfo {
     pub solution_range: SolutionRange,
     /// Shard rotation, which determines the shard membership commitment revealed in a solution
     pub shard_rotation_index: ShardRotationIndex,
-    /// Shard membership entropy
-    pub shard_membership_entropy: ShardMembershipEntropy,
-    /// The number of shards in the network
-    pub num_shards: NumShards,
 }
 
 /// Response of a slot challenge consisting of an optional solution and
@@ -163,8 +157,8 @@ pub struct BlockSealResponse {
 pub struct FarmerShardMembershipInfo {
     /// Public key hash of the plot identity
     pub public_key_hash: Blake3Hash,
-    /// Seed used to derive the shard commitment (typically a hash of the private key)
-    pub shard_commitments_seed: Blake3Hash,
+    /// Secret seed of shard membership commitment chains of the farm
+    pub shard_membership_commitments_seed: ShardMembershipCommitmentsSeed,
     /// History sizes
     pub history_sizes: Vec<HistorySize>,
 }

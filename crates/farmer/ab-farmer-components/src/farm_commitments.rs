@@ -70,7 +70,7 @@ impl FarmCommitments {
         }
     }
 
-    /// Farm commitments root for this history size
+    /// Farm commitments root, which sectors plotted at this history size are bound to
     pub fn farm_commitments_root(&self) -> ShardCommitmentHash {
         self.farm_commitments_root
     }

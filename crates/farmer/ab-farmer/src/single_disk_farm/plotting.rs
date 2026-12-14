@@ -14,9 +14,9 @@ use ab_core_primitives::pieces::PieceOffset;
 use ab_core_primitives::sectors::{SectorId, SectorIndex};
 use ab_core_primitives::segments::{HistorySize, SegmentIndex};
 use ab_direct_io_file::{DirectIoFile, IoBufError, OwnedPages};
+use ab_farmer_components::farm_commitments::FarmCommitmentsCache;
 use ab_farmer_components::plotting::PlottedSector;
 use ab_farmer_components::sector::SectorMetadataChecksummed;
-use ab_farmer_components::shard_commitment::ShardCommitmentsRootsCache;
 use async_lock::{Mutex as AsyncMutex, RwLock as AsyncRwLock, Semaphore, SemaphoreGuard};
 use futures::channel::{mpsc, oneshot};
 use futures::stream::FuturesOrdered;
@@ -96,7 +96,7 @@ impl<B> From<IoBufError<B>> for PlottingError {
 
 pub(super) struct SectorPlottingOptions<'a, NC> {
     pub(super) public_key: Ed25519PublicKey,
-    pub(super) shard_commitments_roots_cache: ShardCommitmentsRootsCache,
+    pub(super) farm_commitments_cache: FarmCommitmentsCache,
     pub(super) node_client: &'a NC,
     pub(super) pieces_in_sector: u16,
     pub(super) sector_size: usize,
@@ -345,7 +345,7 @@ where
 {
     let SectorPlottingOptions {
         public_key,
-        shard_commitments_roots_cache,
+        farm_commitments_cache,
         node_client,
         pieces_in_sector,
         sector_size,
@@ -452,13 +452,15 @@ where
     }
 
     let (progress_sender, mut progress_receiver) = mpsc::channel(10);
-    let shard_commitments_root = shard_commitments_roots_cache.get(protocol_info.history_size);
+    let farm_commitments_root = farm_commitments_cache
+        .get(protocol_info.history_size)
+        .farm_commitments_root();
 
     // Initiate plotting
     plotter
         .plot_sector(
             *public_key,
-            shard_commitments_root,
+            farm_commitments_root,
             sector_index,
             protocol_info,
             *pieces_in_sector,
@@ -507,7 +509,7 @@ where
             plotter
                 .plot_sector(
                     *public_key,
-                    shard_commitments_root,
+                    farm_commitments_root,
                     sector_index,
                     protocol_info,
                     *pieces_in_sector,
@@ -762,7 +764,7 @@ async fn plot_single_sector_internal(
 
 pub(super) struct PlottingSchedulerOptions<NC> {
     pub(super) public_key_hash: Blake3Hash,
-    pub(super) shard_commitments_roots_cache: ShardCommitmentsRootsCache,
+    pub(super) farm_commitments_cache: FarmCommitmentsCache,
     pub(super) sectors_indices_left_to_plot: Range<SectorIndex>,
     pub(super) target_sector_count: u16,
     pub(super) last_archived_segment_index: SegmentIndex,
@@ -785,7 +787,7 @@ where
 {
     let PlottingSchedulerOptions {
         public_key_hash,
-        shard_commitments_roots_cache,
+        farm_commitments_cache,
         sectors_indices_left_to_plot,
         target_sector_count,
         last_archived_segment_index,
@@ -811,7 +813,7 @@ where
 
     let send_plotting_notifications_fut = send_plotting_notifications(
         public_key_hash,
-        &shard_commitments_roots_cache,
+        &farm_commitments_cache,
         sectors_indices_left_to_plot,
         target_sector_count,
         min_sector_lifetime,
@@ -877,7 +879,7 @@ struct SectorToReplot {
 #[expect(clippy::too_many_arguments, reason = "Internal API")]
 async fn send_plotting_notifications<NC>(
     public_key_hash: Blake3Hash,
-    shard_commitments_roots_cache: &ShardCommitmentsRootsCache,
+    farm_commitments_cache: &FarmCommitmentsCache,
     sectors_indices_left_to_plot: Range<SectorIndex>,
     target_sector_count: u16,
     min_sector_lifetime: HistorySize,
@@ -968,7 +970,9 @@ where
                 continue;
             }
 
-            let shard_commitments_root = shard_commitments_roots_cache.get(history_size);
+            let farm_commitments_root = farm_commitments_cache
+                .get(history_size)
+                .farm_commitments_root();
             if let Some(expiration_check_segment_index) = history_size
                 .sector_expiration_check(min_sector_lifetime)
                 .map(|expiration_check_history_size| expiration_check_history_size.segment_index())
@@ -990,7 +994,7 @@ where
                 {
                     let sector_id = SectorId::new(
                         &public_key_hash,
-                        &shard_commitments_root,
+                        &farm_commitments_root,
                         sector_index,
                         history_size,
                     );

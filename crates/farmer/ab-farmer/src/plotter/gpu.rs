@@ -89,7 +89,7 @@ where
     async fn plot_sector(
         &self,
         public_key: Ed25519PublicKey,
-        shard_commitments_root: ShardCommitmentHash,
+        farm_commitments_root: ShardCommitmentHash,
         sector_index: SectorIndex,
         farmer_protocol_info: FarmerProtocolInfo,
         pieces_in_sector: u16,
@@ -106,7 +106,7 @@ where
             start,
             downloading_permit,
             public_key,
-            shard_commitments_root,
+            farm_commitments_root,
             sector_index,
             farmer_protocol_info,
             pieces_in_sector,
@@ -118,7 +118,7 @@ where
     async fn try_plot_sector(
         &self,
         public_key: Ed25519PublicKey,
-        shard_commitments_root: ShardCommitmentHash,
+        farm_commitments_root: ShardCommitmentHash,
         sector_index: SectorIndex,
         farmer_protocol_info: FarmerProtocolInfo,
         pieces_in_sector: u16,
@@ -135,7 +135,7 @@ where
             start,
             downloading_permit,
             public_key,
-            shard_commitments_root,
+            farm_commitments_root,
             sector_index,
             farmer_protocol_info,
             pieces_in_sector,
@@ -227,7 +227,7 @@ where
         start: Instant,
         downloading_permit: SemaphoreGuardArc,
         public_key: Ed25519PublicKey,
-        shard_commitments_root: ShardCommitmentHash,
+        farm_commitments_root: ShardCommitmentHash,
         sector_index: SectorIndex,
         farmer_protocol_info: FarmerProtocolInfo,
         pieces_in_sector: u16,
@@ -275,7 +275,7 @@ where
 
                     let downloaded_sector_fut = download_sector(DownloadSectorOptions {
                         public_key_hash,
-                        shard_commitments_root: &shard_commitments_root,
+                        farm_commitments_root: &farm_commitments_root,
                         sector_index,
                         piece_getter: &piece_getter,
                         farmer_protocol_info,

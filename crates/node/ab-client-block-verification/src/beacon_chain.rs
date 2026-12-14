@@ -613,11 +613,16 @@ where
             beacon_chain_info,
         )?;
 
+        let farm_commitments_root = consensus_info
+            .solution
+            .farm_commitments_root(shard_rotation_index);
+
         // Verify that the solution is valid (stateless half)
         consensus_info
             .solution
             .verify_stateless::<PosTable>(
                 slot,
+                &farm_commitments_root,
                 &SolutionVerifyStatelessParams {
                     shard_index: ShardIndex::BEACON_CHAIN,
                     proof_of_time: consensus_info.proof_of_time,
@@ -714,6 +719,15 @@ where
             // TODO: Query it from an actual chain
             let max_pieces_in_sector = 1000;
 
+            let shard_rotation_index = ShardRotationIndex::from_block_number(
+                block_number,
+                self.consensus_constants.shard_rotation_interval,
+                self.consensus_constants.shard_rotation_delay,
+            );
+            let farm_commitments_root = consensus_info
+                .solution
+                .farm_commitments_root(shard_rotation_index);
+
             let (current_history_size, solution_super_segment_header) = if block_number
                 == BlockNumber::ONE
             {
@@ -736,7 +750,7 @@ where
                 let solution = &consensus_info.solution;
                 let segment_index = SectorId::new(
                     &solution.public_key_hash,
-                    &solution.shard_commitment.root,
+                    &farm_commitments_root,
                     solution.sector_index,
                     solution.history_size,
                 )
@@ -777,17 +791,22 @@ where
 
             consensus_info
                 .solution
-                .verify_piece(&SolutionVerifyPieceParams {
-                    max_pieces_in_sector,
-                    super_segment_root: solution_super_segment_header.root,
-                    num_segments: solution_super_segment_header.num_segments,
-                    max_segment_index: solution_super_segment_header.max_segment_index.as_inner(),
-                    recent_segments: self.consensus_constants.recent_segments,
-                    recent_history_fraction: self.consensus_constants.recent_history_fraction,
-                    min_sector_lifetime: self.consensus_constants.min_sector_lifetime,
-                    current_history_size,
-                    sector_expiration_check_super_segment_root,
-                })
+                .verify_piece(
+                    &farm_commitments_root,
+                    &SolutionVerifyPieceParams {
+                        max_pieces_in_sector,
+                        super_segment_root: solution_super_segment_header.root,
+                        num_segments: solution_super_segment_header.num_segments,
+                        max_segment_index: solution_super_segment_header
+                            .max_segment_index
+                            .as_inner(),
+                        recent_segments: self.consensus_constants.recent_segments,
+                        recent_history_fraction: self.consensus_constants.recent_history_fraction,
+                        min_sector_lifetime: self.consensus_constants.min_sector_lifetime,
+                        current_history_size,
+                        sector_expiration_check_super_segment_root,
+                    },
+                )
                 .map_err(BeaconChainBlockVerificationError::from)?;
         }
 

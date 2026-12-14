@@ -52,7 +52,7 @@ impl Plotter for PoolPlotter {
     async fn plot_sector(
         &self,
         public_key: Ed25519PublicKey,
-        shard_commitments_root: ShardCommitmentHash,
+        farm_commitments_root: ShardCommitmentHash,
         sector_index: SectorIndex,
         farmer_protocol_info: FarmerProtocolInfo,
         pieces_in_sector: u16,
@@ -64,7 +64,7 @@ impl Plotter for PoolPlotter {
                 if plotter
                     .try_plot_sector(
                         public_key,
-                        shard_commitments_root,
+                        farm_commitments_root,
                         sector_index,
                         farmer_protocol_info,
                         pieces_in_sector,
@@ -93,7 +93,7 @@ impl Plotter for PoolPlotter {
     async fn try_plot_sector(
         &self,
         public_key: Ed25519PublicKey,
-        shard_commitments_root: ShardCommitmentHash,
+        farm_commitments_root: ShardCommitmentHash,
         sector_index: SectorIndex,
         farmer_protocol_info: FarmerProtocolInfo,
         pieces_in_sector: u16,
@@ -104,7 +104,7 @@ impl Plotter for PoolPlotter {
             if plotter
                 .try_plot_sector(
                     public_key,
-                    shard_commitments_root,
+                    farm_commitments_root,
                     sector_index,
                     farmer_protocol_info,
                     pieces_in_sector,

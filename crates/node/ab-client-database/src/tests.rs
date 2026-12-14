@@ -2921,7 +2921,7 @@ fn shard_max_local_segment_indices_survive_freeing_of_their_page_groups() {
         );
     };
     let (storage_backend, database) = database_freeing_page_groups();
-    persist_chain_with_segments(&database, database.best_root(), 1..=120, 0);
+    persist_chain_with_segments(&database, database.best_root(), 1..=130, 0);
     let reused_page_groups = reused_page_groups(&storage_backend.writes());
     assert!(reused_page_groups.contains(&1) && reused_page_groups.contains(&2));
     let database = reopen(database, &storage_backend);
@@ -5458,7 +5458,7 @@ fn min_size_of_test_options() {
     // Golden values, they only change with the minimum size of the database
     assert_eq!(
         min_size::<OwnedBeaconChainBlock>(min_page_group_size),
-        (3, 103)
+        (3, 109)
     );
     assert_eq!(min_size::<OwnedBeaconChainBlock>(64), (1, 5));
     assert_eq!(

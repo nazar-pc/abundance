@@ -44,8 +44,6 @@ pub struct NewSlotInfo {
     pub solution_range: SolutionRange,
     /// Shard rotation
     pub shard_rotation_index: ShardRotationIndex,
-    /// Shard membership entropy
-    pub shard_membership_entropy: ShardMembershipEntropy,
     /// The number of shards in the network
     pub num_shards: NumShards,
 }
@@ -209,8 +207,8 @@ where
                 continue;
             }
 
-            // TODO: Maybe send both entropy sources at the shard rotation interval boundary, such
-            //  that solutions remain valid when a new block arrives before the slot is claimed
+            // TODO: Maybe send both shard rotation indices at the shard rotation interval boundary,
+            //  such that solutions remain valid when a new block arrives before the slot is claimed
             // NOTE: Best block is not necessarily going to be the parent of the corresponding block
             // once it is created. Solution parameters for its child may then be different (for
             // example, at the shard rotation or solution range retarget boundary), in which case
@@ -252,7 +250,6 @@ where
                     proof_of_time: checkpoints.output(),
                     solution_range: solution_parameters.solution_range,
                     shard_rotation_index: solution_parameters.shard_rotation_index,
-                    shard_membership_entropy: solution_parameters.shard_membership_entropy,
                     num_shards: solution_parameters.num_shards,
                 };
                 let (solution_sender, solution_receiver) =

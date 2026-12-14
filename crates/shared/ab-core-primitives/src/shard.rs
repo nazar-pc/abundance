@@ -3,10 +3,8 @@
 #[cfg(test)]
 mod tests;
 
-use crate::hashes::Blake3Hash;
 use crate::nano_u256::NanoU256;
-use crate::segments::HistorySize;
-use crate::solutions::{ShardCommitmentHash, ShardMembershipEntropy, SolutionShardCommitment};
+use crate::solutions::{ShardCommitmentHash, ShardMembershipCommitment, ShardMembershipEntropy};
 use ab_blake3::single_block_keyed_hash;
 use ab_io_type::trivial_type::TrivialType;
 use core::num::{NonZeroU16, NonZeroU32, NonZeroU128};
@@ -388,115 +386,37 @@ impl NumShards {
             })
     }
 
-    /// Derive shard index that should be used in a solution
+    /// Derive the leaf shard of a farm in a shard rotation.
+    ///
+    /// `farm_commitments_root` is the root of the farm for the history size its sectors were
+    /// plotted at and `shard_membership_commitment` is the shard membership commitment the farm
+    /// reveals in the rotation with `shard_membership_entropy`.
     #[inline]
     pub fn derive_shard_index(
         &self,
-        public_key_hash: &Blake3Hash,
-        shard_commitments_root: &ShardCommitmentHash,
+        farm_commitments_root: &ShardCommitmentHash,
+        shard_membership_commitment: &ShardMembershipCommitment,
         shard_membership_entropy: &ShardMembershipEntropy,
-        history_size: HistorySize,
     ) -> ShardIndex {
-        let hash = single_block_keyed_hash(public_key_hash, &{
-            let mut bytes_to_hash = [0u8; {
-                ShardCommitmentHash::SIZE
-                    + ShardMembershipEntropy::SIZE
-                    + HistorySize::SIZE as usize
-            }];
-            bytes_to_hash[..ShardCommitmentHash::SIZE]
-                .copy_from_slice(shard_commitments_root.as_bytes());
-            bytes_to_hash[ShardCommitmentHash::SIZE..][..ShardMembershipEntropy::SIZE]
-                .copy_from_slice(shard_membership_entropy.as_bytes());
-            bytes_to_hash[ShardCommitmentHash::SIZE + ShardMembershipEntropy::SIZE..]
-                .copy_from_slice(history_size.as_bytes());
-            bytes_to_hash
-        })
-        .expect("Input is smaller than block size; qed");
+        let mut bytes_to_hash =
+            [0u8; ShardMembershipCommitment::SIZE + ShardMembershipEntropy::SIZE];
+        bytes_to_hash[..ShardMembershipCommitment::SIZE]
+            .copy_from_slice(shard_membership_commitment.as_bytes());
+        bytes_to_hash[ShardMembershipCommitment::SIZE..]
+            .copy_from_slice(shard_membership_entropy.as_bytes());
+        let hash = single_block_keyed_hash(farm_commitments_root, &bytes_to_hash)
+            .expect("Input is smaller than block size; qed");
+
         // Going through `NanoU256` because the total number of shards is not guaranteed to be a
         // power of two
         let shard_index_offset =
-            NanoU256::from_le_bytes(hash) % u64::from(self.leaf_shards().get());
+            usize::try_from(NanoU256::from_le_bytes(hash) % u64::from(self.leaf_shards().get()))
+                .expect(
+                    "Below the number of leaf shards, which is `u32` and fits into `usize`; qed",
+                );
 
         self.iter_leaf_shards()
-            .nth(shard_index_offset as usize)
+            .nth(shard_index_offset)
             .unwrap_or(ShardIndex::BEACON_CHAIN)
-    }
-
-    /// Derive shard commitment index that should be used in a solution.
-    ///
-    /// Returned index is always within `0`..[`SolutionShardCommitment::NUM_LEAVES`] range.
-    #[inline]
-    pub fn derive_shard_commitment_index(
-        &self,
-        public_key_hash: &Blake3Hash,
-        shard_commitments_root: &ShardCommitmentHash,
-        shard_membership_entropy: &ShardMembershipEntropy,
-        history_size: HistorySize,
-    ) -> u32 {
-        let hash = single_block_keyed_hash(public_key_hash, &{
-            let mut bytes_to_hash = [0u8; {
-                ShardCommitmentHash::SIZE
-                    + ShardMembershipEntropy::SIZE
-                    + HistorySize::SIZE as usize
-            }];
-            bytes_to_hash[..ShardCommitmentHash::SIZE]
-                .copy_from_slice(shard_commitments_root.as_bytes());
-            bytes_to_hash[ShardCommitmentHash::SIZE..][..ShardMembershipEntropy::SIZE]
-                .copy_from_slice(shard_membership_entropy.as_bytes());
-            bytes_to_hash[ShardCommitmentHash::SIZE + ShardMembershipEntropy::SIZE..]
-                .copy_from_slice(history_size.as_bytes());
-            bytes_to_hash
-        })
-        .expect("Input is smaller than block size; qed");
-        const {
-            assert!(SolutionShardCommitment::NUM_LEAVES.is_power_of_two());
-        }
-        u32::from_le_bytes([hash[0], hash[1], hash[2], hash[3]])
-            % SolutionShardCommitment::NUM_LEAVES as u32
-    }
-
-    /// More efficient version of [`Self::derive_shard_index()`] and
-    /// [`Self::derive_shard_commitment_index()`] in a single call, see those functions for details
-    #[inline]
-    pub fn derive_shard_index_and_shard_commitment_index(
-        &self,
-        public_key_hash: &Blake3Hash,
-        shard_commitments_root: &ShardCommitmentHash,
-        shard_membership_entropy: &ShardMembershipEntropy,
-        history_size: HistorySize,
-    ) -> (ShardIndex, u32) {
-        let hash = single_block_keyed_hash(public_key_hash, &{
-            let mut bytes_to_hash = [0u8; {
-                ShardCommitmentHash::SIZE
-                    + ShardMembershipEntropy::SIZE
-                    + HistorySize::SIZE as usize
-            }];
-            bytes_to_hash[..ShardCommitmentHash::SIZE]
-                .copy_from_slice(shard_commitments_root.as_bytes());
-            bytes_to_hash[ShardCommitmentHash::SIZE..][..ShardMembershipEntropy::SIZE]
-                .copy_from_slice(shard_membership_entropy.as_bytes());
-            bytes_to_hash[ShardCommitmentHash::SIZE + ShardMembershipEntropy::SIZE..]
-                .copy_from_slice(history_size.as_bytes());
-            bytes_to_hash
-        })
-        .expect("Input is smaller than block size; qed");
-
-        // Going through `NanoU256` because the total number of shards is not guaranteed to be a
-        // power of two
-        let shard_index_offset =
-            NanoU256::from_le_bytes(hash) % u64::from(self.leaf_shards().get());
-
-        let shard_index = self
-            .iter_leaf_shards()
-            .nth(shard_index_offset as usize)
-            .unwrap_or(ShardIndex::BEACON_CHAIN);
-
-        const {
-            assert!(SolutionShardCommitment::NUM_LEAVES.is_power_of_two());
-        }
-        let shard_commitment_index = u32::from_le_bytes([hash[0], hash[1], hash[2], hash[3]])
-            % SolutionShardCommitment::NUM_LEAVES as u32;
-
-        (shard_index, shard_commitment_index)
     }
 }

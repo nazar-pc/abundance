@@ -9,10 +9,16 @@
 //! details. The ends of the chains are the leaves of the shard membership commitments tree.
 //!
 //! The root of the shard membership commitments tree is in turn committed to by the farm
-//! commitments root, see [`FarmCommitmentsHashingKeys::farm_commitments_root()`].
+//! commitments root, see [`FarmCommitmentsHashingKeys::farm_commitments_root()`]. Sectors of the
+//! farm plotted at that history size are bound to the farm commitments root through [`SectorId`],
+//! and it keys the derivation of the shard the farm is assigned to in every shard rotation, see
+//! [`NumShards::derive_shard_index()`].
 //!
 //! Everything here is computed either from public data, which is what verifiers do, or from the
 //! seed, which is private to the farm and the node it trusts.
+//!
+//! [`SectorId`]: crate::sectors::SectorId
+//! [`NumShards::derive_shard_index()`]: crate::shard::NumShards::derive_shard_index
 
 #[cfg(test)]
 mod tests;
