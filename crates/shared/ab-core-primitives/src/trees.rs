@@ -57,6 +57,8 @@ type StateOwnerContractsSparseMerkleHasher = Blake3StaticMerkleHasher<
 type BlockMerkleMountainRangeHasher =
     Blake3StaticMerkleHasher<{ ab_blake3::const_hash(b"block-merkle-mountain-range") }>;
 
+// Static keys of trees must be unique. The shard membership commitments tree is keyed at runtime
+// with a derived key instead, contexts of such keys are checked in `farm_commitments.rs`.
 const {
     let keys = [
         Blake3MerkleHasher::KEY,

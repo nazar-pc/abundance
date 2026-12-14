@@ -7,7 +7,10 @@ use crate::segments::{
     SuperSegmentRoot,
 };
 use crate::shard::ShardIndex;
-use crate::solutions::{Solution, SolutionVerifyError, SolutionVerifyPieceParams};
+use crate::solutions::{
+    ShardMembershipCommitment, ShardRotationIndex, Solution, SolutionVerifyError,
+    SolutionVerifyPieceParams,
+};
 use ab_merkle_tree::blake3::BalancedMerkleTree;
 use blake3::OUT_LEN;
 use core::array;
@@ -250,5 +253,80 @@ fn verify_piece() {
                 })
             );
         }
+    }
+}
+
+#[test]
+fn shard_rotation_index_from_block_number() {
+    let shard_rotation_interval = BlockNumber::from(4);
+    let shard_rotation_delay = BlockNumber::from(2);
+
+    for (block_number, expected_shard_rotation_index) in [
+        (0, 0),
+        (1, 0),
+        (5, 0),
+        (6, 1),
+        (9, 1),
+        (10, 2),
+        (11, 2),
+        (14, 3),
+    ] {
+        let shard_rotation_index = ShardRotationIndex::from_block_number(
+            BlockNumber::from(block_number),
+            shard_rotation_interval,
+            shard_rotation_delay,
+        );
+        assert_eq!(
+            shard_rotation_index,
+            ShardRotationIndex::from(expected_shard_rotation_index),
+            "Block number {block_number}"
+        );
+        assert_eq!(
+            shard_rotation_index.entropy_source_block_number(shard_rotation_interval),
+            BlockNumber::from(expected_shard_rotation_index * 4),
+            "Block number {block_number}"
+        );
+    }
+}
+
+#[test]
+fn shard_rotation_index_shard_membership_commitment() {
+    let chain_length = u64::from(ShardMembershipCommitment::CHAIN_LENGTH);
+    let num_chains = u64::try_from(ShardMembershipCommitment::NUM_CHAINS).unwrap();
+
+    for (shard_rotation_index, expected_chain_index, expected_index) in [
+        (0, 0, ShardMembershipCommitment::CHAIN_LENGTH - 1),
+        (1, 0, ShardMembershipCommitment::CHAIN_LENGTH - 2),
+        (chain_length - 1, 0, 0),
+        (chain_length, 1, ShardMembershipCommitment::CHAIN_LENGTH - 1),
+        (
+            chain_length + 1,
+            1,
+            ShardMembershipCommitment::CHAIN_LENGTH - 2,
+        ),
+        (chain_length * num_chains - 1, u8::MAX, 0),
+        // Wraps around after all chains are used
+        (
+            chain_length * num_chains,
+            0,
+            ShardMembershipCommitment::CHAIN_LENGTH - 1,
+        ),
+        (
+            chain_length * num_chains + chain_length + 2,
+            1,
+            ShardMembershipCommitment::CHAIN_LENGTH - 3,
+        ),
+    ] {
+        let shard_rotation_index = ShardRotationIndex::from(shard_rotation_index);
+        assert_eq!(
+            shard_rotation_index.shard_membership_commitment_chain_index(),
+            expected_chain_index,
+            "Shard rotation index {shard_rotation_index}"
+        );
+        assert_eq!(
+            shard_rotation_index.shard_membership_commitment_index(),
+            expected_index,
+            "Shard rotation index {shard_rotation_index}"
+        );
     }
 }

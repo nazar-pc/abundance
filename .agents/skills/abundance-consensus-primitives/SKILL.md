@@ -77,8 +77,11 @@ live in `ab_core_primitives::trees`, where every tree has its own BLAKE3 key. Ru
 - Composability matters: with a hasher that doesn't depend on tree size, a tree of trees is the same as one larger tree,
   and segments, MMRs and farmer commitments rely on that.
 - The shard membership commitments tree is hashed with `Blake3ContextKeyMerkleHasher`, whose key is its context,
-  derived at runtime per farm and history size. Its nodes are truncated to 16 bytes and a pair of them is padded to a
-  full block, which costs the same single compression as two 32-byte nodes.
+  derived at runtime per farm and history size. Static keys of trees are checked for uniqueness at compile time in
+  `trees.rs`. The key of the shard membership commitments tree comes from `FarmCommitmentsHashingKeys`, whose
+  derivation contexts are checked to be pairwise distinct at compile time in `farm_commitments.rs`, and BLAKE3 separates its `derive_key` mode from
+  regular and keyed hashing, so derived keys don't collide with static ones. Nodes of the tree are truncated to 16
+  bytes and a pair of them is padded to a full block, which costs the same single compression as two 32-byte nodes.
 - Commit to the number of leaves only when it isn't known at compile time. Fixed-size trees use a static key,
   runtime-sized ones derive the key from the size. Proposals to commit to the size everywhere were rejected. The MMR
   appends, so it can't depend on the size at all.

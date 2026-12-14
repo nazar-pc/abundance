@@ -616,7 +616,12 @@ impl ShardMembershipEntropy {
 
 // TODO: Stop using it as the node type of the shard commitments tree, shard membership
 //  commitments are `ShardMembershipCommitment`
-/// Reduced hash used for shard assignment
+/// Farm commitments root, a commitment of a farm for one history size.
+///
+/// It commits to the shard membership commitments and seal key commitments of the farm for that
+/// history size, see [`FarmCommitmentsHashingKeys::farm_commitments_root()`].
+///
+/// [`FarmCommitmentsHashingKeys::farm_commitments_root()`]: crate::farm_commitments::FarmCommitmentsHashingKeys::farm_commitments_root
 #[derive(
     Default,
     Copy,
@@ -856,6 +861,223 @@ impl ShardMembershipCommitment {
     #[inline(always)]
     pub const fn as_bytes(&self) -> &[u8; Self::SIZE] {
         &self.0
+    }
+}
+
+/// Proof of a shard membership commitment chain end in the shard membership commitments tree
+#[derive(Copy, Clone, Eq, PartialEq, Hash, Deref, DerefMut, From, Into, TrivialType)]
+#[cfg_attr(feature = "scale-codec", derive(Encode, Decode, MaxEncodedLen))]
+#[repr(C)]
+pub struct ShardMembershipCommitmentProof(
+    [[u8; ShardMembershipCommitment::SIZE]; ShardMembershipCommitmentProof::NUM_HASHES],
+);
+
+impl fmt::Debug for ShardMembershipCommitmentProof {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "[")?;
+        for hash in self.0 {
+            for byte in hash {
+                write!(f, "{byte:02x}")?;
+            }
+            write!(f, ", ")?;
+        }
+        write!(f, "]")?;
+        Ok(())
+    }
+}
+
+#[cfg(feature = "serde")]
+#[derive(Serialize, Deserialize)]
+#[serde(transparent)]
+struct ShardMembershipCommitmentProofBinary(
+    [[u8; ShardMembershipCommitment::SIZE]; ShardMembershipCommitmentProof::NUM_HASHES],
+);
+
+#[cfg(feature = "serde")]
+#[derive(Serialize, Deserialize, TransparentWrapper)]
+#[serde(transparent)]
+#[repr(transparent)]
+struct ShardMembershipCommitmentProofHexHash(
+    #[serde(with = "hex")] [u8; ShardMembershipCommitment::SIZE],
+);
+
+#[cfg(feature = "serde")]
+#[derive(Serialize, Deserialize)]
+#[serde(transparent)]
+struct ShardMembershipCommitmentProofHex(
+    [ShardMembershipCommitmentProofHexHash; ShardMembershipCommitmentProof::NUM_HASHES],
+);
+
+#[cfg(feature = "serde")]
+impl Serialize for ShardMembershipCommitmentProof {
+    #[inline]
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        if serializer.is_human_readable() {
+            ShardMembershipCommitmentProofHex(
+                <[ShardMembershipCommitmentProofHexHash; Self::NUM_HASHES]>::wrap(self.0)
+            )
+            .serialize(serializer)
+        } else {
+            ShardMembershipCommitmentProofBinary(self.0).serialize(serializer)
+        }
+    }
+}
+
+#[cfg(feature = "serde")]
+impl<'de> Deserialize<'de> for ShardMembershipCommitmentProof {
+    #[inline]
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        Ok(Self(if deserializer.is_human_readable() {
+            ShardMembershipCommitmentProofHex::deserialize(deserializer)?
+                .0
+                .peel()
+        } else {
+            ShardMembershipCommitmentProofBinary::deserialize(deserializer)?.0
+        }))
+    }
+}
+
+impl Default for ShardMembershipCommitmentProof {
+    #[inline]
+    fn default() -> Self {
+        Self([[0; ShardMembershipCommitment::SIZE]; _])
+    }
+}
+
+impl AsRef<[u8]> for ShardMembershipCommitmentProof {
+    #[inline]
+    fn as_ref(&self) -> &[u8] {
+        self.0.as_flattened()
+    }
+}
+
+impl AsMut<[u8]> for ShardMembershipCommitmentProof {
+    #[inline]
+    fn as_mut(&mut self) -> &mut [u8] {
+        self.0.as_flattened_mut()
+    }
+}
+
+impl ShardMembershipCommitmentProof {
+    /// Size of shard membership commitment proof in bytes
+    pub const SIZE: usize = ShardMembershipCommitment::SIZE * Self::NUM_HASHES;
+    const NUM_HASHES: usize = {
+        let Ok(num_hashes) = usize::try_from(ShardMembershipCommitment::NUM_CHAINS.ilog2()) else {
+            unreachable!();
+        };
+        num_hashes
+    };
+}
+
+/// Index of a shard rotation.
+///
+/// Farms are assigned to shards for one rotation at a time, and there is a single rotation for the
+/// whole system. The index is derived from the beacon chain block whose proof of time provides
+/// shard membership entropy, so whatever mechanism provides the entropy to a verifier also
+/// provides the index, for blocks of all chains. Rotation 0 is longer than others and uses the
+/// entropy of the genesis block.
+///
+/// The index also determines which shard membership commitment of a farm is revealed during the
+/// rotation, see [`Self::shard_membership_commitment_chain_index()`] and
+/// [`Self::shard_membership_commitment_index()`].
+#[derive(
+    Debug, Display, Default, Copy, Clone, Hash, Ord, PartialOrd, Eq, PartialEq, TrivialType,
+)]
+#[cfg_attr(feature = "scale-codec", derive(Encode, Decode, MaxEncodedLen))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[repr(C)]
+pub struct ShardRotationIndex(u64);
+
+const impl From<u64> for ShardRotationIndex {
+    #[inline(always)]
+    fn from(value: u64) -> Self {
+        Self(value)
+    }
+}
+
+const impl From<ShardRotationIndex> for u64 {
+    #[inline(always)]
+    fn from(value: ShardRotationIndex) -> Self {
+        value.0
+    }
+}
+
+impl ShardRotationIndex {
+    /// The first rotation
+    pub const ZERO: Self = Self(0);
+
+    /// Rotation of the beacon chain block `block_number`.
+    ///
+    /// Rotations start every `shard_rotation_interval` blocks, delayed by `shard_rotation_delay`
+    /// blocks after the block that provides their entropy, so blocks before
+    /// `shard_rotation_interval + shard_rotation_delay` are all in rotation 0.
+    #[inline(always)]
+    pub const fn from_block_number(
+        block_number: BlockNumber,
+        shard_rotation_interval: BlockNumber,
+        shard_rotation_delay: BlockNumber,
+    ) -> Self {
+        Self(
+            u64::from(block_number.saturating_sub(shard_rotation_delay))
+                / u64::from(shard_rotation_interval),
+        )
+    }
+
+    /// Number of the beacon chain block whose proof of time provides shard membership entropy for
+    /// this rotation.
+    ///
+    /// Saturates for indices that no block number maps to, there is no such block then.
+    #[inline(always)]
+    pub const fn entropy_source_block_number(
+        self,
+        shard_rotation_interval: BlockNumber,
+    ) -> BlockNumber {
+        BlockNumber::from(self.0.saturating_mul(u64::from(shard_rotation_interval)))
+    }
+
+    /// Index of the shard membership commitment chain whose shard membership commitment is revealed
+    /// in this rotation.
+    ///
+    /// Every chain is used for [`ShardMembershipCommitment::CHAIN_LENGTH`] consecutive rotations,
+    /// after [`ShardMembershipCommitment::NUM_CHAINS`] chains it wraps around to the first chain.
+    #[inline(always)]
+    pub const fn shard_membership_commitment_chain_index(self) -> u8 {
+        let Ok(num_chains) = u64::try_from(ShardMembershipCommitment::NUM_CHAINS) else {
+            panic!("Small constant; qed");
+        };
+        let Ok(chain_index) =
+            u8::try_from(self.0 / u64::from(ShardMembershipCommitment::CHAIN_LENGTH) % num_chains)
+        else {
+            panic!("Remainder is below the number of chains, which fits into `u8`; qed");
+        };
+        chain_index
+    }
+
+    /// Index in its chain of the shard membership commitment revealed in this rotation, see
+    /// [`Self::shard_membership_commitment_chain_index()`].
+    ///
+    /// Later rotations reveal earlier values of the chain: the first rotation of a chain reveals
+    /// its last value `ShardMembershipCommitment::CHAIN_LENGTH - 1`, which is hashed once to get
+    /// the chain end, and the last rotation of a chain reveals value 0.
+    #[inline(always)]
+    pub const fn shard_membership_commitment_index(self) -> u16 {
+        let Ok(rotation_in_chain) =
+            u16::try_from(self.0 % u64::from(ShardMembershipCommitment::CHAIN_LENGTH))
+        else {
+            panic!("Remainder is below the chain length, which is `u16`; qed");
+        };
+        let Some(index) =
+            (ShardMembershipCommitment::CHAIN_LENGTH - 1).checked_sub(rotation_in_chain)
+        else {
+            panic!("Remainder is below the chain length; qed");
+        };
+        index
     }
 }
 

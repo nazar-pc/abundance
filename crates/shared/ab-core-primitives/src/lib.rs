@@ -28,6 +28,7 @@ pub mod block;
 #[cfg(feature = "scale-codec")]
 pub mod checksum;
 pub mod ed25519;
+pub mod farm_commitments;
 pub mod hashes;
 mod nano_u256;
 pub mod pieces;
