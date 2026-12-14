@@ -614,6 +614,8 @@ impl ShardMembershipEntropy {
     }
 }
 
+// TODO: Stop using it as the node type of the shard commitments tree, shard membership
+//  commitments are `ShardMembershipCommitment`
 /// Reduced hash used for shard assignment
 #[derive(
     Default,
@@ -721,7 +723,6 @@ impl From<Hash> for ShardCommitmentHash {
 }
 
 impl ShardCommitmentHash {
-    // TODO: Reduce to 8 bytes once Merkle Tree implementation exists that produces such hashes
     /// Size in bytes
     pub const SIZE: usize = 32;
 
@@ -729,6 +730,126 @@ impl ShardCommitmentHash {
     #[inline(always)]
     pub const fn new(hash: [u8; Self::SIZE]) -> Self {
         Self(hash)
+    }
+
+    /// Get internal representation
+    #[inline(always)]
+    pub const fn as_bytes(&self) -> &[u8; Self::SIZE] {
+        &self.0
+    }
+}
+
+/// Shard membership commitment of a farm for one shard rotation, a value of one of its shard
+/// membership commitment chains
+#[derive(
+    Default,
+    Copy,
+    Clone,
+    Eq,
+    PartialEq,
+    Ord,
+    PartialOrd,
+    Hash,
+    From,
+    Into,
+    AsRef,
+    AsMut,
+    Deref,
+    DerefMut,
+    TrivialType,
+    TransparentWrapper,
+)]
+#[cfg_attr(feature = "scale-codec", derive(Encode, Decode, MaxEncodedLen))]
+#[repr(C)]
+pub struct ShardMembershipCommitment([u8; ShardMembershipCommitment::SIZE]);
+
+impl fmt::Display for ShardMembershipCommitment {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for byte in self.0 {
+            write!(f, "{byte:02x}")?;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(feature = "serde")]
+#[derive(Serialize, Deserialize)]
+#[serde(transparent)]
+struct ShardMembershipCommitmentBinary([u8; ShardMembershipCommitment::SIZE]);
+
+#[cfg(feature = "serde")]
+#[derive(Serialize, Deserialize)]
+#[serde(transparent)]
+struct ShardMembershipCommitmentHex(#[serde(with = "hex")] [u8; ShardMembershipCommitment::SIZE]);
+
+#[cfg(feature = "serde")]
+impl Serialize for ShardMembershipCommitment {
+    #[inline]
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        if serializer.is_human_readable() {
+            ShardMembershipCommitmentHex(self.0).serialize(serializer)
+        } else {
+            ShardMembershipCommitmentBinary(self.0).serialize(serializer)
+        }
+    }
+}
+
+#[cfg(feature = "serde")]
+impl<'de> Deserialize<'de> for ShardMembershipCommitment {
+    #[inline]
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        Ok(Self(if deserializer.is_human_readable() {
+            ShardMembershipCommitmentHex::deserialize(deserializer)?.0
+        } else {
+            ShardMembershipCommitmentBinary::deserialize(deserializer)?.0
+        }))
+    }
+}
+
+impl fmt::Debug for ShardMembershipCommitment {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for byte in self.0 {
+            write!(f, "{byte:02x}")?;
+        }
+        Ok(())
+    }
+}
+
+impl AsRef<[u8]> for ShardMembershipCommitment {
+    #[inline(always)]
+    fn as_ref(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+impl AsMut<[u8]> for ShardMembershipCommitment {
+    #[inline(always)]
+    fn as_mut(&mut self) -> &mut [u8] {
+        &mut self.0
+    }
+}
+
+impl ShardMembershipCommitment {
+    /// Size in bytes, which is also the size of chain ends and nodes of the shard membership
+    /// commitments tree
+    pub const SIZE: usize = 16;
+    /// Number of shard membership commitment chains, which is the number of leaves of the shard
+    /// membership commitments tree
+    pub const NUM_CHAINS: usize = 2usize.pow(8);
+    /// Number of shard membership commitments in a shard membership commitment chain, not counting
+    /// its chain end
+    pub const CHAIN_LENGTH: u16 = 2u16.pow(10);
+
+    /// Create a new instance
+    #[inline(always)]
+    pub const fn new(bytes: [u8; Self::SIZE]) -> Self {
+        Self(bytes)
     }
 
     /// Get internal representation
