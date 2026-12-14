@@ -58,6 +58,7 @@ ab-system-contract-code = { version = "0.0.1", path = "crates/contracts/system/a
 ab-system-contract-native-token = { version = "0.0.1", path = "crates/contracts/system/ab-system-contract-native-token" }
 ab-system-contract-simple-wallet-base = { version = "0.0.1", path = "crates/contracts/system/ab-system-contract-simple-wallet-base" }
 ab-system-contract-state = { version = "0.0.1", path = "crates/contracts/system/ab-system-contract-state" }
+ab-wots = { version = "0.1.0", path = "crates/shared/ab-wots" }
 aes = "0.9.4"
 anyhow = { version = "1.0.105", default-features = false }
 array-reshape = { version = "0.2.0", features = ["const-trait"] }

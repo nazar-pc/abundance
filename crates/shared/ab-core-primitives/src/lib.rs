@@ -40,6 +40,7 @@ pub mod shard;
 pub mod solutions;
 pub mod transaction;
 pub mod trees;
+pub mod wots_plus_c_seal;
 
 #[cfg(feature = "alloc")]
 extern crate alloc;

@@ -1,6 +1,6 @@
 ---
 name: abundance-consensus-primitives
-description: Design intent behind the blockchain structure of the `abundance` repository. Use when working on blocks, headers, bodies, segments, super segments, pieces, solutions, archiving, Merkle trees, consensus constants or sync in `ab-core-primitives`, `ab-merkle-tree`, `ab-archiving` or the `ab-client-*` crates, and before reporting a bug or proposing a change to block formats, parsers, builders or commitment structure there.
+description: Design intent behind the blockchain structure of the `abundance` repository. Use when working on blocks, headers, bodies, segments, super segments, pieces, solutions, block seals, archiving, Merkle trees, consensus constants or sync in `ab-core-primitives`, `ab-merkle-tree`, `ab-archiving` or the `ab-client-*` crates, and before reporting a bug or proposing a change to block formats, parsers, builders or commitment structure there.
 ---
 
 # Consensus primitives: design intent
@@ -148,6 +148,11 @@ details, this is the intent behind them:
   index follows from the beacon chain block number, like the shard membership entropy, so it isn't in the solution
   either. Which shard membership commitment a farm reveals depends only on the rotation index, so farmers receive it in
   `SlotInfo` and don't need to know anything else about shards.
+- `ab_core_primitives::wots_plus_c_seal` provides WOTS+C one-time signatures for block seals. Its parameters and BLAKE3
+  hasher are fixed and private, so callers only see seal-specific types. A seal key must never sign two different
+  pre-seal hashes: two signatures make forging with that key practical. The key index has one canonical 3-byte encoding,
+  hashed into every hash of the key, and randomizers are derived from the secret seed because attackers influence what
+  pre-seal hashes commit to. Hash layouts are consensus, pinned by known-answer tests.
 - Block production doesn't verify solutions again, block import does that, and so does every other node. The slot
   worker in `ab-client-block-authoring` uses the first solution for a slot, more than one per slot is assumed too rare
   to be worth handling.

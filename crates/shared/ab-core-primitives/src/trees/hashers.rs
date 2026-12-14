@@ -203,6 +203,8 @@ const impl<const TRUNCATED_OUT_LEN: usize> SizeIndependentMerkleHasher
 
 impl<const TRUNCATED_OUT_LEN: usize> Blake3ContextKeyMerkleHasher<'_, TRUNCATED_OUT_LEN> {
     /// A pair of nodes padded with zeroes to a full BLAKE3 block
+    // TODO: Hash pairs without padding once `ab-blake3` can hash many inputs shorter than a block
+    //  with SIMD
     #[inline(always)]
     fn padded_pair(pair: &[[u8; TRUNCATED_OUT_LEN]; 2]) -> [u8; BLOCK_LEN] {
         let mut block = [0; BLOCK_LEN];
