@@ -89,7 +89,9 @@ pub struct ConsensusConstants {
     /// Number of beacon chain blocks between shard rotations.
     ///
     /// Every this number of beacon chain blocks PoT entropy is taken to calculate the next shard
-    /// assignment.
+    /// assignment, see [`ShardRotationIndex`].
+    ///
+    /// [`ShardRotationIndex`]: ab_core_primitives::solutions::ShardRotationIndex
     pub shard_rotation_interval: BlockNumber,
     /// Delay in beacon chain blocks for the next shard rotation.
     ///

@@ -1,12 +1,13 @@
 use ab_aligned_buffer::OwnedAlignedBuffer;
 use ab_archiving::archiver::Archiver;
 use ab_core_primitives::ed25519::Ed25519PublicKey;
-use ab_core_primitives::hashes::Blake3Hash;
+use ab_core_primitives::farm_commitments::ShardMembershipCommitmentsSeed;
 use ab_core_primitives::pieces::PieceOffset;
 use ab_core_primitives::sectors::{SectorId, SectorIndex};
 use ab_core_primitives::segments::{HistorySize, RecordedHistorySegment};
 use ab_core_primitives::shard::ShardIndex;
 use ab_erasure_coding::ErasureCoding;
+use ab_farmer_components::farm_commitments::FarmCommitmentsCache;
 use ab_farmer_components::file_ext::{FileExt, OpenOptionsExt};
 use ab_farmer_components::plotting::{
     CpuRecordsEncoder, PlotSectorOptions, PlottedSector, plot_sector,
@@ -15,7 +16,6 @@ use ab_farmer_components::reading::read_piece;
 use ab_farmer_components::sector::{
     SectorContentsMap, SectorMetadata, SectorMetadataChecksummed, sector_size,
 };
-use ab_farmer_components::shard_commitment::derive_shard_commitments_root;
 use ab_farmer_components::{FarmerProtocolInfo, ReadAt, ReadAtSync};
 use ab_proof_of_space::Table;
 use ab_proof_of_space::chia::ChiaTable;
@@ -51,7 +51,7 @@ pub fn criterion_benchmark(c: &mut Criterion) {
 
     let public_key = Ed25519PublicKey::default();
     let public_key_hash = &public_key.hash();
-    let shard_commitments_seed = &Blake3Hash::default();
+    let shard_membership_commitments_seed = &ShardMembershipCommitmentsSeed::new([0; _]);
     let sector_index = SectorIndex::ZERO;
     let mut rng = ChaCha8Rng::from_seed(Default::default());
     let mut input = RecordedHistorySegment::new_boxed();
@@ -77,8 +77,10 @@ pub fn criterion_benchmark(c: &mut Criterion) {
         ),
         min_sector_lifetime: HistorySize::new(NonZeroU64::new(4).unwrap()),
     };
-    let shard_commitments_root =
-        &derive_shard_commitments_root(shard_commitments_seed, farmer_protocol_info.history_size);
+    let farm_commitments_root =
+        &FarmCommitmentsCache::new(*shard_membership_commitments_seed, *public_key_hash)
+            .get(farmer_protocol_info.history_size)
+            .farm_commitments_root();
 
     let sector_size = sector_size(pieces_in_sector);
 
@@ -108,7 +110,7 @@ pub fn criterion_benchmark(c: &mut Criterion) {
             PlottedSector {
                 sector_id: SectorId::new(
                     public_key_hash,
-                    shard_commitments_root,
+                    farm_commitments_root,
                     sector_index,
                     farmer_protocol_info.history_size,
                 ),
@@ -125,7 +127,7 @@ pub fn criterion_benchmark(c: &mut Criterion) {
 
         let plotted_sector = block_on(plot_sector(PlotSectorOptions {
             public_key_hash,
-            shard_commitments_root,
+            farm_commitments_root,
             sector_index,
             piece_getter: &archived_history_segment,
             farmer_protocol_info,

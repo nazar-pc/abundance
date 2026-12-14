@@ -7,9 +7,7 @@
     const_block_items,
     const_convert,
     const_trait_impl,
-    gen_blocks,
     iter_array_chunks,
-    maybe_uninit_array_assume_init,
     maybe_uninit_fill,
     portable_simd,
     try_blocks
@@ -17,13 +15,13 @@
 #![warn(rust_2018_idioms, missing_debug_implementations, missing_docs)]
 
 pub mod auditing;
+pub mod farm_commitments;
 pub mod file_ext;
 pub mod plotting;
 pub mod proving;
 pub mod reading;
 pub mod sector;
 mod segment_reconstruction;
-pub mod shard_commitment;
 
 use crate::file_ext::FileExt;
 use ab_aligned_buffer::OwnedAlignedBuffer;

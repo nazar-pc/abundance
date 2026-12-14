@@ -128,8 +128,8 @@ pub enum PlottingError {
 pub struct PlotSectorOptions<'a, RE, PG> {
     /// Public key corresponding to sector
     pub public_key_hash: &'a Blake3Hash,
-    /// Root of the Merkle Tree of shard commitments
-    pub shard_commitments_root: &'a ShardCommitmentHash,
+    /// Farm commitments root for the history size of the sector
+    pub farm_commitments_root: &'a ShardCommitmentHash,
     /// Sector index
     pub sector_index: SectorIndex,
     /// Getter for pieces of archival history
@@ -173,7 +173,7 @@ where
 {
     let PlotSectorOptions {
         public_key_hash,
-        shard_commitments_root,
+        farm_commitments_root,
         sector_index,
         piece_getter,
         farmer_protocol_info,
@@ -193,7 +193,7 @@ where
 
     let download_sector_fut = download_sector(DownloadSectorOptions {
         public_key_hash,
-        shard_commitments_root,
+        farm_commitments_root,
         sector_index,
         piece_getter,
         farmer_protocol_info,
@@ -234,8 +234,8 @@ pub struct DownloadedSector {
 pub struct DownloadSectorOptions<'a, PG> {
     /// Public key corresponding to sector
     pub public_key_hash: &'a Blake3Hash,
-    /// Root of the Merkle Tree of shard commitments
-    pub shard_commitments_root: &'a ShardCommitmentHash,
+    /// Farm commitments root for the history size of the sector
+    pub farm_commitments_root: &'a ShardCommitmentHash,
     /// Sector index
     pub sector_index: SectorIndex,
     /// Getter for pieces of archival history
@@ -260,7 +260,7 @@ where
 {
     let DownloadSectorOptions {
         public_key_hash,
-        shard_commitments_root,
+        farm_commitments_root,
         sector_index,
         piece_getter,
         farmer_protocol_info,
@@ -270,7 +270,7 @@ where
 
     let sector_id = SectorId::new(
         public_key_hash,
-        shard_commitments_root,
+        farm_commitments_root,
         sector_index,
         farmer_protocol_info.history_size,
     );

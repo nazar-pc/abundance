@@ -16,7 +16,9 @@ use ab_core_primitives::block::owned::OwnedBeaconChainBlock;
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pot::{PotCheckpoints, PotOutput, PotParametersChange, SlotNumber};
 use ab_core_primitives::shard::NumShards;
-use ab_core_primitives::solutions::{ShardMembershipEntropy, Solution, SolutionRange};
+use ab_core_primitives::solutions::{
+    ShardMembershipEntropy, ShardRotationIndex, Solution, SolutionRange,
+};
 use ab_proof_of_space::Table;
 use futures::StreamExt;
 use futures::channel::{mpsc, oneshot};
@@ -40,8 +42,8 @@ pub struct NewSlotInfo {
     pub proof_of_time: PotOutput,
     /// Acceptable solution range for block authoring
     pub solution_range: SolutionRange,
-    /// Shard membership entropy
-    pub shard_membership_entropy: ShardMembershipEntropy,
+    /// Shard rotation
+    pub shard_rotation_index: ShardRotationIndex,
     /// The number of shards in the network
     pub num_shards: NumShards,
 }
@@ -51,6 +53,7 @@ pub struct NewSlotInfo {
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
 struct SolutionParameters {
     solution_range: SolutionRange,
+    shard_rotation_index: ShardRotationIndex,
     shard_membership_entropy: ShardMembershipEntropy,
     num_shards: NumShards,
 }
@@ -204,17 +207,21 @@ where
                 continue;
             }
 
-            // TODO: Maybe send both entropy sources at the shard rotation interval boundary, such
-            //  that solutions remain valid when a new block arrives before the slot is claimed
+            // TODO: Maybe send both shard rotation indices at the shard rotation interval boundary,
+            //  such that solutions remain valid when a new block arrives before the slot is claimed
             // NOTE: Best block is not necessarily going to be the parent of the corresponding block
             // once it is created. Solution parameters for its child may then be different (for
             // example, at the shard rotation or solution range retarget boundary), in which case
             // the slot will not be claimed, but it should not happen often.
-            let shard_membership_entropy = match shard_membership_entropy_source(
+            let shard_rotation_index = ShardRotationIndex::from_block_number(
                 best_beacon_chain_header.prefix.number + BlockNumber::ONE,
-                &best_beacon_chain_header.root(),
                 self.consensus_constants.shard_rotation_interval,
                 self.consensus_constants.shard_rotation_delay,
+            );
+            let shard_membership_entropy = match shard_membership_entropy_source(
+                shard_rotation_index,
+                &best_beacon_chain_header.root(),
+                self.consensus_constants.shard_rotation_interval,
                 &self.beacon_chain_info,
             ) {
                 Ok(shard_membership_entropy) => shard_membership_entropy,
@@ -230,6 +237,7 @@ where
                     solution_range: consensus_parameters
                         .next_solution_range
                         .unwrap_or(consensus_parameters.fixed_parameters.solution_range),
+                    shard_rotation_index,
                     shard_membership_entropy,
                     num_shards: consensus_parameters.fixed_parameters.num_shards,
                 }
@@ -241,7 +249,7 @@ where
                     slot,
                     proof_of_time: checkpoints.output(),
                     solution_range: solution_parameters.solution_range,
-                    shard_membership_entropy: solution_parameters.shard_membership_entropy,
+                    shard_rotation_index: solution_parameters.shard_rotation_index,
                     num_shards: solution_parameters.num_shards,
                 };
                 let (solution_sender, solution_receiver) =

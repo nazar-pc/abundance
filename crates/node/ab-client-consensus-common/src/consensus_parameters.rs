@@ -18,7 +18,7 @@ use ab_core_primitives::segments::{
     SuperSegment, SuperSegmentHeader, SuperSegmentIndex, SuperSegmentRoot,
 };
 use ab_core_primitives::shard::ShardIndex;
-use ab_core_primitives::solutions::{ShardMembershipEntropy, SolutionRange};
+use ab_core_primitives::solutions::{ShardMembershipEntropy, ShardRotationIndex, SolutionRange};
 use std::collections::HashMap;
 use std::num::NonZeroU32;
 use std::sync::Arc as StdArc;
@@ -341,25 +341,22 @@ pub enum ShardMembershipEntropySourceError {
     },
 }
 
-/// Find shard membership entropy for a block with a specified block number and parent.
+/// Find shard membership entropy for a shard rotation.
 ///
-/// The entropy source block is looked up among the ancestors of `parent_block_root`, on the chain
-/// that the block extends.
+/// The entropy source block of the rotation is looked up among the ancestors of
+/// `parent_block_root`, on the chain that the block being built or verified extends. The rotation
+/// of a beacon chain block is [`ShardRotationIndex::from_block_number()`].
 pub fn shard_membership_entropy_source<BCI>(
-    block_number: BlockNumber,
+    shard_rotation_index: ShardRotationIndex,
     parent_block_root: &BlockRoot,
     shard_rotation_interval: BlockNumber,
-    shard_rotation_delay: BlockNumber,
     beacon_chain_info: &BCI,
 ) -> Result<ShardMembershipEntropy, ShardMembershipEntropySourceError>
 where
     BCI: ShardMembershipEntropySourceChainInfo,
 {
-    let entropy_source_block_number = BlockNumber::from(
-        u64::from(block_number.saturating_sub(shard_rotation_delay))
-            / u64::from(shard_rotation_interval)
-            * u64::from(shard_rotation_interval),
-    );
+    let entropy_source_block_number =
+        shard_rotation_index.entropy_source_block_number(shard_rotation_interval);
 
     let proof_of_time = beacon_chain_info
         .ancestor_header_proof_of_time(entropy_source_block_number, parent_block_root)

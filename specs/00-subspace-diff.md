@@ -37,6 +37,11 @@ implemented right now, details will be added later).
 consensus anyway and makes the data structure constant size in case other kinds of public keys (PQC) with different
 sizes are introduced in the future.
 
+`Solution` contains a shard membership commitment of the farm with its proof, which assigns the farm to a shard for
+each shard rotation. Shard membership commitments are values of hash chains that a farm commits to for each history size
+through the farm commitments root, which `SectorId` is derived from, so a farm can't choose its shard after plotting,
+and nobody else can predict its shard before it reveals the shard membership commitment of the rotation.
+
 ## Chunks
 
 Not being constrained to KZG's 254 bits (31 bytes in practice) scalars, chunk size is now uniformly 32 bytes everywhere.

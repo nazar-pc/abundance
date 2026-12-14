@@ -2,6 +2,7 @@
 #![cfg(not(miri))]
 
 use ab_aligned_buffer::OwnedAlignedBuffer;
+use ab_core_primitives::farm_commitments::ShardMembershipCommitmentsSeed;
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pieces::{Piece, PieceOffset, Record};
 use ab_core_primitives::sectors::{SectorId, SectorIndex};
@@ -9,12 +10,12 @@ use ab_core_primitives::segments::HistorySize;
 use ab_direct_io_file::OwnedPages;
 use ab_erasure_coding::ErasureCoding;
 use ab_farmer_components::FarmerProtocolInfo;
+use ab_farmer_components::farm_commitments::FarmCommitments;
 use ab_farmer_components::plotting::{
     DownloadSectorOptions, DownloadedSector, EncodeSectorOptions, EncodedSector, PlottingError,
     RecordsEncoder, download_sector, encode_sector, write_sector,
 };
 use ab_farmer_components::sector::{SectorContentsMap, sector_padding_size, sector_size};
-use ab_farmer_components::shard_commitment::ShardCommitmentsRootsCache;
 use futures::executor::block_on;
 use std::assert_matches;
 use std::num::NonZeroU64;
@@ -39,8 +40,12 @@ impl RecordsEncoder for MapRecordsEncoder {
 fn download_test_sector(erasure_coding: &ErasureCoding) -> DownloadedSector {
     let public_key_hash = &Blake3Hash::default();
     let history_size = HistorySize::new(NonZeroU64::MIN);
-    let shard_commitments_root =
-        &ShardCommitmentsRootsCache::new(Blake3Hash::default()).get(history_size);
+    let farm_commitments_root = &FarmCommitments::new(
+        &ShardMembershipCommitmentsSeed::new([0; _]),
+        public_key_hash,
+        history_size,
+    )
+    .farm_commitments_root();
     let sector_index = SectorIndex::ZERO;
     let farmer_protocol_info = FarmerProtocolInfo {
         history_size,
@@ -56,7 +61,7 @@ fn download_test_sector(erasure_coding: &ErasureCoding) -> DownloadedSector {
     // Contents of pieces don't matter for these tests
     let sector_id = SectorId::new(
         public_key_hash,
-        shard_commitments_root,
+        farm_commitments_root,
         sector_index,
         history_size,
     );
@@ -76,7 +81,7 @@ fn download_test_sector(erasure_coding: &ErasureCoding) -> DownloadedSector {
 
     block_on(download_sector(DownloadSectorOptions {
         public_key_hash,
-        shard_commitments_root,
+        farm_commitments_root,
         sector_index,
         piece_getter: &piece_getter,
         farmer_protocol_info,

@@ -3,28 +3,28 @@
 
 use ab_aligned_buffer::OwnedAlignedBuffer;
 use ab_aligned_buffer::alignment::Align4096;
+use ab_core_primitives::farm_commitments::ShardMembershipCommitmentsSeed;
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pieces::{Piece, PieceOffset};
 use ab_core_primitives::pos::PosSeed;
 use ab_core_primitives::sectors::{SectorId, SectorIndex};
 use ab_core_primitives::segments::HistorySize;
-use ab_core_primitives::shard::NumShards;
-use ab_core_primitives::solutions::{ShardMembershipEntropy, SolutionRange};
+use ab_core_primitives::solutions::{ShardMembershipCommitment, ShardRotationIndex, SolutionRange};
 use ab_erasure_coding::ErasureCoding;
 use ab_farmer_components::FarmerProtocolInfo;
 use ab_farmer_components::auditing::{AuditResult, audit_sector_sync};
+use ab_farmer_components::farm_commitments::FarmCommitmentsCache;
 use ab_farmer_components::plotting::{
     CpuRecordsEncoder, PlotSectorOptions, PlottedSector, plot_sector,
 };
 use ab_farmer_components::proving::ProvingError;
 use ab_farmer_components::reading::ReadingError;
 use ab_farmer_components::sector::SectorMetadataChecksummed;
-use ab_farmer_components::shard_commitment::ShardCommitmentsRootsCache;
 use ab_proof_of_space::shim::{ShimTable, ShimTableGenerator};
 use ab_proof_of_space::{Table, TableGenerator};
 use async_lock::Mutex as AsyncMutex;
 use futures::executor::block_on;
-use std::num::{NonZeroU16, NonZeroU64};
+use std::num::NonZeroU64;
 use std::slice;
 use std::sync::atomic::AtomicBool;
 
@@ -32,8 +32,8 @@ const PIECES_IN_SECTOR: u16 = 1;
 const PUBLIC_KEY_HASH: Blake3Hash = Blake3Hash::new([0; _]);
 const SECTOR_INDEX: SectorIndex = SectorIndex::ZERO;
 
-fn shard_commitments_roots_cache() -> ShardCommitmentsRootsCache {
-    ShardCommitmentsRootsCache::new(Blake3Hash::default())
+fn farm_commitments_cache() -> FarmCommitmentsCache {
+    FarmCommitmentsCache::new(ShardMembershipCommitmentsSeed::new([0; _]), PUBLIC_KEY_HASH)
 }
 
 fn plot_test_sector(
@@ -41,7 +41,9 @@ fn plot_test_sector(
     table_generator: &ShimTableGenerator,
     history_size: HistorySize,
 ) -> (OwnedAlignedBuffer<Align4096>, PlottedSector) {
-    let shard_commitments_root = &shard_commitments_roots_cache().get(history_size);
+    let farm_commitments_root = &farm_commitments_cache()
+        .get(history_size)
+        .farm_commitments_root();
     let farmer_protocol_info = FarmerProtocolInfo {
         history_size,
         max_pieces_in_sector: PIECES_IN_SECTOR,
@@ -56,7 +58,7 @@ fn plot_test_sector(
     // Contents of pieces don't matter for these tests
     let sector_id = SectorId::new(
         &PUBLIC_KEY_HASH,
-        shard_commitments_root,
+        farm_commitments_root,
         SECTOR_INDEX,
         history_size,
     );
@@ -77,7 +79,7 @@ fn plot_test_sector(
     let mut sector = OwnedAlignedBuffer::EMPTY;
     let plotted_sector = block_on(plot_sector(PlotSectorOptions {
         public_key_hash: &PUBLIC_KEY_HASH,
-        shard_commitments_root,
+        farm_commitments_root,
         sector_index: SECTOR_INDEX,
         piece_getter: &piece_getter,
         farmer_protocol_info,
@@ -102,7 +104,9 @@ fn plot_test_sector(
 fn find_global_challenge(sector_metadata: &SectorMetadataChecksummed) -> Blake3Hash {
     let sector_id = SectorId::new(
         &PUBLIC_KEY_HASH,
-        &shard_commitments_roots_cache().get(sector_metadata.history_size),
+        &farm_commitments_cache()
+            .get(sector_metadata.history_size)
+            .farm_commitments_root(),
         sector_metadata.sector_index,
         sector_metadata.history_size,
     );
@@ -119,16 +123,16 @@ fn find_global_challenge(sector_metadata: &SectorMetadataChecksummed) -> Blake3H
 }
 
 fn audit_test_sector<'a>(
-    shard_commitments_roots_cache: &'a ShardCommitmentsRootsCache,
+    farm_commitments_cache: &'a FarmCommitmentsCache,
+    shard_rotation_index: ShardRotationIndex,
     sector: &'a [u8],
     sector_metadata: &'a SectorMetadataChecksummed,
     global_challenge: &Blake3Hash,
 ) -> AuditResult<'a, &'a [u8]> {
     audit_sector_sync(
         &PUBLIC_KEY_HASH,
-        shard_commitments_roots_cache,
-        ShardMembershipEntropy::default(),
-        NumShards::new(NonZeroU16::MIN, NonZeroU16::MIN).unwrap(),
+        farm_commitments_cache,
+        shard_rotation_index,
         global_challenge,
         SolutionRange::MAX,
         sector,
@@ -142,7 +146,7 @@ fn audit_test_sector<'a>(
 fn proving_rejects_s_bucket_size_mismatch() {
     let erasure_coding = &ErasureCoding::new();
     let table_generator = &ShimTable::generator();
-    let shard_commitments_roots_cache = &shard_commitments_roots_cache();
+    let farm_commitments_cache = &farm_commitments_cache();
     let (sector, plotted_sector) = plot_test_sector(
         erasure_coding,
         table_generator,
@@ -154,10 +158,14 @@ fn proving_rejects_s_bucket_size_mismatch() {
         .sector_id
         .derive_sector_slot_challenge(global_challenge)
         .s_bucket_audit_index();
+    // Rotation in a chain other than the first one, revealing neither its first nor its last value
+    let shard_rotation_index =
+        ShardRotationIndex::from(u64::from(ShardMembershipCommitment::CHAIN_LENGTH) * 3 + 5);
 
     // Consistent metadata produces a solution
     let mut solutions = audit_test_sector(
-        shard_commitments_roots_cache,
+        farm_commitments_cache,
+        shard_rotation_index,
         &sector,
         sector_metadata,
         global_challenge,
@@ -167,13 +175,29 @@ fn proving_rejects_s_bucket_size_mismatch() {
         table_generator.create_proofs(seed)
     })
     .unwrap();
-    solutions.next().unwrap().unwrap();
+    let solution = solutions.next().unwrap().unwrap();
+    let farm_commitments_root = farm_commitments_cache
+        .get(sector_metadata.history_size)
+        .farm_commitments_root();
+    // The solution commits to the farm commitments root the sector was plotted with in the rotation
+    // it was created for, but not in a neighboring one
+    assert_eq!(
+        solution.farm_commitments_root(shard_rotation_index),
+        farm_commitments_root
+    );
+    assert_ne!(
+        solution.farm_commitments_root(ShardRotationIndex::from(
+            u64::from(shard_rotation_index) + 1
+        )),
+        farm_commitments_root
+    );
 
     // Metadata with one more chunk in the audited s-bucket than the sector contents map has
     let mut wrong_sector_metadata = sector_metadata.clone();
     wrong_sector_metadata.s_bucket_sizes[usize::from(s_bucket)] += 1;
     let result = audit_test_sector(
-        shard_commitments_roots_cache,
+        farm_commitments_cache,
+        shard_rotation_index,
         &sector,
         &wrong_sector_metadata,
         global_challenge,
@@ -202,7 +226,7 @@ fn proving_rejects_s_bucket_size_mismatch() {
 fn proving_rejects_proofs_that_do_not_match_sector_contents_map() {
     let erasure_coding = &ErasureCoding::new();
     let table_generator = &ShimTable::generator();
-    let shard_commitments_roots_cache = &shard_commitments_roots_cache();
+    let farm_commitments_cache = &farm_commitments_cache();
     let (sector, plotted_sector) = plot_test_sector(
         erasure_coding,
         table_generator,
@@ -216,7 +240,8 @@ fn proving_rejects_proofs_that_do_not_match_sector_contents_map() {
     let global_challenge = &find_global_challenge(&wrong_sector_metadata);
 
     let result = audit_test_sector(
-        shard_commitments_roots_cache,
+        farm_commitments_cache,
+        ShardRotationIndex::ZERO,
         &sector,
         &wrong_sector_metadata,
         global_challenge,

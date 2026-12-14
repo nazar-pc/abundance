@@ -90,7 +90,7 @@ pub trait Plotter: fmt::Debug {
     async fn plot_sector(
         &self,
         public_key: Ed25519PublicKey,
-        shard_commitments_root: ShardCommitmentHash,
+        farm_commitments_root: ShardCommitmentHash,
         sector_index: SectorIndex,
         farmer_protocol_info: FarmerProtocolInfo,
         pieces_in_sector: u16,
@@ -107,7 +107,7 @@ pub trait Plotter: fmt::Debug {
     async fn try_plot_sector(
         &self,
         public_key: Ed25519PublicKey,
-        shard_commitments_root: ShardCommitmentHash,
+        farm_commitments_root: ShardCommitmentHash,
         sector_index: SectorIndex,
         farmer_protocol_info: FarmerProtocolInfo,
         pieces_in_sector: u16,
@@ -130,7 +130,7 @@ where
     async fn plot_sector(
         &self,
         public_key: Ed25519PublicKey,
-        shard_commitments_root: ShardCommitmentHash,
+        farm_commitments_root: ShardCommitmentHash,
         sector_index: SectorIndex,
         farmer_protocol_info: FarmerProtocolInfo,
         pieces_in_sector: u16,
@@ -140,7 +140,7 @@ where
         self.as_ref()
             .plot_sector(
                 public_key,
-                shard_commitments_root,
+                farm_commitments_root,
                 sector_index,
                 farmer_protocol_info,
                 pieces_in_sector,
@@ -154,7 +154,7 @@ where
     async fn try_plot_sector(
         &self,
         public_key: Ed25519PublicKey,
-        shard_commitments_root: ShardCommitmentHash,
+        farm_commitments_root: ShardCommitmentHash,
         sector_index: SectorIndex,
         farmer_protocol_info: FarmerProtocolInfo,
         pieces_in_sector: u16,
@@ -164,7 +164,7 @@ where
         self.as_ref()
             .try_plot_sector(
                 public_key,
-                shard_commitments_root,
+                farm_commitments_root,
                 sector_index,
                 farmer_protocol_info,
                 pieces_in_sector,

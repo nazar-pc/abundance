@@ -1,7 +1,7 @@
-use crate::hashes::Blake3Hash;
-use crate::segments::HistorySize;
+use crate::nano_u256::NanoU256;
 use crate::shard::{NumShards, ShardIndex, ShardKind};
-use crate::solutions::{ShardCommitmentHash, ShardMembershipEntropy};
+use crate::solutions::{ShardCommitmentHash, ShardMembershipCommitment, ShardMembershipEntropy};
+use core::array;
 use core::num::NonZeroU16;
 
 fn num_shards(intermediate_shards: u16, leaf_shards_per_intermediate_shard: u16) -> NumShards {
@@ -54,42 +54,69 @@ fn iter_leaf_shards() {
 }
 
 #[test]
-fn derived_shard_indices_are_leaf_shards() {
+fn derive_shard_index() {
     // With a single leaf shard it is always that shard
     assert_eq!(
         num_shards(1, 1).derive_shard_index(
-            &Blake3Hash::default(),
             &ShardCommitmentHash::default(),
+            &ShardMembershipCommitment::default(),
             &ShardMembershipEntropy::default(),
-            HistorySize::ONE,
         ),
         leaf_shard_index(1, 1)
     );
 
     let num_shards = num_shards(2, 3);
+    let farm_commitments_root = ShardCommitmentHash::new([1; _]);
+    let shard_membership_entropy = ShardMembershipEntropy::new([2; _]);
 
-    for public_key_hash in 0..16 {
-        let public_key_hash = Blake3Hash::new([public_key_hash; _]);
-        let shard_index = num_shards.derive_shard_index(
-            &public_key_hash,
-            &ShardCommitmentHash::default(),
-            &ShardMembershipEntropy::default(),
-            HistorySize::ONE,
-        );
-        assert_eq!(
-            shard_index.shard_kind(),
-            Some(ShardKind::LeafShard),
-            "{shard_index:?}"
-        );
-        let (combined_shard_index, _shard_commitment_index) = num_shards
-            .derive_shard_index_and_shard_commitment_index(
-                &public_key_hash,
-                &ShardCommitmentHash::default(),
-                &ShardMembershipEntropy::default(),
-                HistorySize::ONE,
-            );
-        assert_eq!(combined_shard_index, shard_index);
-    }
+    let derive_shard_indices =
+        |farm_commitments_root: &ShardCommitmentHash,
+         shard_membership_entropy: &ShardMembershipEntropy| {
+            array::from_fn::<_, 16, _>(|shard_membership_commitment| {
+                let shard_membership_commitment = ShardMembershipCommitment::new(
+                    [u8::try_from(shard_membership_commitment).unwrap(); _],
+                );
+                let shard_index = num_shards.derive_shard_index(
+                    farm_commitments_root,
+                    &shard_membership_commitment,
+                    shard_membership_entropy,
+                );
+
+                // Independent derivation
+                let mut input = [0; 32];
+                input[..16].copy_from_slice(shard_membership_commitment.as_bytes());
+                input[16..].copy_from_slice(shard_membership_entropy.as_bytes());
+                let hash = ab_blake3::const_keyed_hash(farm_commitments_root.as_bytes(), &input);
+                let shard_index_offset =
+                    NanoU256::from_le_bytes(hash) % u64::from(num_shards.leaf_shards().get());
+                assert_eq!(
+                    Some(shard_index),
+                    num_shards
+                        .iter_leaf_shards()
+                        .nth(usize::try_from(shard_index_offset).unwrap()),
+                    "{shard_membership_commitment:?}"
+                );
+
+                shard_index
+            })
+        };
+
+    let shard_indices = derive_shard_indices(&farm_commitments_root, &shard_membership_entropy);
+    // Different shard membership commitments result in different shards
+    assert!(
+        shard_indices
+            .iter()
+            .any(|shard_index| *shard_index != shard_indices[0])
+    );
+    // And so do different shard membership entropy and farm commitments root
+    assert_ne!(
+        derive_shard_indices(&farm_commitments_root, &ShardMembershipEntropy::new([3; _])),
+        shard_indices
+    );
+    assert_ne!(
+        derive_shard_indices(&ShardCommitmentHash::new([3; _]), &shard_membership_entropy),
+        shard_indices
+    );
 }
 
 #[test]

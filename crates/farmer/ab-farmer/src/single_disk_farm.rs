@@ -43,6 +43,7 @@ use crate::{KNOWN_PEERS_CACHE_SIZE, farm};
 use ab_core_primitives::address::Address;
 use ab_core_primitives::block::BlockRoot;
 use ab_core_primitives::ed25519::Ed25519PublicKey;
+use ab_core_primitives::farm_commitments::ShardMembershipCommitmentsSeed;
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pieces::{Piece, PieceIndex, Record};
 use ab_core_primitives::sectors::SectorIndex;
@@ -50,9 +51,9 @@ use ab_core_primitives::segments::{HistorySize, SegmentIndex};
 use ab_direct_io_file::{DirectIoFile, IoBufError, OwnedPages};
 use ab_erasure_coding::ErasureCoding;
 use ab_farmer_components::FarmerProtocolInfo;
+use ab_farmer_components::farm_commitments::FarmCommitmentsCache;
 use ab_farmer_components::file_ext::FileExt;
 use ab_farmer_components::sector::{SectorMetadata, SectorMetadataChecksummed, sector_size};
-use ab_farmer_components::shard_commitment::ShardCommitmentsRootsCache;
 use ab_farmer_rpc_primitives::{FarmerAppInfo, SolutionResponse};
 use ab_networking::KnownPeersManager;
 use ab_proof_of_space::Table;
@@ -171,8 +172,8 @@ pub enum SingleDiskFarmInfo {
         genesis_root: BlockRoot,
         /// Public key of identity used for farm creation
         public_key: Ed25519PublicKey,
-        /// Seed used for deriving shard commitments
-        shard_commitments_seed: Blake3Hash,
+        /// Secret seed of shard membership commitment chains of the farm
+        shard_membership_commitments_seed: ShardMembershipCommitmentsSeed,
         /// How many pieces does one sector contain.
         pieces_in_sector: u16,
         /// How much space in bytes is allocated for this farm
@@ -188,7 +189,7 @@ impl SingleDiskFarmInfo {
         id: FarmId,
         genesis_root: BlockRoot,
         public_key: Ed25519PublicKey,
-        shard_commitments_seed: Blake3Hash,
+        shard_membership_commitments_seed: ShardMembershipCommitmentsSeed,
         pieces_in_sector: u16,
         allocated_space: u64,
     ) -> Self {
@@ -196,7 +197,7 @@ impl SingleDiskFarmInfo {
             id,
             genesis_root,
             public_key,
-            shard_commitments_seed,
+            shard_membership_commitments_seed,
             pieces_in_sector,
             allocated_space,
         }
@@ -282,17 +283,17 @@ impl SingleDiskFarmInfo {
         public_key
     }
 
-    /// Seed used for deriving shard commitments
+    /// Secret seed of shard membership commitment chains of the farm
     #[expect(
         clippy::rest_pattern_accessible_field,
         reason = "Do not need other fields"
     )]
-    pub fn shard_commitments_seed(&self) -> &Blake3Hash {
+    pub fn shard_membership_commitments_seed(&self) -> &ShardMembershipCommitmentsSeed {
         let Self::V0 {
-            shard_commitments_seed,
+            shard_membership_commitments_seed,
             ..
         } = self;
-        shard_commitments_seed
+        shard_membership_commitments_seed
     }
 
     /// How many pieces does one sector contain
@@ -838,7 +839,7 @@ struct SingleDiskFarmInit {
 pub struct SingleDiskFarm {
     farmer_protocol_info: FarmerProtocolInfo,
     single_disk_farm_info: SingleDiskFarmInfo,
-    shard_commitments_roots_cache: ShardCommitmentsRootsCache,
+    farm_commitments_cache: FarmCommitmentsCache,
     /// Metadata of all sectors plotted so far
     sectors_metadata: StdArc<AsyncRwLock<Vec<SectorMetadataChecksummed>>>,
     pieces_in_sector: u16,
@@ -1007,8 +1008,10 @@ impl SingleDiskFarm {
         };
 
         let public_key = *single_disk_farm_info.public_key();
-        let shard_commitments_roots_cache =
-            ShardCommitmentsRootsCache::new(*single_disk_farm_info.shard_commitments_seed());
+        let farm_commitments_cache = FarmCommitmentsCache::new(
+            *single_disk_farm_info.shard_membership_commitments_seed(),
+            public_key.hash(),
+        );
         let pieces_in_sector = single_disk_farm_info.pieces_in_sector();
         let sector_size = sector_size(pieces_in_sector);
 
@@ -1069,7 +1072,7 @@ impl SingleDiskFarm {
             AsyncJoinOnDrop::new(farming_plot_fut, false).await??;
 
         let plotting_join_handle = task::spawn_blocking({
-            let shard_commitments_roots_cache = shard_commitments_roots_cache.clone();
+            let farm_commitments_cache = farm_commitments_cache.clone();
             let sectors_metadata = StdArc::clone(&sectors_metadata);
             let handlers = Arc::clone(&handlers);
             let sectors_being_modified = Arc::clone(&sectors_being_modified);
@@ -1090,7 +1093,7 @@ impl SingleDiskFarm {
                     sectors_to_plot_receiver,
                     sector_plotting_options: SectorPlottingOptions {
                         public_key,
-                        shard_commitments_roots_cache,
+                        farm_commitments_cache,
                         node_client: &node_client,
                         pieces_in_sector,
                         sector_size,
@@ -1155,7 +1158,7 @@ impl SingleDiskFarm {
 
         let plotting_scheduler_options = PlottingSchedulerOptions {
             public_key_hash,
-            shard_commitments_roots_cache: shard_commitments_roots_cache.clone(),
+            farm_commitments_cache: farm_commitments_cache.clone(),
             sectors_indices_left_to_plot,
             target_sector_count,
             last_archived_segment_index: farmer_app_info.protocol_info.history_size.segment_index(),
@@ -1183,7 +1186,7 @@ impl SingleDiskFarm {
         }));
 
         let farming_join_handle = task::spawn_blocking({
-            let shard_commitments_roots_cache = shard_commitments_roots_cache.clone();
+            let farm_commitments_cache = farm_commitments_cache.clone();
             let erasure_coding = erasure_coding.clone();
             let handlers = Arc::clone(&handlers);
             let sectors_being_modified = Arc::clone(&sectors_being_modified);
@@ -1207,7 +1210,7 @@ impl SingleDiskFarm {
 
                     let farming_options = FarmingOptions {
                         public_key_hash,
-                        shard_commitments_roots_cache,
+                        farm_commitments_cache,
                         reward_address,
                         node_client,
                         plot_audit,
@@ -1256,7 +1259,7 @@ impl SingleDiskFarm {
 
         let (piece_reader, reading_fut) = DiskPieceReader::new::<PosTable>(
             public_key_hash,
-            shard_commitments_roots_cache.clone(),
+            farm_commitments_cache.clone(),
             pieces_in_sector,
             plot_file,
             StdArc::clone(&sectors_metadata),
@@ -1312,7 +1315,7 @@ impl SingleDiskFarm {
         let farm = Self {
             farmer_protocol_info: farmer_app_info.protocol_info,
             single_disk_farm_info,
-            shard_commitments_roots_cache,
+            farm_commitments_cache,
             sectors_metadata,
             pieces_in_sector,
             total_sectors_count: target_sector_count,
@@ -1429,7 +1432,7 @@ impl SingleDiskFarm {
                 FarmId::new(),
                 farmer_app_info.genesis_root,
                 public_key,
-                identity.shard_commitments_seed(),
+                identity.shard_membership_commitments_seed(),
                 max_pieces_in_sector,
                 allocated_space,
             );
@@ -1770,7 +1773,7 @@ impl SingleDiskFarm {
     pub fn plotted_sectors(&self) -> SingleDiskPlottedSectors {
         SingleDiskPlottedSectors {
             public_key_hash: self.single_disk_farm_info.public_key().hash(),
-            shard_commitments_roots_cache: self.shard_commitments_roots_cache.clone(),
+            farm_commitments_cache: self.farm_commitments_cache.clone(),
             pieces_in_sector: self.pieces_in_sector,
             farmer_protocol_info: self.farmer_protocol_info,
             sectors_metadata: StdArc::clone(&self.sectors_metadata),

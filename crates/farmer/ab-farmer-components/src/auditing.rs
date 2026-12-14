@@ -4,15 +4,14 @@
 //! whole plot (which is heavily parallelized and much more efficient) created by functions in
 //! [`plotting`](crate::plotting) module earlier.
 
+use crate::farm_commitments::FarmCommitmentsCache;
 use crate::proving::SolutionCandidates;
 use crate::sector::{SectorContentsMap, SectorMetadataChecksummed, sector_size};
-use crate::shard_commitment::ShardCommitmentsRootsCache;
 use crate::{ReadAtOffset, ReadAtSync};
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pieces::RecordChunk;
 use ab_core_primitives::sectors::{SBucket, SectorId, SectorIndex, SectorSlotChallenge};
-use ab_core_primitives::shard::NumShards;
-use ab_core_primitives::solutions::{ShardMembershipEntropy, SolutionDistance, SolutionRange};
+use ab_core_primitives::solutions::{ShardRotationIndex, SolutionDistance, SolutionRange};
 use ab_direct_io_file::OwnedPages;
 use rayon::prelude::*;
 use std::collections::HashSet;
@@ -56,13 +55,10 @@ pub(crate) struct ChunkCandidate {
 ///
 /// This is primarily helpful in test environment, prefer [`audit_plot_sync`] for auditing real
 /// plots.
-// TODO: Struct for arguments
-#[expect(clippy::too_many_arguments, reason = "TODO")]
 pub fn audit_sector_sync<'a, Sector>(
     public_key_hash: &'a Blake3Hash,
-    shard_commitments_roots_cache: &'a ShardCommitmentsRootsCache,
-    shard_membership_entropy: ShardMembershipEntropy,
-    num_shards: NumShards,
+    farm_commitments_cache: &'a FarmCommitmentsCache,
+    shard_rotation_index: ShardRotationIndex,
     global_challenge: &Blake3Hash,
     solution_range: SolutionRange,
     sector: Sector,
@@ -79,7 +75,7 @@ where
         s_bucket_audit_offset_in_sector,
     } = collect_sector_auditing_details(
         public_key_hash,
-        shard_commitments_roots_cache,
+        farm_commitments_cache,
         global_challenge,
         sector_metadata,
     );
@@ -110,9 +106,8 @@ where
         solution_candidates: SolutionCandidates::new(
             public_key_hash,
             sector_id,
-            shard_commitments_roots_cache,
-            shard_membership_entropy,
-            num_shards,
+            farm_commitments_cache,
+            shard_rotation_index,
             s_bucket_audit_index,
             sector,
             sector_metadata,
@@ -132,9 +127,8 @@ where
 #[expect(clippy::too_many_arguments, reason = "TODO")]
 pub fn audit_plot_sync<'a, 'b, Plot>(
     public_key_hash: &'a Blake3Hash,
-    shard_commitments_roots_cache: &'a ShardCommitmentsRootsCache,
-    shard_membership_entropy: ShardMembershipEntropy,
-    num_shards: NumShards,
+    farm_commitments_cache: &'a FarmCommitmentsCache,
+    shard_rotation_index: ShardRotationIndex,
     global_challenge: &Blake3Hash,
     solution_range: SolutionRange,
     plot: &'a Plot,
@@ -151,7 +145,7 @@ where
             (
                 collect_sector_auditing_details(
                     public_key_hash,
-                    shard_commitments_roots_cache,
+                    farm_commitments_cache,
                     global_challenge,
                     sector_metadata,
                 ),
@@ -209,9 +203,8 @@ where
                     solution_candidates: SolutionCandidates::new(
                         public_key_hash,
                         sector_auditing_info.sector_id,
-                        shard_commitments_roots_cache,
-                        shard_membership_entropy,
-                        num_shards,
+                        farm_commitments_cache,
+                        shard_rotation_index,
                         sector_auditing_info.s_bucket_audit_index,
                         sector,
                         sector_metadata,
@@ -236,13 +229,15 @@ struct SectorAuditingDetails {
 
 fn collect_sector_auditing_details(
     public_key_hash: &Blake3Hash,
-    shard_commitments_roots_cache: &ShardCommitmentsRootsCache,
+    farm_commitments_cache: &FarmCommitmentsCache,
     global_challenge: &Blake3Hash,
     sector_metadata: &SectorMetadataChecksummed,
 ) -> SectorAuditingDetails {
     let sector_id = SectorId::new(
         public_key_hash,
-        &shard_commitments_roots_cache.get(sector_metadata.history_size),
+        &farm_commitments_cache
+            .get(sector_metadata.history_size)
+            .farm_commitments_root(),
         sector_metadata.sector_index,
         sector_metadata.history_size,
     );

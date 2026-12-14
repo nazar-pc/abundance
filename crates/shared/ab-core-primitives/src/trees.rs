@@ -9,13 +9,14 @@ mod hashers;
 mod tests;
 
 use crate::address::Address;
+use crate::solutions::ShardMembershipCommitment;
 use ab_io_type::trivial_type::TrivialType;
 use ab_merkle_tree::balanced::BalancedMerkleTree;
 use ab_merkle_tree::blake3::Blake3MerkleHasher;
 use ab_merkle_tree::mmr::MerkleMountainRange;
 use ab_merkle_tree::sparse::SparseMerkleTree;
 use ab_merkle_tree::unbalanced::UnbalancedMerkleTree;
-use hashers::{Blake3SizedMerkleHasher, Blake3StaticMerkleHasher};
+use hashers::{Blake3ContextKeyMerkleHasher, Blake3SizedMerkleHasher, Blake3StaticMerkleHasher};
 
 type SegmentRootsMerkleHasher =
     Blake3SizedMerkleHasher<{ ab_blake3::const_hash(b"segment-roots-merkle-tree") }>;
@@ -56,6 +57,8 @@ type StateOwnerContractsSparseMerkleHasher = Blake3StaticMerkleHasher<
 type BlockMerkleMountainRangeHasher =
     Blake3StaticMerkleHasher<{ ab_blake3::const_hash(b"block-merkle-mountain-range") }>;
 
+// Static keys of trees must be unique. The shard membership commitments tree is keyed at runtime
+// with a derived key instead, contexts of such keys are checked in `farm_commitments.rs`.
 const {
     let keys = [
         Blake3MerkleHasher::KEY,
@@ -132,6 +135,13 @@ pub type StateOwnersSparseMerkleTree =
 /// State of one owner: hashes of contents of slots by the address of the managing contract
 pub type StateOwnerContractsSparseMerkleTree =
     SparseMerkleTree<ADDRESS_BITS, StateOwnerContractsSparseMerkleHasher>;
+/// Ends of shard membership commitment chains of a farm for one history size, keyed by the shard
+/// membership commitments tree key of that farm and history size
+pub type ShardMembershipCommitmentsMerkleTree<'a, 'key> = BalancedMerkleTree<
+    'a,
+    { ShardMembershipCommitment::NUM_CHAINS },
+    Blake3ContextKeyMerkleHasher<'key, { ShardMembershipCommitment::SIZE }>,
+>;
 /// Beacon chain block roots.
 ///
 /// NOTE: `u32` is smaller than `BlockNumber`'s internal `u64` but will be sufficient for a long

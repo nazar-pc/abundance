@@ -4,20 +4,17 @@
 //! before they can be sent to the node and this is exactly what this module is about.
 
 use crate::auditing::ChunkCandidate;
+use crate::farm_commitments::FarmCommitmentsCache;
 use crate::reading::{ReadingError, read_record_metadata, read_sector_record_chunks};
 use crate::sector::{
     RecordMetadata, SectorContentsMap, SectorContentsMapFromBytesError, SectorMetadataChecksummed,
 };
-use crate::shard_commitment::{ShardCommitmentsRootsCache, derive_solution_shard_commitment};
 use crate::{ReadAt, ReadAtSync};
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pieces::{ExtendedRecord, PieceOffset, Record, RecordRoot};
 use ab_core_primitives::pos::PosSeed;
 use ab_core_primitives::sectors::{SBucket, SectorId};
-use ab_core_primitives::shard::NumShards;
-use ab_core_primitives::solutions::{
-    ChunkProof, ShardMembershipEntropy, Solution, SolutionDistance,
-};
+use ab_core_primitives::solutions::{ChunkProof, ShardRotationIndex, Solution, SolutionDistance};
 use ab_direct_io_file::{IoBufError, OwnedPages};
 use ab_erasure_coding::ErasureCoding;
 use ab_merkle_tree::blake3::BalancedMerkleTree;
@@ -119,9 +116,8 @@ where
 {
     public_key_hash: &'a Blake3Hash,
     sector_id: SectorId,
-    shard_commitments_roots_cache: &'a ShardCommitmentsRootsCache,
-    shard_membership_entropy: ShardMembershipEntropy,
-    num_shards: NumShards,
+    farm_commitments_cache: &'a FarmCommitmentsCache,
+    shard_rotation_index: ShardRotationIndex,
     s_bucket: SBucket,
     sector: Sector,
     sector_metadata: &'a SectorMetadataChecksummed,
@@ -136,9 +132,8 @@ where
         Self {
             public_key_hash: self.public_key_hash,
             sector_id: self.sector_id,
-            shard_commitments_roots_cache: self.shard_commitments_roots_cache,
-            shard_membership_entropy: self.shard_membership_entropy,
-            num_shards: self.num_shards,
+            farm_commitments_cache: self.farm_commitments_cache,
+            shard_rotation_index: self.shard_rotation_index,
             s_bucket: self.s_bucket,
             sector: self.sector.clone(),
             sector_metadata: self.sector_metadata,
@@ -155,9 +150,8 @@ where
     pub(crate) fn new(
         public_key_hash: &'a Blake3Hash,
         sector_id: SectorId,
-        shard_commitments_roots_cache: &'a ShardCommitmentsRootsCache,
-        shard_membership_entropy: ShardMembershipEntropy,
-        num_shards: NumShards,
+        farm_commitments_cache: &'a FarmCommitmentsCache,
+        shard_rotation_index: ShardRotationIndex,
         s_bucket: SBucket,
         sector: Sector,
         sector_metadata: &'a SectorMetadataChecksummed,
@@ -166,9 +160,8 @@ where
         Self {
             public_key_hash,
             sector_id,
-            shard_commitments_roots_cache,
-            shard_membership_entropy,
-            num_shards,
+            farm_commitments_cache,
+            shard_rotation_index,
             s_bucket,
             sector,
             sector_metadata,
@@ -198,9 +191,8 @@ where
         SolutionsIterator::<'a, _, _>::new(
             self.public_key_hash,
             self.sector_id,
-            self.shard_commitments_roots_cache,
-            self.shard_membership_entropy,
-            self.num_shards,
+            self.farm_commitments_cache,
+            self.shard_rotation_index,
             self.s_bucket,
             self.sector,
             self.sector_metadata,
@@ -220,9 +212,8 @@ where
 {
     public_key_hash: &'a Blake3Hash,
     sector_id: SectorId,
-    shard_commitments_roots_cache: &'a ShardCommitmentsRootsCache,
-    shard_membership_entropy: ShardMembershipEntropy,
-    num_shards: NumShards,
+    farm_commitments_cache: &'a FarmCommitmentsCache,
+    shard_rotation_index: ShardRotationIndex,
     s_bucket: SBucket,
     sector_metadata: &'a SectorMetadataChecksummed,
     s_bucket_offsets: Box<[u32; Record::NUM_S_BUCKETS]>,
@@ -322,18 +313,15 @@ where
                 .expect("Chunk offset is valid, hence corresponding proof exists; qed");
 
             let history_size = self.sector_metadata.history_size;
-            let shard_commitment = derive_solution_shard_commitment(
-                self.public_key_hash,
-                &self.shard_commitments_roots_cache.shard_commitments_seed(),
-                &self.shard_commitments_roots_cache.get(history_size),
-                history_size,
-                &self.shard_membership_entropy,
-                self.num_shards,
-            );
+            let (shard_membership_commitment, shard_membership_commitment_proof) = self
+                .farm_commitments_cache
+                .get(history_size)
+                .shard_membership_commitment(self.shard_rotation_index);
 
             Solution {
                 public_key_hash: *self.public_key_hash,
-                shard_commitment,
+                shard_membership_commitment,
+                shard_membership_commitment_proof,
                 piece_local_segment_index: piece_header.local_segment_index.as_inner(),
                 segment_root: piece_header.segment_root,
                 segment_proof: piece_header.segment_proof,
@@ -377,9 +365,8 @@ where
     fn new(
         public_key_hash: &'a Blake3Hash,
         sector_id: SectorId,
-        shard_commitments_roots_cache: &'a ShardCommitmentsRootsCache,
-        shard_membership_entropy: ShardMembershipEntropy,
-        num_shards: NumShards,
+        farm_commitments_cache: &'a FarmCommitmentsCache,
+        shard_rotation_index: ShardRotationIndex,
         s_bucket: SBucket,
         sector: Sector,
         sector_metadata: &'a SectorMetadataChecksummed,
@@ -443,9 +430,8 @@ where
         Ok(Self {
             public_key_hash,
             sector_id,
-            shard_commitments_roots_cache,
-            shard_membership_entropy,
-            num_shards,
+            farm_commitments_cache,
+            shard_rotation_index,
             s_bucket,
             sector_metadata,
             s_bucket_offsets,

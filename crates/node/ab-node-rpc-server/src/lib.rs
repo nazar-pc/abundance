@@ -499,7 +499,7 @@ where
             slot,
             proof_of_time,
             solution_range,
-            shard_membership_entropy,
+            shard_rotation_index,
             num_shards,
         } = new_slot_info;
 
@@ -517,8 +517,7 @@ where
             slot,
             global_challenge,
             solution_range: solution_range.to_leaf_shard(num_shards),
-            shard_membership_entropy,
-            num_shards,
+            shard_rotation_index,
         };
         let slot_info = serde_json::value::to_raw_value(&slot_info)
             .expect("Serialization of slot info never fails; qed");
