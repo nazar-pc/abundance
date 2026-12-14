@@ -194,7 +194,7 @@ something new next to it:
   why, rather than conditional compilation in the crates; a crate depending on an excluded one needs its own entry.
 - There is a single 32-bit target. If riscv32 stopped working, the whole CI would switch to another 32-bit target
   instead of mixing several.
-- Reuse YAML anchors (`*checkout-step`, `*shared-test-steps`, `*parallel_worker`, ...) and shared `env` values like
+- Reuse YAML anchors (`*checkout-step`, `*test-steps`, `*parallel_worker`, ...) and shared `env` values like
   `INDIVIDUAL_FEATURES` instead of duplicating steps or lists.
 - Keep `${{ }}` expressions readable: one condition per line for long ones, as in `skip_crates`; compute values in a
   shell variable and interpolate that; skip cases with `continue` in loops rather than growing an expression. Each
