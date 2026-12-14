@@ -7,6 +7,7 @@ use ab_core_primitives::block::body::OwnSegments;
 use ab_core_primitives::block::{BlockNumber, BlockRoot};
 use ab_core_primitives::segments::{LocalSegmentIndex, SegmentRoot, SuperSegmentRoot};
 use ab_core_primitives::shard::ShardIndex;
+use ab_core_primitives::solutions::ShardRotationIndex;
 use std::iter;
 use std::ops::Range;
 
@@ -288,11 +289,17 @@ fn shard_membership_entropy_is_taken_from_own_ancestry() {
     let a9 = fork_chain[5];
 
     let entropy = |block_number, parent_block_root| {
-        shard_membership_entropy_source(
+        let shard_rotation_index = ShardRotationIndex::from_block_number(
             BlockNumber::from(block_number),
-            parent_block_root,
             shard_rotation_interval,
             shard_rotation_delay,
+        );
+        assert_eq!(shard_rotation_index, ShardRotationIndex::from(2));
+
+        shard_membership_entropy_source(
+            shard_rotation_index,
+            parent_block_root,
+            shard_rotation_interval,
             &chain,
         )
         .unwrap()

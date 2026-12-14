@@ -16,7 +16,9 @@ use ab_core_primitives::block::owned::OwnedBeaconChainBlock;
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pot::{PotCheckpoints, PotOutput, PotParametersChange, SlotNumber};
 use ab_core_primitives::shard::NumShards;
-use ab_core_primitives::solutions::{ShardMembershipEntropy, Solution, SolutionRange};
+use ab_core_primitives::solutions::{
+    ShardMembershipEntropy, ShardRotationIndex, Solution, SolutionRange,
+};
 use ab_proof_of_space::Table;
 use futures::StreamExt;
 use futures::channel::{mpsc, oneshot};
@@ -210,11 +212,15 @@ where
             // once it is created. Solution parameters for its child may then be different (for
             // example, at the shard rotation or solution range retarget boundary), in which case
             // the slot will not be claimed, but it should not happen often.
-            let shard_membership_entropy = match shard_membership_entropy_source(
+            let shard_rotation_index = ShardRotationIndex::from_block_number(
                 best_beacon_chain_header.prefix.number + BlockNumber::ONE,
-                &best_beacon_chain_header.root(),
                 self.consensus_constants.shard_rotation_interval,
                 self.consensus_constants.shard_rotation_delay,
+            );
+            let shard_membership_entropy = match shard_membership_entropy_source(
+                shard_rotation_index,
+                &best_beacon_chain_header.root(),
+                self.consensus_constants.shard_rotation_interval,
                 &self.beacon_chain_info,
             ) {
                 Ok(shard_membership_entropy) => shard_membership_entropy,

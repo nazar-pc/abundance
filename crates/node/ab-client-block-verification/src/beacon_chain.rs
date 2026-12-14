@@ -24,7 +24,8 @@ use ab_core_primitives::sectors::SectorId;
 use ab_core_primitives::segments::{HistorySize, SegmentIndex, SuperSegment, SuperSegmentRoot};
 use ab_core_primitives::shard::ShardIndex;
 use ab_core_primitives::solutions::{
-    SolutionVerifyError, SolutionVerifyPieceParams, SolutionVerifyStatelessParams,
+    ShardRotationIndex, SolutionVerifyError, SolutionVerifyPieceParams,
+    SolutionVerifyStatelessParams,
 };
 use ab_proof_of_space::Table;
 use rand::prelude::*;
@@ -600,11 +601,15 @@ where
         }
 
         // Find shard membership entropy for the slot
-        let shard_membership_entropy = shard_membership_entropy_source(
-            header.prefix.number,
-            &parent_block_root,
+        let shard_rotation_index = ShardRotationIndex::from_block_number(
+            block_number,
             self.consensus_constants.shard_rotation_interval,
             self.consensus_constants.shard_rotation_delay,
+        );
+        let shard_membership_entropy = shard_membership_entropy_source(
+            shard_rotation_index,
+            &parent_block_root,
+            self.consensus_constants.shard_rotation_interval,
             beacon_chain_info,
         )?;
 
