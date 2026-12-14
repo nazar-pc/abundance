@@ -16,10 +16,9 @@ the reasoning that isn't written there.
 
 ## Proportionality
 
-Every commit must compile and pass tests on its own (`CONTRIBUTING.md`, "Commits"), and the baseline from "Before you
-push" (`cargo fmt`, `cargo clippy --all-targets`, `cargo nextest run`) must be clean. Running the baseline for the
-crates a commit touches and the crates depending on them covers everything a change can affect, the rest of the
-workspace is unchanged, so that is what to run per commit. Run it at workspace scope when a change affects every crate,
+Every commit must compile and pass tests on its own (`CONTRIBUTING.md`, "Commits"). Running the baseline for the crates
+a commit touches and the crates depending on them covers everything a change can affect, the rest of the workspace is
+unchanged, so that is what to run per commit. Run it at workspace scope when a change affects every crate,
 like workspace `Cargo.toml`, lints, the toolchain or a dependency update in `Cargo.lock`. The heavy, slow CI slices
 (Miri, riscv32, the guest target, `no-panic`, per-feature runs, rustdoc) run once on the tip, and only those the change
 can actually affect. If one fails, find the commit that caused it and fix it there, rather than re-running everything on
@@ -194,7 +193,7 @@ something new next to it:
   why, rather than conditional compilation in the crates; a crate depending on an excluded one needs its own entry.
 - There is a single 32-bit target. If riscv32 stopped working, the whole CI would switch to another 32-bit target
   instead of mixing several.
-- Reuse YAML anchors (`*checkout-step`, `*shared-test-steps`, `*parallel_worker`, ...) and shared `env` values like
+- Reuse YAML anchors (`*checkout-step`, `*test-steps`, `*parallel_worker`, ...) and shared `env` values like
   `INDIVIDUAL_FEATURES` instead of duplicating steps or lists.
 - Keep `${{ }}` expressions readable: one condition per line for long ones, as in `skip_crates`; compute values in a
   shell variable and interpolate that; skip cases with `continue` in loops rather than growing an expression. Each
