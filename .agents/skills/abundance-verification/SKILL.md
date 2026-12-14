@@ -16,10 +16,9 @@ the reasoning that isn't written there.
 
 ## Proportionality
 
-Every commit must compile and pass tests on its own (`CONTRIBUTING.md`, "Commits"), and the baseline from "Before you
-push" (`cargo fmt`, `cargo clippy --all-targets`, `cargo nextest run`) must be clean. Running the baseline for the
-crates a commit touches and the crates depending on them covers everything a change can affect, the rest of the
-workspace is unchanged, so that is what to run per commit. Run it at workspace scope when a change affects every crate,
+Every commit must compile and pass tests on its own (`CONTRIBUTING.md`, "Commits"). Running the baseline for the crates
+a commit touches and the crates depending on them covers everything a change can affect, the rest of the workspace is
+unchanged, so that is what to run per commit. Run it at workspace scope when a change affects every crate,
 like workspace `Cargo.toml`, lints, the toolchain or a dependency update in `Cargo.lock`. The heavy, slow CI slices
 (Miri, riscv32, the guest target, `no-panic`, per-feature runs, rustdoc) run once on the tip, and only those the change
 can actually affect. If one fails, find the commit that caused it and fix it there, rather than re-running everything on
