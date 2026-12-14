@@ -34,6 +34,10 @@ harness = false
 name = "proving"
 harness = false
 
+[[bench]]
+name = "farm_commitments"
+harness = false
+
 [dependencies]
 ab-aligned-buffer = { workspace = true }
 ab-archiving = { workspace = true, features = ["parallel"] }
