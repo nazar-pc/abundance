@@ -14,7 +14,6 @@ use std::time::Duration;
 pub(super) enum SectorState {
     NotPlotted,
     Plotted,
-    AboutToExpire,
     Expired,
 }
 
@@ -24,7 +23,6 @@ impl fmt::Display for SectorState {
         f.write_str(match self {
             Self::NotPlotted => "NotPlotted",
             Self::Plotted => "Plotted",
-            Self::AboutToExpire => "AboutToExpire",
             Self::Expired => "Expired",
         })
     }
@@ -278,22 +276,12 @@ impl SingleDiskFarmMetrics {
                         return;
                     }
                 }
-                {
-                    let expired_sectors = self
-                        .sectors_total
-                        .get_or_create(&vec![("state", SectorState::Expired.to_string())]);
-                    if expired_sectors.get() > 0 {
-                        // Replaced expired sector
-                        expired_sectors.dec();
-                        return;
-                    }
-                }
-                // Replaced about to expire sector
+                // Replaced expired sector
                 self.sectors_total
-                    .get_or_create(&vec![("state", SectorState::AboutToExpire.to_string())])
+                    .get_or_create(&vec![("state", SectorState::Expired.to_string())])
                     .dec();
             }
-            SectorState::AboutToExpire | SectorState::Expired => {
+            SectorState::Expired => {
                 self.sectors_total
                     .get_or_create(&vec![("state", SectorState::Plotted.to_string())])
                     .dec();

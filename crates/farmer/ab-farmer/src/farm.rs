@@ -445,17 +445,16 @@ pub enum SectorPlottingDetails {
     Error(String),
 }
 
-/// Details about sector expiration
+/// Details about sector expiration under the replot schedule
 #[derive(Debug, Clone, Encode, Decode)]
 pub enum SectorExpirationDetails {
-    /// Sector expiration became known
+    /// The next replot point of the sector index became known
     Determined {
-        /// Segment index at which sector expires
+        /// Segment index of the next replot point, once history reaches it the sector needs
+        /// replotting
         expires_at: SegmentIndex,
     },
-    /// Sector will expire at the next segment index and should be replotted
-    AboutToExpire,
-    /// Sector already expired
+    /// Sector needs replotting at the latest replot point of its index
     Expired,
 }
 

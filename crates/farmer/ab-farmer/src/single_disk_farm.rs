@@ -46,6 +46,7 @@ use ab_core_primitives::ed25519::Ed25519PublicKey;
 use ab_core_primitives::farm_commitments::ShardMembershipCommitmentsSeed;
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pieces::{Piece, PieceIndex, Record};
+use ab_core_primitives::replot_schedule::ReplotPositionKey;
 use ab_core_primitives::sectors::SectorIndex;
 use ab_core_primitives::segments::{HistorySize, SegmentIndex};
 use ab_direct_io_file::{DirectIoFile, IoBufError, OwnedPages};
@@ -105,6 +106,15 @@ const RESERVED_PLOT_METADATA_PAGES: u64 = {
 };
 /// Reserve 1M of space for farm info (for potential future expansion)
 const RESERVED_FARM_INFO: u64 = 1024 * 1024;
+/// Maximum random delay before the farmer acts on a new super segment, which gives newly archived
+/// pieces time to spread over the network.
+///
+/// A burst of super segments costs at most one extra delay, since the node client keeps only the
+/// newest one. The delay must be well below the wall time of the grace of the replot schedule
+/// ([`ReplotSchedule::grace_blocks`]), which also has to cover plotting of the sectors that become
+/// due.
+///
+/// [`ReplotSchedule::grace_blocks`]: ab_core_primitives::replot_schedule::ReplotSchedule::grace_blocks
 const NEW_SEGMENT_PROCESSING_DELAY: Duration = Duration::from_mins(10);
 /// Maximum number of sector metadata entries read from the metadata file at once, about 1 MiB
 const SECTOR_METADATA_READ_BATCH: u16 = {
@@ -1014,6 +1024,9 @@ impl SingleDiskFarm {
                 &public_key.hash(),
             )
         }));
+        let replot_schedule = farmer_app_info.protocol_info.replot_schedule;
+        let replot_position_key =
+            ReplotPositionKey::derive(&farm_commitments.farm_commitments_root());
         let pieces_in_sector = single_disk_farm_info.pieces_in_sector();
         let sector_size = sector_size(pieces_in_sector);
 
@@ -1096,6 +1109,8 @@ impl SingleDiskFarm {
                     sector_plotting_options: SectorPlottingOptions {
                         public_key,
                         farm_commitments,
+                        replot_schedule,
+                        replot_position_key,
                         node_client: &node_client,
                         pieces_in_sector,
                         sector_size,
@@ -1159,12 +1174,11 @@ impl SingleDiskFarm {
         let public_key_hash = public_key.hash();
 
         let plotting_scheduler_options = PlottingSchedulerOptions {
-            public_key_hash,
-            farm_commitments: StdArc::clone(&farm_commitments),
+            replot_schedule,
+            replot_position_key,
             sectors_indices_left_to_plot,
             target_sector_count,
             last_archived_segment_index: farmer_app_info.protocol_info.history_size.segment_index(),
-            min_sector_lifetime: farmer_app_info.protocol_info.min_sector_lifetime,
             node_client: node_client.clone(),
             handlers: Arc::clone(&handlers),
             sectors_metadata: StdArc::clone(&sectors_metadata),
