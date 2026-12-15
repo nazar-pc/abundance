@@ -2,18 +2,12 @@ use crate::farm_commitments::{
     FarmCommitmentsHashingKeys, ShardMembershipCommitmentChain, ShardMembershipCommitmentsSeed,
 };
 use crate::hashes::Blake3Hash;
-use crate::segments::HistorySize;
 use crate::solutions::{ShardMembershipCommitment, ShardRotationIndex};
-use core::num::NonZeroU64;
 
 const SHARD_MEMBERSHIP_COMMITMENTS_SEED: ShardMembershipCommitmentsSeed =
     ShardMembershipCommitmentsSeed::new([1; _]);
 const PUBLIC_KEY_HASH: Blake3Hash = Blake3Hash::new([2; _]);
 const CHAIN_LENGTH: usize = usize::from(ShardMembershipCommitment::CHAIN_LENGTH);
-
-fn history_size(history_size: u64) -> HistorySize {
-    HistorySize::new(NonZeroU64::new(history_size).unwrap())
-}
 
 /// Rotation index that reveals value `value_index` of chain `chain_index`
 fn shard_rotation_index(chain_index: u8, value_index: u16) -> ShardRotationIndex {
@@ -25,31 +19,30 @@ fn shard_rotation_index(chain_index: u8, value_index: u16) -> ShardRotationIndex
 
 #[test]
 fn farm_commitments_hashing_keys() {
-    let hashing_keys = FarmCommitmentsHashingKeys::derive(&PUBLIC_KEY_HASH, history_size(1));
+    let hashing_keys = FarmCommitmentsHashingKeys::derive(&PUBLIC_KEY_HASH);
+    assert_eq!(hashing_keys.public_key_hash, PUBLIC_KEY_HASH);
 
     // Independent derivation of all keys
-    let mut key_material = [0; 40];
-    key_material[..32].copy_from_slice(PUBLIC_KEY_HASH.as_bytes());
-    key_material[32..].copy_from_slice(&1u64.to_le_bytes());
+    let key_material = PUBLIC_KEY_HASH.as_bytes();
     assert_eq!(
         hashing_keys.shard_membership_commitment_chain_key,
         ab_blake3::const_derive_key(
             FarmCommitmentsHashingKeys::SHARD_MEMBERSHIP_COMMITMENT_CHAIN_KEY_CONTEXT,
-            &key_material
+            key_material
         )
     );
     assert_eq!(
         hashing_keys.shard_membership_commitments_tree_key,
         ab_blake3::const_derive_key(
             FarmCommitmentsHashingKeys::SHARD_MEMBERSHIP_COMMITMENTS_TREE_KEY_CONTEXT,
-            &key_material
+            key_material
         )
     );
     assert_eq!(
         hashing_keys.farm_commitments_root_key,
         ab_blake3::const_derive_key(
             FarmCommitmentsHashingKeys::FARM_COMMITMENTS_ROOT_KEY_CONTEXT,
-            &key_material
+            key_material
         )
     );
 
@@ -67,24 +60,20 @@ fn farm_commitments_hashing_keys() {
         hashing_keys.farm_commitments_root_key
     );
 
-    // And different for different public key hashes and history sizes
-    for other_hashing_keys in [
-        FarmCommitmentsHashingKeys::derive(&Blake3Hash::new([3; _]), history_size(1)),
-        FarmCommitmentsHashingKeys::derive(&PUBLIC_KEY_HASH, history_size(2)),
-    ] {
-        assert_ne!(
-            other_hashing_keys.shard_membership_commitment_chain_key,
-            hashing_keys.shard_membership_commitment_chain_key
-        );
-        assert_ne!(
-            other_hashing_keys.shard_membership_commitments_tree_key,
-            hashing_keys.shard_membership_commitments_tree_key
-        );
-        assert_ne!(
-            other_hashing_keys.farm_commitments_root_key,
-            hashing_keys.farm_commitments_root_key
-        );
-    }
+    // And different for different public key hashes
+    let other_hashing_keys = FarmCommitmentsHashingKeys::derive(&Blake3Hash::new([3; _]));
+    assert_ne!(
+        other_hashing_keys.shard_membership_commitment_chain_key,
+        hashing_keys.shard_membership_commitment_chain_key
+    );
+    assert_ne!(
+        other_hashing_keys.shard_membership_commitments_tree_key,
+        hashing_keys.shard_membership_commitments_tree_key
+    );
+    assert_ne!(
+        other_hashing_keys.farm_commitments_root_key,
+        hashing_keys.farm_commitments_root_key
+    );
 
     let shard_membership_commitments_root = [3; ShardMembershipCommitment::SIZE];
     assert_eq!(
@@ -100,7 +89,7 @@ fn farm_commitments_hashing_keys() {
 
 #[test]
 fn shard_membership_commitment_chain_steps() {
-    let hashing_keys = &FarmCommitmentsHashingKeys::derive(&PUBLIC_KEY_HASH, history_size(1));
+    let hashing_keys = &FarmCommitmentsHashingKeys::derive(&PUBLIC_KEY_HASH);
     let shard_membership_commitment_chain_key = &hashing_keys.shard_membership_commitment_chain_key;
     let chain_index = 5;
 
@@ -111,14 +100,14 @@ fn shard_membership_commitment_chain_steps() {
     );
     assert_eq!(chain.len(), CHAIN_LENGTH);
 
-    // Value 0 is derived from the seed, the history size and the chain index
+    // Value 0 is derived from the seed, the public key hash and the chain index
     let value_0 = chain.next().unwrap();
+    let mut input = [chain_index; 33];
+    input[..32].copy_from_slice(PUBLIC_KEY_HASH.as_bytes());
     assert_eq!(
         value_0.as_bytes(),
-        &ab_blake3::const_keyed_hash(
-            SHARD_MEMBERSHIP_COMMITMENTS_SEED.as_bytes(),
-            &[1, 0, 0, 0, 0, 0, 0, 0, 5]
-        )[..ShardMembershipCommitment::SIZE]
+        &ab_blake3::const_keyed_hash(SHARD_MEMBERSHIP_COMMITMENTS_SEED.as_bytes(), &input)
+            [..ShardMembershipCommitment::SIZE]
     );
     for (mut other_chain, description) in [
         (
@@ -131,11 +120,11 @@ fn shard_membership_commitment_chain_steps() {
         ),
         (
             ShardMembershipCommitmentChain::new(
-                &FarmCommitmentsHashingKeys::derive(&PUBLIC_KEY_HASH, history_size(2)),
+                &FarmCommitmentsHashingKeys::derive(&Blake3Hash::new([3; _])),
                 &SHARD_MEMBERSHIP_COMMITMENTS_SEED,
                 chain_index,
             ),
-            "History size",
+            "Public key hash",
         ),
         (
             ShardMembershipCommitmentChain::new(
@@ -182,7 +171,7 @@ fn shard_membership_commitment_chain_steps() {
 
 #[test]
 fn shard_membership_commitment_chain_end() {
-    let hashing_keys = &FarmCommitmentsHashingKeys::derive(&PUBLIC_KEY_HASH, history_size(1));
+    let hashing_keys = &FarmCommitmentsHashingKeys::derive(&PUBLIC_KEY_HASH);
     let chain_index = 7;
     let new_chain = || {
         ShardMembershipCommitmentChain::new(

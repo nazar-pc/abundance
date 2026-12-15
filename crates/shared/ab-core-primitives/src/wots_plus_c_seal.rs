@@ -1,7 +1,7 @@
 //! WOTS+C one-time signatures of block seals.
 //!
-//! A farm has [`WotsPlusCSealKeyIndex::NUM_KEYS`] one-time seal keys for every history size it
-//! plots at, each of which must only ever sign one pre-seal hash. Keys are derived from a
+//! A farm has [`WotsPlusCSealKeyIndex::NUM_KEYS`] one-time seal keys, each of which must only ever
+//! sign one pre-seal hash. Keys are derived from a
 //! [`WotsPlusCSealSecretSeed`] and identified by their [`WotsPlusCSealKeyIndex`], all hashes are
 //! keyed with the [`WotsPlusCSealSecretSeed`] or with a public [`WotsPlusCSealPublicSeed`].
 //! Verifiers recover the [`WotsPlusCSealPublicKey`] from a [`WotsPlusCSealSignature`], the key
@@ -89,7 +89,7 @@ const {
     );
 }
 
-/// Index of a seal key among the seal keys of a farm for one history size.
+/// Index of a seal key among the seal keys of a farm.
 ///
 /// It is stored as its 3-byte little-endian encoding, which is canonical because the index is
 /// below [`Self::NUM_KEYS`]. The same encoding is hashed into every hash of the key.
@@ -115,7 +115,7 @@ const impl From<WotsPlusCSealKeyIndex> for u32 {
 impl WotsPlusCSealKeyIndex {
     /// Size of the encoding in bytes
     pub const SIZE: usize = 3;
-    /// Number of seal keys of a farm for one history size
+    /// Number of seal keys of a farm
     pub const NUM_KEYS: u32 = 2u32.pow(18);
 
     /// Create a new instance, returns `None` if `index` is not below [`Self::NUM_KEYS`]
@@ -147,8 +147,8 @@ impl WotsPlusCSealKeyIndex {
     }
 }
 
-/// Public seed of the seal keys of a farm for one history size, the BLAKE3 key of all hashes except
-/// chain secrets and randomizers
+/// Public seed of the seal keys of a farm, the BLAKE3 key of all hashes except chain secrets and
+/// randomizers
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
 pub struct WotsPlusCSealPublicSeed([u8; WotsPlusCSealPublicSeed::SIZE]);
 
@@ -370,8 +370,7 @@ impl WotsPlusCSealSignature {
     }
 }
 
-/// Secret seed of the seal keys of a farm for one history size, the BLAKE3 key of chain secrets and
-/// randomizers
+/// Secret seed of the seal keys of a farm, the BLAKE3 key of chain secrets and randomizers
 #[derive(Copy, Clone)]
 pub struct WotsPlusCSealSecretSeed([u8; WotsPlusCSealSecretSeed::SIZE]);
 

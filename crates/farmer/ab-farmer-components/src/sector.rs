@@ -79,7 +79,7 @@ pub struct SectorMetadata {
     /// S-bucket sizes in a sector
     pub s_bucket_sizes: Box<[u16; Record::NUM_S_BUCKETS]>,
     // TODO: Should this be constrained to the last segment of the super segment?
-    /// Size of the blockchain history at the time of sector creation
+    /// History size the sector is plotted at, a replot point of its sector index or 1
     pub history_size: HistorySize,
 }
 

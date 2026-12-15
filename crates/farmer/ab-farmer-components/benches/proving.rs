@@ -1,9 +1,11 @@
 use ab_aligned_buffer::OwnedAlignedBuffer;
 use ab_archiving::archiver::Archiver;
+use ab_core_primitives::block::BlockNumber;
 use ab_core_primitives::ed25519::Ed25519PublicKey;
 use ab_core_primitives::farm_commitments::ShardMembershipCommitmentsSeed;
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pos::PosSeed;
+use ab_core_primitives::replot_schedule::ReplotSchedule;
 use ab_core_primitives::sectors::{SectorId, SectorIndex};
 use ab_core_primitives::segments::{HistorySize, RecordedHistorySegment};
 use ab_core_primitives::shard::ShardIndex;
@@ -11,7 +13,7 @@ use ab_core_primitives::solutions::{ShardRotationIndex, SolutionRange};
 use ab_erasure_coding::ErasureCoding;
 use ab_farmer_components::FarmerProtocolInfo;
 use ab_farmer_components::auditing::audit_plot_sync;
-use ab_farmer_components::farm_commitments::FarmCommitmentsCache;
+use ab_farmer_components::farm_commitments::FarmCommitments;
 use ab_farmer_components::file_ext::{FileExt, OpenOptionsExt};
 use ab_farmer_components::plotting::{
     CpuRecordsEncoder, PlotSectorOptions, PlottedSector, plot_sector,
@@ -76,16 +78,18 @@ pub fn criterion_benchmark(c: &mut Criterion) {
         recent_segments: HistorySize::new(NonZeroU64::new(5).unwrap()),
         recent_history_fraction: (
             HistorySize::new(NonZeroU64::new(1).unwrap()),
-            HistorySize::new(NonZeroU64::new(10).unwrap()),
+            HistorySize::new(NonZeroU64::new(5).unwrap()),
         ),
-        min_sector_lifetime: HistorySize::new(NonZeroU64::new(4).unwrap()),
+        replot_schedule: ReplotSchedule::new(
+            HistorySize::new(NonZeroU64::new(64).unwrap()),
+            BlockNumber::from(360),
+        )
+        .unwrap(),
     };
     let solution_range = SolutionRange::MAX;
-    let farm_commitments_cache =
-        &FarmCommitmentsCache::new(*shard_membership_commitments_seed, *public_key_hash);
-    let farm_commitments_root = &farm_commitments_cache
-        .get(farmer_protocol_info.history_size)
-        .farm_commitments_root();
+    let farm_commitments =
+        &FarmCommitments::new(shard_membership_commitments_seed, public_key_hash);
+    let farm_commitments_root = &farm_commitments.farm_commitments_root();
 
     let sector_size = sector_size(pieces_in_sector);
 
@@ -171,7 +175,7 @@ pub fn criterion_benchmark(c: &mut Criterion) {
 
         let audit_results = audit_plot_sync(
             public_key_hash,
-            farm_commitments_cache,
+            farm_commitments,
             shard_rotation_index,
             &global_challenge,
             solution_range,
@@ -248,7 +252,7 @@ pub fn criterion_benchmark(c: &mut Criterion) {
 
             let audit_results = audit_plot_sync(
                 public_key_hash,
-                farm_commitments_cache,
+                farm_commitments,
                 shard_rotation_index,
                 global_challenge,
                 solution_range,

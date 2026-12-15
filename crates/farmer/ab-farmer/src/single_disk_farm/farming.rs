@@ -21,7 +21,7 @@ use ab_core_primitives::solutions::{Solution, SolutionDistance};
 use ab_erasure_coding::ErasureCoding;
 use ab_farmer_components::ReadAtSync;
 use ab_farmer_components::auditing::{AuditingError, audit_plot_sync};
-use ab_farmer_components::farm_commitments::FarmCommitmentsCache;
+use ab_farmer_components::farm_commitments::FarmCommitments;
 use ab_farmer_components::proving::{ProvableSolutions, ProvingError};
 use ab_farmer_components::sector::{SectorMetadata, SectorMetadataChecksummed};
 use ab_farmer_rpc_primitives::{SlotInfo, SolutionResponse};
@@ -80,8 +80,8 @@ where
 {
     /// Public key of the farm
     pub public_key_hash: &'a Blake3Hash,
-    /// Cache of farm commitments
-    pub farm_commitments_cache: &'a FarmCommitmentsCache,
+    /// Farm commitments of the farm
+    pub farm_commitments: &'a FarmCommitments,
     /// Slot info for the audit
     pub slot_info: SlotInfo,
     /// Metadata of all sectors plotted so far
@@ -142,7 +142,7 @@ where
     {
         let PlotAuditOptions {
             public_key_hash,
-            farm_commitments_cache,
+            farm_commitments,
             slot_info,
             sectors_metadata,
             erasure_coding,
@@ -152,7 +152,7 @@ where
 
         let audit_results = audit_plot_sync(
             public_key_hash,
-            farm_commitments_cache,
+            farm_commitments,
             slot_info.shard_rotation_index,
             &slot_info.global_challenge,
             slot_info.solution_range,
@@ -197,7 +197,7 @@ where
 
 pub(super) struct FarmingOptions<NC, PlotAudit> {
     pub(super) public_key_hash: Blake3Hash,
-    pub(super) farm_commitments_cache: FarmCommitmentsCache,
+    pub(super) farm_commitments: StdArc<FarmCommitments>,
     // TODO: Use `reward_address` in the future
     #[expect(
         dead_code,
@@ -230,7 +230,7 @@ where
 {
     let FarmingOptions {
         public_key_hash,
-        farm_commitments_cache,
+        farm_commitments,
         // TODO: Use `reward_address` in the future
         reward_address: _,
         node_client,
@@ -281,7 +281,7 @@ where
 
                         plot_audit.audit(PlotAuditOptions::<PosTable> {
                             public_key_hash: &public_key_hash,
-                            farm_commitments_cache: &farm_commitments_cache,
+                            farm_commitments: &farm_commitments,
                             slot_info,
                             sectors_metadata: &sectors_metadata,
                             erasure_coding: &erasure_coding,

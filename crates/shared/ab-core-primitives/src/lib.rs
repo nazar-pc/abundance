@@ -7,6 +7,7 @@
     const_cmp,
     const_convert,
     const_default,
+    const_option_ops,
     const_trait_impl,
     const_try,
     gca_const_items,
@@ -34,6 +35,7 @@ mod nano_u256;
 pub mod pieces;
 pub mod pos;
 pub mod pot;
+pub mod replot_schedule;
 pub mod sectors;
 pub mod segments;
 pub mod shard;

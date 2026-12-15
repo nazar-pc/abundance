@@ -128,7 +128,7 @@ pub enum PlottingError {
 pub struct PlotSectorOptions<'a, RE, PG> {
     /// Public key corresponding to sector
     pub public_key_hash: &'a Blake3Hash,
-    /// Farm commitments root for the history size of the sector
+    /// Farm commitments root of the farm
     pub farm_commitments_root: &'a ShardCommitmentHash,
     /// Sector index
     pub sector_index: SectorIndex,
@@ -234,7 +234,7 @@ pub struct DownloadedSector {
 pub struct DownloadSectorOptions<'a, PG> {
     /// Public key corresponding to sector
     pub public_key_hash: &'a Blake3Hash,
-    /// Farm commitments root for the history size of the sector
+    /// Farm commitments root of the farm
     pub farm_commitments_root: &'a ShardCommitmentHash,
     /// Sector index
     pub sector_index: SectorIndex,

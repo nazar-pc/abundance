@@ -7,13 +7,13 @@ use crate::hashes::Blake3Hash;
 use crate::nano_u256::NanoU256;
 use crate::pieces::{PieceIndex, PieceOffset, Record};
 use crate::pos::PosSeed;
-use crate::segments::{HistorySize, SuperSegmentRoot};
+use crate::segments::HistorySize;
 use crate::solutions::ShardCommitmentHash;
 use ab_blake3::{single_block_hash, single_block_keyed_hash};
 use ab_io_type::trivial_type::TrivialType;
 use core::hash::Hash;
 use core::iter::Step;
-use core::num::{NonZeroU64, TryFromIntError};
+use core::num::TryFromIntError;
 use core::simd::Simd;
 use derive_more::{Add, AddAssign, Deref, Display, Div, DivAssign, Mul, MulAssign, Sub, SubAssign};
 #[cfg(feature = "scale-codec")]
@@ -168,7 +168,7 @@ impl SectorId {
     const SIZE: usize = Blake3Hash::SIZE;
 
     /// Create a new sector ID by deriving it from the public key hash, the farm commitments root
-    /// for the history size, the sector index and the history size
+    /// of the farm, the sector index and the history size
     #[inline]
     pub fn new(
         public_key_hash: &Blake3Hash,
@@ -254,41 +254,6 @@ impl SectorId {
             .expect("Less than a single block worth of bytes; qed");
 
         PosSeed::from(evaluation_seed)
-    }
-
-    /// Derive history size when sector created at `history_size` expires.
-    ///
-    /// Returns `None` on overflow.
-    pub fn derive_expiration_history_size(
-        &self,
-        history_size: HistorySize,
-        sector_expiration_check_super_segment_root: &SuperSegmentRoot,
-        min_sector_lifetime: HistorySize,
-    ) -> Option<HistorySize> {
-        let sector_expiration_check_history_size = history_size
-            .sector_expiration_check(min_sector_lifetime)?
-            .as_non_zero_u64();
-
-        let input_hash = NanoU256::from_le_bytes(
-            single_block_hash(
-                [*self.0, **sector_expiration_check_super_segment_root].as_flattened(),
-            )
-            .expect("Less than a single block worth of bytes; qed"),
-        );
-
-        let last_possible_expiration = min_sector_lifetime
-            .as_non_zero_u64()
-            .checked_add(history_size.as_non_zero_u64().get().checked_mul(4u64)?)?;
-        let expires_in = input_hash
-            % last_possible_expiration
-                .get()
-                .checked_sub(sector_expiration_check_history_size.get())?;
-
-        let expiration_history_size = sector_expiration_check_history_size.get() + expires_in;
-        let expiration_history_size = NonZeroU64::try_from(expiration_history_size).expect(
-            "History size is not zero, so result is not zero even if expires immediately; qed",
-        );
-        Some(HistorySize::new(expiration_history_size))
     }
 }
 

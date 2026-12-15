@@ -4,7 +4,7 @@
 //! before they can be sent to the node and this is exactly what this module is about.
 
 use crate::auditing::ChunkCandidate;
-use crate::farm_commitments::FarmCommitmentsCache;
+use crate::farm_commitments::FarmCommitments;
 use crate::reading::{ReadingError, read_record_metadata, read_sector_record_chunks};
 use crate::sector::{
     RecordMetadata, SectorContentsMap, SectorContentsMapFromBytesError, SectorMetadataChecksummed,
@@ -116,7 +116,7 @@ where
 {
     public_key_hash: &'a Blake3Hash,
     sector_id: SectorId,
-    farm_commitments_cache: &'a FarmCommitmentsCache,
+    farm_commitments: &'a FarmCommitments,
     shard_rotation_index: ShardRotationIndex,
     s_bucket: SBucket,
     sector: Sector,
@@ -132,7 +132,7 @@ where
         Self {
             public_key_hash: self.public_key_hash,
             sector_id: self.sector_id,
-            farm_commitments_cache: self.farm_commitments_cache,
+            farm_commitments: self.farm_commitments,
             shard_rotation_index: self.shard_rotation_index,
             s_bucket: self.s_bucket,
             sector: self.sector.clone(),
@@ -150,7 +150,7 @@ where
     pub(crate) fn new(
         public_key_hash: &'a Blake3Hash,
         sector_id: SectorId,
-        farm_commitments_cache: &'a FarmCommitmentsCache,
+        farm_commitments: &'a FarmCommitments,
         shard_rotation_index: ShardRotationIndex,
         s_bucket: SBucket,
         sector: Sector,
@@ -160,7 +160,7 @@ where
         Self {
             public_key_hash,
             sector_id,
-            farm_commitments_cache,
+            farm_commitments,
             shard_rotation_index,
             s_bucket,
             sector,
@@ -191,7 +191,7 @@ where
         SolutionsIterator::<'a, _, _>::new(
             self.public_key_hash,
             self.sector_id,
-            self.farm_commitments_cache,
+            self.farm_commitments,
             self.shard_rotation_index,
             self.s_bucket,
             self.sector,
@@ -212,7 +212,7 @@ where
 {
     public_key_hash: &'a Blake3Hash,
     sector_id: SectorId,
-    farm_commitments_cache: &'a FarmCommitmentsCache,
+    farm_commitments: &'a FarmCommitments,
     shard_rotation_index: ShardRotationIndex,
     s_bucket: SBucket,
     sector_metadata: &'a SectorMetadataChecksummed,
@@ -312,10 +312,8 @@ where
                 .nth(usize::from(self.s_bucket))
                 .expect("Chunk offset is valid, hence corresponding proof exists; qed");
 
-            let history_size = self.sector_metadata.history_size;
             let (shard_membership_commitment, shard_membership_commitment_proof) = self
-                .farm_commitments_cache
-                .get(history_size)
+                .farm_commitments
                 .shard_membership_commitment(self.shard_rotation_index);
 
             Solution {
@@ -330,7 +328,7 @@ where
                 chunk,
                 chunk_proof: ChunkProof::from(chunk_proof),
                 proof_of_space,
-                history_size,
+                history_size: self.sector_metadata.history_size,
                 sector_index: self.sector_metadata.sector_index,
                 piece_offset,
                 piece_shard_index: piece_header.shard_index.as_inner(),
@@ -365,7 +363,7 @@ where
     fn new(
         public_key_hash: &'a Blake3Hash,
         sector_id: SectorId,
-        farm_commitments_cache: &'a FarmCommitmentsCache,
+        farm_commitments: &'a FarmCommitments,
         shard_rotation_index: ShardRotationIndex,
         s_bucket: SBucket,
         sector: Sector,
@@ -430,7 +428,7 @@ where
         Ok(Self {
             public_key_hash,
             sector_id,
-            farm_commitments_cache,
+            farm_commitments,
             shard_rotation_index,
             s_bucket,
             sector_metadata,
