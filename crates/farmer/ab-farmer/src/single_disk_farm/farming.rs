@@ -268,29 +268,30 @@ where
         let mut problematic_sectors = Vec::new();
         let result = try {
             let start = Instant::now();
+            // Sectors being modified are locked before sectors metadata, the same way as in the
+            // piece reader, otherwise pending writers of both locks can deadlock. The read guard
+            // is held until proving ends, so marking a sector as being modified waits for audits
+            // and proving that may still read it.
+            let sectors_being_modified = sectors_being_modified.read().await;
             let sectors_metadata = sectors_metadata.read().await;
 
             debug!(%slot, sector_count = %sectors_metadata.len(), "Reading sectors");
 
-            let mut sectors_solutions = {
-                let sectors_being_modified = &*sectors_being_modified.read().await;
+            let mut sectors_solutions = thread_pool
+                .install(|| {
+                    let _span_guard = span.enter();
 
-                thread_pool
-                    .install(|| {
-                        let _span_guard = span.enter();
-
-                        plot_audit.audit(PlotAuditOptions::<PosTable> {
-                            public_key_hash: &public_key_hash,
-                            farm_commitments: &farm_commitments,
-                            slot_info,
-                            sectors_metadata: &sectors_metadata,
-                            erasure_coding: &erasure_coding,
-                            sectors_being_modified,
-                            table_generator: &table_generator,
-                        })
+                    plot_audit.audit(PlotAuditOptions::<PosTable> {
+                        public_key_hash: &public_key_hash,
+                        farm_commitments: &farm_commitments,
+                        slot_info,
+                        sectors_metadata: &sectors_metadata,
+                        erasure_coding: &erasure_coding,
+                        sectors_being_modified: &sectors_being_modified,
+                        table_generator: &table_generator,
                     })
-                    .map_err(FarmingError::LowLevelAuditing)?
-            };
+                })
+                .map_err(FarmingError::LowLevelAuditing)?;
 
             sectors_solutions.sort_by(|a, b| {
                 let a_solution_distance =
@@ -439,8 +440,6 @@ where
                 .call_simple(&FarmingNotification::NonFatalError(StdArc::new(error)));
 
             for sector_index in problematic_sectors.drain(..) {
-                // Inform others that this sector is being modified
-                sectors_being_modified.write().await.insert(sector_index);
                 // Replace metadata with a dummy one, so it will be picked up for replotting next
                 if let Some(existing_sector_metadata) = sectors_metadata
                     .write()
@@ -454,8 +453,6 @@ where
                         history_size: HistorySize::from(SegmentIndex::ZERO),
                     });
                 }
-                // Inform others that this sector is no longer being modified
-                sectors_being_modified.write().await.remove(&sector_index);
             }
         } else {
             non_fatal_errors = 0;
