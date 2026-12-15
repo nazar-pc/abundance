@@ -383,20 +383,6 @@ where
         .cloned();
     let replotting = maybe_old_sector_metadata.is_some();
 
-    if let Some(metrics) = metrics {
-        metrics.sector_plotting.inc();
-    }
-    let sector_state = SectorUpdate::Plotting(SectorPlottingDetails::Starting {
-        progress,
-        replotting,
-        last_queued,
-    });
-    handlers
-        .sector_update
-        .call_simple(&(sector_index, sector_state));
-
-    let start = Instant::now();
-
     // This `loop` is a workaround for an edge-case in local setup if expiration is configured to 1.
     // In that scenario we get a replotting notification essentially straight from a block import
     // pipeline of the node, before the block is imported. This can result in a later request for
@@ -432,11 +418,26 @@ where
                 "Skipped sector plotting, likely redundant due to redundant archived \
                 segment notification"
             );
+            sectors_being_modified.write().await.remove(&sector_index);
             return PlotSingleSectorResult::Skipped;
         }
 
         break protocol_info;
     };
+
+    if let Some(metrics) = metrics {
+        metrics.sector_plotting.inc();
+    }
+    let sector_state = SectorUpdate::Plotting(SectorPlottingDetails::Starting {
+        progress,
+        replotting,
+        last_queued,
+    });
+    handlers
+        .sector_update
+        .call_simple(&(sector_index, sector_state));
+
+    let start = Instant::now();
 
     {
         let mut max_used_history_size = max_used_history_size.write();
