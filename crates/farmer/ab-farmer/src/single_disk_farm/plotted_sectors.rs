@@ -15,7 +15,7 @@ use std::sync::Arc;
 #[derive(Debug)]
 pub struct SingleDiskPlottedSectors {
     pub(super) public_key_hash: Blake3Hash,
-    pub(super) farm_commitments_cache: Arc<FarmCommitments>,
+    pub(super) farm_commitments: Arc<FarmCommitments>,
     pub(super) pieces_in_sector: u16,
     pub(super) farmer_protocol_info: FarmerProtocolInfo,
     pub(super) sectors_metadata: Arc<AsyncRwLock<Vec<SectorMetadataChecksummed>>>,
@@ -39,7 +39,7 @@ impl PlottedSectors for SingleDiskPlottedSectors {
 
                     let sector_id = SectorId::new(
                         &self.public_key_hash,
-                        &self.farm_commitments_cache.farm_commitments_root(),
+                        &self.farm_commitments.farm_commitments_root(),
                         sector_index,
                         sector_metadata.history_size,
                     );

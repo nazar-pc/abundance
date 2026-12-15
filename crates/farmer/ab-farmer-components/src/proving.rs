@@ -116,7 +116,7 @@ where
 {
     public_key_hash: &'a Blake3Hash,
     sector_id: SectorId,
-    farm_commitments_cache: &'a FarmCommitments,
+    farm_commitments: &'a FarmCommitments,
     shard_rotation_index: ShardRotationIndex,
     s_bucket: SBucket,
     sector: Sector,
@@ -132,7 +132,7 @@ where
         Self {
             public_key_hash: self.public_key_hash,
             sector_id: self.sector_id,
-            farm_commitments_cache: self.farm_commitments_cache,
+            farm_commitments: self.farm_commitments,
             shard_rotation_index: self.shard_rotation_index,
             s_bucket: self.s_bucket,
             sector: self.sector.clone(),
@@ -150,7 +150,7 @@ where
     pub(crate) fn new(
         public_key_hash: &'a Blake3Hash,
         sector_id: SectorId,
-        farm_commitments_cache: &'a FarmCommitments,
+        farm_commitments: &'a FarmCommitments,
         shard_rotation_index: ShardRotationIndex,
         s_bucket: SBucket,
         sector: Sector,
@@ -160,7 +160,7 @@ where
         Self {
             public_key_hash,
             sector_id,
-            farm_commitments_cache,
+            farm_commitments,
             shard_rotation_index,
             s_bucket,
             sector,
@@ -191,7 +191,7 @@ where
         SolutionsIterator::<'a, _, _>::new(
             self.public_key_hash,
             self.sector_id,
-            self.farm_commitments_cache,
+            self.farm_commitments,
             self.shard_rotation_index,
             self.s_bucket,
             self.sector,
@@ -212,7 +212,7 @@ where
 {
     public_key_hash: &'a Blake3Hash,
     sector_id: SectorId,
-    farm_commitments_cache: &'a FarmCommitments,
+    farm_commitments: &'a FarmCommitments,
     shard_rotation_index: ShardRotationIndex,
     s_bucket: SBucket,
     sector_metadata: &'a SectorMetadataChecksummed,
@@ -313,7 +313,7 @@ where
                 .expect("Chunk offset is valid, hence corresponding proof exists; qed");
 
             let (shard_membership_commitment, shard_membership_commitment_proof) = self
-                .farm_commitments_cache
+                .farm_commitments
                 .shard_membership_commitment(self.shard_rotation_index);
 
             Solution {
@@ -363,7 +363,7 @@ where
     fn new(
         public_key_hash: &'a Blake3Hash,
         sector_id: SectorId,
-        farm_commitments_cache: &'a FarmCommitments,
+        farm_commitments: &'a FarmCommitments,
         shard_rotation_index: ShardRotationIndex,
         s_bucket: SBucket,
         sector: Sector,
@@ -428,7 +428,7 @@ where
         Ok(Self {
             public_key_hash,
             sector_id,
-            farm_commitments_cache,
+            farm_commitments,
             shard_rotation_index,
             s_bucket,
             sector_metadata,

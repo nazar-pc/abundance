@@ -839,7 +839,7 @@ struct SingleDiskFarmInit {
 pub struct SingleDiskFarm {
     farmer_protocol_info: FarmerProtocolInfo,
     single_disk_farm_info: SingleDiskFarmInfo,
-    farm_commitments_cache: StdArc<FarmCommitments>,
+    farm_commitments: StdArc<FarmCommitments>,
     /// Metadata of all sectors plotted so far
     sectors_metadata: StdArc<AsyncRwLock<Vec<SectorMetadataChecksummed>>>,
     pieces_in_sector: u16,
@@ -1008,7 +1008,7 @@ impl SingleDiskFarm {
         };
 
         let public_key = *single_disk_farm_info.public_key();
-        let farm_commitments_cache = StdArc::new(task::block_in_place(|| {
+        let farm_commitments = StdArc::new(task::block_in_place(|| {
             FarmCommitments::new(
                 single_disk_farm_info.shard_membership_commitments_seed(),
                 &public_key.hash(),
@@ -1074,7 +1074,7 @@ impl SingleDiskFarm {
             AsyncJoinOnDrop::new(farming_plot_fut, false).await??;
 
         let plotting_join_handle = task::spawn_blocking({
-            let farm_commitments_cache = StdArc::clone(&farm_commitments_cache);
+            let farm_commitments = StdArc::clone(&farm_commitments);
             let sectors_metadata = StdArc::clone(&sectors_metadata);
             let handlers = Arc::clone(&handlers);
             let sectors_being_modified = Arc::clone(&sectors_being_modified);
@@ -1095,7 +1095,7 @@ impl SingleDiskFarm {
                     sectors_to_plot_receiver,
                     sector_plotting_options: SectorPlottingOptions {
                         public_key,
-                        farm_commitments_cache,
+                        farm_commitments,
                         node_client: &node_client,
                         pieces_in_sector,
                         sector_size,
@@ -1160,7 +1160,7 @@ impl SingleDiskFarm {
 
         let plotting_scheduler_options = PlottingSchedulerOptions {
             public_key_hash,
-            farm_commitments_cache: StdArc::clone(&farm_commitments_cache),
+            farm_commitments: StdArc::clone(&farm_commitments),
             sectors_indices_left_to_plot,
             target_sector_count,
             last_archived_segment_index: farmer_app_info.protocol_info.history_size.segment_index(),
@@ -1188,7 +1188,7 @@ impl SingleDiskFarm {
         }));
 
         let farming_join_handle = task::spawn_blocking({
-            let farm_commitments_cache = StdArc::clone(&farm_commitments_cache);
+            let farm_commitments = StdArc::clone(&farm_commitments);
             let erasure_coding = erasure_coding.clone();
             let handlers = Arc::clone(&handlers);
             let sectors_being_modified = Arc::clone(&sectors_being_modified);
@@ -1212,7 +1212,7 @@ impl SingleDiskFarm {
 
                     let farming_options = FarmingOptions {
                         public_key_hash,
-                        farm_commitments_cache,
+                        farm_commitments,
                         reward_address,
                         node_client,
                         plot_audit,
@@ -1261,7 +1261,7 @@ impl SingleDiskFarm {
 
         let (piece_reader, reading_fut) = DiskPieceReader::new::<PosTable>(
             public_key_hash,
-            StdArc::clone(&farm_commitments_cache),
+            StdArc::clone(&farm_commitments),
             pieces_in_sector,
             plot_file,
             StdArc::clone(&sectors_metadata),
@@ -1317,7 +1317,7 @@ impl SingleDiskFarm {
         let farm = Self {
             farmer_protocol_info: farmer_app_info.protocol_info,
             single_disk_farm_info,
-            farm_commitments_cache,
+            farm_commitments,
             sectors_metadata,
             pieces_in_sector,
             total_sectors_count: target_sector_count,
@@ -1775,7 +1775,7 @@ impl SingleDiskFarm {
     pub fn plotted_sectors(&self) -> SingleDiskPlottedSectors {
         SingleDiskPlottedSectors {
             public_key_hash: self.single_disk_farm_info.public_key().hash(),
-            farm_commitments_cache: StdArc::clone(&self.farm_commitments_cache),
+            farm_commitments: StdArc::clone(&self.farm_commitments),
             pieces_in_sector: self.pieces_in_sector,
             farmer_protocol_info: self.farmer_protocol_info,
             sectors_metadata: StdArc::clone(&self.sectors_metadata),

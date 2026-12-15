@@ -96,7 +96,7 @@ impl<B> From<IoBufError<B>> for PlottingError {
 
 pub(super) struct SectorPlottingOptions<'a, NC> {
     pub(super) public_key: Ed25519PublicKey,
-    pub(super) farm_commitments_cache: StdArc<FarmCommitments>,
+    pub(super) farm_commitments: StdArc<FarmCommitments>,
     pub(super) node_client: &'a NC,
     pub(super) pieces_in_sector: u16,
     pub(super) sector_size: usize,
@@ -344,7 +344,7 @@ where
 {
     let SectorPlottingOptions {
         public_key,
-        farm_commitments_cache,
+        farm_commitments,
         node_client,
         pieces_in_sector,
         sector_size,
@@ -452,7 +452,7 @@ where
     }
 
     let (progress_sender, mut progress_receiver) = mpsc::channel(10);
-    let farm_commitments_root = farm_commitments_cache.farm_commitments_root();
+    let farm_commitments_root = farm_commitments.farm_commitments_root();
 
     // Initiate plotting
     plotter
@@ -527,7 +527,7 @@ where
             let old_history_size = old_sector_metadata.history_size;
             let old_sector_id = SectorId::new(
                 &public_key.hash(),
-                &farm_commitments_cache.farm_commitments_root(),
+                &farm_commitments.farm_commitments_root(),
                 sector_index,
                 old_history_size,
             );
@@ -768,7 +768,7 @@ async fn plot_single_sector_internal(
 
 pub(super) struct PlottingSchedulerOptions<NC> {
     pub(super) public_key_hash: Blake3Hash,
-    pub(super) farm_commitments_cache: StdArc<FarmCommitments>,
+    pub(super) farm_commitments: StdArc<FarmCommitments>,
     pub(super) sectors_indices_left_to_plot: Range<SectorIndex>,
     pub(super) target_sector_count: u16,
     pub(super) last_archived_segment_index: SegmentIndex,
@@ -791,7 +791,7 @@ where
 {
     let PlottingSchedulerOptions {
         public_key_hash,
-        farm_commitments_cache,
+        farm_commitments,
         sectors_indices_left_to_plot,
         target_sector_count,
         last_archived_segment_index,
@@ -817,7 +817,7 @@ where
 
     let send_plotting_notifications_fut = send_plotting_notifications(
         public_key_hash,
-        &farm_commitments_cache,
+        &farm_commitments,
         sectors_indices_left_to_plot,
         target_sector_count,
         min_sector_lifetime,
@@ -883,7 +883,7 @@ struct SectorToReplot {
 #[expect(clippy::too_many_arguments, reason = "Internal API")]
 async fn send_plotting_notifications<NC>(
     public_key_hash: Blake3Hash,
-    farm_commitments_cache: &FarmCommitments,
+    farm_commitments: &FarmCommitments,
     sectors_indices_left_to_plot: Range<SectorIndex>,
     target_sector_count: u16,
     min_sector_lifetime: HistorySize,
@@ -974,7 +974,7 @@ where
                 continue;
             }
 
-            let farm_commitments_root = farm_commitments_cache.farm_commitments_root();
+            let farm_commitments_root = farm_commitments.farm_commitments_root();
             if let Some(expiration_check_segment_index) = history_size
                 .sector_expiration_check(min_sector_lifetime)
                 .map(|expiration_check_history_size| expiration_check_history_size.segment_index())

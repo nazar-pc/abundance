@@ -154,7 +154,7 @@ where
     } = audit_options;
 
     let public_key_hash = &single_disk_farm_info.public_key().hash();
-    let farm_commitments_cache = &FarmCommitments::new(
+    let farm_commitments = &FarmCommitments::new(
         single_disk_farm_info.shard_membership_commitments_seed(),
         public_key_hash,
     );
@@ -187,7 +187,7 @@ where
                     |global_challenge| {
                         let options = PlotAuditOptions::<PosTable> {
                             public_key_hash,
-                            farm_commitments_cache,
+                            farm_commitments,
                             slot_info: SlotInfo {
                                 slot: SlotNumber::ZERO,
                                 global_challenge: Blake3Hash::from(global_challenge),
@@ -226,7 +226,7 @@ where
                     |global_challenge| {
                         let options = PlotAuditOptions::<PosTable> {
                             public_key_hash,
-                            farm_commitments_cache,
+                            farm_commitments,
                             slot_info: SlotInfo {
                                 slot: SlotNumber::ZERO,
                                 global_challenge: Blake3Hash::from(global_challenge),
@@ -257,7 +257,7 @@ where
                     |global_challenge| {
                         let options = PlotAuditOptions::<PosTable> {
                             public_key_hash,
-                            farm_commitments_cache,
+                            farm_commitments,
                             slot_info: SlotInfo {
                                 slot: SlotNumber::ZERO,
                                 global_challenge: Blake3Hash::from(global_challenge),
@@ -330,7 +330,7 @@ where
     } = prove_options;
 
     let public_key_hash = &single_disk_farm_info.public_key().hash();
-    let farm_commitments_cache = &FarmCommitments::new(
+    let farm_commitments = &FarmCommitments::new(
         single_disk_farm_info.shard_membership_commitments_seed(),
         public_key_hash,
     );
@@ -357,7 +357,7 @@ where
             let plot_audit = PlotAudit::new(&plot);
             let mut options = PlotAuditOptions::<PosTable> {
                 public_key_hash,
-                farm_commitments_cache,
+                farm_commitments,
                 slot_info: SlotInfo {
                     slot: SlotNumber::ZERO,
                     global_challenge: Blake3Hash::from(rand::random::<[u8; 32]>()),
@@ -409,7 +409,7 @@ where
             let plot_audit = PlotAudit::new(&plot);
             let mut options = PlotAuditOptions::<PosTable> {
                 public_key_hash,
-                farm_commitments_cache,
+                farm_commitments,
                 slot_info: SlotInfo {
                     slot: SlotNumber::ZERO,
                     global_challenge: Blake3Hash::from(rand::random::<[u8; 32]>()),
@@ -453,7 +453,7 @@ where
             let plot_audit = PlotAudit::new(&plot);
             let mut options = PlotAuditOptions::<PosTable> {
                 public_key_hash,
-                farm_commitments_cache,
+                farm_commitments,
                 slot_info: SlotInfo {
                     slot: SlotNumber::ZERO,
                     global_challenge: Blake3Hash::from(rand::random::<[u8; 32]>()),

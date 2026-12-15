@@ -81,9 +81,9 @@ pub fn criterion_benchmark(c: &mut Criterion) {
     };
     let global_challenge = &Blake3Hash::default();
     let solution_range = SolutionRange::MAX;
-    let farm_commitments_cache =
+    let farm_commitments =
         &FarmCommitments::new(shard_membership_commitments_seed, public_key_hash);
-    let farm_commitments_root = &farm_commitments_cache.farm_commitments_root();
+    let farm_commitments_root = &farm_commitments.farm_commitments_root();
 
     let sector_size = sector_size(pieces_in_sector);
 
@@ -168,7 +168,7 @@ pub fn criterion_benchmark(c: &mut Criterion) {
             black_box(
                 audit_plot_sync(
                     black_box(public_key_hash),
-                    black_box(farm_commitments_cache),
+                    black_box(farm_commitments),
                     black_box(shard_rotation_index),
                     black_box(global_challenge),
                     black_box(solution_range),
@@ -217,7 +217,7 @@ pub fn criterion_benchmark(c: &mut Criterion) {
                 black_box(
                     audit_plot_sync(
                         black_box(public_key_hash),
-                        black_box(farm_commitments_cache),
+                        black_box(farm_commitments),
                         black_box(shard_rotation_index),
                         black_box(global_challenge),
                         black_box(solution_range),

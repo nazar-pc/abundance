@@ -81,9 +81,9 @@ pub fn criterion_benchmark(c: &mut Criterion) {
         min_sector_lifetime: HistorySize::new(NonZeroU64::new(4).unwrap()),
     };
     let solution_range = SolutionRange::MAX;
-    let farm_commitments_cache =
+    let farm_commitments =
         &FarmCommitments::new(shard_membership_commitments_seed, public_key_hash);
-    let farm_commitments_root = &farm_commitments_cache.farm_commitments_root();
+    let farm_commitments_root = &farm_commitments.farm_commitments_root();
 
     let sector_size = sector_size(pieces_in_sector);
 
@@ -169,7 +169,7 @@ pub fn criterion_benchmark(c: &mut Criterion) {
 
         let audit_results = audit_plot_sync(
             public_key_hash,
-            farm_commitments_cache,
+            farm_commitments,
             shard_rotation_index,
             &global_challenge,
             solution_range,
@@ -246,7 +246,7 @@ pub fn criterion_benchmark(c: &mut Criterion) {
 
             let audit_results = audit_plot_sync(
                 public_key_hash,
-                farm_commitments_cache,
+                farm_commitments,
                 shard_rotation_index,
                 global_challenge,
                 solution_range,
