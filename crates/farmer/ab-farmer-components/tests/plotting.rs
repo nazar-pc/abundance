@@ -43,7 +43,6 @@ fn download_test_sector(erasure_coding: &ErasureCoding) -> DownloadedSector {
     let farm_commitments_root = &FarmCommitments::new(
         &ShardMembershipCommitmentsSeed::new([0; _]),
         public_key_hash,
-        history_size,
     )
     .farm_commitments_root();
     let sector_index = SectorIndex::ZERO;

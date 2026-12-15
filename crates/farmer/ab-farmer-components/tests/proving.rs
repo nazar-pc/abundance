@@ -13,7 +13,7 @@ use ab_core_primitives::solutions::{ShardMembershipCommitment, ShardRotationInde
 use ab_erasure_coding::ErasureCoding;
 use ab_farmer_components::FarmerProtocolInfo;
 use ab_farmer_components::auditing::{AuditResult, audit_sector_sync};
-use ab_farmer_components::farm_commitments::FarmCommitmentsCache;
+use ab_farmer_components::farm_commitments::FarmCommitments;
 use ab_farmer_components::plotting::{
     CpuRecordsEncoder, PlotSectorOptions, PlottedSector, plot_sector,
 };
@@ -32,8 +32,11 @@ const PIECES_IN_SECTOR: u16 = 1;
 const PUBLIC_KEY_HASH: Blake3Hash = Blake3Hash::new([0; _]);
 const SECTOR_INDEX: SectorIndex = SectorIndex::ZERO;
 
-fn farm_commitments_cache() -> FarmCommitmentsCache {
-    FarmCommitmentsCache::new(ShardMembershipCommitmentsSeed::new([0; _]), PUBLIC_KEY_HASH)
+fn farm_commitments_cache() -> FarmCommitments {
+    FarmCommitments::new(
+        &ShardMembershipCommitmentsSeed::new([0; _]),
+        &PUBLIC_KEY_HASH,
+    )
 }
 
 fn plot_test_sector(
@@ -41,9 +44,7 @@ fn plot_test_sector(
     table_generator: &ShimTableGenerator,
     history_size: HistorySize,
 ) -> (OwnedAlignedBuffer<Align4096>, PlottedSector) {
-    let farm_commitments_root = &farm_commitments_cache()
-        .get(history_size)
-        .farm_commitments_root();
+    let farm_commitments_root = &farm_commitments_cache().farm_commitments_root();
     let farmer_protocol_info = FarmerProtocolInfo {
         history_size,
         max_pieces_in_sector: PIECES_IN_SECTOR,
@@ -104,9 +105,7 @@ fn plot_test_sector(
 fn find_global_challenge(sector_metadata: &SectorMetadataChecksummed) -> Blake3Hash {
     let sector_id = SectorId::new(
         &PUBLIC_KEY_HASH,
-        &farm_commitments_cache()
-            .get(sector_metadata.history_size)
-            .farm_commitments_root(),
+        &farm_commitments_cache().farm_commitments_root(),
         sector_metadata.sector_index,
         sector_metadata.history_size,
     );
@@ -123,7 +122,7 @@ fn find_global_challenge(sector_metadata: &SectorMetadataChecksummed) -> Blake3H
 }
 
 fn audit_test_sector<'a>(
-    farm_commitments_cache: &'a FarmCommitmentsCache,
+    farm_commitments_cache: &'a FarmCommitments,
     shard_rotation_index: ShardRotationIndex,
     sector: &'a [u8],
     sector_metadata: &'a SectorMetadataChecksummed,
@@ -176,9 +175,7 @@ fn proving_rejects_s_bucket_size_mismatch() {
     })
     .unwrap();
     let solution = solutions.next().unwrap().unwrap();
-    let farm_commitments_root = farm_commitments_cache
-        .get(sector_metadata.history_size)
-        .farm_commitments_root();
+    let farm_commitments_root = farm_commitments_cache.farm_commitments_root();
     // The solution commits to the farm commitments root the sector was plotted with in the rotation
     // it was created for, but not in a neighboring one
     assert_eq!(

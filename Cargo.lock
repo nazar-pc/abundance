@@ -550,14 +550,12 @@ dependencies = [
  "parity-scale-codec",
  "parking_lot 0.13.0",
  "rayon",
- "schnellru",
  "serde",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
  "transparent-wrapper",
- "triomphe",
  "windows 0.101.0",
 ]
 

@@ -8,7 +8,7 @@ use ab_farmer::single_disk_farm::farming::rayon_files::RayonFiles;
 use ab_farmer::single_disk_farm::farming::{PlotAudit, PlotAuditOptions};
 use ab_farmer::single_disk_farm::{SingleDiskFarm, SingleDiskFarmInfo, SingleDiskFarmSummary};
 use ab_farmer::utils::{recommended_number_of_farming_threads, tokio_rayon_spawn_handler};
-use ab_farmer_components::farm_commitments::FarmCommitmentsCache;
+use ab_farmer_components::farm_commitments::FarmCommitments;
 use ab_farmer_components::sector::sector_size;
 use ab_farmer_rpc_primitives::SlotInfo;
 use ab_proof_of_space::Table;
@@ -154,9 +154,9 @@ where
     } = audit_options;
 
     let public_key_hash = &single_disk_farm_info.public_key().hash();
-    let farm_commitments_cache = &FarmCommitmentsCache::new(
-        *single_disk_farm_info.shard_membership_commitments_seed(),
-        *public_key_hash,
+    let farm_commitments_cache = &FarmCommitments::new(
+        single_disk_farm_info.shard_membership_commitments_seed(),
+        public_key_hash,
     );
     let sector_size = sector_size(single_disk_farm_info.pieces_in_sector());
     let erasure_coding = ErasureCoding::new();
@@ -330,9 +330,9 @@ where
     } = prove_options;
 
     let public_key_hash = &single_disk_farm_info.public_key().hash();
-    let farm_commitments_cache = &FarmCommitmentsCache::new(
-        *single_disk_farm_info.shard_membership_commitments_seed(),
-        *public_key_hash,
+    let farm_commitments_cache = &FarmCommitments::new(
+        single_disk_farm_info.shard_membership_commitments_seed(),
+        public_key_hash,
     );
     let erasure_coding = ErasureCoding::new();
     let table_generator = PosTable::generator();

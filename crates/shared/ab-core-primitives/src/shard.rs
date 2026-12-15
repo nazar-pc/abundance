@@ -388,9 +388,9 @@ impl NumShards {
 
     /// Derive the leaf shard of a farm in a shard rotation.
     ///
-    /// `farm_commitments_root` is the root of the farm for the history size its sectors were
-    /// plotted at and `shard_membership_commitment` is the shard membership commitment the farm
-    /// reveals in the rotation with `shard_membership_entropy`.
+    /// `farm_commitments_root` is the root of the farm and `shard_membership_commitment` is the
+    /// shard membership commitment the farm reveals in the rotation with
+    /// `shard_membership_entropy`.
     #[inline]
     pub fn derive_shard_index(
         &self,

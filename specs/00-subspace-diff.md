@@ -38,9 +38,9 @@ consensus anyway and makes the data structure constant size in case other kinds 
 sizes are introduced in the future.
 
 `Solution` contains a shard membership commitment of the farm with its proof, which assigns the farm to a shard for
-each shard rotation. Shard membership commitments are values of hash chains that a farm commits to for each history size
-through the farm commitments root, which `SectorId` is derived from, so a farm can't choose its shard after plotting,
-and nobody else can predict its shard before it reveals the shard membership commitment of the rotation.
+each shard rotation. Shard membership commitments are values of hash chains that a farm commits to once through the farm
+commitments root, which `SectorId` of every sector of the farm is derived from, so a farm can't choose its shard after
+plotting, and nobody else can predict its shard before it reveals the shard membership commitment of the rotation.
 
 ## Chunks
 

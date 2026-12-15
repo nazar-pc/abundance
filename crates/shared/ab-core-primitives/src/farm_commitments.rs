@@ -1,6 +1,6 @@
 //! Farm commitments.
 //!
-//! Every farm commits, for each history size it plots at, to
+//! Every farm commits once to
 //! [`ShardMembershipCommitment::NUM_CHAINS`] shard membership commitment chains of
 //! [`ShardMembershipCommitment::CHAIN_LENGTH`] values each, derived from a secret
 //! [`ShardMembershipCommitmentsSeed`] of the farm. The values are the shard membership commitments,
@@ -9,10 +9,10 @@
 //! details. The ends of the chains are the leaves of the shard membership commitments tree.
 //!
 //! The root of the shard membership commitments tree is in turn committed to by the farm
-//! commitments root, see [`FarmCommitmentsHashingKeys::farm_commitments_root()`]. Sectors of the
-//! farm plotted at that history size are bound to the farm commitments root through [`SectorId`],
-//! and it keys the derivation of the shard the farm is assigned to in every shard rotation, see
-//! [`NumShards::derive_shard_index()`].
+//! commitments root, see [`FarmCommitmentsHashingKeys::farm_commitments_root()`]. All sectors of
+//! the farm, whatever history size they are plotted at, are bound to the farm commitments root
+//! through [`SectorId`], and it keys the derivation of the shard the farm is assigned to in every
+//! shard rotation, see [`NumShards::derive_shard_index()`].
 //!
 //! Everything here is computed either from public data, which is what verifiers do, or from the
 //! seed, which is private to the farm and the node it trusts.
@@ -24,7 +24,6 @@
 mod tests;
 
 use crate::hashes::Blake3Hash;
-use crate::segments::HistorySize;
 use crate::solutions::{ShardCommitmentHash, ShardMembershipCommitment, ShardRotationIndex};
 use ab_blake3::{KEY_LEN, OUT_LEN, single_block_derive_key, single_block_keyed_hash};
 use core::fmt;
@@ -123,15 +122,14 @@ impl ShardMembershipCommitmentsSeed {
     }
 }
 
-/// BLAKE3 keys used to build farm commitments of a farm for one history size, together with that
-/// history size.
+/// BLAKE3 keys used to build farm commitments of a farm, together with the public key hash of the
+/// farm.
 ///
-/// Derived from the public key hash of the farm and the history size, so everyone can compute
-/// them.
+/// Derived from the public key hash of the farm, so everyone can compute them.
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
 pub struct FarmCommitmentsHashingKeys {
-    /// History size the keys are derived for
-    pub mut(self) history_size: HistorySize,
+    /// Public key hash of the farm the keys are derived for
+    pub mut(self) public_key_hash: Blake3Hash,
     /// Key of steps of shard membership commitment chains, see
     /// [`ShardMembershipCommitmentChain`]
     pub mut(self) shard_membership_commitment_chain_key: [u8; KEY_LEN],
@@ -155,29 +153,26 @@ impl FarmCommitmentsHashingKeys {
     const FARM_COMMITMENTS_ROOT_KEY_CONTEXT: &'static str =
         "abundance 2026-12-13 farm commitments root";
 
-    /// Derive keys of the farm with `public_key_hash` for `history_size`
+    /// Derive keys of the farm with `public_key_hash`
     #[inline]
-    pub fn derive(public_key_hash: &Blake3Hash, history_size: HistorySize) -> Self {
-        let mut key_material = [0; Blake3Hash::SIZE + size_of::<u64>()];
-        key_material[..Blake3Hash::SIZE].copy_from_slice(public_key_hash.as_bytes());
-        key_material[Blake3Hash::SIZE..]
-            .copy_from_slice(&history_size.as_non_zero_u64().get().to_le_bytes());
+    pub fn derive(public_key_hash: &Blake3Hash) -> Self {
+        let key_material = public_key_hash.as_bytes();
 
         Self {
-            history_size,
+            public_key_hash: *public_key_hash,
             shard_membership_commitment_chain_key: single_block_derive_key(
                 Self::SHARD_MEMBERSHIP_COMMITMENT_CHAIN_KEY_CONTEXT,
-                &key_material,
+                key_material,
             )
             .expect("Context and key material fit into a single block each; qed"),
             shard_membership_commitments_tree_key: single_block_derive_key(
                 Self::SHARD_MEMBERSHIP_COMMITMENTS_TREE_KEY_CONTEXT,
-                &key_material,
+                key_material,
             )
             .expect("Context and key material fit into a single block each; qed"),
             farm_commitments_root_key: single_block_derive_key(
                 Self::FARM_COMMITMENTS_ROOT_KEY_CONTEXT,
-                &key_material,
+                key_material,
             )
             .expect("Context and key material fit into a single block each; qed"),
         }
@@ -186,7 +181,7 @@ impl FarmCommitmentsHashingKeys {
     /// Farm commitments root from the root of the shard membership commitments tree.
     ///
     /// The farm commitments root commits to the shard membership commitments and seal key
-    /// commitments of the farm for one history size.
+    /// commitments of the farm.
     #[inline]
     pub fn farm_commitments_root(
         &self,
@@ -225,16 +220,16 @@ const {
     }
 }
 
-/// Shard membership commitment chain of a farm for one history size.
+/// Shard membership commitment chain of a farm.
 ///
 /// A chain is a BLAKE3 hash chain of [`ShardMembershipCommitment::CHAIN_LENGTH`] values followed by
-/// its chain end. Value 0 is the keyed hash of the history size and the chain index with the
-/// [`ShardMembershipCommitmentsSeed`] of the farm. Every next value is the keyed hash of the chain
-/// index, the index of the step (the index of the previous value) and the previous value with
-/// [`FarmCommitmentsHashingKeys::shard_membership_commitment_chain_key`]. All of them are truncated
-/// to [`ShardMembershipCommitment::SIZE`] bytes. The value after the last one is the chain end,
-/// which is never revealed as a shard membership commitment and is a leaf of the shard membership
-/// commitments tree.
+/// its chain end. Value 0 is the keyed hash of the public key hash of the farm and the chain index
+/// with the [`ShardMembershipCommitmentsSeed`] of the farm. Every next value is the keyed hash of
+/// the chain index, the index of the step (the index of the previous value) and the previous value
+/// with [`FarmCommitmentsHashingKeys::shard_membership_commitment_chain_key`]. All of them are
+/// truncated to [`ShardMembershipCommitment::SIZE`] bytes. The value after the last one is the
+/// chain end, which is never revealed as a shard membership commitment and is a leaf of the shard
+/// membership commitments tree.
 ///
 /// Values are revealed as shard membership commitments, one per shard rotation and in reverse
 /// order: [`ShardRotationIndex::shard_membership_commitment_chain_index()`] is the chain of a
@@ -305,18 +300,17 @@ impl FusedIterator for ShardMembershipCommitmentChain<'_> {}
 unsafe impl TrustedLen for ShardMembershipCommitmentChain<'_> {}
 
 impl<'a> ShardMembershipCommitmentChain<'a> {
-    /// Chain `chain_index` of a farm for the history size of `hashing_keys`, starting from value 0,
-    /// which is derived from `seed`
+    /// Chain `chain_index` of the farm of `hashing_keys`, starting from value 0, which is derived
+    /// from `seed`
     #[inline]
     pub fn new(
         hashing_keys: &'a FarmCommitmentsHashingKeys,
         seed: &ShardMembershipCommitmentsSeed,
         chain_index: u8,
     ) -> Self {
-        let mut input = [0; size_of::<u64>() + size_of::<u8>()];
-        let history_size = hashing_keys.history_size.as_non_zero_u64().get();
-        input[..size_of::<u64>()].copy_from_slice(&history_size.to_le_bytes());
-        input[size_of::<u64>()] = chain_index;
+        let mut input = [0; Blake3Hash::SIZE + size_of::<u8>()];
+        input[..Blake3Hash::SIZE].copy_from_slice(hashing_keys.public_key_hash.as_bytes());
+        input[Blake3Hash::SIZE] = chain_index;
 
         let hash = single_block_keyed_hash(seed.as_bytes(), &input)
             .expect("Less than a single block worth of bytes; qed");

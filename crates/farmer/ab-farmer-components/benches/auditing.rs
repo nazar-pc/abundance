@@ -10,7 +10,7 @@ use ab_core_primitives::solutions::{ShardRotationIndex, SolutionRange};
 use ab_erasure_coding::ErasureCoding;
 use ab_farmer_components::FarmerProtocolInfo;
 use ab_farmer_components::auditing::audit_plot_sync;
-use ab_farmer_components::farm_commitments::FarmCommitmentsCache;
+use ab_farmer_components::farm_commitments::FarmCommitments;
 use ab_farmer_components::file_ext::{FileExt, OpenOptionsExt};
 use ab_farmer_components::plotting::{
     CpuRecordsEncoder, PlotSectorOptions, PlottedSector, plot_sector,
@@ -82,10 +82,8 @@ pub fn criterion_benchmark(c: &mut Criterion) {
     let global_challenge = &Blake3Hash::default();
     let solution_range = SolutionRange::MAX;
     let farm_commitments_cache =
-        &FarmCommitmentsCache::new(*shard_membership_commitments_seed, *public_key_hash);
-    let farm_commitments_root = &farm_commitments_cache
-        .get(farmer_protocol_info.history_size)
-        .farm_commitments_root();
+        &FarmCommitments::new(shard_membership_commitments_seed, public_key_hash);
+    let farm_commitments_root = &farm_commitments_cache.farm_commitments_root();
 
     let sector_size = sector_size(pieces_in_sector);
 

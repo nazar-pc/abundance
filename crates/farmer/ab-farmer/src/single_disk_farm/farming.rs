@@ -21,7 +21,7 @@ use ab_core_primitives::solutions::{Solution, SolutionDistance};
 use ab_erasure_coding::ErasureCoding;
 use ab_farmer_components::ReadAtSync;
 use ab_farmer_components::auditing::{AuditingError, audit_plot_sync};
-use ab_farmer_components::farm_commitments::FarmCommitmentsCache;
+use ab_farmer_components::farm_commitments::FarmCommitments;
 use ab_farmer_components::proving::{ProvableSolutions, ProvingError};
 use ab_farmer_components::sector::{SectorMetadata, SectorMetadataChecksummed};
 use ab_farmer_rpc_primitives::{SlotInfo, SolutionResponse};
@@ -80,8 +80,8 @@ where
 {
     /// Public key of the farm
     pub public_key_hash: &'a Blake3Hash,
-    /// Cache of farm commitments
-    pub farm_commitments_cache: &'a FarmCommitmentsCache,
+    /// Farm commitments of the farm
+    pub farm_commitments_cache: &'a FarmCommitments,
     /// Slot info for the audit
     pub slot_info: SlotInfo,
     /// Metadata of all sectors plotted so far
@@ -197,7 +197,7 @@ where
 
 pub(super) struct FarmingOptions<NC, PlotAudit> {
     pub(super) public_key_hash: Blake3Hash,
-    pub(super) farm_commitments_cache: FarmCommitmentsCache,
+    pub(super) farm_commitments_cache: StdArc<FarmCommitments>,
     // TODO: Use `reward_address` in the future
     #[expect(
         dead_code,

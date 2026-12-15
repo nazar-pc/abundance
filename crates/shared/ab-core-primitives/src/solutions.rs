@@ -613,11 +613,11 @@ impl ShardMembershipEntropy {
     }
 }
 
-/// Farm commitments root, a commitment of a farm for one history size.
+/// Farm commitments root, a commitment of a farm.
 ///
-/// Every sector of the farm plotted at that history size is bound to it through [`SectorId`], and
-/// it keys the derivation of the shard the farm is assigned to in every shard rotation. It commits
-/// to the shard membership commitments and seal key commitments of the farm for that history size,
+/// Every sector of the farm is bound to it through [`SectorId`], whatever history size it is
+/// plotted at, and it keys the derivation of the shard the farm is assigned to in every shard
+/// rotation. It commits to the shard membership commitments and seal key commitments of the farm,
 /// see [`FarmCommitmentsHashingKeys::farm_commitments_root()`].
 #[derive(
     Default,
@@ -1146,8 +1146,7 @@ impl Solution {
         &self,
         shard_rotation_index: ShardRotationIndex,
     ) -> ShardCommitmentHash {
-        let hashing_keys =
-            FarmCommitmentsHashingKeys::derive(&self.public_key_hash, self.history_size);
+        let hashing_keys = FarmCommitmentsHashingKeys::derive(&self.public_key_hash);
         let chain_end = ShardMembershipCommitmentChain::from_revealed(
             &hashing_keys,
             self.shard_membership_commitment,

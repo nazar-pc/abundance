@@ -353,8 +353,7 @@ fn farm_commitments_root() {
         history_size: HISTORY_SIZE,
         ..Solution::genesis_solution()
     };
-    let hashing_keys =
-        FarmCommitmentsHashingKeys::derive(&solution.public_key_hash, solution.history_size);
+    let hashing_keys = FarmCommitmentsHashingKeys::derive(&solution.public_key_hash);
     let chain_index = 3;
     let rotation_in_chain = 5;
     let shard_rotation_index = ShardRotationIndex::from(

@@ -7,7 +7,7 @@ use ab_core_primitives::sectors::{SectorId, SectorIndex};
 use ab_core_primitives::segments::{HistorySize, RecordedHistorySegment};
 use ab_core_primitives::shard::ShardIndex;
 use ab_erasure_coding::ErasureCoding;
-use ab_farmer_components::farm_commitments::FarmCommitmentsCache;
+use ab_farmer_components::farm_commitments::FarmCommitments;
 use ab_farmer_components::file_ext::{FileExt, OpenOptionsExt};
 use ab_farmer_components::plotting::{
     CpuRecordsEncoder, PlotSectorOptions, PlottedSector, plot_sector,
@@ -78,8 +78,7 @@ pub fn criterion_benchmark(c: &mut Criterion) {
         min_sector_lifetime: HistorySize::new(NonZeroU64::new(4).unwrap()),
     };
     let farm_commitments_root =
-        &FarmCommitmentsCache::new(*shard_membership_commitments_seed, *public_key_hash)
-            .get(farmer_protocol_info.history_size)
+        &FarmCommitments::new(shard_membership_commitments_seed, public_key_hash)
             .farm_commitments_root();
 
     let sector_size = sector_size(pieces_in_sector);

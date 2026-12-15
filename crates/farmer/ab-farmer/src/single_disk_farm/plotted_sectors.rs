@@ -3,7 +3,7 @@ use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pieces::PieceOffset;
 use ab_core_primitives::sectors::{SectorId, SectorIndex};
 use ab_farmer_components::FarmerProtocolInfo;
-use ab_farmer_components::farm_commitments::FarmCommitmentsCache;
+use ab_farmer_components::farm_commitments::FarmCommitments;
 use ab_farmer_components::plotting::PlottedSector;
 use ab_farmer_components::sector::SectorMetadataChecksummed;
 use async_lock::RwLock as AsyncRwLock;
@@ -15,7 +15,7 @@ use std::sync::Arc;
 #[derive(Debug)]
 pub struct SingleDiskPlottedSectors {
     pub(super) public_key_hash: Blake3Hash,
-    pub(super) farm_commitments_cache: FarmCommitmentsCache,
+    pub(super) farm_commitments_cache: Arc<FarmCommitments>,
     pub(super) pieces_in_sector: u16,
     pub(super) farmer_protocol_info: FarmerProtocolInfo,
     pub(super) sectors_metadata: Arc<AsyncRwLock<Vec<SectorMetadataChecksummed>>>,
@@ -39,10 +39,7 @@ impl PlottedSectors for SingleDiskPlottedSectors {
 
                     let sector_id = SectorId::new(
                         &self.public_key_hash,
-                        &self
-                            .farm_commitments_cache
-                            .get(sector_metadata.history_size)
-                            .farm_commitments_root(),
+                        &self.farm_commitments_cache.farm_commitments_root(),
                         sector_index,
                         sector_metadata.history_size,
                     );

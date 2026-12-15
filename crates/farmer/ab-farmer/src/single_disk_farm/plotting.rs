@@ -14,7 +14,7 @@ use ab_core_primitives::pieces::PieceOffset;
 use ab_core_primitives::sectors::{SectorId, SectorIndex};
 use ab_core_primitives::segments::{HistorySize, SegmentIndex};
 use ab_direct_io_file::{DirectIoFile, IoBufError, OwnedPages};
-use ab_farmer_components::farm_commitments::FarmCommitmentsCache;
+use ab_farmer_components::farm_commitments::FarmCommitments;
 use ab_farmer_components::plotting::PlottedSector;
 use ab_farmer_components::sector::SectorMetadataChecksummed;
 use async_lock::{Mutex as AsyncMutex, RwLock as AsyncRwLock, Semaphore, SemaphoreGuard};
@@ -96,7 +96,7 @@ impl<B> From<IoBufError<B>> for PlottingError {
 
 pub(super) struct SectorPlottingOptions<'a, NC> {
     pub(super) public_key: Ed25519PublicKey,
-    pub(super) farm_commitments_cache: FarmCommitmentsCache,
+    pub(super) farm_commitments_cache: StdArc<FarmCommitments>,
     pub(super) node_client: &'a NC,
     pub(super) pieces_in_sector: u16,
     pub(super) sector_size: usize,
@@ -305,8 +305,7 @@ struct SectorPlottingResult<'a> {
 
 /// Select the history size to plot a sector at.
 ///
-/// The max history size used so far is maintained unless it is too old. This reduces the diversity
-/// of shard assignment, making it easier for farmers to run nodes. The current history size is
+/// The max history size used so far is reused unless it is too old. The current history size is
 /// used instead when nothing was plotted yet, when the sector being replotted was plotted at the
 /// max used history size, and when the max used history size is too old: a sector plotted at it
 /// may already be expired or about to expire by the same margin replotting uses, so it would have
@@ -453,9 +452,7 @@ where
     }
 
     let (progress_sender, mut progress_receiver) = mpsc::channel(10);
-    let farm_commitments_root = farm_commitments_cache
-        .get(protocol_info.history_size)
-        .farm_commitments_root();
+    let farm_commitments_root = farm_commitments_cache.farm_commitments_root();
 
     // Initiate plotting
     plotter
@@ -530,9 +527,7 @@ where
             let old_history_size = old_sector_metadata.history_size;
             let old_sector_id = SectorId::new(
                 &public_key.hash(),
-                &farm_commitments_cache
-                    .get(old_history_size)
-                    .farm_commitments_root(),
+                &farm_commitments_cache.farm_commitments_root(),
                 sector_index,
                 old_history_size,
             );
@@ -773,7 +768,7 @@ async fn plot_single_sector_internal(
 
 pub(super) struct PlottingSchedulerOptions<NC> {
     pub(super) public_key_hash: Blake3Hash,
-    pub(super) farm_commitments_cache: FarmCommitmentsCache,
+    pub(super) farm_commitments_cache: StdArc<FarmCommitments>,
     pub(super) sectors_indices_left_to_plot: Range<SectorIndex>,
     pub(super) target_sector_count: u16,
     pub(super) last_archived_segment_index: SegmentIndex,
@@ -888,7 +883,7 @@ struct SectorToReplot {
 #[expect(clippy::too_many_arguments, reason = "Internal API")]
 async fn send_plotting_notifications<NC>(
     public_key_hash: Blake3Hash,
-    farm_commitments_cache: &FarmCommitmentsCache,
+    farm_commitments_cache: &FarmCommitments,
     sectors_indices_left_to_plot: Range<SectorIndex>,
     target_sector_count: u16,
     min_sector_lifetime: HistorySize,
@@ -979,9 +974,7 @@ where
                 continue;
             }
 
-            let farm_commitments_root = farm_commitments_cache
-                .get(history_size)
-                .farm_commitments_root();
+            let farm_commitments_root = farm_commitments_cache.farm_commitments_root();
             if let Some(expiration_check_segment_index) = history_size
                 .sector_expiration_check(min_sector_lifetime)
                 .map(|expiration_check_history_size| expiration_check_history_size.segment_index())

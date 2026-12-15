@@ -51,7 +51,7 @@ use ab_core_primitives::segments::{HistorySize, SegmentIndex};
 use ab_direct_io_file::{DirectIoFile, IoBufError, OwnedPages};
 use ab_erasure_coding::ErasureCoding;
 use ab_farmer_components::FarmerProtocolInfo;
-use ab_farmer_components::farm_commitments::FarmCommitmentsCache;
+use ab_farmer_components::farm_commitments::FarmCommitments;
 use ab_farmer_components::file_ext::FileExt;
 use ab_farmer_components::sector::{SectorMetadata, SectorMetadataChecksummed, sector_size};
 use ab_farmer_rpc_primitives::{FarmerAppInfo, SolutionResponse};
@@ -839,7 +839,7 @@ struct SingleDiskFarmInit {
 pub struct SingleDiskFarm {
     farmer_protocol_info: FarmerProtocolInfo,
     single_disk_farm_info: SingleDiskFarmInfo,
-    farm_commitments_cache: FarmCommitmentsCache,
+    farm_commitments_cache: StdArc<FarmCommitments>,
     /// Metadata of all sectors plotted so far
     sectors_metadata: StdArc<AsyncRwLock<Vec<SectorMetadataChecksummed>>>,
     pieces_in_sector: u16,
@@ -1008,10 +1008,12 @@ impl SingleDiskFarm {
         };
 
         let public_key = *single_disk_farm_info.public_key();
-        let farm_commitments_cache = FarmCommitmentsCache::new(
-            *single_disk_farm_info.shard_membership_commitments_seed(),
-            public_key.hash(),
-        );
+        let farm_commitments_cache = StdArc::new(task::block_in_place(|| {
+            FarmCommitments::new(
+                single_disk_farm_info.shard_membership_commitments_seed(),
+                &public_key.hash(),
+            )
+        }));
         let pieces_in_sector = single_disk_farm_info.pieces_in_sector();
         let sector_size = sector_size(pieces_in_sector);
 
@@ -1072,7 +1074,7 @@ impl SingleDiskFarm {
             AsyncJoinOnDrop::new(farming_plot_fut, false).await??;
 
         let plotting_join_handle = task::spawn_blocking({
-            let farm_commitments_cache = farm_commitments_cache.clone();
+            let farm_commitments_cache = StdArc::clone(&farm_commitments_cache);
             let sectors_metadata = StdArc::clone(&sectors_metadata);
             let handlers = Arc::clone(&handlers);
             let sectors_being_modified = Arc::clone(&sectors_being_modified);
@@ -1158,7 +1160,7 @@ impl SingleDiskFarm {
 
         let plotting_scheduler_options = PlottingSchedulerOptions {
             public_key_hash,
-            farm_commitments_cache: farm_commitments_cache.clone(),
+            farm_commitments_cache: StdArc::clone(&farm_commitments_cache),
             sectors_indices_left_to_plot,
             target_sector_count,
             last_archived_segment_index: farmer_app_info.protocol_info.history_size.segment_index(),
@@ -1186,7 +1188,7 @@ impl SingleDiskFarm {
         }));
 
         let farming_join_handle = task::spawn_blocking({
-            let farm_commitments_cache = farm_commitments_cache.clone();
+            let farm_commitments_cache = StdArc::clone(&farm_commitments_cache);
             let erasure_coding = erasure_coding.clone();
             let handlers = Arc::clone(&handlers);
             let sectors_being_modified = Arc::clone(&sectors_being_modified);
@@ -1259,7 +1261,7 @@ impl SingleDiskFarm {
 
         let (piece_reader, reading_fut) = DiskPieceReader::new::<PosTable>(
             public_key_hash,
-            farm_commitments_cache.clone(),
+            StdArc::clone(&farm_commitments_cache),
             pieces_in_sector,
             plot_file,
             StdArc::clone(&sectors_metadata),
@@ -1773,7 +1775,7 @@ impl SingleDiskFarm {
     pub fn plotted_sectors(&self) -> SingleDiskPlottedSectors {
         SingleDiskPlottedSectors {
             public_key_hash: self.single_disk_farm_info.public_key().hash(),
-            farm_commitments_cache: self.farm_commitments_cache.clone(),
+            farm_commitments_cache: StdArc::clone(&self.farm_commitments_cache),
             pieces_in_sector: self.pieces_in_sector,
             farmer_protocol_info: self.farmer_protocol_info,
             sectors_metadata: StdArc::clone(&self.sectors_metadata),

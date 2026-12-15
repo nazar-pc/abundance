@@ -135,8 +135,8 @@ pub type StateOwnersSparseMerkleTree =
 /// State of one owner: hashes of contents of slots by the address of the managing contract
 pub type StateOwnerContractsSparseMerkleTree =
     SparseMerkleTree<ADDRESS_BITS, StateOwnerContractsSparseMerkleHasher>;
-/// Ends of shard membership commitment chains of a farm for one history size, keyed by the shard
-/// membership commitments tree key of that farm and history size
+/// Ends of shard membership commitment chains of a farm, keyed by the shard membership commitments
+/// tree key of that farm
 pub type ShardMembershipCommitmentsMerkleTree<'a, 'key> = BalancedMerkleTree<
     'a,
     { ShardMembershipCommitment::NUM_CHAINS },

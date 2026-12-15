@@ -168,7 +168,7 @@ impl SectorId {
     const SIZE: usize = Blake3Hash::SIZE;
 
     /// Create a new sector ID by deriving it from the public key hash, the farm commitments root
-    /// for the history size, the sector index and the history size
+    /// of the farm, the sector index and the history size
     #[inline]
     pub fn new(
         public_key_hash: &Blake3Hash,

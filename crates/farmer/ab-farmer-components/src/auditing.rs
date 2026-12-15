@@ -4,7 +4,7 @@
 //! whole plot (which is heavily parallelized and much more efficient) created by functions in
 //! [`plotting`](crate::plotting) module earlier.
 
-use crate::farm_commitments::FarmCommitmentsCache;
+use crate::farm_commitments::FarmCommitments;
 use crate::proving::SolutionCandidates;
 use crate::sector::{SectorContentsMap, SectorMetadataChecksummed, sector_size};
 use crate::{ReadAtOffset, ReadAtSync};
@@ -57,7 +57,7 @@ pub(crate) struct ChunkCandidate {
 /// plots.
 pub fn audit_sector_sync<'a, Sector>(
     public_key_hash: &'a Blake3Hash,
-    farm_commitments_cache: &'a FarmCommitmentsCache,
+    farm_commitments_cache: &'a FarmCommitments,
     shard_rotation_index: ShardRotationIndex,
     global_challenge: &Blake3Hash,
     solution_range: SolutionRange,
@@ -127,7 +127,7 @@ where
 #[expect(clippy::too_many_arguments, reason = "TODO")]
 pub fn audit_plot_sync<'a, 'b, Plot>(
     public_key_hash: &'a Blake3Hash,
-    farm_commitments_cache: &'a FarmCommitmentsCache,
+    farm_commitments_cache: &'a FarmCommitments,
     shard_rotation_index: ShardRotationIndex,
     global_challenge: &Blake3Hash,
     solution_range: SolutionRange,
@@ -229,15 +229,13 @@ struct SectorAuditingDetails {
 
 fn collect_sector_auditing_details(
     public_key_hash: &Blake3Hash,
-    farm_commitments_cache: &FarmCommitmentsCache,
+    farm_commitments_cache: &FarmCommitments,
     global_challenge: &Blake3Hash,
     sector_metadata: &SectorMetadataChecksummed,
 ) -> SectorAuditingDetails {
     let sector_id = SectorId::new(
         public_key_hash,
-        &farm_commitments_cache
-            .get(sector_metadata.history_size)
-            .farm_commitments_root(),
+        &farm_commitments_cache.farm_commitments_root(),
         sector_metadata.sector_index,
         sector_metadata.history_size,
     );

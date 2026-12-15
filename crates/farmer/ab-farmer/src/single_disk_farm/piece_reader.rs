@@ -7,7 +7,7 @@ use ab_core_primitives::sectors::{SectorId, SectorIndex};
 use ab_core_primitives::solutions::ShardCommitmentHash;
 use ab_direct_io_file::DirectIoFile;
 use ab_erasure_coding::ErasureCoding;
-use ab_farmer_components::farm_commitments::FarmCommitmentsCache;
+use ab_farmer_components::farm_commitments::FarmCommitments;
 use ab_farmer_components::sector::{SectorMetadataChecksummed, sector_size};
 use ab_farmer_components::{ReadAt, ReadAtAsync, ReadAtSync, reading};
 use ab_proof_of_space::Table;
@@ -54,7 +54,7 @@ impl DiskPieceReader {
     #[expect(clippy::too_many_arguments, reason = "Internal API")]
     pub(super) fn new<PosTable>(
         public_key_hash: Blake3Hash,
-        farm_commitments_cache: FarmCommitmentsCache,
+        farm_commitments_cache: StdArc<FarmCommitments>,
         pieces_in_sector: u16,
         plot_file: StdArc<DirectIoFile>,
         sectors_metadata: StdArc<AsyncRwLock<Vec<SectorMetadataChecksummed>>>,
@@ -113,7 +113,7 @@ impl DiskPieceReader {
 #[expect(clippy::too_many_arguments, reason = "Internal API")]
 async fn read_pieces<PosTable, S>(
     public_key_hash: Blake3Hash,
-    farm_commitments_cache: FarmCommitmentsCache,
+    farm_commitments_cache: StdArc<FarmCommitments>,
     pieces_in_sector: u16,
     plot_file: S,
     sectors_metadata: StdArc<AsyncRwLock<Vec<SectorMetadataChecksummed>>>,
@@ -199,9 +199,7 @@ async fn read_pieces<PosTable, S>(
 
         let maybe_piece = read_piece::<PosTable, _, _>(
             &public_key_hash,
-            &farm_commitments_cache
-                .get(sector_metadata.history_size)
-                .farm_commitments_root(),
+            &farm_commitments_cache.farm_commitments_root(),
             piece_offset,
             &sector_metadata,
             // TODO: Async
