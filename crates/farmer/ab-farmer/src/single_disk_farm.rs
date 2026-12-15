@@ -1109,7 +1109,6 @@ impl SingleDiskFarm {
                     sector_plotting_options: SectorPlottingOptions {
                         public_key,
                         farm_commitments,
-                        replot_schedule,
                         replot_position_key,
                         node_client: &node_client,
                         pieces_in_sector,

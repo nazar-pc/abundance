@@ -6,11 +6,10 @@ use crate::single_disk_farm::{
     BackgroundTaskError, Handlers, PlotMetadataHeader, RESERVED_PLOT_METADATA,
 };
 use ab_core_primitives::ed25519::Ed25519PublicKey;
-use ab_core_primitives::pieces::PieceOffset;
 use ab_core_primitives::replot_schedule::{
     ReplotPeriodEntropy, ReplotPeriodIndex, ReplotPositionKey, ReplotSchedule,
 };
-use ab_core_primitives::sectors::{SectorId, SectorIndex};
+use ab_core_primitives::sectors::SectorIndex;
 use ab_core_primitives::segments::{HistorySize, SegmentIndex};
 use ab_direct_io_file::{DirectIoFile, IoBufError, OwnedPages};
 use ab_farmer_components::farm_commitments::FarmCommitments;
@@ -75,9 +74,6 @@ pub enum PlottingError {
     /// I/O error occurred
     #[error("Plotting I/O error: {0}")]
     Io(#[from] io::Error),
-    /// Background downloading panicked
-    #[error("Background downloading panicked")]
-    BackgroundDownloadingPanicked,
 }
 
 impl<B> From<IoBufError<B>> for PlottingError {
@@ -90,7 +86,6 @@ impl<B> From<IoBufError<B>> for PlottingError {
 pub(super) struct SectorPlottingOptions<'a, NC> {
     pub(super) public_key: Ed25519PublicKey,
     pub(super) farm_commitments: StdArc<FarmCommitments>,
-    pub(super) replot_schedule: ReplotSchedule,
     pub(super) replot_position_key: ReplotPositionKey,
     pub(super) node_client: &'a NC,
     pub(super) pieces_in_sector: u16,
@@ -351,7 +346,6 @@ where
     let SectorPlottingOptions {
         public_key,
         farm_commitments,
-        replot_schedule,
         replot_position_key,
         node_client,
         pieces_in_sector,
@@ -406,8 +400,11 @@ where
         // The scheduler and the node may each be behind the other, so use the newer history size
         let current_history_size = scheduler_history_size.max(protocol_info.history_size);
 
-        let latest_point_entropies_fut =
-            latest_point_entropies(*node_client, replot_schedule, current_history_size);
+        let latest_point_entropies_fut = latest_point_entropies(
+            *node_client,
+            &protocol_info.replot_schedule,
+            current_history_size,
+        );
         let (current_period_entropy, previous_period_entropy) =
             match latest_point_entropies_fut.await {
                 Ok(latest_point_entropies) => latest_point_entropies,
@@ -476,27 +473,34 @@ where
     //  they use instead
     protocol_info.history_size = target;
 
-    let (progress_sender, mut progress_receiver) = mpsc::channel(10);
     let farm_commitments_root = farm_commitments.farm_commitments_root();
 
-    // Initiate plotting
-    plotter
-        .plot_sector(
-            *public_key,
-            farm_commitments_root,
-            sector_index,
-            protocol_info,
-            *pieces_in_sector,
-            replotting,
-            progress_sender,
-        )
-        .await;
+    // Initiate plotting, returns once the plotter accepted the sector
+    let initiate_plotting = async move || {
+        let (progress_sender, progress_receiver) = mpsc::channel(10);
 
-    if replotting {
-        info!("Replotting sector ({progress:.2}% complete)");
-    } else {
-        info!("Plotting sector ({progress:.2}% complete)");
-    }
+        plotter
+            .plot_sector(
+                *public_key,
+                farm_commitments_root,
+                sector_index,
+                protocol_info,
+                *pieces_in_sector,
+                replotting,
+                progress_sender,
+            )
+            .await;
+
+        if replotting {
+            info!("Replotting sector ({progress:.2}% complete)");
+        } else {
+            info!("Plotting sector ({progress:.2}% complete)");
+        }
+
+        progress_receiver
+    };
+
+    let mut progress_receiver = initiate_plotting().await;
 
     PlotSingleSectorResult::Scheduled(async move {
         let plotted_sector = loop {
@@ -525,59 +529,17 @@ where
                 }
             }
 
-            let (retry_progress_sender, retry_progress_receiver) = mpsc::channel(10);
-            progress_receiver = retry_progress_receiver;
-
-            // Initiate plotting
-            plotter
-                .plot_sector(
-                    *public_key,
-                    farm_commitments_root,
-                    sector_index,
-                    protocol_info,
-                    *pieces_in_sector,
-                    replotting,
-                    retry_progress_sender,
-                )
-                .await;
-
-            if replotting {
-                info!("Replotting sector retry");
-            } else {
-                info!("Plotting sector retry");
-            }
+            progress_receiver = initiate_plotting().await;
         };
 
         let maybe_old_plotted_sector = maybe_old_sector_metadata.map(|old_sector_metadata| {
-            let old_history_size = old_sector_metadata.history_size;
-            let old_sector_id = SectorId::new(
+            PlottedSector::from_sector_metadata(
                 &public_key.hash(),
-                &farm_commitments.farm_commitments_root(),
-                sector_index,
-                old_history_size,
-            );
-
-            PlottedSector {
-                sector_id: old_sector_id,
-                sector_index: plotted_sector.sector_index,
-                sector_metadata: old_sector_metadata,
-                piece_indexes: {
-                    let mut piece_indexes = Vec::with_capacity(usize::from(*pieces_in_sector));
-                    (PieceOffset::ZERO..)
-                        .take(usize::from(*pieces_in_sector))
-                        .map(|piece_offset| {
-                            old_sector_id.derive_piece_index(
-                                piece_offset,
-                                old_history_size,
-                                protocol_info.max_pieces_in_sector,
-                                protocol_info.recent_segments,
-                                protocol_info.recent_history_fraction,
-                            )
-                        })
-                        .collect_into(&mut piece_indexes);
-                    piece_indexes
-                },
-            }
+                &farm_commitments_root,
+                old_sector_metadata,
+                *pieces_in_sector,
+                &protocol_info,
+            )
         });
 
         if replotting {
