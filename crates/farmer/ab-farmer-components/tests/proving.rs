@@ -3,10 +3,12 @@
 
 use ab_aligned_buffer::OwnedAlignedBuffer;
 use ab_aligned_buffer::alignment::Align4096;
+use ab_core_primitives::block::BlockNumber;
 use ab_core_primitives::farm_commitments::ShardMembershipCommitmentsSeed;
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pieces::{Piece, PieceOffset};
 use ab_core_primitives::pos::PosSeed;
+use ab_core_primitives::replot_schedule::ReplotSchedule;
 use ab_core_primitives::sectors::{SectorId, SectorIndex};
 use ab_core_primitives::segments::HistorySize;
 use ab_core_primitives::solutions::{ShardMembershipCommitment, ShardRotationIndex, SolutionRange};
@@ -54,6 +56,11 @@ fn plot_test_sector(
             HistorySize::new(NonZeroU64::new(10).unwrap()),
         ),
         min_sector_lifetime: HistorySize::new(NonZeroU64::new(4).unwrap()),
+        replot_schedule: ReplotSchedule::new(
+            HistorySize::new(NonZeroU64::new(64).unwrap()),
+            BlockNumber::from(360),
+        )
+        .unwrap(),
     };
 
     // Contents of pieces don't matter for these tests

@@ -5,6 +5,7 @@ mod test_utils;
 
 use ab_core_primitives::block::{BlockNumber, BlockTimestamp};
 use ab_core_primitives::pot::{SlotDuration, SlotNumber};
+use ab_core_primitives::replot_schedule::ReplotSchedule;
 use ab_core_primitives::segments::HistorySize;
 use futures::channel::mpsc;
 use std::num::NonZeroU8;
@@ -83,6 +84,8 @@ pub struct ConsensusConstants {
     pub recent_history_fraction: (HistorySize, HistorySize),
     /// Minimum lifetime of a plotted sector, measured in archived segments
     pub min_sector_lifetime: HistorySize,
+    /// Replot schedule of sectors
+    pub replot_schedule: ReplotSchedule,
     /// Max block timestamp drift allowed
     pub max_block_timestamp_drift: BlockTimestamp,
     // TODO: Non-zero block number would be nice

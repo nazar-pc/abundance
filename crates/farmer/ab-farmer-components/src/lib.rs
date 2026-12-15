@@ -26,6 +26,7 @@ mod segment_reconstruction;
 use crate::file_ext::FileExt;
 use ab_aligned_buffer::OwnedAlignedBuffer;
 use ab_aligned_buffer::alignment::Align1;
+use ab_core_primitives::replot_schedule::ReplotSchedule;
 use ab_core_primitives::segments::HistorySize;
 use ab_direct_io_file::{DirectIoFile, IoBufError, OwnedPages};
 use parity_scale_codec::{Decode, Encode};
@@ -340,4 +341,6 @@ pub struct FarmerProtocolInfo {
     pub recent_history_fraction: (HistorySize, HistorySize),
     /// Minimum lifetime of a plotted sector, measured in archived segment
     pub min_sector_lifetime: HistorySize,
+    /// Replot schedule of sectors
+    pub replot_schedule: ReplotSchedule,
 }

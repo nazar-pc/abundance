@@ -1,7 +1,9 @@
 use ab_aligned_buffer::OwnedAlignedBuffer;
 use ab_archiving::archiver::Archiver;
+use ab_core_primitives::block::BlockNumber;
 use ab_core_primitives::ed25519::Ed25519PublicKey;
 use ab_core_primitives::farm_commitments::ShardMembershipCommitmentsSeed;
+use ab_core_primitives::replot_schedule::ReplotSchedule;
 use ab_core_primitives::sectors::SectorIndex;
 use ab_core_primitives::segments::{HistorySize, RecordedHistorySegment};
 use ab_core_primitives::shard::ShardIndex;
@@ -58,6 +60,11 @@ fn criterion_benchmark(c: &mut Criterion) {
             HistorySize::new(NonZeroU64::new(10).unwrap()),
         ),
         min_sector_lifetime: HistorySize::new(NonZeroU64::new(4).unwrap()),
+        replot_schedule: ReplotSchedule::new(
+            HistorySize::new(NonZeroU64::new(64).unwrap()),
+            BlockNumber::from(360),
+        )
+        .unwrap(),
     };
     let farm_commitments_root =
         &FarmCommitments::new(shard_membership_commitments_seed, public_key_hash)

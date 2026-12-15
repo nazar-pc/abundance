@@ -23,6 +23,7 @@ use ab_core_primitives::block::{BlockNumber, BlockRoot, BlockTimestamp};
 use ab_core_primitives::ed25519::{Ed25519PublicKey, Ed25519Signature};
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pot::{PotCheckpoints, PotOutput, SlotDuration, SlotNumber};
+use ab_core_primitives::replot_schedule::ReplotSchedule;
 use ab_core_primitives::segments::{HistorySize, LocalSegmentIndex, SegmentHeader};
 use ab_core_primitives::shard::{NumShards, ShardIndex};
 use ab_core_primitives::solutions::{Solution, SolutionRange};
@@ -452,6 +453,11 @@ pub(crate) fn consensus_constants(block_confirmation_depth: BlockNumber) -> Cons
             HistorySize::new(NonZeroU64::new(10).unwrap()),
         ),
         min_sector_lifetime: HistorySize::new(NonZeroU64::new(4).unwrap()),
+        replot_schedule: ReplotSchedule::new(
+            HistorySize::new(NonZeroU64::new(64).unwrap()),
+            BlockNumber::from(360),
+        )
+        .unwrap(),
         max_block_timestamp_drift: BlockTimestamp::from_millis(30_000),
         shard_rotation_interval: BlockNumber::from(36),
         shard_rotation_delay: BlockNumber::from(18),

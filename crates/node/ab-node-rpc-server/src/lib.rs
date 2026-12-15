@@ -676,6 +676,7 @@ where
             recent_segments: consensus_constants.recent_segments,
             recent_history_fraction: consensus_constants.recent_history_fraction,
             min_sector_lifetime: consensus_constants.min_sector_lifetime,
+            replot_schedule: consensus_constants.replot_schedule,
         };
 
         let farmer_app_info = FarmerAppInfo {
