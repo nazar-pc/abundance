@@ -554,7 +554,12 @@ where
         if let Some(metrics) = metrics {
             metrics.sector_plotting_time.observe(time.as_secs_f64());
             metrics.sector_plotted.inc();
-            metrics.update_sector_state(SectorState::Plotted);
+            let previous_state = if replotting {
+                SectorState::Expired
+            } else {
+                SectorState::NotPlotted
+            };
+            metrics.move_sector(previous_state, SectorState::Plotted);
         }
         let sector_state = SectorUpdate::Plotting(SectorPlottingDetails::Finished {
             plotted_sector,
@@ -995,7 +1000,7 @@ where
                         }
                         Some(ReportedSectorState::NeedsReplotting { history_size: _ }) => {
                             if let Some(metrics) = metrics {
-                                metrics.update_sector_state(SectorState::Expired);
+                                metrics.move_sector(SectorState::Plotted, SectorState::Expired);
                             }
                             handlers.sector_update.call_simple(&(
                                 sector_index,
