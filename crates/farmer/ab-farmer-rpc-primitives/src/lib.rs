@@ -5,7 +5,6 @@ use ab_core_primitives::block::header::OwnedBlockHeaderSeal;
 use ab_core_primitives::farm_commitments::ShardMembershipCommitmentsSeed;
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pot::SlotNumber;
-use ab_core_primitives::segments::HistorySize;
 use ab_core_primitives::solutions::{ShardRotationIndex, Solution, SolutionRange};
 use ab_farmer_components::FarmerProtocolInfo;
 use ab_networking::libp2p::Multiaddr;
@@ -151,7 +150,7 @@ pub struct BlockSealResponse {
     pub seal: OwnedBlockHeaderSeal,
 }
 
-/// Farmer shard membership info
+/// Shard membership info of one farm identity
 #[derive(Debug, Clone, Eq, PartialEq, Encode, Decode, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FarmerShardMembershipInfo {
@@ -159,6 +158,4 @@ pub struct FarmerShardMembershipInfo {
     pub public_key_hash: Blake3Hash,
     /// Secret seed of shard membership commitment chains of the farm
     pub shard_membership_commitments_seed: ShardMembershipCommitmentsSeed,
-    /// History sizes
-    pub history_sizes: Vec<HistorySize>,
 }
