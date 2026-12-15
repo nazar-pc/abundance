@@ -10,6 +10,9 @@ use crate::hashes::Blake3Hash;
 use crate::pieces::{PieceOffset, Record, RecordChunk, RecordProof, RecordRoot, SegmentProof};
 use crate::pos::{PosProof, PosSeed};
 use crate::pot::{PotOutput, SlotNumber};
+use crate::replot_schedule::{
+    ReplotPeriodEntropy, ReplotPositionKey, ReplotSchedule, SectorValidityError,
+};
 use crate::sectors::{SBucket, SectorId, SectorIndex, SectorSlotChallenge};
 use crate::segments::{
     HistorySize, LocalSegmentIndex, SegmentIndex, SegmentRoot, SuperSegmentRoot,
@@ -371,13 +374,11 @@ pub enum SolutionVerifyError {
         /// History size solution was created for
         solution: HistorySize,
     },
-    /// Sector expired
-    #[error("Sector expired")]
-    SectorExpired {
-        /// Expiration history size
-        expiration_history_size: HistorySize,
-        /// Current history size
-        current_history_size: HistorySize,
+    /// Sector is not valid under the replot schedule
+    #[error("Sector is not valid under the replot schedule: {error}")]
+    InvalidSector {
+        /// Sector validity error
+        error: SectorValidityError,
     },
     /// Segment of the piece the sector requires is not in the super segment
     #[error(
@@ -435,9 +436,6 @@ pub enum SolutionVerifyError {
     /// Invalid chunk proof
     #[error("Invalid chunk proof")]
     InvalidChunkProof,
-    /// Invalid history size
-    #[error("Invalid history size")]
-    InvalidHistorySize,
 }
 
 /// Parameters for stateless solution verification.
@@ -476,13 +474,23 @@ pub struct SolutionVerifyPieceParams {
     pub recent_segments: HistorySize,
     /// Fraction of pieces from the "recent history" (`recent_segments`) in each sector
     pub recent_history_fraction: (HistorySize, HistorySize),
-    /// Minimum lifetime of a plotted sector, measured in archived segments
-    pub min_sector_lifetime: HistorySize,
+    /// Replot schedule of sectors
+    pub replot_schedule: ReplotSchedule,
     /// Current size of the history
     pub current_history_size: HistorySize,
-    /// Super segment root that contains a segment at `min_sector_lifetime` from sector creation
-    /// (if exists)
-    pub sector_expiration_check_super_segment_root: Option<SuperSegmentRoot>,
+    /// Number of the beacon chain block whose solution is verified
+    pub block_number: BlockNumber,
+    /// Entropy of the replot period of the sector's history size, see
+    /// [`ReplotPositionKey::check_sector()`]
+    pub period_entropy: Option<ReplotPeriodEntropy>,
+    /// Entropy of the replot period after the one of the sector's history size, needed once that
+    /// period has started at `current_history_size`, see [`ReplotPositionKey::check_sector()`]
+    pub next_period_entropy: Option<ReplotPeriodEntropy>,
+    /// `target_beacon_chain_block_number` of the super segment in which history reached the next
+    /// replot point of the sector, the block from which the grace is counted, needed once the next
+    /// replot point is at or below `current_history_size`, see
+    /// [`ReplotPositionKey::check_sector()`]
+    pub replot_point_block_number: Option<BlockNumber>,
 }
 
 /// Parameters for full solution verification
@@ -1199,7 +1207,7 @@ impl Solution {
             &params.stateless,
         )?;
 
-        self.verify_piece_inner(&sector_id, &params.piece)
+        self.verify_piece_inner(&sector_id, farm_commitments_root, &params.piece)
     }
 
     /// Stateless solution verification.
@@ -1326,7 +1334,8 @@ impl Solution {
         Ok(())
     }
 
-    /// Verify the piece details of the solution.
+    /// Verify the piece details of the solution and validity of its sector under the replot
+    /// schedule.
     ///
     /// `farm_commitments_root` is the root recomputed with [`Self::farm_commitments_root()`] for
     /// the shard rotation of the block.
@@ -1337,12 +1346,13 @@ impl Solution {
     ) -> Result<(), SolutionVerifyError> {
         let sector_id = self.sector_id(farm_commitments_root);
 
-        self.verify_piece_inner(&sector_id, piece_check_params)
+        self.verify_piece_inner(&sector_id, farm_commitments_root, piece_check_params)
     }
 
     fn verify_piece_inner(
         &self,
         sector_id: &SectorId,
+        farm_commitments_root: &ShardCommitmentHash,
         piece_check_params: &SolutionVerifyPieceParams,
     ) -> Result<(), SolutionVerifyError> {
         let SolutionVerifyPieceParams {
@@ -1352,9 +1362,12 @@ impl Solution {
             max_segment_index,
             recent_segments,
             recent_history_fraction,
-            min_sector_lifetime,
+            replot_schedule,
             current_history_size,
-            sector_expiration_check_super_segment_root,
+            block_number,
+            period_entropy,
+            next_period_entropy,
+            replot_point_block_number,
         } = piece_check_params;
 
         if &self.history_size > current_history_size {
@@ -1371,24 +1384,18 @@ impl Solution {
             });
         }
 
-        if let Some(sector_expiration_check_super_segment_root) =
-            sector_expiration_check_super_segment_root
-        {
-            let Some(expiration_history_size) = sector_id.derive_expiration_history_size(
+        ReplotPositionKey::derive(farm_commitments_root)
+            .check_sector(
+                replot_schedule,
+                self.sector_index,
                 self.history_size,
-                sector_expiration_check_super_segment_root,
-                *min_sector_lifetime,
-            ) else {
-                return Err(SolutionVerifyError::InvalidHistorySize);
-            };
-
-            if expiration_history_size <= *current_history_size {
-                return Err(SolutionVerifyError::SectorExpired {
-                    expiration_history_size,
-                    current_history_size: *current_history_size,
-                });
-            }
-        }
+                *current_history_size,
+                *block_number,
+                period_entropy.as_ref(),
+                next_period_entropy.as_ref(),
+                *replot_point_block_number,
+            )
+            .map_err(|error| SolutionVerifyError::InvalidSector { error })?;
 
         let piece_index = sector_id.derive_piece_index(
             self.piece_offset,
