@@ -28,7 +28,7 @@ const MAX_PIECES_IN_SECTOR: u16 = 1000;
 const RECENT_SEGMENTS: HistorySize = HistorySize::new(NonZeroU64::new(5).unwrap());
 const RECENT_HISTORY_FRACTION: (HistorySize, HistorySize) = (
     HistorySize::new(NonZeroU64::new(1).unwrap()),
-    HistorySize::new(NonZeroU64::new(10).unwrap()),
+    HistorySize::new(NonZeroU64::new(5).unwrap()),
 );
 /// Large enough for some pieces to be picked from recent history only
 const HISTORY_SIZE: HistorySize = HistorySize::new(NonZeroU64::new(60).unwrap());
@@ -172,11 +172,11 @@ fn piece_offsets(
     let find_piece_offset = |recent_history_only: bool| {
         (PieceOffset::ZERO..)
             .take(usize::from(MAX_PIECES_IN_SECTOR))
-            // Odd piece offsets in the first `2 * MAX_PIECES_IN_SECTOR / 10` (the recent history
+            // Odd piece offsets in the first `2 * MAX_PIECES_IN_SECTOR / 5` (the recent history
             // fraction) of the sector, see `SectorId::derive_piece_index()`
             .filter(|&piece_offset| {
                 let piece_offset = u16::from(piece_offset);
-                (piece_offset < 2 * MAX_PIECES_IN_SECTOR / 10 && piece_offset % 2 == 1)
+                (piece_offset < 2 * MAX_PIECES_IN_SECTOR / 5 && piece_offset % 2 == 1)
                     == recent_history_only
             })
             .find_map(|piece_offset| {

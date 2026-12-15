@@ -31,7 +31,7 @@ const CONSENSUS_CONSTANTS: ConsensusConstants = ConsensusConstants {
     recent_segments: HistorySize::new(NonZeroU64::new(5).expect("Not zero; qed")),
     recent_history_fraction: (
         HistorySize::new(NonZeroU64::new(1).expect("Not zero; qed")),
-        HistorySize::new(NonZeroU64::new(10).expect("Not zero; qed")),
+        HistorySize::new(NonZeroU64::new(5).expect("Not zero; qed")),
     ),
     replot_schedule: match ReplotSchedule::new(
         HistorySize::new(NonZeroU64::new(64).expect("Not zero; qed")),

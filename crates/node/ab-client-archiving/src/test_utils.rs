@@ -450,7 +450,7 @@ pub(crate) fn consensus_constants(block_confirmation_depth: BlockNumber) -> Cons
         recent_segments: HistorySize::new(NonZeroU64::new(5).unwrap()),
         recent_history_fraction: (
             HistorySize::new(NonZeroU64::new(1).unwrap()),
-            HistorySize::new(NonZeroU64::new(10).unwrap()),
+            HistorySize::new(NonZeroU64::new(5).unwrap()),
         ),
         replot_schedule: ReplotSchedule::new(
             HistorySize::new(NonZeroU64::new(64).unwrap()),

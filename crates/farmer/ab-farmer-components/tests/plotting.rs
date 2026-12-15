@@ -54,7 +54,7 @@ fn download_test_sector(erasure_coding: &ErasureCoding) -> DownloadedSector {
         recent_segments: HistorySize::new(NonZeroU64::new(5).unwrap()),
         recent_history_fraction: (
             HistorySize::new(NonZeroU64::new(1).unwrap()),
-            HistorySize::new(NonZeroU64::new(10).unwrap()),
+            HistorySize::new(NonZeroU64::new(5).unwrap()),
         ),
         replot_schedule: ReplotSchedule::new(
             HistorySize::new(NonZeroU64::new(64).unwrap()),
