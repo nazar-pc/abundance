@@ -105,6 +105,7 @@ mimalloc = "0.1.52"
 multihash = "0.19.5"
 no-panic = "0.1.37"
 no-panic-const = "0.1.37-const-0"
+num-bigint = "0.4.8"
 num_cpus = "1.17.0"
 object = { version = "0.41.1", default-features = false }
 once_cell = { version = "1.21.4", default-features = false }
