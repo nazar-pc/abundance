@@ -527,9 +527,17 @@ where
 
         let maybe_old_plotted_sector = maybe_old_sector_metadata.map(|old_sector_metadata| {
             let old_history_size = old_sector_metadata.history_size;
+            let old_sector_id = SectorId::new(
+                &public_key.hash(),
+                &farm_commitments_cache
+                    .get(old_history_size)
+                    .farm_commitments_root(),
+                sector_index,
+                old_history_size,
+            );
 
             PlottedSector {
-                sector_id: plotted_sector.sector_id,
+                sector_id: old_sector_id,
                 sector_index: plotted_sector.sector_index,
                 sector_metadata: old_sector_metadata,
                 piece_indexes: {
@@ -537,7 +545,7 @@ where
                     (PieceOffset::ZERO..)
                         .take(usize::from(*pieces_in_sector))
                         .map(|piece_offset| {
-                            plotted_sector.sector_id.derive_piece_index(
+                            old_sector_id.derive_piece_index(
                                 piece_offset,
                                 old_history_size,
                                 protocol_info.max_pieces_in_sector,
