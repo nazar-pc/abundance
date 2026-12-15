@@ -79,7 +79,6 @@ pub fn criterion_benchmark(c: &mut Criterion) {
             HistorySize::new(NonZeroU64::new(1).unwrap()),
             HistorySize::new(NonZeroU64::new(10).unwrap()),
         ),
-        min_sector_lifetime: HistorySize::new(NonZeroU64::new(4).unwrap()),
         replot_schedule: ReplotSchedule::new(
             HistorySize::new(NonZeroU64::new(64).unwrap()),
             BlockNumber::from(360),

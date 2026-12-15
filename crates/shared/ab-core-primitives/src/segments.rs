@@ -809,16 +809,6 @@ impl HistorySize {
     pub fn segment_index(&self) -> SegmentIndex {
         self.0
     }
-
-    /// History size at which expiration check for a sector happens.
-    ///
-    /// Returns `None` on overflow.
-    #[inline(always)]
-    pub fn sector_expiration_check(&self, min_sector_lifetime: Self) -> Option<Self> {
-        self.as_non_zero_u64()
-            .checked_add(min_sector_lifetime.as_non_zero_u64().get())
-            .map(Self::new)
-    }
 }
 
 /// Progress of an archived block.

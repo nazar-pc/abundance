@@ -33,7 +33,6 @@ const CONSENSUS_CONSTANTS: ConsensusConstants = ConsensusConstants {
         HistorySize::new(NonZeroU64::new(1).expect("Not zero; qed")),
         HistorySize::new(NonZeroU64::new(10).expect("Not zero; qed")),
     ),
-    min_sector_lifetime: HistorySize::new(NonZeroU64::new(4).expect("Not zero; qed")),
     replot_schedule: match ReplotSchedule::new(
         HistorySize::new(NonZeroU64::new(64).expect("Not zero; qed")),
         // TODO: Placeholder of about an hour with a block every 10 seconds on average, the real
