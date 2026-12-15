@@ -15,6 +15,18 @@
 //! also be plotted at history size 1. It stays valid until history reaches the first replot point
 //! of its index above 1, plus the grace.
 //!
+//! The grace ends validity regardless of periods, so a sector index usually has at most two valid
+//! sectors, the one at its latest replot point and, within the grace, the one at the replot point
+//! before it. More than two are valid only if history crosses two or more replot points of the
+//! index within one grace window and someone plotted the points in between, while an honest farmer
+//! only plots the latest point. In late history that requires a point at the very end of one
+//! period and the next one at the very start of the following period, both within one grace
+//! window, which is negligible. In the earliest history periods are only a few to a few hundred
+//! segments long, so history can cross replot points of an index in several consecutive periods
+//! within one grace window. If all of them were plotted, the index has one more valid sector than
+//! the number of points crossed until that grace window ends. How many points history crosses
+//! depends on how fast it grows, which consensus doesn't limit.
+//!
 //! Positions are derived from the farm commitments root, the sector index, the period index and
 //! the entropy of the period, which is the root of the super segment that includes
 //! [`ReplotSchedule::entropy_segment_index()`], shortly before the period starts. They are keyed
@@ -101,6 +113,13 @@ impl ReplotPeriodIndex {
     #[inline(always)]
     pub const fn checked_previous(self) -> Option<Self> {
         self.0.checked_sub(1).map(Self)
+    }
+
+    /// Whether this period has started at `history_size`, that is whether `history_size` is at
+    /// least `4^period_index` for this `period_index`
+    #[inline]
+    pub fn has_started(self, history_size: HistorySize) -> bool {
+        self <= Self::from_history_size(history_size)
     }
 }
 
@@ -288,6 +307,58 @@ impl ReplotSchedule {
     }
 }
 
+/// Error for [`ReplotPositionKey::check_sector()`] and
+/// [`ReplotPositionKey::next_replot_point()`]
+#[derive(Debug, Copy, Clone, Eq, PartialEq, thiserror::Error)]
+pub enum SectorValidityError {
+    /// History size of the sector is above the current history size
+    #[error(
+        "History size {} is above current history size {}",
+        history_size.as_non_zero_u64(),
+        current_history_size.as_non_zero_u64()
+    )]
+    FutureHistorySize {
+        /// History size of the sector
+        history_size: HistorySize,
+        /// Current history size
+        current_history_size: HistorySize,
+    },
+    /// Entropy of a period that is needed is missing
+    #[error("Entropy of replot period {period_index} is missing")]
+    MissingPeriodEntropy {
+        /// Index of the period whose entropy is missing
+        period_index: ReplotPeriodIndex,
+    },
+    /// History size of the sector is not the replot point of its index in its period
+    #[error(
+        "History size {} is not a replot point of the sector index",
+        history_size.as_non_zero_u64()
+    )]
+    NotAtReplotPoint {
+        /// History size of the sector
+        history_size: HistorySize,
+    },
+    /// History reached the next replot point of the sector index, but the number of the block that
+    /// includes the super segment in which history reached it is missing
+    #[error(
+        "Number of the block that includes the super segment in which history reached next replot \
+        point {} is missing",
+        next_point.as_non_zero_u64()
+    )]
+    MissingReplotPointBlockNumber {
+        /// Next replot point
+        next_point: HistorySize,
+    },
+    /// Grace after history reached the next replot point of the sector index ended
+    #[error("Grace ended with block {last_grace_block}, block number is {block_number}")]
+    GraceEnded {
+        /// Number of the last block of the grace
+        last_grace_block: BlockNumber,
+        /// Block number
+        block_number: BlockNumber,
+    },
+}
+
 /// Key of the hash of replot point positions of a farm.
 ///
 /// Derived from the farm commitments root, so it is computed once per farm and every position is
@@ -344,5 +415,165 @@ impl ReplotPositionKey {
     ) -> HistorySize {
         self.position(sector_index, period_index, period_entropy)
             .replot_point(period_index)
+    }
+
+    /// Next replot point of the sector with `sector_index` plotted at `history_size`.
+    ///
+    /// `history_size` must be the replot point of the index in its period or 1, see the module
+    /// docs. The next replot point of a sector at its replot point is the replot point of the index
+    /// in the next period, `None` if there is no next period. The next replot point of a sector at
+    /// history size 1 whose replot point in period 0 is 2 or 3 is that point.
+    ///
+    /// `period_entropy` is the entropy of the period of `history_size`. `next_period_entropy` is
+    /// the entropy of the period after it, needed only once that period has started at
+    /// `current_history_size`, before that the next replot point is `None`, it isn't reached yet.
+    /// At current history size 1 no entropy is needed and the next replot point is `None`, since
+    /// replot points after history size 1 are above 1.
+    ///
+    /// Returns an error if `history_size` is above `current_history_size`, if it isn't a replot
+    /// point of the index or 1, or if a needed entropy is missing.
+    #[inline]
+    pub fn next_replot_point(
+        &self,
+        sector_index: SectorIndex,
+        history_size: HistorySize,
+        current_history_size: HistorySize,
+        period_entropy: Option<&ReplotPeriodEntropy>,
+        next_period_entropy: Option<&ReplotPeriodEntropy>,
+    ) -> Result<Option<HistorySize>, SectorValidityError> {
+        if history_size > current_history_size {
+            return Err(SectorValidityError::FutureHistorySize {
+                history_size,
+                current_history_size,
+            });
+        }
+
+        if current_history_size == HistorySize::ONE {
+            return Ok(None);
+        }
+
+        let period_index = ReplotPeriodIndex::from_history_size(history_size);
+        let period_entropy =
+            period_entropy.ok_or(SectorValidityError::MissingPeriodEntropy { period_index })?;
+        let point = self.replot_point(sector_index, period_index, period_entropy);
+        if point != history_size {
+            return if history_size == HistorySize::ONE {
+                // The replot point of the index in period 0 is 2 or 3
+                Ok(Some(point))
+            } else {
+                Err(SectorValidityError::NotAtReplotPoint { history_size })
+            };
+        }
+
+        let Some(next_period_index) = period_index.checked_next() else {
+            return Ok(None);
+        };
+        if !next_period_index.has_started(current_history_size) {
+            return Ok(None);
+        }
+        let next_period_entropy =
+            next_period_entropy.ok_or(SectorValidityError::MissingPeriodEntropy {
+                period_index: next_period_index,
+            })?;
+
+        Ok(Some(self.replot_point(
+            sector_index,
+            next_period_index,
+            next_period_entropy,
+        )))
+    }
+
+    /// Check validity of the sector with `sector_index` plotted at `history_size` in the beacon
+    /// chain block with `block_number` and `current_history_size`.
+    ///
+    /// The sector must be at a replot point, see [`Self::next_replot_point()`] for that, for the
+    /// errors and for `period_entropy` and `next_period_entropy`. Once history reaches its next
+    /// replot point, it stays valid for the grace regardless of periods, also if history reaches
+    /// further replot points of the index meanwhile, see the module docs.
+    ///
+    /// `replot_point_block_number` is the `target_beacon_chain_block_number` of the super segment
+    /// that includes the segment before the next replot point, the super segment in which history
+    /// reached it, see [`ReplotSchedule::grace_blocks`]. The grace covers the blocks after it up to
+    /// and including `replot_point_block_number + grace_blocks`, without an end if that overflows.
+    /// It is only needed once the next replot point is at or below `current_history_size` and
+    /// ignored otherwise.
+    #[expect(clippy::too_many_arguments, reason = "Inputs of the validity rule")]
+    #[inline]
+    pub fn check_sector(
+        &self,
+        replot_schedule: &ReplotSchedule,
+        sector_index: SectorIndex,
+        history_size: HistorySize,
+        current_history_size: HistorySize,
+        block_number: BlockNumber,
+        period_entropy: Option<&ReplotPeriodEntropy>,
+        next_period_entropy: Option<&ReplotPeriodEntropy>,
+        replot_point_block_number: Option<BlockNumber>,
+    ) -> Result<(), SectorValidityError> {
+        let next_point = self.next_replot_point(
+            sector_index,
+            history_size,
+            current_history_size,
+            period_entropy,
+            next_period_entropy,
+        )?;
+
+        if let Some(next_point) = next_point
+            && current_history_size >= next_point
+        {
+            let replot_point_block_number = replot_point_block_number
+                .ok_or(SectorValidityError::MissingReplotPointBlockNumber { next_point })?;
+            if let Some(last_grace_block) =
+                replot_point_block_number.checked_add(replot_schedule.grace_blocks)
+                && block_number > last_grace_block
+            {
+                return Err(SectorValidityError::GraceEnded {
+                    last_grace_block,
+                    block_number,
+                });
+            }
+        }
+
+        Ok(())
+    }
+
+    /// The latest replot point of `sector_index` at or below `current_history_size`.
+    ///
+    /// This is the history size a sector is plotted at, whether the index is new, due for
+    /// replotting or missed its grace. A sector at this history size is valid, and its next replot
+    /// point is above `current_history_size`, while a sector at any other history size is not
+    /// valid or history reached its next replot point. It is the replot point in the period of
+    /// `current_history_size` if that is not above `current_history_size`, otherwise the one in
+    /// the previous period with `previous_period_entropy`, or history size 1 in period 0.
+    ///
+    /// Returns `None` if a needed entropy is missing. At current history size 1 no entropy is
+    /// needed.
+    #[inline]
+    pub fn latest_replot_point(
+        &self,
+        sector_index: SectorIndex,
+        current_history_size: HistorySize,
+        current_period_entropy: Option<&ReplotPeriodEntropy>,
+        previous_period_entropy: Option<&ReplotPeriodEntropy>,
+    ) -> Option<HistorySize> {
+        if current_history_size == HistorySize::ONE {
+            return Some(HistorySize::ONE);
+        }
+
+        let current_period_index = ReplotPeriodIndex::from_history_size(current_history_size);
+        let point = self.replot_point(sector_index, current_period_index, current_period_entropy?);
+        if point <= current_history_size {
+            return Some(point);
+        }
+
+        let Some(previous_period_index) = current_period_index.checked_previous() else {
+            return Some(HistorySize::ONE);
+        };
+
+        Some(self.replot_point(
+            sector_index,
+            previous_period_index,
+            previous_period_entropy?,
+        ))
     }
 }
