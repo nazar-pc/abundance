@@ -567,6 +567,7 @@ dependencies = [
  "ab-core-primitives",
  "ab-farmer-components",
  "ab-networking",
+ "hex",
  "parity-scale-codec",
  "serde",
 ]
