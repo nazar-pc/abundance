@@ -1,4 +1,7 @@
 use crate::block::BlockNumber;
+use crate::block::header::{
+    BlockHeaderSeal, BlockHeaderSealType, BlockHeaderWotsPlusCSeal, SealKeyCommitmentProof,
+};
 use crate::farm_commitments::{
     FarmCommitmentsHashingKeys, ShardMembershipCommitmentChain, ShardMembershipCommitmentsSeed,
 };
@@ -18,7 +21,10 @@ use crate::solutions::{
     FarmCommitmentsRoot, ShardMembershipCommitment, ShardMembershipCommitmentProof,
     ShardRotationIndex, Solution, SolutionVerifyError, SolutionVerifyPieceParams,
 };
-use crate::trees::ShardMembershipCommitmentsMerkleTree;
+use crate::trees::{SealKeyCommitmentsMerkleTree, ShardMembershipCommitmentsMerkleTree};
+use crate::wots_plus_c_seal::{
+    WotsPlusCSealKeyIndex, WotsPlusCSealPublicKey, WotsPlusCSealSecretSeed,
+};
 use ab_merkle_tree::blake3::BalancedMerkleTree;
 use blake3::OUT_LEN;
 use core::array;
@@ -34,9 +40,9 @@ const RECENT_HISTORY_FRACTION: (HistorySize, HistorySize) = (
 const HISTORY_SIZE: HistorySize = HistorySize::new(NonZeroU64::new(60).unwrap());
 /// Max segment index of the super segment before the one with the last segments of history
 const PREVIOUS_MAX_SEGMENT_INDEX: SegmentIndex = SegmentIndex::from(56);
-/// Piece verification only needs the farm commitments root, and so the shard rotation index it is
-/// recomputed for, to be the same everywhere
-const SHARD_ROTATION_INDEX: ShardRotationIndex = ShardRotationIndex::from(7);
+/// Farm commitments root of solutions in piece verification tests, which only needs it to be the
+/// same everywhere
+const FARM_COMMITMENTS_ROOT: FarmCommitmentsRoot = FarmCommitmentsRoot::new([7; _]);
 /// Entropy of every replot period
 const PERIOD_ENTROPY: ReplotPeriodEntropy = ReplotPeriodEntropy::new([8; _]);
 const GRACE_BLOCKS: BlockNumber = BlockNumber::from(10);
@@ -105,15 +111,39 @@ fn replot_schedule() -> ReplotSchedule {
     ReplotSchedule::new(HistorySize::new(NonZeroU64::new(64).unwrap()), GRACE_BLOCKS).unwrap()
 }
 
-/// Sector index whose replot point in the period of [`HISTORY_SIZE`] is [`HISTORY_SIZE`]
-/// Farm commitments root of solutions in piece verification tests, which keep the identity hash
-/// and the shard membership commitment of the genesis solution
-fn genesis_farm_commitments_root() -> FarmCommitmentsRoot {
-    Solution::genesis_solution().farm_commitments_root(SHARD_ROTATION_INDEX)
+/// Seal with a seal key of the farm with `identity_hash`, whose seal key commitments root is
+/// returned too, the siblings of the public key of the seal key are arbitrary
+fn seal(
+    identity_hash: &Blake3Hash,
+    pre_seal_hash: &Blake3Hash,
+) -> (BlockHeaderWotsPlusCSeal, [u8; WotsPlusCSealPublicKey::SIZE]) {
+    let hashing_keys = FarmCommitmentsHashingKeys::derive(identity_hash);
+    let secret_seed = WotsPlusCSealSecretSeed::new([3; _]);
+    let key_index = WotsPlusCSealKeyIndex::new(5).unwrap();
+    let seal = BlockHeaderWotsPlusCSeal {
+        key_index,
+        path: SealKeyCommitmentProof::default(),
+        signature: secret_seed
+            .sign(&hashing_keys.wots_public_seed, key_index, pre_seal_hash)
+            .unwrap(),
+    };
+    let seal_key_commitments_root = SealKeyCommitmentsMerkleTree::root_from_proof(
+        &hashing_keys.seal_key_commitments_tree_key,
+        &seal.path,
+        usize::from(key_index),
+        *secret_seed
+            .public_key(&hashing_keys.wots_public_seed, key_index)
+            .as_bytes(),
+    )
+    .unwrap();
+
+    (seal, seal_key_commitments_root)
 }
 
-fn sector_index() -> SectorIndex {
-    let replot_position_key = ReplotPositionKey::derive(&genesis_farm_commitments_root());
+/// Sector index whose replot point in the period of [`HISTORY_SIZE`] is [`HISTORY_SIZE`] with
+/// `farm_commitments_root`
+fn sector_index(farm_commitments_root: &FarmCommitmentsRoot) -> SectorIndex {
+    let replot_position_key = ReplotPositionKey::derive(farm_commitments_root);
 
     (0..=u16::MAX)
         .map(SectorIndex::from)
@@ -167,15 +197,16 @@ fn solution_for_piece(
     }
 }
 
-/// Piece offsets of a sector at which pieces of `segment_index` are required, with the piece
-/// indices.
+/// Piece offsets of a sector with `farm_commitments_root` at which pieces of `segment_index` are
+/// required, with the piece indices.
 ///
 /// The first is in the part of the sector with pieces from recent history only, the second is not.
 fn piece_offsets(
     solution: &Solution,
+    farm_commitments_root: &FarmCommitmentsRoot,
     segment_index: SegmentIndex,
 ) -> [(PieceOffset, PieceIndex); 2] {
-    let sector_id = solution.sector_id(&solution.farm_commitments_root(SHARD_ROTATION_INDEX));
+    let sector_id = solution.sector_id(farm_commitments_root);
     let find_piece_offset = |recent_history_only: bool| {
         (PieceOffset::ZERO..)
             .take(usize::from(MAX_PIECES_IN_SECTOR))
@@ -230,16 +261,31 @@ fn verify_piece() {
 
     let solution = Solution {
         history_size: HISTORY_SIZE,
-        sector_index: sector_index(),
+        sector_index: sector_index(&FARM_COMMITMENTS_ROOT),
         ..Solution::genesis_solution()
     };
+    // Piece offsets don't change the sector ID
+    let sector_id = solution.sector_id(&FARM_COMMITMENTS_ROOT);
+
+    // The farm commitments root is recomputed with the seal first, which this one doesn't recover
+    assert_eq!(
+        solution.verify_piece(
+            ShardRotationIndex::ZERO,
+            BlockHeaderSeal::WotsPlusC(&BlockHeaderWotsPlusCSeal::default()),
+            &Blake3Hash::default(),
+            &params
+        ),
+        Err(SolutionVerifyError::InvalidSeal)
+    );
 
     for segment_position in (0..segments.len() as u32).map(SegmentPosition::from) {
         let segment_index = PREVIOUS_MAX_SEGMENT_INDEX
             + SegmentIndex::ONE
             + SegmentIndex::from(u64::from(segment_position));
 
-        for (piece_offset, piece_index) in piece_offsets(&solution, segment_index) {
+        for (piece_offset, piece_index) in
+            piece_offsets(&solution, &FARM_COMMITMENTS_ROOT, segment_index)
+        {
             let solution = Solution {
                 piece_offset,
                 ..solution
@@ -254,7 +300,7 @@ fn verify_piece() {
                 piece_position,
             );
             assert_eq!(
-                correct_solution.verify_piece(SHARD_ROTATION_INDEX, &params),
+                correct_solution.verify_piece_inner(&sector_id, &FARM_COMMITMENTS_ROOT, &params),
                 Ok(())
             );
 
@@ -271,14 +317,18 @@ fn verify_piece() {
                     piece_position,
                 );
                 assert_eq!(
-                    other_solution.verify_piece(SHARD_ROTATION_INDEX, &params),
+                    other_solution.verify_piece_inner(&sector_id, &FARM_COMMITMENTS_ROOT, &params),
                     Err(SolutionVerifyError::SegmentNotInSuperSegment)
                 );
             }
 
             // A super segment that doesn't contain the segment of the piece
             assert_eq!(
-                correct_solution.verify_piece(SHARD_ROTATION_INDEX, &other_params),
+                correct_solution.verify_piece_inner(
+                    &sector_id,
+                    &FARM_COMMITMENTS_ROOT,
+                    &other_params
+                ),
                 Err(SolutionVerifyError::PieceSegmentNotInSuperSegment {
                     segment_index,
                     max_segment_index: other_super_segment.header.max_segment_index.as_inner(),
@@ -294,7 +344,11 @@ fn verify_piece() {
                 piece_position,
             );
             assert_eq!(
-                other_solution.verify_piece(SHARD_ROTATION_INDEX, &other_params),
+                other_solution.verify_piece_inner(
+                    &sector_id,
+                    &FARM_COMMITMENTS_ROOT,
+                    &other_params
+                ),
                 Err(SolutionVerifyError::PieceSegmentNotInSuperSegment {
                     segment_index,
                     max_segment_index: other_super_segment.header.max_segment_index.as_inner(),
@@ -306,17 +360,30 @@ fn verify_piece() {
 }
 
 #[test]
+#[cfg_attr(
+    miri,
+    ignore = "Signs with a seal key and recovers its public key, too slow under Miri"
+)]
 fn verify_piece_replot_schedule() {
     let segments = [TestSegment::new(ShardIndex::BEACON_CHAIN, 40, 1)];
     let super_segment = new_super_segment(PREVIOUS_MAX_SEGMENT_INDEX, &segments);
     let params = verify_piece_params(&super_segment.header);
+    let shard_rotation_index = ShardRotationIndex::from(7);
+    let pre_seal_hash = Blake3Hash::new([4; _]);
+    let (seal, _seal_key_commitments_root) =
+        seal(&Solution::genesis_solution().identity_hash, &pre_seal_hash);
+    let seal = BlockHeaderSeal::WotsPlusC(&seal);
+    let farm_commitments_root = Solution::genesis_solution()
+        .farm_commitments_root(shard_rotation_index, seal, &pre_seal_hash)
+        .unwrap();
     let solution = Solution {
         history_size: HISTORY_SIZE,
-        sector_index: sector_index(),
+        sector_index: sector_index(&farm_commitments_root),
         ..Solution::genesis_solution()
     };
     let segment_index = PREVIOUS_MAX_SEGMENT_INDEX + SegmentIndex::ONE;
-    let [(piece_offset, piece_index), _] = piece_offsets(&solution, segment_index);
+    let [(piece_offset, piece_index), _] =
+        piece_offsets(&solution, &farm_commitments_root, segment_index);
     let solution = solution_for_piece(
         &Solution {
             piece_offset,
@@ -328,7 +395,10 @@ fn verify_piece_replot_schedule() {
         piece_index.position(),
     );
 
-    assert_eq!(solution.verify_piece(SHARD_ROTATION_INDEX, &params), Ok(()));
+    assert_eq!(
+        solution.verify_piece(shard_rotation_index, seal, &pre_seal_hash, &params),
+        Ok(())
+    );
 
     let future_history_size = HistorySize::new(NonZeroU64::new(61).unwrap());
     assert_eq!(
@@ -336,7 +406,7 @@ fn verify_piece_replot_schedule() {
             history_size: future_history_size,
             ..solution
         }
-        .verify_piece(SHARD_ROTATION_INDEX, &params),
+        .verify_piece(shard_rotation_index, seal, &pre_seal_hash, &params),
         Err(SolutionVerifyError::FutureHistorySize {
             current: HISTORY_SIZE,
             solution: future_history_size,
@@ -346,11 +416,11 @@ fn verify_piece_replot_schedule() {
     // Replot points are derived from the same farm commitments root as the sector, with the root of
     // another shard rotation the sector index has another replot point
     assert_ne!(
-        solution.farm_commitments_root(ShardRotationIndex::from(8)),
-        genesis_farm_commitments_root()
+        solution.farm_commitments_root(ShardRotationIndex::from(8), seal, &pre_seal_hash),
+        Some(farm_commitments_root)
     );
     assert_eq!(
-        solution.verify_piece(ShardRotationIndex::from(8), &params),
+        solution.verify_piece(ShardRotationIndex::from(8), seal, &pre_seal_hash, &params),
         Err(SolutionVerifyError::InvalidSector {
             error: SectorValidityError::NotAtReplotPoint {
                 history_size: HISTORY_SIZE,
@@ -440,6 +510,10 @@ fn solution_size() {
 }
 
 #[test]
+#[cfg_attr(
+    miri,
+    ignore = "Signs with a seal key and recovers its public key repeatedly, too slow under Miri"
+)]
 fn farm_commitments_root() {
     let shard_membership_commitments_seed = ShardMembershipCommitmentsSeed::new([1; _]);
     let solution = Solution {
@@ -478,7 +552,15 @@ fn farm_commitments_root() {
     let proof = ShardMembershipCommitmentProof::from(
         tree.all_proofs().nth(usize::from(chain_index)).unwrap(),
     );
-    let expected_farm_commitments_root = hashing_keys.farm_commitments_root(&tree.root());
+    let pre_seal_hash = Blake3Hash::new([4; _]);
+    let (wots_plus_c_seal, seal_key_commitments_root) =
+        seal(&solution.identity_hash, &pre_seal_hash);
+    let seal = BlockHeaderSeal::WotsPlusC(&wots_plus_c_seal);
+    let expected_farm_commitments_root = Some(hashing_keys.farm_commitments_root(
+        &tree.root(),
+        &seal_key_commitments_root,
+        BlockHeaderSealType::WotsPlusC,
+    ));
 
     let solution = Solution {
         shard_membership_commitment,
@@ -486,7 +568,7 @@ fn farm_commitments_root() {
         ..solution
     };
     assert_eq!(
-        solution.farm_commitments_root(shard_rotation_index),
+        solution.farm_commitments_root(shard_rotation_index, seal, &pre_seal_hash),
         expected_farm_commitments_root
     );
 
@@ -497,7 +579,11 @@ fn farm_commitments_root() {
         u64::from(shard_rotation_index) + u64::from(ShardMembershipCommitment::CHAIN_LENGTH),
     ] {
         assert_ne!(
-            solution.farm_commitments_root(ShardRotationIndex::from(other_shard_rotation_index)),
+            solution.farm_commitments_root(
+                ShardRotationIndex::from(other_shard_rotation_index),
+                seal,
+                &pre_seal_hash
+            ),
             expected_farm_commitments_root,
             "Shard rotation index {other_shard_rotation_index}"
         );
@@ -505,13 +591,38 @@ fn farm_commitments_root() {
     let mut other_solution = solution;
     other_solution.shard_membership_commitment[0] ^= 1;
     assert_ne!(
-        other_solution.farm_commitments_root(shard_rotation_index),
+        other_solution.farm_commitments_root(shard_rotation_index, seal, &pre_seal_hash),
         expected_farm_commitments_root
     );
     let mut other_solution = solution;
     other_solution.shard_membership_commitment_proof[7][0] ^= 1;
     assert_ne!(
-        other_solution.farm_commitments_root(shard_rotation_index),
+        other_solution.farm_commitments_root(shard_rotation_index, seal, &pre_seal_hash),
         expected_farm_commitments_root
+    );
+
+    // A seal of another pre-seal hash doesn't recover the root
+    assert_ne!(
+        solution.farm_commitments_root(shard_rotation_index, seal, &Blake3Hash::new([5; _])),
+        expected_farm_commitments_root
+    );
+    // A seal with another path recovers another root
+    let mut other_seal = wots_plus_c_seal;
+    other_seal.path[0][0] ^= 1;
+    let other_farm_commitments_root = solution.farm_commitments_root(
+        shard_rotation_index,
+        BlockHeaderSeal::WotsPlusC(&other_seal),
+        &pre_seal_hash,
+    );
+    assert!(other_farm_commitments_root.is_some());
+    assert_ne!(other_farm_commitments_root, expected_farm_commitments_root);
+    // A seal with an invalid message digest doesn't recover any root
+    assert_eq!(
+        solution.farm_commitments_root(
+            shard_rotation_index,
+            BlockHeaderSeal::WotsPlusC(&BlockHeaderWotsPlusCSeal::default()),
+            &pre_seal_hash
+        ),
+        None
     );
 }

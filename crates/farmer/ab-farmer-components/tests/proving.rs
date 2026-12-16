@@ -4,7 +4,12 @@
 use ab_aligned_buffer::OwnedAlignedBuffer;
 use ab_aligned_buffer::alignment::Align4096;
 use ab_core_primitives::block::BlockNumber;
-use ab_core_primitives::farm_commitments::ShardMembershipCommitmentsSeed;
+use ab_core_primitives::block::header::{
+    BlockHeaderSeal, BlockHeaderWotsPlusCSeal, SealKeyCommitmentProof,
+};
+use ab_core_primitives::farm_commitments::{
+    FarmCommitmentsHashingKeys, ShardMembershipCommitmentsSeed,
+};
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pieces::{Piece, PieceOffset};
 use ab_core_primitives::pos::PosSeed;
@@ -12,6 +17,7 @@ use ab_core_primitives::replot_schedule::ReplotSchedule;
 use ab_core_primitives::sectors::{SectorId, SectorIndex};
 use ab_core_primitives::segments::HistorySize;
 use ab_core_primitives::solutions::{ShardMembershipCommitment, ShardRotationIndex, SolutionRange};
+use ab_core_primitives::wots_plus_c_seal::{WotsPlusCSealKeyIndex, WotsPlusCSealSecretSeed};
 use ab_erasure_coding::ErasureCoding;
 use ab_farmer_components::FarmerProtocolInfo;
 use ab_farmer_components::auditing::{AuditResult, audit_sector_sync};
@@ -33,9 +39,40 @@ use std::sync::atomic::AtomicBool;
 const PIECES_IN_SECTOR: u16 = 1;
 const IDENTITY_HASH: Blake3Hash = Blake3Hash::new([0; _]);
 const SECTOR_INDEX: SectorIndex = SectorIndex::ZERO;
+const PRE_SEAL_HASH: Blake3Hash = Blake3Hash::new([1; _]);
 
+/// Seal of [`PRE_SEAL_HASH`] with a seal key of the farm, the siblings of its public key in the
+/// seal key commitments tree are arbitrary
+fn seal() -> BlockHeaderWotsPlusCSeal {
+    let key_index = WotsPlusCSealKeyIndex::default();
+
+    BlockHeaderWotsPlusCSeal {
+        key_index,
+        path: SealKeyCommitmentProof::default(),
+        signature: WotsPlusCSealSecretSeed::new([0; _])
+            .sign(
+                &FarmCommitmentsHashingKeys::derive(&IDENTITY_HASH).wots_public_seed,
+                key_index,
+                &PRE_SEAL_HASH,
+            )
+            .unwrap(),
+    }
+}
+
+/// Farm commitments with the seal key commitments root that [`seal()`] recovers
 fn farm_commitments() -> FarmCommitments {
-    FarmCommitments::new(&ShardMembershipCommitmentsSeed::new([0; _]), &IDENTITY_HASH)
+    let seal_key_commitments_root = seal()
+        .seal_key_commitments_root(
+            &FarmCommitmentsHashingKeys::derive(&IDENTITY_HASH),
+            &PRE_SEAL_HASH,
+        )
+        .unwrap();
+
+    FarmCommitments::new(
+        &ShardMembershipCommitmentsSeed::new([0; _]),
+        &IDENTITY_HASH,
+        &seal_key_commitments_root,
+    )
 }
 
 fn plot_test_sector(
@@ -179,17 +216,21 @@ fn proving_rejects_s_bucket_size_mismatch() {
     })
     .unwrap();
     let solution = solutions.next().unwrap().unwrap();
-    let farm_commitments_root = farm_commitments.farm_commitments_root();
-    // The solution commits to the farm commitments root the sector was plotted with in the rotation
-    // it was created for, but not in a neighboring one
+    let farm_commitments_root = Some(farm_commitments.farm_commitments_root());
+    let seal = seal();
+    let seal = BlockHeaderSeal::WotsPlusC(&seal);
+    // The solution with the seal commits to the farm commitments root the sector was plotted with
+    // in the rotation it was created for, but not in a neighboring one
     assert_eq!(
-        solution.farm_commitments_root(shard_rotation_index),
+        solution.farm_commitments_root(shard_rotation_index, seal, &PRE_SEAL_HASH),
         farm_commitments_root
     );
     assert_ne!(
-        solution.farm_commitments_root(ShardRotationIndex::from(
-            u64::from(shard_rotation_index) + 1
-        )),
+        solution.farm_commitments_root(
+            ShardRotationIndex::from(u64::from(shard_rotation_index) + 1),
+            seal,
+            &PRE_SEAL_HASH
+        ),
         farm_commitments_root
     );
 

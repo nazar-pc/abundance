@@ -1,10 +1,9 @@
 //! Farm identity
 
-use ab_core_primitives::ed25519::{Ed25519PublicKey, Ed25519Signature};
+use ab_core_primitives::ed25519::Ed25519PublicKey;
 use ab_core_primitives::farm_commitments::ShardMembershipCommitmentsSeed;
-use ab_core_primitives::hashes::Blake3Hash;
 use ab_farmer_components::identity_secret::IdentitySecret;
-use ed25519_dalek::{Signer, SigningKey, VerifyingKey};
+use ed25519_dalek::{SigningKey, VerifyingKey};
 use parity_scale_codec::{Decode, Encode};
 use rand::TryRng;
 use rand::rngs::{SysError, SysRng};
@@ -36,8 +35,8 @@ pub enum IdentityError {
 /// Identity of a farm, stored in a file next to the farm.
 ///
 /// Holds the identity secret, which all secrets of the farm are derived from, see
-/// [`IdentitySecret`]. Until blocks are sealed with WOTS+C, the identity secret is also the ed25519
-/// secret key of the farm.
+/// [`IdentitySecret`]. The identity secret is also the ed25519 secret key of the farm, whose
+/// public key hash is the identity hash and which is the libp2p key of the farmer.
 #[derive(Debug, Clone)]
 pub struct Identity {
     identity_secret: IdentitySecret,
@@ -136,11 +135,6 @@ impl Identity {
     /// Returns the secret key of the identity
     pub fn secret_key(&self) -> [u8; 32] {
         *self.identity_secret.as_bytes()
-    }
-
-    /// Sign block's pre-seal hash
-    pub fn sign_pre_seal_hash(&self, pre_seal_hash: &Blake3Hash) -> Ed25519Signature {
-        Ed25519Signature::from(self.signing_key().sign(pre_seal_hash.as_ref()))
     }
 
     fn signing_key(&self) -> SigningKey {

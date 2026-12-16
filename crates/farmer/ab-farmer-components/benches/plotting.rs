@@ -7,6 +7,7 @@ use ab_core_primitives::replot_schedule::ReplotSchedule;
 use ab_core_primitives::sectors::SectorIndex;
 use ab_core_primitives::segments::{HistorySize, RecordedHistorySegment};
 use ab_core_primitives::shard::ShardIndex;
+use ab_core_primitives::wots_plus_c_seal::WotsPlusCSealPublicKey;
 use ab_erasure_coding::ErasureCoding;
 use ab_farmer_components::FarmerProtocolInfo;
 use ab_farmer_components::farm_commitments::FarmCommitments;
@@ -64,9 +65,13 @@ fn criterion_benchmark(c: &mut Criterion) {
         )
         .unwrap(),
     };
-    let farm_commitments_root =
-        &FarmCommitments::new(shard_membership_commitments_seed, identity_hash)
-            .farm_commitments_root();
+    // Plotting doesn't seal, so the seal key commitments root is arbitrary
+    let farm_commitments_root = &FarmCommitments::new(
+        shard_membership_commitments_seed,
+        identity_hash,
+        &[0; WotsPlusCSealPublicKey::SIZE],
+    )
+    .farm_commitments_root();
 
     let sector_size = sector_size(pieces_in_sector);
     let mut sector_bytes = OwnedAlignedBuffer::EMPTY;

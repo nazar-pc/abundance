@@ -26,8 +26,8 @@ use ab_core_primitives::block::body::owned::{
 };
 use ab_core_primitives::block::header::owned::GenericOwnedBlockHeader;
 use ab_core_primitives::block::header::{
-    BlockHeaderBeaconChainInfo, BlockHeaderConsensusInfo, BlockHeaderEd25519Seal,
-    BlockHeaderFixedConsensusParameters, BlockHeaderPrefix, BlockHeaderSeal,
+    BlockHeaderBeaconChainInfo, BlockHeaderConsensusInfo, BlockHeaderFixedConsensusParameters,
+    BlockHeaderPrefix, BlockHeaderSeal, BlockHeaderWotsPlusCSeal,
     OwnedBlockHeaderConsensusParameters,
 };
 use ab_core_primitives::block::owned::{
@@ -35,7 +35,6 @@ use ab_core_primitives::block::owned::{
     OwnedIntermediateShardBlock, OwnedLeafShardBlock,
 };
 use ab_core_primitives::block::{BlockNumber, BlockRoot, BlockTimestamp};
-use ab_core_primitives::ed25519::{Ed25519PublicKey, Ed25519Signature};
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pot::{PotOutput, SlotNumber};
 use ab_core_primitives::segments::{
@@ -498,11 +497,8 @@ fn consensus_info() -> BlockHeaderConsensusInfo {
     }
 }
 
-fn seal() -> BlockHeaderEd25519Seal {
-    BlockHeaderEd25519Seal {
-        public_key: Ed25519PublicKey::default(),
-        signature: Ed25519Signature::default(),
-    }
+fn seal() -> BlockHeaderWotsPlusCSeal {
+    BlockHeaderWotsPlusCSeal::default()
 }
 
 /// Beacon chain block with the body of `block_builder`, `salt` makes blocks with the same number,
@@ -537,7 +533,7 @@ fn beacon_chain_block_with_body(
             },
         )
         .unwrap()
-        .with_seal(BlockHeaderSeal::Ed25519(&seal()))
+        .with_seal(BlockHeaderSeal::WotsPlusC(&seal()))
 }
 
 /// Minimal beacon chain block, `salt` makes blocks with the same number and parent unique
@@ -603,7 +599,7 @@ pub(crate) fn intermediate_shard_block(
             &SHARD_BLOCK_BEACON_CHAIN_INFO,
         )
         .unwrap()
-        .with_seal(BlockHeaderSeal::Ed25519(&seal()))
+        .with_seal(BlockHeaderSeal::WotsPlusC(&seal()))
 }
 
 /// Minimal block of leaf shard `shard_index` at `number` on top of `parent_root`, `salt` makes
@@ -623,7 +619,7 @@ pub(crate) fn leaf_shard_block(
             &SHARD_BLOCK_BEACON_CHAIN_INFO,
         )
         .unwrap()
-        .with_seal(BlockHeaderSeal::Ed25519(&seal()))
+        .with_seal(BlockHeaderSeal::WotsPlusC(&seal()))
 }
 
 /// Info of an intermediate shard block at `number` with `segments`, whose leaf shard blocks are
@@ -644,7 +640,7 @@ fn intermediate_shard_block_info(
                     &SHARD_BLOCK_BEACON_CHAIN_INFO,
                 )
                 .unwrap()
-                .with_seal(BlockHeaderSeal::Ed25519(&seal()));
+                .with_seal(BlockHeaderSeal::WotsPlusC(&seal()));
 
             OwnedLeafShardBlockInfo::from_block(&block.block())
         })
@@ -663,7 +659,7 @@ fn intermediate_shard_block_info(
         &SHARD_BLOCK_BEACON_CHAIN_INFO,
     )
     .unwrap()
-    .with_seal(BlockHeaderSeal::Ed25519(&seal()));
+    .with_seal(BlockHeaderSeal::WotsPlusC(&seal()));
 
     OwnedIntermediateShardBlockInfo::from_block(&block.block())
 }

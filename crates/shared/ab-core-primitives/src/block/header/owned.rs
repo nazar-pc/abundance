@@ -71,9 +71,9 @@ pub trait GenericOwnedBlockHeader:
 
 fn append_seal(buffer: &mut OwnedAlignedBuffer, seal: BlockHeaderSeal<'_>) {
     match seal {
-        BlockHeaderSeal::Ed25519(seal) => {
+        BlockHeaderSeal::WotsPlusC(seal) => {
             buffer
-                .append(&[BlockHeaderSealType::Ed25519 as u8])
+                .append(BlockHeaderSealType::WotsPlusC.as_bytes())
                 .expect("Unsealed headers are only created when the largest seal fits; qed");
             buffer
                 .append(seal.as_bytes())

@@ -9,6 +9,7 @@ use ab_core_primitives::pieces::{Piece, PieceOffset, Record};
 use ab_core_primitives::replot_schedule::ReplotSchedule;
 use ab_core_primitives::sectors::{SectorId, SectorIndex};
 use ab_core_primitives::segments::HistorySize;
+use ab_core_primitives::wots_plus_c_seal::WotsPlusCSealPublicKey;
 use ab_direct_io_file::OwnedPages;
 use ab_erasure_coding::ErasureCoding;
 use ab_farmer_components::FarmerProtocolInfo;
@@ -42,9 +43,13 @@ impl RecordsEncoder for MapRecordsEncoder {
 fn download_test_sector(erasure_coding: &ErasureCoding) -> DownloadedSector {
     let identity_hash = &Blake3Hash::default();
     let history_size = HistorySize::new(NonZeroU64::MIN);
-    let farm_commitments_root =
-        &FarmCommitments::new(&ShardMembershipCommitmentsSeed::new([0; _]), identity_hash)
-            .farm_commitments_root();
+    // Plotting doesn't seal, so the seal key commitments root is arbitrary
+    let farm_commitments_root = &FarmCommitments::new(
+        &ShardMembershipCommitmentsSeed::new([0; _]),
+        identity_hash,
+        &[0; WotsPlusCSealPublicKey::SIZE],
+    )
+    .farm_commitments_root();
     let sector_index = SectorIndex::ZERO;
     let farmer_protocol_info = FarmerProtocolInfo {
         history_size,

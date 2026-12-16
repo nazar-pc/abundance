@@ -3,6 +3,7 @@
 #[cfg(test)]
 mod tests;
 
+use ab_core_primitives::block::header::BlockHeaderSealType;
 use ab_core_primitives::farm_commitments::{
     FarmCommitmentsHashingKeys, ShardMembershipCommitmentChain, ShardMembershipCommitmentsSeed,
 };
@@ -12,11 +13,15 @@ use ab_core_primitives::solutions::{
     ShardRotationIndex,
 };
 use ab_core_primitives::trees::ShardMembershipCommitmentsMerkleTree;
+use ab_core_primitives::wots_plus_c_seal::WotsPlusCSealPublicKey;
 
 /// Farm commitments of a farm.
 ///
 /// Holds the ends of all shard membership commitment chains, shard membership commitments
-/// themselves are computed on demand from the seed.
+/// themselves are computed on demand from the seed. Seal key commitments are kept separately, see
+/// [`SealKeys`], only their root is committed to here.
+///
+/// [`SealKeys`]: crate::seal_keys::SealKeys
 #[derive(Debug)]
 pub struct FarmCommitments {
     shard_membership_commitments_seed: ShardMembershipCommitmentsSeed,
@@ -26,13 +31,14 @@ pub struct FarmCommitments {
 }
 
 impl FarmCommitments {
-    /// Create farm commitments of the farm with `shard_membership_commitments_seed` and
-    /// `identity_hash`.
+    /// Create farm commitments of the farm with `shard_membership_commitments_seed`,
+    /// `identity_hash` and WOTS+C seal keys with `seal_key_commitments_root`.
     ///
     /// Hashes all shard membership commitment chains, which is expensive.
     pub fn new(
         shard_membership_commitments_seed: &ShardMembershipCommitmentsSeed,
         identity_hash: &Blake3Hash,
+        seal_key_commitments_root: &[u8; WotsPlusCSealPublicKey::SIZE],
     ) -> Self {
         let hashing_keys = FarmCommitmentsHashingKeys::derive(identity_hash);
 
@@ -52,8 +58,11 @@ impl FarmCommitments {
                 &hashing_keys.shard_membership_commitments_tree_key,
                 &chain_ends,
             );
-        let farm_commitments_root =
-            hashing_keys.farm_commitments_root(&shard_membership_commitments_root);
+        let farm_commitments_root = hashing_keys.farm_commitments_root(
+            &shard_membership_commitments_root,
+            seal_key_commitments_root,
+            BlockHeaderSealType::WotsPlusC,
+        );
 
         Self {
             shard_membership_commitments_seed: *shard_membership_commitments_seed,

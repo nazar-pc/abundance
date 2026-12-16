@@ -2,14 +2,13 @@ use crate::BlockVerificationError;
 use crate::shared::{BlockSlots, check_block_size, derive_block_slots};
 use ab_core_primitives::block::body::IntermediateShardBlockInfo;
 use ab_core_primitives::block::header::{
-    BlockHeaderConsensusInfo, BlockHeaderEd25519Seal, BlockHeaderFixedConsensusParameters,
-    BlockHeaderPrefix, BlockHeaderSeal, OwnedBlockHeaderConsensusParameters,
+    BlockHeaderConsensusInfo, BlockHeaderFixedConsensusParameters, BlockHeaderPrefix,
+    BlockHeaderSeal, BlockHeaderWotsPlusCSeal, OwnedBlockHeaderConsensusParameters,
 };
 use ab_core_primitives::block::owned::{GenericOwnedBlock, OwnedBeaconChainBlock};
 use ab_core_primitives::block::{
     BeaconChainBlock, BlockNumber, BlockRoot, BlockTimestamp, GenericBlock,
 };
-use ab_core_primitives::ed25519::{Ed25519PublicKey, Ed25519Signature};
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pot::{PotOutput, SlotNumber};
 use ab_core_primitives::shard::{NumShards, ShardIndex};
@@ -134,10 +133,9 @@ fn beacon_chain_block() -> OwnedBeaconChainBlock {
         },
     )
     .unwrap()
-    .with_seal(BlockHeaderSeal::Ed25519(&BlockHeaderEd25519Seal {
-        public_key: Ed25519PublicKey::default(),
-        signature: Ed25519Signature::default(),
-    }))
+    .with_seal(BlockHeaderSeal::WotsPlusC(
+        &BlockHeaderWotsPlusCSeal::default(),
+    ))
 }
 
 #[test]

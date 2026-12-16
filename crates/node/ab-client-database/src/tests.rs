@@ -5458,7 +5458,7 @@ fn min_size_of_test_options() {
     // Golden values, they only change with the minimum size of the database
     assert_eq!(
         min_size::<OwnedBeaconChainBlock>(min_page_group_size),
-        (3, 109)
+        (3, 104)
     );
     assert_eq!(min_size::<OwnedBeaconChainBlock>(64), (1, 5));
     assert_eq!(

@@ -615,6 +615,9 @@ pub enum BackgroundTaskError {
     /// Block sealing
     #[error(transparent)]
     BlockSealing(#[from] anyhow::Error),
+    /// Seal keys
+    #[error("Seal keys error: {0}")]
+    SealKeys(#[from] SealKeysError),
     /// Background task panicked
     #[error("Background task {task} panicked")]
     BackgroundTaskPanicked {
@@ -978,15 +981,6 @@ impl SingleDiskFarm {
         };
 
         let identity_hash = single_disk_farm_info.public_key().hash();
-        let farm_commitments = StdArc::new(task::block_in_place(|| {
-            FarmCommitments::new(
-                single_disk_farm_info.shard_membership_commitments_seed(),
-                &identity_hash,
-            )
-        }));
-        let replot_position_key =
-            ReplotPositionKey::derive(&farm_commitments.farm_commitments_root());
-        let pieces_in_sector = single_disk_farm_info.pieces_in_sector();
 
         let metrics = registry.map(|registry| {
             let plotted_sectors_count = sectors_metadata.read_blocking().iter().flatten().count();
@@ -1028,6 +1022,8 @@ impl SingleDiskFarm {
             .build()
             .map_err(SingleDiskFarmError::FailedToCreateThreadPool)?;
         let farming_plot_fut = task::spawn_blocking({
+            let shard_membership_commitments_seed =
+                *single_disk_farm_info.shard_membership_commitments_seed();
             let wots_secret_seed = identity.identity_secret().wots_secret_seed();
             let span = span.clone();
 
@@ -1037,14 +1033,18 @@ impl SingleDiskFarm {
                         let _span_guard = span.enter();
 
                         // Seal key commitments are generated in parallel on the farming thread
-                        // pool if they are not stored yet, which happens once per identity. Blocks
-                        // are not sealed with seal keys yet, so their worker doesn't run.
-                        let (seal_keys, _seal_keys_worker) = SealKeys::new(
+                        // pool if they are not stored yet, which happens once per identity
+                        let (seal_keys, seal_keys_worker) = SealKeys::new(
                             seal_keys_file,
                             &wots_secret_seed,
                             &identity_hash,
                             RealSealKeySubtrees::ALL,
                         )?;
+                        let farm_commitments = FarmCommitments::new(
+                            &shard_membership_commitments_seed,
+                            &identity_hash,
+                            &seal_keys.seal_key_commitments_root(),
+                        );
 
                         let farming_plot =
                             RayonFiles::open_with(directory.join(Self::PLOT_FILE), |path| {
@@ -1059,17 +1059,32 @@ impl SingleDiskFarm {
 
                         Ok::<_, SingleDiskFarmError>((
                             farming_plot,
-                            seal_keys.seal_key_commitments_root(),
+                            seal_keys,
+                            seal_keys_worker,
+                            farm_commitments,
                         ))
                     })
-                    .map(|(farming_plot, seal_key_commitments_root)| {
-                        (farming_plot, seal_key_commitments_root, farming_thread_pool)
-                    })
+                    .map(
+                        |(farming_plot, seal_keys, seal_keys_worker, farm_commitments)| {
+                            (
+                                farming_plot,
+                                seal_keys,
+                                seal_keys_worker,
+                                farm_commitments,
+                                farming_thread_pool,
+                            )
+                        },
+                    )
             }
         });
 
-        let (farming_plot, seal_key_commitments_root, farming_thread_pool) =
+        let (farming_plot, seal_keys, seal_keys_worker, farm_commitments, farming_thread_pool) =
             AsyncJoinOnDrop::new(farming_plot_fut, false).await??;
+        let seal_key_commitments_root = seal_keys.seal_key_commitments_root();
+        let farm_commitments = StdArc::new(farm_commitments);
+        let replot_position_key =
+            ReplotPositionKey::derive(&farm_commitments.farm_commitments_root());
+        let pieces_in_sector = single_disk_farm_info.pieces_in_sector();
 
         let plotting_join_handle = task::spawn_blocking({
             let farm_commitments = StdArc::clone(&farm_commitments);
@@ -1150,6 +1165,55 @@ impl SingleDiskFarm {
             plotting_join_handle.await.map_err(|_error| {
                 BackgroundTaskError::BackgroundTaskPanicked {
                     task: format!("plotting-{farm_index}"),
+                }
+            })
+        }));
+
+        let seal_keys_join_handle = task::spawn_blocking({
+            let mut start_receiver = start_sender.subscribe();
+            let mut stop_receiver = stop_sender.subscribe();
+            let error_sender = Arc::clone(&error_sender);
+            let span = span.clone();
+
+            move || {
+                let _span_guard = span.enter();
+
+                let seal_keys_fut = async move {
+                    if start_receiver.recv().await.is_err() {
+                        // Dropped before starting
+                        return Ok(());
+                    }
+
+                    seal_keys_worker.run().await
+                };
+
+                Handle::current().block_on(async {
+                    select! {
+                        seal_keys_result = seal_keys_fut.fuse() => {
+                            if let Err(error) = seal_keys_result
+                                && let Some(error_sender) = error_sender.lock().take()
+                                && let Err(error) = error_sender.send(error.into())
+                            {
+                                error!(
+                                    %error,
+                                    "Seal keys worker failed to send error to background task",
+                                );
+                            }
+                        }
+                        _ = stop_receiver.recv().fuse() => {
+                            // Nothing, just exit
+                        }
+                    }
+                });
+            }
+        });
+        let seal_keys_join_handle = AsyncJoinOnDrop::new(seal_keys_join_handle, false);
+
+        tasks.push(Box::pin(async move {
+            // Panic will already be printed by now
+            seal_keys_join_handle.await.map_err(|_error| {
+                BackgroundTaskError::BackgroundTaskPanicked {
+                    task: format!("seal-keys-{farm_index}"),
                 }
             })
         }));
@@ -1291,7 +1355,7 @@ impl SingleDiskFarm {
         }));
 
         tasks.push(Box::pin(async move {
-            match block_sealing(node_client, identity).await {
+            match block_sealing(node_client, identity_hash, seal_keys).await {
                 Ok(block_sealing_fut) => {
                     block_sealing_fut.await;
                 }

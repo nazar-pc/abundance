@@ -1,8 +1,10 @@
+use crate::block::header::BlockHeaderSealType;
 use crate::farm_commitments::{
     FarmCommitmentsHashingKeys, ShardMembershipCommitmentChain, ShardMembershipCommitmentsSeed,
 };
 use crate::hashes::Blake3Hash;
 use crate::solutions::{ShardMembershipCommitment, ShardRotationIndex};
+use crate::wots_plus_c_seal::WotsPlusCSealPublicKey;
 
 const SHARD_MEMBERSHIP_COMMITMENTS_SEED: ShardMembershipCommitmentsSeed =
     ShardMembershipCommitmentsSeed::new([1; _]);
@@ -82,15 +84,23 @@ fn farm_commitments_hashing_keys() {
         assert_ne!(other_key, key);
     }
 
+    // The farm commitments root is the keyed hash of both roots followed by the seal type byte,
+    // which is zero for WOTS+C
     let shard_membership_commitments_root = [3; ShardMembershipCommitment::SIZE];
+    let seal_key_commitments_root = [4; WotsPlusCSealPublicKey::SIZE];
+    let mut input = [0; ShardMembershipCommitment::SIZE + WotsPlusCSealPublicKey::SIZE + 1];
+    input[..ShardMembershipCommitment::SIZE].copy_from_slice(&shard_membership_commitments_root);
+    input[ShardMembershipCommitment::SIZE..][..WotsPlusCSealPublicKey::SIZE]
+        .copy_from_slice(&seal_key_commitments_root);
     assert_eq!(
         hashing_keys
-            .farm_commitments_root(&shard_membership_commitments_root)
+            .farm_commitments_root(
+                &shard_membership_commitments_root,
+                &seal_key_commitments_root,
+                BlockHeaderSealType::WotsPlusC
+            )
             .as_bytes(),
-        &ab_blake3::const_keyed_hash(
-            &hashing_keys.farm_commitments_root_key,
-            &shard_membership_commitments_root
-        )
+        &ab_blake3::const_keyed_hash(&hashing_keys.farm_commitments_root_key, &input)
     );
 }
 

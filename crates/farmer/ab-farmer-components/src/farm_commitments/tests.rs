@@ -2,22 +2,30 @@
 #![cfg(not(miri))]
 
 use crate::farm_commitments::FarmCommitments;
+use ab_core_primitives::block::header::BlockHeaderSealType;
 use ab_core_primitives::farm_commitments::{
     FarmCommitmentsHashingKeys, ShardMembershipCommitmentChain, ShardMembershipCommitmentsSeed,
 };
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::solutions::{ShardMembershipCommitment, ShardRotationIndex};
 use ab_core_primitives::trees::ShardMembershipCommitmentsMerkleTree;
+use ab_core_primitives::wots_plus_c_seal::WotsPlusCSealPublicKey;
 
 const SHARD_MEMBERSHIP_COMMITMENTS_SEED: ShardMembershipCommitmentsSeed =
     ShardMembershipCommitmentsSeed::new([1; _]);
 const IDENTITY_HASH: Blake3Hash = Blake3Hash::new([2; _]);
+/// Verifiers recover the seal key commitments root from seals, which is tested separately
+const SEAL_KEY_COMMITMENTS_ROOT: [u8; WotsPlusCSealPublicKey::SIZE] = [4; _];
 
 #[test]
 fn farmer_and_verifier_compute_the_same_farm_commitments_root() {
     let chain_length = u64::from(ShardMembershipCommitment::CHAIN_LENGTH);
     let num_chains = u64::try_from(ShardMembershipCommitment::NUM_CHAINS).unwrap();
-    let farm_commitments = FarmCommitments::new(&SHARD_MEMBERSHIP_COMMITMENTS_SEED, &IDENTITY_HASH);
+    let farm_commitments = FarmCommitments::new(
+        &SHARD_MEMBERSHIP_COMMITMENTS_SEED,
+        &IDENTITY_HASH,
+        &SEAL_KEY_COMMITMENTS_ROOT,
+    );
     let farm_commitments_root = farm_commitments.farm_commitments_root();
 
     let hashing_keys = FarmCommitmentsHashingKeys::derive(&IDENTITY_HASH);
@@ -54,7 +62,11 @@ fn farmer_and_verifier_compute_the_same_farm_commitments_root() {
             )
             .unwrap();
         assert_eq!(
-            hashing_keys.farm_commitments_root(&shard_membership_commitments_root),
+            hashing_keys.farm_commitments_root(
+                &shard_membership_commitments_root,
+                &SEAL_KEY_COMMITMENTS_ROOT,
+                BlockHeaderSealType::WotsPlusC
+            ),
             farm_commitments_root,
             "Shard rotation index {shard_rotation_index}"
         );
@@ -92,9 +104,18 @@ fn farmer_and_verifier_compute_the_same_farm_commitments_root() {
         shard_membership_commitments[1]
     );
 
-    // A different identity hash results in a different root
+    // A different identity hash or seal key commitments root results in a different root
     assert_ne!(
-        FarmCommitments::new(&SHARD_MEMBERSHIP_COMMITMENTS_SEED, &Blake3Hash::new([3; _]))
+        FarmCommitments::new(
+            &SHARD_MEMBERSHIP_COMMITMENTS_SEED,
+            &Blake3Hash::new([3; _]),
+            &SEAL_KEY_COMMITMENTS_ROOT
+        )
+        .farm_commitments_root(),
+        farm_commitments_root
+    );
+    assert_ne!(
+        FarmCommitments::new(&SHARD_MEMBERSHIP_COMMITMENTS_SEED, &IDENTITY_HASH, &[5; _])
             .farm_commitments_root(),
         farm_commitments_root
     );

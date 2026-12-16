@@ -14,15 +14,14 @@ use crate::block::header::owned::{
     OwnedBeaconChainHeader, OwnedIntermediateShardHeader, OwnedLeafShardHeader,
 };
 use crate::block::header::{
-    BlockHeaderBeaconChainInfo, BlockHeaderConsensusInfo, BlockHeaderEd25519Seal,
-    BlockHeaderFixedConsensusParameters, BlockHeaderPrefix, BlockHeaderResult, BlockHeaderSeal,
+    BlockHeaderBeaconChainInfo, BlockHeaderConsensusInfo, BlockHeaderFixedConsensusParameters,
+    BlockHeaderPrefix, BlockHeaderResult, BlockHeaderSeal, BlockHeaderWotsPlusCSeal,
     GenericBlockHeader, LeafShardHeader, OwnedBlockHeaderConsensusParameters,
 };
 use crate::block::owned::{
     OwnedBeaconChainBlock, OwnedIntermediateShardBlock, OwnedLeafShardBlock,
 };
 use crate::block::{BeaconChainBlock, BlockNumber, BlockRoot, BlockTimestamp};
-use crate::ed25519::{Ed25519PublicKey, Ed25519Signature};
 use crate::hashes::Blake3Hash;
 use crate::pot::{PotCheckpoints, PotOutput, SlotNumber};
 use crate::segments::{LocalSegmentIndex, SegmentRoot};
@@ -102,11 +101,8 @@ fn beacon_chain_info() -> BlockHeaderBeaconChainInfo {
     }
 }
 
-fn seal() -> BlockHeaderEd25519Seal {
-    BlockHeaderEd25519Seal {
-        public_key: Ed25519PublicKey::default(),
-        signature: Ed25519Signature::default(),
-    }
+fn seal() -> BlockHeaderWotsPlusCSeal {
+    BlockHeaderWotsPlusCSeal::default()
 }
 
 fn leaf_shard_header(shard_index: u32, number: u64, body_root: Blake3Hash) -> OwnedLeafShardHeader {
@@ -117,7 +113,7 @@ fn leaf_shard_header(shard_index: u32, number: u64, body_root: Blake3Hash) -> Ow
         &beacon_chain_info(),
     )
     .unwrap()
-    .with_seal(BlockHeaderSeal::Ed25519(&seal()))
+    .with_seal(BlockHeaderSeal::WotsPlusC(&seal()))
 }
 
 fn intermediate_shard_header(
@@ -134,7 +130,7 @@ fn intermediate_shard_header(
         leaf_shard_blocks_root,
     )
     .unwrap()
-    .with_seal(BlockHeaderSeal::Ed25519(&seal()))
+    .with_seal(BlockHeaderSeal::WotsPlusC(&seal()))
 }
 
 fn pad_to(bytes: &mut Vec<u8>, alignment: usize) {
@@ -488,7 +484,7 @@ fn beacon_chain_blocks_with_inconsistent_intermediate_shard_blocks_root_are_reje
             },
         )
         .unwrap()
-        .with_seal(BlockHeaderSeal::Ed25519(&seal()));
+        .with_seal(BlockHeaderSeal::WotsPlusC(&seal()));
         let mut bytes = header.buffer().as_slice().to_vec();
         // The body starts at a 16-byte boundary
         pad_to(&mut bytes, 16);

@@ -46,8 +46,8 @@ impl IdentitySecret {
 
     /// Get internal representation.
     ///
-    /// Until blocks are sealed with WOTS+C, the identity secret is also the ed25519 secret key of
-    /// the farm.
+    /// The identity secret is also the ed25519 secret key of the farm, whose public key hash is the
+    /// identity hash.
     #[inline(always)]
     pub const fn as_bytes(&self) -> &[u8; Self::SIZE] {
         &self.0

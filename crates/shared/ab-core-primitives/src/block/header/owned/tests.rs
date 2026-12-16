@@ -5,18 +5,23 @@ use crate::block::header::owned::{
 };
 use crate::block::header::{
     BeaconChainHeader, BlockHeader, BlockHeaderBeaconChainInfo, BlockHeaderConsensusInfo,
-    BlockHeaderConsensusParameters, BlockHeaderConsistencyError, BlockHeaderEd25519Seal,
+    BlockHeaderConsensusParameters, BlockHeaderConsistencyError,
     BlockHeaderFixedConsensusParameters, BlockHeaderPotParametersChange, BlockHeaderPrefix,
-    BlockHeaderResult, BlockHeaderSeal, GenericBlockHeader, IntermediateShardHeader,
-    LeafShardHeader, OwnedBlockHeaderConsensusParameters,
+    BlockHeaderResult, BlockHeaderSeal, BlockHeaderWotsPlusCSeal, GenericBlockHeader,
+    IntermediateShardHeader, LeafShardHeader, OwnedBlockHeaderConsensusParameters,
+    SealKeyCommitmentProof,
 };
 use crate::block::{BlockNumber, BlockRoot, BlockTimestamp};
-use crate::ed25519::{Ed25519PublicKey, Ed25519Signature};
+use crate::farm_commitments::FarmCommitmentsHashingKeys;
 use crate::hashes::Blake3Hash;
 use crate::pot::{PotOutput, PotParametersChange, SlotNumber};
 use crate::segments::SuperSegmentRoot;
 use crate::shard::{NumShards, NumShardsUnchecked, RealShardKind, ShardIndex, ShardKind};
 use crate::solutions::{Solution, SolutionRange};
+use crate::trees::SealKeyCommitmentsMerkleTree;
+use crate::wots_plus_c_seal::{
+    WotsPlusCSealKeyIndex, WotsPlusCSealPublicKey, WotsPlusCSealSecretSeed,
+};
 use ab_aligned_buffer::OwnedAlignedBuffer;
 use ab_aligned_buffer::alignment::Align16;
 use ab_io_type::trivial_type::TrivialType;
@@ -56,11 +61,8 @@ fn beacon_chain_info() -> BlockHeaderBeaconChainInfo {
     }
 }
 
-fn seal() -> BlockHeaderEd25519Seal {
-    BlockHeaderEd25519Seal {
-        public_key: Ed25519PublicKey::default(),
-        signature: Ed25519Signature::default(),
-    }
+fn seal() -> BlockHeaderWotsPlusCSeal {
+    BlockHeaderWotsPlusCSeal::default()
 }
 
 fn consensus_parameters() -> OwnedBlockHeaderConsensusParameters {
@@ -210,12 +212,12 @@ fn max_allocation_is_enough_for_largest_headers() {
             &consensus_parameters,
         )
         .unwrap()
-        .with_seal(BlockHeaderSeal::Ed25519(&seal()));
+        .with_seal(BlockHeaderSeal::WotsPlusC(&seal()));
         let buffer = into_buffer(header);
         assert_eq!(buffer.capacity(), OwnedBeaconChainHeader::MAX_ALLOCATION);
         assert_eq!(buffer.len() == buffer.capacity(), largest);
     }
-    assert_eq!(OwnedBeaconChainHeader::MAX_ALLOCATION, 2286);
+    assert_eq!(OwnedBeaconChainHeader::MAX_ALLOCATION, 2778);
 
     // Intermediate shard headers have a fixed size
     let header = OwnedIntermediateShardHeader::from_parts(
@@ -226,14 +228,14 @@ fn max_allocation_is_enough_for_largest_headers() {
         &Blake3Hash::default(),
     )
     .unwrap()
-    .with_seal(BlockHeaderSeal::Ed25519(&seal()));
+    .with_seal(BlockHeaderSeal::WotsPlusC(&seal()));
     let buffer = into_buffer(header);
     assert_eq!(
         buffer.capacity(),
         OwnedIntermediateShardHeader::MAX_ALLOCATION
     );
     assert_eq!(buffer.len(), buffer.capacity());
-    assert_eq!(OwnedIntermediateShardHeader::MAX_ALLOCATION, 2225);
+    assert_eq!(OwnedIntermediateShardHeader::MAX_ALLOCATION, 2717);
 
     let header = OwnedLeafShardHeader::from_parts(
         &prefix(1 | (1 << 10)),
@@ -242,7 +244,7 @@ fn max_allocation_is_enough_for_largest_headers() {
         &beacon_chain_info(),
     )
     .unwrap()
-    .with_seal(BlockHeaderSeal::Ed25519(&seal()));
+    .with_seal(BlockHeaderSeal::WotsPlusC(&seal()));
     let buffer = into_buffer(header);
     assert_eq!(buffer.capacity(), OwnedLeafShardHeader::MAX_ALLOCATION);
     assert_eq!(buffer.len(), buffer.capacity());
@@ -251,7 +253,7 @@ fn max_allocation_is_enough_for_largest_headers() {
 #[test]
 fn inconsistent_parts_are_rejected_by_from_parts_and_parser() {
     let seal = seal();
-    let seal = BlockHeaderSeal::Ed25519(&seal);
+    let seal = BlockHeaderSeal::WotsPlusC(&seal);
     let child_shard_blocks_root = Blake3Hash::default();
 
     let prefix = prefix(0);
@@ -353,51 +355,62 @@ fn inconsistent_parts_are_rejected_by_from_parts_and_parser() {
     }
 }
 
-/// Check that the seal of `header` is valid and covers all bytes before it: changing the last byte
-/// before the seal or the last byte of the signature makes it invalid
-#[cfg(feature = "ed25519")]
-fn check_seal_covers_bytes_before_it<Header>(header: &Header)
-where
+/// Check that the seal of `header` recovers `seal_key_commitments_root` with `hashing_keys` and
+/// covers all bytes before it: changing the last byte before the seal or the last byte of the
+/// signature makes it recover another root, if any
+fn check_seal_covers_bytes_before_it<Header>(
+    header: &Header,
+    hashing_keys: &FarmCommitmentsHashingKeys,
+    seal_key_commitments_root: [u8; WotsPlusCSealPublicKey::SIZE],
+) where
     Header: GenericOwnedBlockHeader,
 {
+    let recovered_root = |bytes: &[u8]| {
+        let (parsed_header, _remainder) = BlockHeader::try_from_bytes(bytes).unwrap();
+        parsed_header
+            .seal
+            .seal_key_commitments_root(hashing_keys, &parsed_header.pre_seal_hash())
+    };
+
     let bytes = header.buffer().as_slice();
-    let (parsed_header, _remainder) = BlockHeader::try_from_bytes(bytes).unwrap();
-    assert!(parsed_header.is_sealed_correctly());
+    assert_eq!(recovered_root(bytes), Some(seal_key_commitments_root));
 
     let seal_offset = bytes.len() - usize::try_from(BlockHeaderSeal::MAX_SIZE).unwrap();
     for offset in [seal_offset - 1, bytes.len() - 1] {
         let mut modified_bytes = OwnedAlignedBuffer::<Align16>::from_bytes(bytes);
         modified_bytes.as_mut_slice()[offset] ^= 1;
-        let (parsed_header, _remainder) =
-            BlockHeader::try_from_bytes(modified_bytes.as_slice()).unwrap();
-        assert!(
-            !parsed_header.is_sealed_correctly(),
+        assert_ne!(
+            recovered_root(modified_bytes.as_slice()),
+            Some(seal_key_commitments_root),
             "Byte at offset {offset} flipped"
         );
     }
 }
 
-#[cfg(feature = "ed25519")]
 #[test]
-#[cfg_attr(
-    miri,
-    ignore = "Signs and verifies Ed25519 signatures, too slow under Miri"
-)]
+#[cfg_attr(miri, ignore = "Generates keys and signs, too slow under Miri")]
 fn seals_are_signatures_of_pre_seal_hashes() {
-    use ed25519_dalek::{Signer, SigningKey};
-
-    let signing_key = SigningKey::from([1; _]);
-    let public_key = Ed25519PublicKey::from(signing_key.verifying_key());
-    let seal_of = |pre_seal_hash: Blake3Hash| BlockHeaderEd25519Seal {
-        public_key,
-        signature: Ed25519Signature::from(signing_key.sign(pre_seal_hash.as_bytes())),
-    };
-    let consensus_info = BlockHeaderConsensusInfo {
-        solution: Solution {
-            identity_hash: public_key.hash(),
-            ..Solution::genesis_solution()
-        },
-        ..consensus_info()
+    let secret_seed = WotsPlusCSealSecretSeed::new([1; _]);
+    let hashing_keys =
+        FarmCommitmentsHashingKeys::derive(&Solution::genesis_solution().identity_hash);
+    let key_index = WotsPlusCSealKeyIndex::new(1).unwrap();
+    // Siblings of the public key are arbitrary
+    let path = SealKeyCommitmentProof::default();
+    let seal_key_commitments_root = SealKeyCommitmentsMerkleTree::root_from_proof(
+        &hashing_keys.seal_key_commitments_tree_key,
+        &path,
+        usize::from(key_index),
+        *secret_seed
+            .public_key(&hashing_keys.wots_public_seed, key_index)
+            .as_bytes(),
+    )
+    .unwrap();
+    let seal_of = |pre_seal_hash: Blake3Hash| BlockHeaderWotsPlusCSeal {
+        key_index,
+        path,
+        signature: secret_seed
+            .sign(&hashing_keys.wots_public_seed, key_index, &pre_seal_hash)
+            .unwrap(),
     };
     // The PoT parameters change comes right before the seal and can have any entropy
     let consensus_parameters = OwnedBlockHeaderConsensusParameters {
@@ -412,34 +425,46 @@ fn seals_are_signatures_of_pre_seal_hashes() {
     let unsealed = OwnedBeaconChainHeader::from_parts(
         &prefix(0),
         &result(),
-        &consensus_info,
+        &consensus_info(),
         &Blake3Hash::default(),
         &consensus_parameters,
     )
     .unwrap();
     let seal = seal_of(unsealed.pre_seal_hash());
-    check_seal_covers_bytes_before_it(&unsealed.with_seal(BlockHeaderSeal::Ed25519(&seal)));
+    check_seal_covers_bytes_before_it(
+        &unsealed.with_seal(BlockHeaderSeal::WotsPlusC(&seal)),
+        &hashing_keys,
+        seal_key_commitments_root,
+    );
 
     let unsealed = OwnedIntermediateShardHeader::from_parts(
         &prefix(1),
         &result(),
-        &consensus_info,
+        &consensus_info(),
         &beacon_chain_info(),
         &Blake3Hash::default(),
     )
     .unwrap();
     let seal = seal_of(unsealed.pre_seal_hash());
-    check_seal_covers_bytes_before_it(&unsealed.with_seal(BlockHeaderSeal::Ed25519(&seal)));
+    check_seal_covers_bytes_before_it(
+        &unsealed.with_seal(BlockHeaderSeal::WotsPlusC(&seal)),
+        &hashing_keys,
+        seal_key_commitments_root,
+    );
 
     let unsealed = OwnedLeafShardHeader::from_parts(
         &prefix(1 | (1 << 10)),
         &result(),
-        &consensus_info,
+        &consensus_info(),
         &beacon_chain_info(),
     )
     .unwrap();
     let seal = seal_of(unsealed.pre_seal_hash());
-    check_seal_covers_bytes_before_it(&unsealed.with_seal(BlockHeaderSeal::Ed25519(&seal)));
+    check_seal_covers_bytes_before_it(
+        &unsealed.with_seal(BlockHeaderSeal::WotsPlusC(&seal)),
+        &hashing_keys,
+        seal_key_commitments_root,
+    );
 }
 
 #[test]
@@ -456,7 +481,7 @@ fn from_parts_into_writes_headers_that_seal_like_owned_ones() {
         pot_parameters_change: None,
     };
     let seal = seal();
-    let seal = BlockHeaderSeal::Ed25519(&seal);
+    let seal = BlockHeaderSeal::WotsPlusC(&seal);
     // Headers are written after these bytes
     let bytes_before = [1, 2, 3];
 
@@ -604,7 +629,7 @@ fn from_parts_into_writes_headers_that_parse() {
         ..consensus_parameters()
     };
     let seal = seal();
-    let seal = BlockHeaderSeal::Ed25519(&seal);
+    let seal = BlockHeaderSeal::WotsPlusC(&seal);
 
     // Headers are written after 8-byte aligned numbers of bytes, which the parser requires
     for num_bytes_before in [0, 8, 16] {
@@ -692,7 +717,7 @@ fn header_roots_commit_to_child_block_roots() {
         pot_parameters_change: None,
     };
     let seal = seal();
-    let seal = BlockHeaderSeal::Ed25519(&seal);
+    let seal = BlockHeaderSeal::WotsPlusC(&seal);
     // Headers that only differ in the root of child block roots
     let child_shard_blocks_roots = [Blake3Hash::default(), Blake3Hash::new([1; _])];
 
@@ -932,9 +957,9 @@ fn to_owned_of_headers_returns_the_bytes_written_from_parts() {
         slot_iterations: NonZeroU32::new(4).unwrap(),
         entropy: Blake3Hash::new([5; _]),
     });
-    // Ed25519 is the only seal type
+    // WOTS+C is the only seal type
     let seal = seal();
-    let seal = BlockHeaderSeal::Ed25519(&seal);
+    let seal = BlockHeaderSeal::WotsPlusC(&seal);
 
     // Beacon chain headers with and without each optional consensus parameter
     for super_segment_root in [None, Some(super_segment_root)] {

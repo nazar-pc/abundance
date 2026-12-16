@@ -42,6 +42,14 @@ each shard rotation. Shard membership commitments are values of hash chains that
 commitments root, which `SectorId` of every sector of the farm is derived from, so a farm can't choose its shard after
 plotting, and nobody else can predict its shard before it reveals the shard membership commitment of the rotation.
 
+## Block seal
+
+Blocks are sealed with WOTS+C one-time signatures instead of Ed25519 signatures. A farm has a fixed set of seal keys,
+which it uses in order, and commits to their public keys through the farm commitments root, together with its shard
+membership commitments and the seal type, so the seal of a block is bound to its solution through `SectorId`. Verifiers
+recover the commitment to the seal keys from the seal and the pre-seal hash instead of checking the seal against a
+public key.
+
 ## Sector expiration
 
 Sectors don't expire at a random history size anymore, they follow a replot schedule instead (see
