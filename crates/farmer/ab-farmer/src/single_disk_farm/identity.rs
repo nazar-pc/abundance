@@ -54,7 +54,11 @@ impl Identity {
         .encoded_size()
     }
 
-    /// Opens the existing identity, or creates a new one
+    /// Opens the existing identity, or creates a new one.
+    ///
+    /// The identity of a farm is opened or created with
+    /// [`SingleDiskFarm::open_or_create_identity()`](crate::single_disk_farm::SingleDiskFarm::open_or_create_identity)
+    /// instead, which creates its seal keys first.
     pub fn open_or_create<B>(base_directory: B) -> Result<Self, IdentityError>
     where
         B: AsRef<Path>,
@@ -87,7 +91,11 @@ impl Identity {
         }
     }
 
-    /// Creates new identity, overrides identity that might already exist
+    /// Creates new identity, overrides identity that might already exist.
+    ///
+    /// The identity of a farm is created with
+    /// [`SingleDiskFarm::open_or_create_identity()`](crate::single_disk_farm::SingleDiskFarm::open_or_create_identity)
+    /// instead, which creates its seal keys first.
     pub fn create<B>(base_directory: B) -> Result<Self, IdentityError>
     where
         B: AsRef<Path>,

@@ -48,12 +48,13 @@ use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pieces::{Piece, PieceIndex, Record};
 use ab_core_primitives::replot_schedule::ReplotPositionKey;
 use ab_core_primitives::sectors::SectorIndex;
+use ab_core_primitives::wots_plus_c_seal::WotsPlusCSealPublicKey;
 use ab_direct_io_file::{DirectIoFile, IoBufError, OwnedPages};
 use ab_erasure_coding::ErasureCoding;
 use ab_farmer_components::FarmerProtocolInfo;
 use ab_farmer_components::farm_commitments::FarmCommitments;
 use ab_farmer_components::file_ext::FileExt;
-use ab_farmer_components::seal_key_commitments::SealKeyCommitments;
+use ab_farmer_components::seal_keys::{RealSealKeySubtrees, SealKeys, SealKeysError};
 use ab_farmer_components::sector::{SectorMetadataChecksummed, sector_size};
 use ab_farmer_rpc_primitives::{FarmerAppInfo, FarmerShardMembershipInfo, SolutionResponse};
 use ab_networking::KnownPeersManager;
@@ -409,6 +410,15 @@ pub enum SingleDiskFarmError {
     /// Failed to open or create identity
     #[error("Failed to open or create identity: {0}")]
     FailedToOpenIdentity(#[from] IdentityError),
+    /// Seal keys file of the identity doesn't exist
+    #[error(
+        "Seal keys file doesn't exist, using the identity of the farm without it could reuse seal \
+        keys, the farm needs to be wiped"
+    )]
+    SealKeysFileMissing,
+    /// Failed to open or create seal keys
+    #[error("Failed to open or create seal keys: {0}")]
+    FailedToOpenSealKeys(#[from] SealKeysError),
     /// Farm is likely already in use, make sure no other farmer is using it
     #[error("Farm is likely already in use, make sure no other farmer is using it: {0}")]
     LikelyAlreadyInUse(io::Error),
@@ -695,8 +705,7 @@ impl AllocatedSpaceDistribution {
         // Fixed space usage regardless of plot size
         let fixed_space_usage = RESERVED_FARM_INFO
             + Identity::file_size() as u64
-            + u64::try_from(SealKeyCommitments::FILE_SIZE)
-                .expect("Small constant fits into `u64`; qed")
+            + u64::try_from(SealKeys::STORAGE_SIZE).expect("Small constant fits into `u64`; qed")
             + KnownPeersManager::file_size(KNOWN_PEERS_CACHE_SIZE) as u64;
         // Calculate how many sectors can fit
         let target_sector_count = {
@@ -780,6 +789,7 @@ struct SingleDiskFarmInit {
     identity: Identity,
     single_disk_farm_info: SingleDiskFarmInfo,
     single_disk_farm_info_lock: Option<SingleDiskFarmInfoLock>,
+    seal_keys_file: File,
     plot_file: StdArc<DirectIoFile>,
     metadata_file: DirectIoFile,
     target_sector_count: u16,
@@ -798,7 +808,7 @@ pub struct SingleDiskFarm {
     farmer_protocol_info: FarmerProtocolInfo,
     single_disk_farm_info: SingleDiskFarmInfo,
     farm_commitments: StdArc<FarmCommitments>,
-    seal_key_commitments: StdArc<SealKeyCommitments>,
+    seal_key_commitments_root: [u8; WotsPlusCSealPublicKey::SIZE],
     /// Metadata of all sectors, `None` for sectors that are not plotted
     sectors_metadata: StdArc<AsyncRwLock<Box<[Option<SectorMetadataChecksummed>]>>>,
     pieces_in_sector: u16,
@@ -873,6 +883,8 @@ impl SingleDiskFarm {
     pub const PLOT_FILE: &'static str = "plot.bin";
     /// Name of the metadata file
     pub const METADATA_FILE: &'static str = "metadata.bin";
+    /// Name of the seal keys file, see [`SealKeys`]
+    pub const SEAL_KEYS_FILE: &'static str = "seal_keys.bin";
 
     /// Create new single disk farm instance
     pub async fn new<NC, PosTable>(
@@ -930,6 +942,7 @@ impl SingleDiskFarm {
             identity,
             single_disk_farm_info,
             single_disk_farm_info_lock,
+            seal_keys_file,
             plot_file,
             metadata_file,
             target_sector_count,
@@ -1023,12 +1036,14 @@ impl SingleDiskFarm {
                     .install(move || {
                         let _span_guard = span.enter();
 
-                        // Generated in parallel on the farming thread pool if they are not stored
-                        // yet, which happens once per identity
-                        let seal_key_commitments = SealKeyCommitments::open_or_create(
-                            &directory.join(SealKeyCommitments::FILE_NAME),
+                        // Seal key commitments are generated in parallel on the farming thread
+                        // pool if they are not stored yet, which happens once per identity. Blocks
+                        // are not sealed with seal keys yet, so their worker doesn't run.
+                        let (seal_keys, _seal_keys_worker) = SealKeys::new(
+                            seal_keys_file,
                             &wots_secret_seed,
                             &identity_hash,
+                            RealSealKeySubtrees::ALL,
                         )?;
 
                         let farming_plot =
@@ -1042,17 +1057,19 @@ impl SingleDiskFarm {
                                 DirectIoFile::open(open_options, path)
                             })?;
 
-                        Ok::<_, io::Error>((farming_plot, seal_key_commitments))
+                        Ok::<_, SingleDiskFarmError>((
+                            farming_plot,
+                            seal_keys.seal_key_commitments_root(),
+                        ))
                     })
-                    .map(|(farming_plot, seal_key_commitments)| {
-                        (farming_plot, seal_key_commitments, farming_thread_pool)
+                    .map(|(farming_plot, seal_key_commitments_root)| {
+                        (farming_plot, seal_key_commitments_root, farming_thread_pool)
                     })
             }
         });
 
-        let (farming_plot, seal_key_commitments, farming_thread_pool) =
+        let (farming_plot, seal_key_commitments_root, farming_thread_pool) =
             AsyncJoinOnDrop::new(farming_plot_fut, false).await??;
-        let seal_key_commitments = StdArc::new(seal_key_commitments);
 
         let plotting_join_handle = task::spawn_blocking({
             let farm_commitments = StdArc::clone(&farm_commitments);
@@ -1292,7 +1309,7 @@ impl SingleDiskFarm {
             farmer_protocol_info: farmer_app_info.protocol_info,
             single_disk_farm_info,
             farm_commitments,
-            seal_key_commitments,
+            seal_key_commitments_root,
             sectors_metadata,
             pieces_in_sector,
             total_sectors_count: target_sector_count,
@@ -1309,6 +1326,29 @@ impl SingleDiskFarm {
         Ok(farm)
     }
 
+    /// Open the identity of the farm in `directory`, or create a new identity together with its
+    /// seal keys
+    pub fn open_or_create_identity(directory: &Path) -> Result<Identity, SingleDiskFarmError> {
+        if let Some(identity) = Identity::open(directory)? {
+            return Ok(identity);
+        }
+
+        // Seal keys are created before the identity, such that the identity never exists without
+        // them
+        let seal_keys_file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(directory.join(Self::SEAL_KEYS_FILE))?;
+        seal_keys_file.preallocate(
+            u64::try_from(SealKeys::STORAGE_SIZE).expect("Small constant fits into `u64`; qed"),
+        )?;
+        SealKeys::create(&seal_keys_file)?;
+
+        Ok(Identity::create(directory)?)
+    }
+
     fn init(
         directory: &PathBuf,
         farmer_app_info: &FarmerAppInfo,
@@ -1321,7 +1361,7 @@ impl SingleDiskFarm {
         fs::create_dir_all(directory)?;
 
         let identity = if create {
-            Identity::open_or_create(directory)?
+            Self::open_or_create_identity(directory)?
         } else {
             Identity::open(directory)?.ok_or_else(|| {
                 IdentityError::Io(io::Error::new(
@@ -1420,6 +1460,20 @@ impl SingleDiskFarm {
             (single_disk_farm_info, single_disk_farm_info_lock)
         };
 
+        // Seal keys are written to, so they are opened once the farm is locked, unless locking is
+        // disabled
+        let seal_keys_file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(directory.join(Self::SEAL_KEYS_FILE))
+            .map_err(|error| {
+                if error.kind() == io::ErrorKind::NotFound {
+                    SingleDiskFarmError::SealKeysFileMissing
+                } else {
+                    SingleDiskFarmError::Io(error)
+                }
+            })?;
+
         let pieces_in_sector = single_disk_farm_info.pieces_in_sector();
         let sector_size = sector_size(pieces_in_sector) as u64;
         let sector_metadata_size = SectorMetadataChecksummed::disk_size();
@@ -1485,6 +1539,7 @@ impl SingleDiskFarm {
             identity,
             single_disk_farm_info,
             single_disk_farm_info_lock,
+            seal_keys_file,
             plot_file,
             metadata_file,
             target_sector_count,
@@ -1533,7 +1588,7 @@ impl SingleDiskFarm {
 
                 effective_disk_usage = single_disk_farm_info.allocated_space();
                 effective_disk_usage -= Identity::file_size() as u64;
-                effective_disk_usage -= u64::try_from(SealKeyCommitments::FILE_SIZE)
+                effective_disk_usage -= u64::try_from(SealKeys::STORAGE_SIZE)
                     .expect("Small constant fits into `u64`; qed");
                 effective_disk_usage -= allocated_space_distribution.metadata_file_size;
                 effective_disk_usage -= allocated_space_distribution.plot_file_size;
@@ -1551,10 +1606,10 @@ impl SingleDiskFarm {
 
         match OpenOptions::new()
             .read(true)
-            .open(directory.join(SealKeyCommitments::FILE_NAME))
+            .open(directory.join(Self::SEAL_KEYS_FILE))
         {
-            Ok(seal_key_commitments_file) => {
-                effective_disk_usage += seal_key_commitments_file.size()?;
+            Ok(seal_keys_file) => {
+                effective_disk_usage += seal_keys_file.size()?;
             }
             Err(error) => {
                 if error.kind() == io::ErrorKind::NotFound {
@@ -1655,7 +1710,7 @@ impl SingleDiskFarm {
             shard_membership_commitments_seed: *self
                 .single_disk_farm_info
                 .shard_membership_commitments_seed(),
-            seal_key_commitments_root: self.seal_key_commitments.seal_key_commitments_root(),
+            seal_key_commitments_root: self.seal_key_commitments_root,
         }
     }
 
@@ -1763,14 +1818,13 @@ impl SingleDiskFarm {
                 fs::remove_file(identity)?;
             }
         }
+        // Seal keys are deleted after the identity, such that the identity never exists without
+        // them
         {
-            let seal_key_commitments = directory.join(SealKeyCommitments::FILE_NAME);
-            if seal_key_commitments.exists() {
-                info!(
-                    "Deleting seal key commitments file at {}",
-                    seal_key_commitments.display()
-                );
-                fs::remove_file(seal_key_commitments)?;
+            let seal_keys = directory.join(Self::SEAL_KEYS_FILE);
+            if seal_keys.exists() {
+                info!("Deleting seal keys file at {}", seal_keys.display());
+                fs::remove_file(seal_keys)?;
             }
         }
 

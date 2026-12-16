@@ -227,7 +227,10 @@ pub(crate) struct FarmingArgs {
     /// enabled by default regardless of farm size.
     #[arg(long)]
     plot_cache: Option<bool>,
-    /// Disable farm locking, for example if file system doesn't support it
+    /// Disable farm locking, for example if file system doesn't support it.
+    ///
+    /// A farm must then never be used by more than one farmer at a time, otherwise seal keys of
+    /// its identity can be used more than once.
     #[arg(long)]
     disable_farm_locking: bool,
     /// Whether to create missing farms during start.
@@ -354,7 +357,7 @@ where
         .directory;
 
     let identity = if create {
-        Identity::open_or_create(first_farm_directory)
+        SingleDiskFarm::open_or_create_identity(first_farm_directory)
             .map_err(|error| anyhow!("Failed to open or create identity: {error}"))?
     } else {
         Identity::open(first_farm_directory)
