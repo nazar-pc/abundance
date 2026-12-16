@@ -27,14 +27,14 @@ pub struct FarmCommitments {
 
 impl FarmCommitments {
     /// Create farm commitments of the farm with `shard_membership_commitments_seed` and
-    /// `public_key_hash`.
+    /// `identity_hash`.
     ///
     /// Hashes all shard membership commitment chains, which is expensive.
     pub fn new(
         shard_membership_commitments_seed: &ShardMembershipCommitmentsSeed,
-        public_key_hash: &Blake3Hash,
+        identity_hash: &Blake3Hash,
     ) -> Self {
-        let hashing_keys = FarmCommitmentsHashingKeys::derive(public_key_hash);
+        let hashing_keys = FarmCommitmentsHashingKeys::derive(identity_hash);
 
         let mut chain_ends =
             [[0; ShardMembershipCommitment::SIZE]; ShardMembershipCommitment::NUM_CHAINS];

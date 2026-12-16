@@ -152,10 +152,10 @@ where
         filter,
     } = audit_options;
 
-    let public_key_hash = &single_disk_farm_info.public_key().hash();
+    let identity_hash = &single_disk_farm_info.public_key().hash();
     let farm_commitments = &FarmCommitments::new(
         single_disk_farm_info.shard_membership_commitments_seed(),
-        public_key_hash,
+        identity_hash,
     );
     let pieces_in_sector = single_disk_farm_info.pieces_in_sector();
     let sector_size = sector_size(pieces_in_sector);
@@ -188,7 +188,7 @@ where
                     rand::random::<[u8; 32]>,
                     |global_challenge| {
                         let options = PlotAuditOptions::<PosTable> {
-                            public_key_hash,
+                            identity_hash,
                             farm_commitments,
                             slot_info: SlotInfo {
                                 slot: SlotNumber::ZERO,
@@ -227,7 +227,7 @@ where
                     rand::random::<[u8; 32]>,
                     |global_challenge| {
                         let options = PlotAuditOptions::<PosTable> {
-                            public_key_hash,
+                            identity_hash,
                             farm_commitments,
                             slot_info: SlotInfo {
                                 slot: SlotNumber::ZERO,
@@ -258,7 +258,7 @@ where
                     rand::random::<[u8; 32]>,
                     |global_challenge| {
                         let options = PlotAuditOptions::<PosTable> {
-                            public_key_hash,
+                            identity_hash,
                             farm_commitments,
                             slot_info: SlotInfo {
                                 slot: SlotNumber::ZERO,
@@ -331,10 +331,10 @@ where
         limit_sector_count,
     } = prove_options;
 
-    let public_key_hash = &single_disk_farm_info.public_key().hash();
+    let identity_hash = &single_disk_farm_info.public_key().hash();
     let farm_commitments = &FarmCommitments::new(
         single_disk_farm_info.shard_membership_commitments_seed(),
-        public_key_hash,
+        identity_hash,
     );
     let pieces_in_sector = single_disk_farm_info.pieces_in_sector();
     let erasure_coding = ErasureCoding::new();
@@ -359,7 +359,7 @@ where
                 .map_err(|error| anyhow::anyhow!("Failed to open plot: {error}"))?;
             let plot_audit = PlotAudit::new(&plot);
             let mut options = PlotAuditOptions::<PosTable> {
-                public_key_hash,
+                identity_hash,
                 farm_commitments,
                 slot_info: SlotInfo {
                     slot: SlotNumber::ZERO,
@@ -411,7 +411,7 @@ where
             .map_err(|error| anyhow::anyhow!("Failed to open plot: {error}"))?;
             let plot_audit = PlotAudit::new(&plot);
             let mut options = PlotAuditOptions::<PosTable> {
-                public_key_hash,
+                identity_hash,
                 farm_commitments,
                 slot_info: SlotInfo {
                     slot: SlotNumber::ZERO,
@@ -455,7 +455,7 @@ where
                 .map_err(|error| anyhow::anyhow!("Failed to open plot: {error}"))?;
             let plot_audit = PlotAudit::new(&plot);
             let mut options = PlotAuditOptions::<PosTable> {
-                public_key_hash,
+                identity_hash,
                 farm_commitments,
                 slot_info: SlotInfo {
                     slot: SlotNumber::ZERO,

@@ -114,7 +114,7 @@ pub struct SolutionCandidates<'a, Sector>
 where
     Sector: 'a,
 {
-    public_key_hash: &'a Blake3Hash,
+    identity_hash: &'a Blake3Hash,
     sector_id: SectorId,
     farm_commitments: &'a FarmCommitments,
     shard_rotation_index: ShardRotationIndex,
@@ -131,7 +131,7 @@ where
 {
     fn clone(&self) -> Self {
         Self {
-            public_key_hash: self.public_key_hash,
+            identity_hash: self.identity_hash,
             sector_id: self.sector_id,
             farm_commitments: self.farm_commitments,
             shard_rotation_index: self.shard_rotation_index,
@@ -150,7 +150,7 @@ where
 {
     #[expect(clippy::too_many_arguments, reason = "Private API")]
     pub(crate) fn new(
-        public_key_hash: &'a Blake3Hash,
+        identity_hash: &'a Blake3Hash,
         sector_id: SectorId,
         farm_commitments: &'a FarmCommitments,
         shard_rotation_index: ShardRotationIndex,
@@ -161,7 +161,7 @@ where
         chunk_candidates: VecDeque<ChunkCandidate>,
     ) -> Self {
         Self {
-            public_key_hash,
+            identity_hash,
             sector_id,
             farm_commitments,
             shard_rotation_index,
@@ -193,7 +193,7 @@ where
         PosProofGenerator: (FnMut(&PosSeed) -> Box<PosProofs>) + 'a,
     {
         SolutionsIterator::<'a, _, _>::new(
-            self.public_key_hash,
+            self.identity_hash,
             self.sector_id,
             self.farm_commitments,
             self.shard_rotation_index,
@@ -215,7 +215,7 @@ where
     Sector: ReadAtSync + 'a,
     PosProofGenerator: (FnMut(&PosSeed) -> Box<PosProofs>) + 'a,
 {
-    public_key_hash: &'a Blake3Hash,
+    identity_hash: &'a Blake3Hash,
     sector_id: SectorId,
     farm_commitments: &'a FarmCommitments,
     shard_rotation_index: ShardRotationIndex,
@@ -320,7 +320,7 @@ where
                 .shard_membership_commitment(self.shard_rotation_index);
 
             Solution {
-                public_key_hash: *self.public_key_hash,
+                identity_hash: *self.identity_hash,
                 shard_membership_commitment,
                 shard_membership_commitment_proof,
                 piece_local_segment_index: piece_header.local_segment_index.as_inner(),
@@ -364,7 +364,7 @@ where
     // TODO: Struct for arguments
     #[expect(clippy::too_many_arguments, reason = "TODO")]
     fn new(
-        public_key_hash: &'a Blake3Hash,
+        identity_hash: &'a Blake3Hash,
         sector_id: SectorId,
         farm_commitments: &'a FarmCommitments,
         shard_rotation_index: ShardRotationIndex,
@@ -427,7 +427,7 @@ where
         let s_bucket_offsets = sector_metadata.s_bucket_offsets();
 
         Ok(Self {
-            public_key_hash,
+            identity_hash,
             sector_id,
             farm_commitments,
             shard_rotation_index,

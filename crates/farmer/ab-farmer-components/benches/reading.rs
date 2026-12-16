@@ -52,7 +52,7 @@ pub fn criterion_benchmark(c: &mut Criterion) {
         env::var("SECTORS_COUNT").map_or(10, |sectors_count| sectors_count.parse().unwrap());
 
     let public_key = Ed25519PublicKey::default();
-    let public_key_hash = &public_key.hash();
+    let identity_hash = &public_key.hash();
     let shard_membership_commitments_seed = &ShardMembershipCommitmentsSeed::new([0; _]);
     let sector_index = SectorIndex::ZERO;
     let mut rng = ChaCha8Rng::from_seed(Default::default());
@@ -84,7 +84,7 @@ pub fn criterion_benchmark(c: &mut Criterion) {
         .unwrap(),
     };
     let farm_commitments_root =
-        &FarmCommitments::new(shard_membership_commitments_seed, public_key_hash)
+        &FarmCommitments::new(shard_membership_commitments_seed, identity_hash)
             .farm_commitments_root();
 
     let sector_size = sector_size(pieces_in_sector);
@@ -113,7 +113,7 @@ pub fn criterion_benchmark(c: &mut Criterion) {
         (
             PlottedSector {
                 sector_id: SectorId::new(
-                    public_key_hash,
+                    identity_hash,
                     farm_commitments_root,
                     sector_index,
                     farmer_protocol_info.history_size,
@@ -130,7 +130,7 @@ pub fn criterion_benchmark(c: &mut Criterion) {
         let mut plotted_sector_bytes = OwnedAlignedBuffer::EMPTY;
 
         let plotted_sector = block_on(plot_sector(PlotSectorOptions {
-            public_key_hash,
+            identity_hash,
             farm_commitments_root,
             sector_index,
             piece_getter: &archived_history_segment,

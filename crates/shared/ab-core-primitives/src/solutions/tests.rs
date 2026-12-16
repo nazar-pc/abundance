@@ -435,11 +435,11 @@ fn solution_size() {
 fn farm_commitments_root() {
     let shard_membership_commitments_seed = ShardMembershipCommitmentsSeed::new([1; _]);
     let solution = Solution {
-        public_key_hash: Blake3Hash::new([2; _]),
+        identity_hash: Blake3Hash::new([2; _]),
         history_size: HISTORY_SIZE,
         ..Solution::genesis_solution()
     };
-    let hashing_keys = FarmCommitmentsHashingKeys::derive(&solution.public_key_hash);
+    let hashing_keys = FarmCommitmentsHashingKeys::derive(&solution.identity_hash);
     let chain_index = 3;
     let rotation_in_chain = 5;
     let shard_rotation_index = ShardRotationIndex::from(

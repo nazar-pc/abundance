@@ -34,7 +34,7 @@ fn criterion_benchmark(c: &mut Criterion) {
         .map_or(MAX_PIECES_IN_SECTOR, |base_path| base_path.parse().unwrap());
 
     let public_key = Ed25519PublicKey::default();
-    let public_key_hash = &public_key.hash();
+    let identity_hash = &public_key.hash();
     let shard_membership_commitments_seed = &ShardMembershipCommitmentsSeed::new([0; _]);
     let sector_index = SectorIndex::ZERO;
     let mut rng = ChaCha8Rng::from_seed(Default::default());
@@ -66,7 +66,7 @@ fn criterion_benchmark(c: &mut Criterion) {
         .unwrap(),
     };
     let farm_commitments_root =
-        &FarmCommitments::new(shard_membership_commitments_seed, public_key_hash)
+        &FarmCommitments::new(shard_membership_commitments_seed, identity_hash)
             .farm_commitments_root();
 
     let sector_size = sector_size(pieces_in_sector);
@@ -77,7 +77,7 @@ fn criterion_benchmark(c: &mut Criterion) {
     group.bench_function("in-memory", |b| {
         b.iter(|| {
             block_on(plot_sector(PlotSectorOptions {
-                public_key_hash: black_box(public_key_hash),
+                identity_hash: black_box(identity_hash),
                 farm_commitments_root: black_box(farm_commitments_root),
                 sector_index: black_box(sector_index),
                 piece_getter: black_box(&archived_history_segment),

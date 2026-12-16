@@ -136,8 +136,8 @@ pub struct SolutionResponse {
 pub struct BlockSealInfo {
     /// Block pre-seal hash to be signed
     pub pre_seal_hash: Blake3Hash,
-    /// Public key hash of the plot identity that should create signature
-    pub public_key_hash: Blake3Hash,
+    /// Identity hash of the farm that should create the seal
+    pub identity_hash: Blake3Hash,
 }
 
 /// Block sealing response
@@ -154,8 +154,8 @@ pub struct BlockSealResponse {
 #[derive(Debug, Clone, Eq, PartialEq, Encode, Decode, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FarmerShardMembershipInfo {
-    /// Public key hash of the plot identity
-    pub public_key_hash: Blake3Hash,
+    /// Identity hash of the farm
+    pub identity_hash: Blake3Hash,
     /// Secret seed of shard membership commitment chains of the farm
     pub shard_membership_commitments_seed: ShardMembershipCommitmentsSeed,
 }

@@ -271,10 +271,10 @@ where
                     global_mutex.lock().await;
 
                     let downloading_start = Instant::now();
-                    let public_key_hash = &public_key.hash();
+                    let identity_hash = &public_key.hash();
 
                     let downloaded_sector_fut = download_sector(DownloadSectorOptions {
-                        public_key_hash,
+                        identity_hash,
                         farm_commitments_root: &farm_commitments_root,
                         sector_index,
                         piece_getter: &piece_getter,

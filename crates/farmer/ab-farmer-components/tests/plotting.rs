@@ -40,13 +40,11 @@ impl RecordsEncoder for MapRecordsEncoder {
 }
 
 fn download_test_sector(erasure_coding: &ErasureCoding) -> DownloadedSector {
-    let public_key_hash = &Blake3Hash::default();
+    let identity_hash = &Blake3Hash::default();
     let history_size = HistorySize::new(NonZeroU64::MIN);
-    let farm_commitments_root = &FarmCommitments::new(
-        &ShardMembershipCommitmentsSeed::new([0; _]),
-        public_key_hash,
-    )
-    .farm_commitments_root();
+    let farm_commitments_root =
+        &FarmCommitments::new(&ShardMembershipCommitmentsSeed::new([0; _]), identity_hash)
+            .farm_commitments_root();
     let sector_index = SectorIndex::ZERO;
     let farmer_protocol_info = FarmerProtocolInfo {
         history_size,
@@ -65,7 +63,7 @@ fn download_test_sector(erasure_coding: &ErasureCoding) -> DownloadedSector {
 
     // Contents of pieces don't matter for these tests
     let sector_id = SectorId::new(
-        public_key_hash,
+        identity_hash,
         farm_commitments_root,
         sector_index,
         history_size,
@@ -85,7 +83,7 @@ fn download_test_sector(erasure_coding: &ErasureCoding) -> DownloadedSector {
         .collect::<Vec<_>>();
 
     block_on(download_sector(DownloadSectorOptions {
-        public_key_hash,
+        identity_hash,
         farm_commitments_root,
         sector_index,
         piece_getter: &piece_getter,

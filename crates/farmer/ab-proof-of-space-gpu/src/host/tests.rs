@@ -36,12 +36,12 @@ fn basic() {
         &global_mutex,
     );
 
-    let public_key_hash = Blake3Hash::from([1; _]);
+    let identity_hash = Blake3Hash::from([1; _]);
     let farm_commitments_root = &ShardCommitmentHash::default();
     let sector_index = SectorIndex::from(1);
     let history_size = HistorySize::ONE;
     let sector_id = SectorId::new(
-        &public_key_hash,
+        &identity_hash,
         farm_commitments_root,
         sector_index,
         history_size,

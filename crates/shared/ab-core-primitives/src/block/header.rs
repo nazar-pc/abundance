@@ -810,11 +810,11 @@ impl<'a> BeaconChainHeader<'a> {
     }
 
     /// Verify seal against [`BeaconChainHeader::pre_seal_hash()`] and check that its public key
-    /// hash corresponds to the solution
+    /// hash is the identity hash of the solution
     #[cfg(feature = "ed25519")]
     #[inline]
     pub fn is_sealed_correctly(&self) -> bool {
-        self.consensus_info.solution.public_key_hash == self.seal.public_key_hash()
+        self.consensus_info.solution.identity_hash == self.seal.public_key_hash()
             && self.seal.is_seal_valid(&self.pre_seal_hash())
     }
 
@@ -1052,11 +1052,11 @@ impl<'a> IntermediateShardHeader<'a> {
     }
 
     /// Verify seal against [`IntermediateShardHeader::pre_seal_hash()`] and check that its public
-    /// key hash corresponds to the solution
+    /// key hash is the identity hash of the solution
     #[cfg(feature = "ed25519")]
     #[inline]
     pub fn is_sealed_correctly(&self) -> bool {
-        self.consensus_info.solution.public_key_hash == self.seal.public_key_hash()
+        self.consensus_info.solution.identity_hash == self.seal.public_key_hash()
             && self.seal.is_seal_valid(&self.pre_seal_hash())
     }
 
@@ -1276,11 +1276,11 @@ impl<'a> LeafShardHeader<'a> {
     }
 
     /// Verify seal against [`LeafShardHeader::pre_seal_hash()`] and check that its public key hash
-    /// corresponds to the solution
+    /// is the identity hash of the solution
     #[cfg(feature = "ed25519")]
     #[inline]
     pub fn is_sealed_correctly(&self) -> bool {
-        self.consensus_info.solution.public_key_hash == self.seal.public_key_hash()
+        self.consensus_info.solution.identity_hash == self.seal.public_key_hash()
             && self.seal.is_seal_valid(&self.pre_seal_hash())
     }
 
@@ -1484,7 +1484,7 @@ impl<'a> BlockHeader<'a> {
     }
 
     /// Verify seal against [`BlockHeader::pre_seal_hash()`] and check that its public key hash
-    /// corresponds to the solution
+    /// is the identity hash of the solution
     #[cfg(feature = "ed25519")]
     #[inline]
     pub fn is_sealed_correctly(&self) -> bool {

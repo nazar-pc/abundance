@@ -11,17 +11,16 @@ use ab_core_primitives::trees::ShardMembershipCommitmentsMerkleTree;
 
 const SHARD_MEMBERSHIP_COMMITMENTS_SEED: ShardMembershipCommitmentsSeed =
     ShardMembershipCommitmentsSeed::new([1; _]);
-const PUBLIC_KEY_HASH: Blake3Hash = Blake3Hash::new([2; _]);
+const IDENTITY_HASH: Blake3Hash = Blake3Hash::new([2; _]);
 
 #[test]
 fn farmer_and_verifier_compute_the_same_farm_commitments_root() {
     let chain_length = u64::from(ShardMembershipCommitment::CHAIN_LENGTH);
     let num_chains = u64::try_from(ShardMembershipCommitment::NUM_CHAINS).unwrap();
-    let farm_commitments =
-        FarmCommitments::new(&SHARD_MEMBERSHIP_COMMITMENTS_SEED, &PUBLIC_KEY_HASH);
+    let farm_commitments = FarmCommitments::new(&SHARD_MEMBERSHIP_COMMITMENTS_SEED, &IDENTITY_HASH);
     let farm_commitments_root = farm_commitments.farm_commitments_root();
 
-    let hashing_keys = FarmCommitmentsHashingKeys::derive(&PUBLIC_KEY_HASH);
+    let hashing_keys = FarmCommitmentsHashingKeys::derive(&IDENTITY_HASH);
     let mut shard_membership_commitments = Vec::new();
     for shard_rotation_index in [
         0,
@@ -93,7 +92,7 @@ fn farmer_and_verifier_compute_the_same_farm_commitments_root() {
         shard_membership_commitments[1]
     );
 
-    // A different public key hash results in a different root
+    // A different identity hash results in a different root
     assert_ne!(
         FarmCommitments::new(&SHARD_MEMBERSHIP_COMMITMENTS_SEED, &Blake3Hash::new([3; _]))
             .farm_commitments_root(),

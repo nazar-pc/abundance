@@ -12,7 +12,7 @@ use std::sync::Arc;
 /// Getter for single disk plotted sectors
 #[derive(Debug)]
 pub struct SingleDiskPlottedSectors {
-    pub(super) public_key_hash: Blake3Hash,
+    pub(super) identity_hash: Blake3Hash,
     pub(super) farm_commitments: Arc<FarmCommitments>,
     pub(super) pieces_in_sector: u16,
     pub(super) farmer_protocol_info: FarmerProtocolInfo,
@@ -43,7 +43,7 @@ impl PlottedSectors for SingleDiskPlottedSectors {
                     .clone();
 
                 Some(Ok(PlottedSector::from_sector_metadata(
-                    &self.public_key_hash,
+                    &self.identity_hash,
                     &self.farm_commitments.farm_commitments_root(),
                     sector_metadata,
                     self.pieces_in_sector,

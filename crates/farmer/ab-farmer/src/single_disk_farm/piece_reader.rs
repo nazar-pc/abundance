@@ -51,7 +51,7 @@ impl DiskPieceReader {
     /// NOTE: Background future is async, but does blocking operations and should be running in
     /// dedicated thread.
     pub(super) fn new<PosTable>(
-        public_key_hash: Blake3Hash,
+        identity_hash: Blake3Hash,
         farm_commitments: StdArc<FarmCommitments>,
         pieces_in_sector: u16,
         plot_file: StdArc<DirectIoFile>,
@@ -66,7 +66,7 @@ impl DiskPieceReader {
 
         let reading_fut = async move {
             read_pieces::<PosTable, _>(
-                public_key_hash,
+                identity_hash,
                 farm_commitments,
                 pieces_in_sector,
                 &*plot_file,
@@ -108,7 +108,7 @@ impl DiskPieceReader {
 
 #[expect(clippy::too_many_arguments, reason = "Internal API")]
 async fn read_pieces<PosTable, S>(
-    public_key_hash: Blake3Hash,
+    identity_hash: Blake3Hash,
     farm_commitments: StdArc<FarmCommitments>,
     pieces_in_sector: u16,
     plot_file: S,
@@ -165,7 +165,7 @@ async fn read_pieces<PosTable, S>(
         global_mutex.lock().await;
 
         let maybe_piece = read_piece::<PosTable, _, _>(
-            &public_key_hash,
+            &identity_hash,
             &farm_commitments.farm_commitments_root(),
             piece_offset,
             pieces_in_sector,
@@ -184,7 +184,7 @@ async fn read_pieces<PosTable, S>(
 
 #[expect(clippy::too_many_arguments, reason = "Private API")]
 async fn read_piece<PosTable, S, A>(
-    public_key_hash: &Blake3Hash,
+    identity_hash: &Blake3Hash,
     farm_commitments_root: &ShardCommitmentHash,
     piece_offset: PieceOffset,
     pieces_in_sector: u16,
@@ -201,7 +201,7 @@ where
     let sector_index = sector_metadata.sector_index;
 
     let sector_id = SectorId::new(
-        public_key_hash,
+        identity_hash,
         farm_commitments_root,
         sector_index,
         sector_metadata.history_size,

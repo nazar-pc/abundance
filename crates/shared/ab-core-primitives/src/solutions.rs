@@ -1089,8 +1089,8 @@ impl ShardRotationIndex {
 #[cfg_attr(feature = "serde", serde(rename_all = "camelCase"))]
 #[repr(C)]
 pub struct Solution {
-    /// Public key of the farmer that created the solution
-    pub public_key_hash: Blake3Hash,
+    /// Identity hash of the farm that created the solution
+    pub identity_hash: Blake3Hash,
     /// Shard membership commitment of the farm for the shard rotation of the solution
     pub shard_membership_commitment: ShardMembershipCommitment,
     /// Proof of the chain end of the shard membership commitment in the shard membership
@@ -1126,7 +1126,7 @@ impl Solution {
     /// Fake solution for the genesis block
     pub fn genesis_solution() -> Self {
         Self {
-            public_key_hash: Ed25519PublicKey::default().hash(),
+            identity_hash: Ed25519PublicKey::default().hash(),
             shard_membership_commitment: ShardMembershipCommitment::default(),
             shard_membership_commitment_proof: ShardMembershipCommitmentProof::default(),
             piece_local_segment_index: LocalSegmentIndex::ZERO,
@@ -1154,7 +1154,7 @@ impl Solution {
         &self,
         shard_rotation_index: ShardRotationIndex,
     ) -> ShardCommitmentHash {
-        let hashing_keys = FarmCommitmentsHashingKeys::derive(&self.public_key_hash);
+        let hashing_keys = FarmCommitmentsHashingKeys::derive(&self.identity_hash);
         let chain_end = ShardMembershipCommitmentChain::from_revealed(
             &hashing_keys,
             self.shard_membership_commitment,
@@ -1178,7 +1178,7 @@ impl Solution {
     #[inline]
     fn sector_id(&self, farm_commitments_root: &ShardCommitmentHash) -> SectorId {
         SectorId::new(
-            &self.public_key_hash,
+            &self.identity_hash,
             farm_commitments_root,
             self.sector_index,
             self.history_size,

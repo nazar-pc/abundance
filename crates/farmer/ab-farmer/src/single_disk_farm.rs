@@ -1111,7 +1111,7 @@ impl SingleDiskFarm {
             })
         }));
 
-        let public_key_hash = public_key.hash();
+        let identity_hash = public_key.hash();
 
         tasks.push(Box::pin({
             let node_client = node_client.clone();
@@ -1162,7 +1162,7 @@ impl SingleDiskFarm {
                     let plot_audit = PlotAudit::new(&farming_plot);
 
                     let farming_options = FarmingOptions {
-                        public_key_hash,
+                        identity_hash,
                         farm_commitments,
                         reward_address,
                         node_client,
@@ -1211,7 +1211,7 @@ impl SingleDiskFarm {
         }));
 
         let (piece_reader, reading_fut) = DiskPieceReader::new::<PosTable>(
-            public_key_hash,
+            identity_hash,
             StdArc::clone(&farm_commitments),
             pieces_in_sector,
             plot_file,
@@ -1612,7 +1612,7 @@ impl SingleDiskFarm {
     /// Read information about sectors plotted so far
     pub fn plotted_sectors(&self) -> SingleDiskPlottedSectors {
         SingleDiskPlottedSectors {
-            public_key_hash: self.single_disk_farm_info.public_key().hash(),
+            identity_hash: self.single_disk_farm_info.public_key().hash(),
             farm_commitments: StdArc::clone(&self.farm_commitments),
             pieces_in_sector: self.pieces_in_sector,
             farmer_protocol_info: self.farmer_protocol_info,

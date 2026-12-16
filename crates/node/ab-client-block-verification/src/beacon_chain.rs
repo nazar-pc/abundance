@@ -779,7 +779,7 @@ where
                 let current_history_size = HistorySize::from(max_segment_index);
 
                 let segment_index = SectorId::new(
-                    &solution.public_key_hash,
+                    &solution.identity_hash,
                     &farm_commitments_root,
                     solution.sector_index,
                     solution.history_size,

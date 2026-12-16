@@ -6,7 +6,7 @@ use crate::solutions::{ShardMembershipCommitment, ShardRotationIndex};
 
 const SHARD_MEMBERSHIP_COMMITMENTS_SEED: ShardMembershipCommitmentsSeed =
     ShardMembershipCommitmentsSeed::new([1; _]);
-const PUBLIC_KEY_HASH: Blake3Hash = Blake3Hash::new([2; _]);
+const IDENTITY_HASH: Blake3Hash = Blake3Hash::new([2; _]);
 const CHAIN_LENGTH: usize = usize::from(ShardMembershipCommitment::CHAIN_LENGTH);
 
 /// Rotation index that reveals value `value_index` of chain `chain_index`
@@ -19,11 +19,11 @@ fn shard_rotation_index(chain_index: u8, value_index: u16) -> ShardRotationIndex
 
 #[test]
 fn farm_commitments_hashing_keys() {
-    let hashing_keys = FarmCommitmentsHashingKeys::derive(&PUBLIC_KEY_HASH);
-    assert_eq!(hashing_keys.public_key_hash, PUBLIC_KEY_HASH);
+    let hashing_keys = FarmCommitmentsHashingKeys::derive(&IDENTITY_HASH);
+    assert_eq!(hashing_keys.identity_hash, IDENTITY_HASH);
 
     // Independent derivation of all keys
-    let key_material = PUBLIC_KEY_HASH.as_bytes();
+    let key_material = IDENTITY_HASH.as_bytes();
     assert_eq!(
         hashing_keys.shard_membership_commitment_chain_key,
         ab_blake3::const_derive_key(
@@ -60,7 +60,7 @@ fn farm_commitments_hashing_keys() {
         hashing_keys.farm_commitments_root_key
     );
 
-    // And different for different public key hashes
+    // And different for different identity hashes
     let other_hashing_keys = FarmCommitmentsHashingKeys::derive(&Blake3Hash::new([3; _]));
     assert_ne!(
         other_hashing_keys.shard_membership_commitment_chain_key,
@@ -89,7 +89,7 @@ fn farm_commitments_hashing_keys() {
 
 #[test]
 fn shard_membership_commitment_chain_steps() {
-    let hashing_keys = &FarmCommitmentsHashingKeys::derive(&PUBLIC_KEY_HASH);
+    let hashing_keys = &FarmCommitmentsHashingKeys::derive(&IDENTITY_HASH);
     let shard_membership_commitment_chain_key = &hashing_keys.shard_membership_commitment_chain_key;
     let chain_index = 5;
 
@@ -100,10 +100,10 @@ fn shard_membership_commitment_chain_steps() {
     );
     assert_eq!(chain.len(), CHAIN_LENGTH);
 
-    // Value 0 is derived from the seed, the public key hash and the chain index
+    // Value 0 is derived from the seed, the identity hash and the chain index
     let value_0 = chain.next().unwrap();
     let mut input = [chain_index; 33];
-    input[..32].copy_from_slice(PUBLIC_KEY_HASH.as_bytes());
+    input[..32].copy_from_slice(IDENTITY_HASH.as_bytes());
     assert_eq!(
         value_0.as_bytes(),
         &ab_blake3::const_keyed_hash(SHARD_MEMBERSHIP_COMMITMENTS_SEED.as_bytes(), &input)
@@ -124,7 +124,7 @@ fn shard_membership_commitment_chain_steps() {
                 &SHARD_MEMBERSHIP_COMMITMENTS_SEED,
                 chain_index,
             ),
-            "Public key hash",
+            "Identity hash",
         ),
         (
             ShardMembershipCommitmentChain::new(
@@ -171,7 +171,7 @@ fn shard_membership_commitment_chain_steps() {
 
 #[test]
 fn shard_membership_commitment_chain_end() {
-    let hashing_keys = &FarmCommitmentsHashingKeys::derive(&PUBLIC_KEY_HASH);
+    let hashing_keys = &FarmCommitmentsHashingKeys::derive(&IDENTITY_HASH);
     let chain_index = 7;
     let new_chain = || {
         ShardMembershipCommitmentChain::new(

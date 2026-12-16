@@ -57,7 +57,7 @@ pub(crate) struct ChunkCandidate {
 // TODO: Struct for arguments
 #[expect(clippy::too_many_arguments, reason = "TODO")]
 pub fn audit_sector_sync<'a, Sector>(
-    public_key_hash: &'a Blake3Hash,
+    identity_hash: &'a Blake3Hash,
     farm_commitments: &'a FarmCommitments,
     shard_rotation_index: ShardRotationIndex,
     global_challenge: &Blake3Hash,
@@ -76,7 +76,7 @@ where
         s_bucket_audit_size,
         s_bucket_audit_offset_in_sector,
     } = collect_sector_auditing_details(
-        public_key_hash,
+        identity_hash,
         farm_commitments,
         global_challenge,
         pieces_in_sector,
@@ -107,7 +107,7 @@ where
     Ok(Some(AuditResult {
         sector_index: sector_metadata.sector_index,
         solution_candidates: SolutionCandidates::new(
-            public_key_hash,
+            identity_hash,
             sector_id,
             farm_commitments,
             shard_rotation_index,
@@ -131,7 +131,7 @@ where
 // TODO: Struct for arguments
 #[expect(clippy::too_many_arguments, reason = "TODO")]
 pub fn audit_plot_sync<'a, Plot>(
-    public_key_hash: &'a Blake3Hash,
+    identity_hash: &'a Blake3Hash,
     farm_commitments: &'a FarmCommitments,
     shard_rotation_index: ShardRotationIndex,
     global_challenge: &Blake3Hash,
@@ -150,7 +150,7 @@ where
         .map(|sector_metadata| {
             (
                 collect_sector_auditing_details(
-                    public_key_hash,
+                    identity_hash,
                     farm_commitments,
                     global_challenge,
                     pieces_in_sector,
@@ -204,7 +204,7 @@ where
                 Ok(Some(AuditResult {
                     sector_index: sector_metadata.sector_index,
                     solution_candidates: SolutionCandidates::new(
-                        public_key_hash,
+                        identity_hash,
                         sector_auditing_info.sector_id,
                         farm_commitments,
                         shard_rotation_index,
@@ -232,14 +232,14 @@ struct SectorAuditingDetails {
 }
 
 fn collect_sector_auditing_details(
-    public_key_hash: &Blake3Hash,
+    identity_hash: &Blake3Hash,
     farm_commitments: &FarmCommitments,
     global_challenge: &Blake3Hash,
     pieces_in_sector: u16,
     sector_metadata: &SectorMetadataChecksummed,
 ) -> SectorAuditingDetails {
     let sector_id = SectorId::new(
-        public_key_hash,
+        identity_hash,
         &farm_commitments.farm_commitments_root(),
         sector_metadata.sector_index,
         sector_metadata.history_size,

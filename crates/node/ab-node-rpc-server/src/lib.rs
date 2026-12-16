@@ -513,7 +513,7 @@ where
     ) {
         let BlockSealNotification {
             pre_seal_hash,
-            public_key_hash,
+            identity_hash,
             seal_sender,
         } = block_sealing_notification;
 
@@ -532,7 +532,7 @@ where
         // This will be sent to the farmer
         let block_seal_info = BlockSealInfo {
             pre_seal_hash,
-            public_key_hash,
+            identity_hash,
         };
         let block_seal_info = serde_json::value::to_raw_value(&block_seal_info)
             .expect("Serialization of block seal info never fails; qed");
@@ -661,7 +661,7 @@ where
         solution_response: SolutionResponse,
     ) -> Result<(), FarmerRpcApiError> {
         let slot = solution_response.slot_number;
-        let public_key_hash = solution_response.solution.public_key_hash;
+        let identity_hash = solution_response.solution.identity_hash;
         let sector_index = solution_response.solution.sector_index;
         let mut solution_response_senders = self.solution_response_senders.lock();
 
@@ -674,7 +674,7 @@ where
             warn!(
                 %slot,
                 %sector_index,
-                %public_key_hash,
+                %identity_hash,
                 "Solution was ignored, likely because farmer was too slow"
             );
 

@@ -122,14 +122,14 @@ impl ShardMembershipCommitmentsSeed {
     }
 }
 
-/// BLAKE3 keys used to build farm commitments of a farm, together with the public key hash of the
+/// BLAKE3 keys used to build farm commitments of a farm, together with the identity hash of the
 /// farm.
 ///
-/// Derived from the public key hash of the farm, so everyone can compute them.
+/// Derived from the identity hash of the farm, so everyone can compute them.
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
 pub struct FarmCommitmentsHashingKeys {
-    /// Public key hash of the farm the keys are derived for
-    pub mut(self) public_key_hash: Blake3Hash,
+    /// Identity hash of the farm the keys are derived for
+    pub mut(self) identity_hash: Blake3Hash,
     /// Key of steps of shard membership commitment chains, see
     /// [`ShardMembershipCommitmentChain`]
     pub mut(self) shard_membership_commitment_chain_key: [u8; KEY_LEN],
@@ -153,13 +153,13 @@ impl FarmCommitmentsHashingKeys {
     const FARM_COMMITMENTS_ROOT_KEY_CONTEXT: &'static str =
         "abundance 2026-12-13 farm commitments root";
 
-    /// Derive keys of the farm with `public_key_hash`
+    /// Derive keys of the farm with `identity_hash`
     #[inline]
-    pub fn derive(public_key_hash: &Blake3Hash) -> Self {
-        let key_material = public_key_hash.as_bytes();
+    pub fn derive(identity_hash: &Blake3Hash) -> Self {
+        let key_material = identity_hash.as_bytes();
 
         Self {
-            public_key_hash: *public_key_hash,
+            identity_hash: *identity_hash,
             shard_membership_commitment_chain_key: single_block_derive_key(
                 Self::SHARD_MEMBERSHIP_COMMITMENT_CHAIN_KEY_CONTEXT,
                 key_material,
@@ -223,7 +223,7 @@ const {
 /// Shard membership commitment chain of a farm.
 ///
 /// A chain is a BLAKE3 hash chain of [`ShardMembershipCommitment::CHAIN_LENGTH`] values followed by
-/// its chain end. Value 0 is the keyed hash of the public key hash of the farm and the chain index
+/// its chain end. Value 0 is the keyed hash of the identity hash of the farm and the chain index
 /// with the [`ShardMembershipCommitmentsSeed`] of the farm. Every next value is the keyed hash of
 /// the chain index, the index of the step (the index of the previous value) and the previous value
 /// with [`FarmCommitmentsHashingKeys::shard_membership_commitment_chain_key`]. All of them are
@@ -309,7 +309,7 @@ impl<'a> ShardMembershipCommitmentChain<'a> {
         chain_index: u8,
     ) -> Self {
         let mut input = [0; Blake3Hash::SIZE + size_of::<u8>()];
-        input[..Blake3Hash::SIZE].copy_from_slice(hashing_keys.public_key_hash.as_bytes());
+        input[..Blake3Hash::SIZE].copy_from_slice(hashing_keys.identity_hash.as_bytes());
         input[Blake3Hash::SIZE] = chain_index;
 
         let hash = single_block_keyed_hash(seed.as_bytes(), &input)

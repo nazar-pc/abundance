@@ -167,11 +167,11 @@ impl SectorId {
     /// Size in bytes
     const SIZE: usize = Blake3Hash::SIZE;
 
-    /// Create a new sector ID by deriving it from the public key hash, the farm commitments root
-    /// of the farm, the sector index and the history size
+    /// Create a new sector ID by deriving it from the identity hash, the farm commitments root of
+    /// the farm, the sector index and the history size
     #[inline]
     pub fn new(
-        public_key_hash: &Blake3Hash,
+        identity_hash: &Blake3Hash,
         farm_commitments_root: &ShardCommitmentHash,
         sector_index: SectorIndex,
         history_size: HistorySize,
@@ -184,7 +184,7 @@ impl SectorId {
         bytes_to_hash[SectorIndex::SIZE + HistorySize::SIZE as usize..]
             .copy_from_slice(farm_commitments_root.as_bytes());
         Self(Blake3Hash::new(
-            single_block_keyed_hash(public_key_hash, &bytes_to_hash)
+            single_block_keyed_hash(identity_hash, &bytes_to_hash)
                 .expect("Less than a single block worth of bytes; qed"),
         ))
     }

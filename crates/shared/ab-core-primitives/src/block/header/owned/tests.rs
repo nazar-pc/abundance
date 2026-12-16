@@ -394,7 +394,7 @@ fn seals_are_signatures_of_pre_seal_hashes() {
     };
     let consensus_info = BlockHeaderConsensusInfo {
         solution: Solution {
-            public_key_hash: public_key.hash(),
+            identity_hash: public_key.hash(),
             ..Solution::genesis_solution()
         },
         ..consensus_info()
