@@ -54,12 +54,15 @@ pub(crate) struct ChunkCandidate {
 ///
 /// This is primarily helpful in test environment, prefer [`audit_plot_sync`] for auditing real
 /// plots.
+// TODO: Struct for arguments
+#[expect(clippy::too_many_arguments, reason = "TODO")]
 pub fn audit_sector_sync<'a, Sector>(
     public_key_hash: &'a Blake3Hash,
     farm_commitments: &'a FarmCommitments,
     shard_rotation_index: ShardRotationIndex,
     global_challenge: &Blake3Hash,
     solution_range: SolutionRange,
+    pieces_in_sector: u16,
     sector: Sector,
     sector_metadata: &'a SectorMetadataChecksummed,
 ) -> Result<Option<AuditResult<'a, Sector>>, AuditingError>
@@ -76,6 +79,7 @@ where
         public_key_hash,
         farm_commitments,
         global_challenge,
+        pieces_in_sector,
         sector_metadata,
     );
 
@@ -108,6 +112,7 @@ where
             farm_commitments,
             shard_rotation_index,
             s_bucket_audit_index,
+            pieces_in_sector,
             sector,
             sector_metadata,
             winning_chunks.into(),
@@ -124,12 +129,14 @@ where
 /// [`plotting`](crate::plotting) module earlier, sectors whose metadata is `None` are not plotted
 /// and are skipped.
 // TODO: Struct for arguments
+#[expect(clippy::too_many_arguments, reason = "TODO")]
 pub fn audit_plot_sync<'a, Plot>(
     public_key_hash: &'a Blake3Hash,
     farm_commitments: &'a FarmCommitments,
     shard_rotation_index: ShardRotationIndex,
     global_challenge: &Blake3Hash,
     solution_range: SolutionRange,
+    pieces_in_sector: u16,
     plot: &'a Plot,
     sectors_metadata: &'a [Option<SectorMetadataChecksummed>],
 ) -> Result<Vec<AuditResult<'a, ReadAtOffset<'a, Plot>>>, AuditingError>
@@ -146,6 +153,7 @@ where
                     public_key_hash,
                     farm_commitments,
                     global_challenge,
+                    pieces_in_sector,
                     sector_metadata,
                 ),
                 sector_metadata,
@@ -163,7 +171,8 @@ where
 
                 let sector = plot.offset(
                     u64::from(sector_metadata.sector_index)
-                        * sector_size(sector_metadata.pieces_in_sector) as u64,
+                        * u64::try_from(sector_size(pieces_in_sector))
+                            .expect("Sector size fits into `u64`; qed"),
                 );
 
                 let s_bucket = sector
@@ -200,6 +209,7 @@ where
                         farm_commitments,
                         shard_rotation_index,
                         sector_auditing_info.s_bucket_audit_index,
+                        pieces_in_sector,
                         sector,
                         sector_metadata,
                         winning_chunks.into(),
@@ -225,6 +235,7 @@ fn collect_sector_auditing_details(
     public_key_hash: &Blake3Hash,
     farm_commitments: &FarmCommitments,
     global_challenge: &Blake3Hash,
+    pieces_in_sector: u16,
     sector_metadata: &SectorMetadataChecksummed,
 ) -> SectorAuditingDetails {
     let sector_id = SectorId::new(
@@ -247,8 +258,7 @@ fn collect_sector_auditing_details(
             .map(u64::from)
             .sum::<u64>();
 
-    let sector_contents_map_size =
-        SectorContentsMap::encoded_size(sector_metadata.pieces_in_sector);
+    let sector_contents_map_size = SectorContentsMap::encoded_size(pieces_in_sector);
 
     let s_bucket_audit_offset_in_sector =
         u64::from(sector_contents_map_size) + s_bucket_audit_offset;

@@ -23,7 +23,6 @@ const TARGET_SECTOR_COUNT: u16 = 5;
 async fn basic() {
     let plotted_sector_metadata = SectorMetadataChecksummed::from(SectorMetadata {
         sector_index: SectorIndex::ZERO,
-        pieces_in_sector: 0,
         s_bucket_sizes: Box::new([1u16; Record::NUM_S_BUCKETS]),
         history_size: HistorySize::new(NonZeroU64::MIN),
     });

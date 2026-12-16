@@ -168,6 +168,7 @@ async fn read_pieces<PosTable, S>(
             &public_key_hash,
             &farm_commitments.farm_commitments_root(),
             piece_offset,
+            pieces_in_sector,
             sector_metadata,
             // TODO: Async
             &ReadAt::from_sync(&sector),
@@ -181,10 +182,12 @@ async fn read_pieces<PosTable, S>(
     }
 }
 
+#[expect(clippy::too_many_arguments, reason = "Private API")]
 async fn read_piece<PosTable, S, A>(
     public_key_hash: &Blake3Hash,
     farm_commitments_root: &ShardCommitmentHash,
     piece_offset: PieceOffset,
+    pieces_in_sector: u16,
     sector_metadata: &SectorMetadataChecksummed,
     sector: &ReadAt<S, A>,
     erasure_coding: &ErasureCoding,
@@ -207,6 +210,7 @@ where
     let piece = match reading::read_piece::<PosTable, _, _>(
         piece_offset,
         &sector_id,
+        pieces_in_sector,
         sector_metadata,
         sector,
         erasure_coding,

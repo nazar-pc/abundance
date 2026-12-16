@@ -119,6 +119,7 @@ where
     farm_commitments: &'a FarmCommitments,
     shard_rotation_index: ShardRotationIndex,
     s_bucket: SBucket,
+    pieces_in_sector: u16,
     sector: Sector,
     sector_metadata: &'a SectorMetadataChecksummed,
     chunk_candidates: VecDeque<ChunkCandidate>,
@@ -135,6 +136,7 @@ where
             farm_commitments: self.farm_commitments,
             shard_rotation_index: self.shard_rotation_index,
             s_bucket: self.s_bucket,
+            pieces_in_sector: self.pieces_in_sector,
             sector: self.sector.clone(),
             sector_metadata: self.sector_metadata,
             chunk_candidates: self.chunk_candidates.clone(),
@@ -153,6 +155,7 @@ where
         farm_commitments: &'a FarmCommitments,
         shard_rotation_index: ShardRotationIndex,
         s_bucket: SBucket,
+        pieces_in_sector: u16,
         sector: Sector,
         sector_metadata: &'a SectorMetadataChecksummed,
         chunk_candidates: VecDeque<ChunkCandidate>,
@@ -163,6 +166,7 @@ where
             farm_commitments,
             shard_rotation_index,
             s_bucket,
+            pieces_in_sector,
             sector,
             sector_metadata,
             chunk_candidates,
@@ -194,6 +198,7 @@ where
             self.farm_commitments,
             self.shard_rotation_index,
             self.s_bucket,
+            self.pieces_in_sector,
             self.sector,
             self.sector_metadata,
             erasure_coding,
@@ -215,6 +220,7 @@ where
     farm_commitments: &'a FarmCommitments,
     shard_rotation_index: ShardRotationIndex,
     s_bucket: SBucket,
+    pieces_in_sector: u16,
     sector_metadata: &'a SectorMetadataChecksummed,
     s_bucket_offsets: Box<[u32; Record::NUM_S_BUCKETS]>,
     erasure_coding: &'a ErasureCoding,
@@ -257,7 +263,7 @@ where
         let maybe_solution = try {
             let sector_record_chunks_fut = read_sector_record_chunks(
                 piece_offset,
-                self.sector_metadata.pieces_in_sector,
+                self.pieces_in_sector,
                 &self.s_bucket_offsets,
                 &self.sector_contents_map,
                 &pos_proofs,
@@ -289,11 +295,8 @@ where
 
             // NOTE: We do not check plot consistency using checksum because it is more
             // expensive and consensus will verify validity of the proof anyway
-            let record_metadata_fut = read_record_metadata(
-                piece_offset,
-                self.sector_metadata.pieces_in_sector,
-                &self.sector,
-            );
+            let record_metadata_fut =
+                read_record_metadata(piece_offset, self.pieces_in_sector, &self.sector);
             let RecordMetadata {
                 piece_header,
                 piece_checksum: _,
@@ -366,6 +369,7 @@ where
         farm_commitments: &'a FarmCommitments,
         shard_rotation_index: ShardRotationIndex,
         s_bucket: SBucket,
+        pieces_in_sector: u16,
         sector: Sector,
         sector_metadata: &'a SectorMetadataChecksummed,
         erasure_coding: &'a ErasureCoding,
@@ -375,14 +379,11 @@ where
         let sector_contents_map = {
             let sector_contents_map_bytes = sector.read_at(
                 OwnedPages::EMPTY,
-                SectorContentsMap::encoded_size(sector_metadata.pieces_in_sector),
+                SectorContentsMap::encoded_size(pieces_in_sector),
                 0,
             )?;
 
-            SectorContentsMap::from_bytes(
-                &sector_contents_map_bytes,
-                sector_metadata.pieces_in_sector,
-            )?
+            SectorContentsMap::from_bytes(&sector_contents_map_bytes, pieces_in_sector)?
         };
 
         let s_bucket_piece_offsets = sector_contents_map
@@ -431,6 +432,7 @@ where
             farm_commitments,
             shard_rotation_index,
             s_bucket,
+            pieces_in_sector,
             sector_metadata,
             s_bucket_offsets,
             erasure_coding,

@@ -157,7 +157,8 @@ where
         single_disk_farm_info.shard_membership_commitments_seed(),
         public_key_hash,
     );
-    let sector_size = sector_size(single_disk_farm_info.pieces_in_sector());
+    let pieces_in_sector = single_disk_farm_info.pieces_in_sector();
+    let sector_size = sector_size(pieces_in_sector);
     let erasure_coding = ErasureCoding::new();
     let table_generator = PosTable::generator();
 
@@ -196,6 +197,7 @@ where
                                 solution_range: SolutionRange::MIN,
                                 shard_rotation_index: ShardRotationIndex::ZERO,
                             },
+                            pieces_in_sector,
                             sectors_metadata: &sectors_metadata,
                             erasure_coding: &erasure_coding,
                             table_generator: &table_generator,
@@ -234,6 +236,7 @@ where
                                 solution_range: SolutionRange::MIN,
                                 shard_rotation_index: ShardRotationIndex::ZERO,
                             },
+                            pieces_in_sector,
                             sectors_metadata: &sectors_metadata,
                             erasure_coding: &erasure_coding,
                             table_generator: &table_generator,
@@ -264,6 +267,7 @@ where
                                 solution_range: SolutionRange::MIN,
                                 shard_rotation_index: ShardRotationIndex::ZERO,
                             },
+                            pieces_in_sector,
                             sectors_metadata: &sectors_metadata,
                             erasure_coding: &erasure_coding,
                             table_generator: &table_generator,
@@ -332,6 +336,7 @@ where
         single_disk_farm_info.shard_membership_commitments_seed(),
         public_key_hash,
     );
+    let pieces_in_sector = single_disk_farm_info.pieces_in_sector();
     let erasure_coding = ErasureCoding::new();
     let table_generator = PosTable::generator();
 
@@ -363,6 +368,7 @@ where
                     solution_range: SolutionRange::MAX,
                     shard_rotation_index: ShardRotationIndex::ZERO,
                 },
+                pieces_in_sector,
                 sectors_metadata: &sectors_metadata,
                 erasure_coding: &erasure_coding,
                 table_generator: &table_generator,
@@ -414,6 +420,7 @@ where
                     solution_range: SolutionRange::MAX,
                     shard_rotation_index: ShardRotationIndex::ZERO,
                 },
+                pieces_in_sector,
                 sectors_metadata: &sectors_metadata,
                 erasure_coding: &erasure_coding,
                 table_generator: &table_generator,
@@ -457,6 +464,7 @@ where
                     solution_range: SolutionRange::MAX,
                     shard_rotation_index: ShardRotationIndex::ZERO,
                 },
+                pieces_in_sector,
                 sectors_metadata: &sectors_metadata,
                 erasure_coding: &erasure_coding,
                 table_generator: &table_generator,

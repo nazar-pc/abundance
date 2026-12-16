@@ -74,8 +74,6 @@ pub const fn sector_size(pieces_in_sector: u16) -> usize {
 pub struct SectorMetadata {
     /// Sector index
     pub sector_index: SectorIndex,
-    /// Number of pieces stored in this sector
-    pub pieces_in_sector: u16,
     /// S-bucket sizes in a sector
     pub s_bucket_sizes: Box<[u16; Record::NUM_S_BUCKETS]>,
     // TODO: Should this be constrained to the last segment of the super segment?
@@ -194,7 +192,6 @@ impl SectorMetadataChecksummed {
     const fn encoded_size() -> usize {
         // Fields of `SectorMetadata` followed by the checksum
         SectorIndex::SIZE
-            + size_of::<u16>()
             + size_of::<[u16; Record::NUM_S_BUCKETS]>()
             + size_of::<HistorySize>()
             + Blake3Hash::SIZE

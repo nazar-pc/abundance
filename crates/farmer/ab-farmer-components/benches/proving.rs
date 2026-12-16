@@ -109,7 +109,6 @@ pub fn criterion_benchmark(c: &mut Criterion) {
         .unwrap();
         let sector_metadata = SectorMetadataChecksummed::from(SectorMetadata {
             sector_index,
-            pieces_in_sector,
             s_bucket_sizes: sector_contents_map.s_bucket_sizes(),
             history_size: farmer_protocol_info.history_size,
         });
@@ -180,6 +179,7 @@ pub fn criterion_benchmark(c: &mut Criterion) {
             shard_rotation_index,
             &global_challenge,
             solution_range,
+            pieces_in_sector,
             &plot,
             &sectors_metadata,
         )
@@ -256,6 +256,7 @@ pub fn criterion_benchmark(c: &mut Criterion) {
                 shard_rotation_index,
                 global_challenge,
                 solution_range,
+                pieces_in_sector,
                 &plot_file,
                 &sectors_metadata,
             )

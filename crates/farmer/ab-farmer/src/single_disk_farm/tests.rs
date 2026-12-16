@@ -45,7 +45,6 @@ fn read_sectors_metadata_in_batches() {
         .map(|sector_index| {
             SectorMetadataChecksummed::from(SectorMetadata {
                 sector_index: SectorIndex::from(sector_index),
-                pieces_in_sector: 1,
                 s_bucket_sizes: Box::new([sector_index; Record::NUM_S_BUCKETS]),
                 history_size: HistorySize::from(SegmentIndex::ZERO),
             })
@@ -101,7 +100,6 @@ fn read_all_sectors_metadata_with_sectors_that_are_not_plotted() {
     file.write_at(metadata_header.encode_page(), 0).unwrap();
     let plotted_sector_metadata = SectorMetadataChecksummed::from(SectorMetadata {
         sector_index: SectorIndex::ZERO,
-        pieces_in_sector: 1,
         s_bucket_sizes: Box::new([1; Record::NUM_S_BUCKETS]),
         history_size: HistorySize::from(SegmentIndex::ZERO),
     });

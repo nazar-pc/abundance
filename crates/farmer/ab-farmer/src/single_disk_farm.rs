@@ -1220,6 +1220,7 @@ impl SingleDiskFarm {
                         reward_address,
                         node_client,
                         plot_audit,
+                        pieces_in_sector,
                         sectors_metadata,
                         erasure_coding,
                         handlers,
@@ -2054,25 +2055,6 @@ impl SingleDiskFarm {
                                 %sector_index,
                                 found_sector_index = %sector_metadata.sector_index,
                                 "Sector index mismatch, erasing sector metadata"
-                            );
-
-                            if !dry_run {
-                                erase_sector_metadata(
-                                    &metadata_file,
-                                    &metadata_file_path,
-                                    sector_index,
-                                )?;
-                            }
-                            return Ok(());
-                        }
-
-                        if sector_metadata.pieces_in_sector != pieces_in_sector {
-                            warn!(
-                                path = %metadata_file_path.display(),
-                                %sector_index,
-                                %pieces_in_sector,
-                                found_pieces_in_sector = sector_metadata.pieces_in_sector,
-                                "Pieces in sector mismatch, erasing sector metadata"
                             );
 
                             if !dry_run {

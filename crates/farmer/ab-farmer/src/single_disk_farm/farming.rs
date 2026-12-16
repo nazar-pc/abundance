@@ -81,6 +81,8 @@ where
     pub farm_commitments: &'a FarmCommitments,
     /// Slot info for the audit
     pub slot_info: SlotInfo,
+    /// Number of pieces in each sector of the farm
+    pub pieces_in_sector: u16,
     /// Metadata of all sectors, `None` for sectors that are not plotted
     pub sectors_metadata: &'a [Option<SectorMetadataChecksummed>],
     /// Erasure coding instance
@@ -138,6 +140,7 @@ where
             public_key_hash,
             farm_commitments,
             slot_info,
+            pieces_in_sector,
             sectors_metadata,
             erasure_coding,
             table_generator,
@@ -149,6 +152,7 @@ where
             slot_info.shard_rotation_index,
             &slot_info.global_challenge,
             slot_info.solution_range,
+            pieces_in_sector,
             &self.0,
             sectors_metadata,
         )?;
@@ -198,6 +202,7 @@ pub(super) struct FarmingOptions<NC, PlotAudit> {
     pub(super) reward_address: Address,
     pub(super) node_client: NC,
     pub(super) plot_audit: PlotAudit,
+    pub(super) pieces_in_sector: u16,
     pub(super) sectors_metadata: StdArc<AsyncRwLock<Box<[Option<SectorMetadataChecksummed>]>>>,
     pub(super) erasure_coding: ErasureCoding,
     pub(super) handlers: Arc<Handlers>,
@@ -226,6 +231,7 @@ where
         reward_address: _,
         node_client,
         plot_audit,
+        pieces_in_sector,
         sectors_metadata,
         erasure_coding,
         handlers,
@@ -274,6 +280,7 @@ where
                         public_key_hash: &public_key_hash,
                         farm_commitments: &farm_commitments,
                         slot_info,
+                        pieces_in_sector,
                         sectors_metadata: &sectors_metadata,
                         erasure_coding: &erasure_coding,
                         table_generator: &table_generator,

@@ -571,17 +571,12 @@ where
         abort_early,
     } = encoding_options;
 
-    let pieces_in_sector = raw_sector.records.len().try_into().expect(
-        "Raw sector can only be created in this crate and it is always done correctly; qed",
-    );
-
     let sector_contents_map = records_encoder
         .encode_records(&sector_id, &mut raw_sector.records, abort_early)
         .map_err(|error| PlottingError::RecordsEncoderError { error })?;
 
     let sector_metadata = SectorMetadataChecksummed::from(SectorMetadata {
         sector_index,
-        pieces_in_sector,
         s_bucket_sizes: sector_contents_map.s_bucket_sizes(),
         history_size,
     });

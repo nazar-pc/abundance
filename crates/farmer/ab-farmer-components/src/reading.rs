@@ -326,6 +326,7 @@ where
 pub async fn read_piece<PosTable, S, A>(
     piece_offset: PieceOffset,
     sector_id: &SectorId,
+    pieces_in_sector: u16,
     sector_metadata: &SectorMetadataChecksummed,
     sector: &ReadAt<S, A>,
     erasure_coding: &ErasureCoding,
@@ -336,8 +337,6 @@ where
     S: ReadAtSync,
     A: ReadAtAsync,
 {
-    let pieces_in_sector = sector_metadata.pieces_in_sector;
-
     let sector_contents_map = {
         let sector_contents_map_size = SectorContentsMap::encoded_size(pieces_in_sector);
         let sector_contents_map_bytes = match sector {

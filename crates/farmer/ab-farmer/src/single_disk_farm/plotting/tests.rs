@@ -47,7 +47,6 @@ fn target(sector_index: u16) -> HistorySize {
 fn plotted_sector(sector_index: u16, history_size: HistorySize) -> SectorMetadataChecksummed {
     SectorMetadataChecksummed::from(SectorMetadata {
         sector_index: SectorIndex::from(sector_index),
-        pieces_in_sector: 1,
         s_bucket_sizes: Box::new([1; Record::NUM_S_BUCKETS]),
         history_size,
     })
