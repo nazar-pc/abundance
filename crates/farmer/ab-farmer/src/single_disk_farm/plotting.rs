@@ -1,3 +1,6 @@
+#[cfg(test)]
+mod tests;
+
 use crate::farm::{SectorExpirationDetails, SectorPlottingDetails, SectorUpdate};
 use crate::node_client::NodeClient;
 use crate::plotter::{Plotter, SectorPlottingProgress};
@@ -10,15 +13,17 @@ use ab_core_primitives::replot_schedule::{
 use ab_core_primitives::sectors::SectorIndex;
 use ab_core_primitives::segments::{HistorySize, SegmentIndex};
 use ab_direct_io_file::{DirectIoFile, IoBufError, OwnedPages};
+use ab_farmer_components::FarmerProtocolInfo;
 use ab_farmer_components::farm_commitments::FarmCommitments;
 use ab_farmer_components::plotting::PlottedSector;
 use ab_farmer_components::sector::SectorMetadataChecksummed;
-use async_lock::{Mutex as AsyncMutex, RwLock as AsyncRwLock, Semaphore, SemaphoreGuard};
-use futures::channel::{mpsc, oneshot};
-use futures::stream::FuturesOrdered;
-use futures::{FutureExt, SinkExt, StreamExt, select};
+use async_lock::{Mutex as AsyncMutex, RwLock as AsyncRwLock, RwLockReadGuard};
+use futures::channel::mpsc;
+use futures::future::{Fuse, FusedFuture};
+use futures::stream::FuturesUnordered;
+use futures::{FutureExt, StreamExt, select};
 use rand::prelude::*;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::future::Future;
 use std::io;
 use std::num::NonZeroUsize;
@@ -33,26 +38,9 @@ use triomphe::Arc;
 
 const PLOTTING_RETRY_DELAY: Duration = Duration::from_secs(1);
 
-pub(super) struct SectorToPlot {
-    sector_index: SectorIndex,
-    /// Current history size as seen by the scheduler when the sector was queued
-    current_history_size: HistorySize,
-    /// Progress so far in % (not including this sector)
-    progress: f32,
-    /// Whether this is the last sector queued so far
-    last_queued: bool,
-    acknowledgement_sender: oneshot::Sender<()>,
-}
-
 /// Errors that happen during plotting
 #[derive(Debug, Error)]
 pub enum PlottingError {
-    /// Failed to retrieve farmer info
-    #[error("Failed to retrieve farmer info: {error}")]
-    FailedToGetFarmerInfo {
-        /// Lower-level error
-        error: anyhow::Error,
-    },
     /// Failed to get super segment root
     #[error("Failed to get super segment root: {error}")]
     FailedToGetSuperSegmentRoot {
@@ -80,11 +68,11 @@ impl<B> From<IoBufError<B>> for PlottingError {
     }
 }
 
-pub(super) struct SectorPlottingOptions<'a, NC> {
+pub(super) struct SectorPlottingOptions<'a> {
     pub(super) public_key: Ed25519PublicKey,
     pub(super) farm_commitments: StdArc<FarmCommitments>,
-    pub(super) replot_position_key: ReplotPositionKey,
-    pub(super) node_client: &'a NC,
+    /// Protocol info, all fields except history size are chain constants
+    pub(super) farmer_protocol_info: FarmerProtocolInfo,
     pub(super) pieces_in_sector: u16,
     pub(super) sector_size: usize,
     pub(super) plot_file: StdArc<DirectIoFile>,
@@ -96,165 +84,39 @@ pub(super) struct SectorPlottingOptions<'a, NC> {
 }
 
 pub(super) struct PlottingOptions<'a, NC> {
+    pub(super) node_client: &'a NC,
+    pub(super) replot_position_key: ReplotPositionKey,
+    /// Max segment index of the newest super segment, after the processing delay
+    pub(super) new_segment_index_receiver: watch::Receiver<SegmentIndex>,
     pub(super) sectors_metadata: &'a AsyncRwLock<Box<[Option<SectorMetadataChecksummed>]>>,
     pub(super) sectors_being_modified: &'a AsyncRwLock<HashSet<SectorIndex>>,
-    pub(super) sectors_to_plot_receiver: mpsc::Receiver<SectorToPlot>,
-    pub(super) sector_plotting_options: SectorPlottingOptions<'a, NC>,
+    pub(super) sector_plotting_options: SectorPlottingOptions<'a>,
     pub(super) max_plotting_sectors_per_farm: NonZeroUsize,
 }
 
-/// Starts plotting process.
-///
-/// NOTE: Returned future is async, but does blocking operations and should be running in dedicated
-/// thread.
-pub(super) async fn plotting<NC>(
-    plotting_options: PlottingOptions<'_, NC>,
-) -> Result<(), PlottingError>
-where
-    NC: NodeClient,
-{
-    let PlottingOptions {
-        sectors_metadata,
-        sectors_being_modified,
-        mut sectors_to_plot_receiver,
-        sector_plotting_options,
-        max_plotting_sectors_per_farm,
-    } = plotting_options;
-
-    let sector_plotting_options = &sector_plotting_options;
-    let plotting_semaphore = Semaphore::new(max_plotting_sectors_per_farm.get());
-    let mut sectors_being_plotted = FuturesOrdered::new();
-    // Channel size is intentionally unbounded for easier analysis, but it is bounded by plotting
-    // semaphore in practice due to permit stored in `SectorPlottingResult`
-    let (sector_plotting_result_sender, mut sector_plotting_result_receiver) = mpsc::unbounded();
-    let process_plotting_result_fut = async move {
-        while let Some(sector_plotting_result) = sector_plotting_result_receiver.next().await {
-            process_plotting_result(
-                sector_plotting_result,
-                sectors_metadata,
-                sectors_being_modified,
-            )
-            .await;
-        }
-
-        unreachable!(
-            "Stream will not end before the rest of the plotting process is shutting down"
-        );
-    };
-    let process_plotting_result_fut = process_plotting_result_fut.fuse();
-    let mut process_plotting_result_fut = pin!(process_plotting_result_fut);
-
-    // Wait for new sectors to plot from `sectors_to_plot_receiver` and wait for sectors that
-    // already started plotting to finish plotting
-    loop {
-        select! {
-            maybe_sector_to_plot = sectors_to_plot_receiver.next() => {
-                let Some(sector_to_plot) = maybe_sector_to_plot else {
-                    break;
-                };
-
-                let sector_index = sector_to_plot.sector_index;
-                let sector_plotting_init_fut = plot_single_sector(
-                    sector_to_plot,
-                    sector_plotting_options,
-                    sectors_metadata,
-                    sectors_being_modified,
-                    &plotting_semaphore,
-                )
-                    .instrument(info_span!("", %sector_index))
-                    .fuse();
-                let mut sector_plotting_init_fut = pin!(sector_plotting_init_fut);
-
-                // Wait for plotting of new sector to start (backpressure), while also waiting
-                // for sectors that already started plotting to finish plotting
-                loop {
-                    select! {
-                        sector_plotting_init_result = sector_plotting_init_fut => {
-                            let sector_plotting_fut = match sector_plotting_init_result {
-                                PlotSingleSectorResult::Scheduled(future) => future,
-                                PlotSingleSectorResult::Skipped => {
-                                    break;
-                                }
-                                PlotSingleSectorResult::FatalError(error) => {
-                                    return Err(error);
-                                }
-                            };
-                            sectors_being_plotted.push_back(
-                                sector_plotting_fut.instrument(info_span!("", %sector_index))
-                            );
-                            break;
-                        }
-                        maybe_sector_plotting_result = sectors_being_plotted.select_next_some() => {
-                            sector_plotting_result_sender
-                                .unbounded_send(maybe_sector_plotting_result?)
-                                .expect("Sending means receiver is not dropped yet; qed");
-                        }
-                        result = process_plotting_result_fut => {
-                            return result;
-                        }
-                    }
-                }
-            }
-            maybe_sector_plotting_result = sectors_being_plotted.select_next_some() => {
-                sector_plotting_result_sender
-                    .unbounded_send(maybe_sector_plotting_result?)
-                    .expect("Sending means receiver is not dropped yet; qed");
-            }
-            result = process_plotting_result_fut => {
-                return result;
-            }
-        }
-    }
-
-    Ok(())
-}
-
-async fn process_plotting_result(
-    sector_plotting_result: SectorPlottingResult<'_>,
-    sectors_metadata: &AsyncRwLock<Box<[Option<SectorMetadataChecksummed>]>>,
-    sectors_being_modified: &AsyncRwLock<HashSet<SectorIndex>>,
-) {
-    let SectorPlottingResult {
-        sector_metadata,
-        replotting,
-        last_queued,
-        plotting_permit,
-    } = sector_plotting_result;
-
-    let sector_index = sector_metadata.sector_index;
-
-    *sectors_metadata
-        .write()
-        .await
-        .get_mut(usize::from(sector_index))
-        .expect("Only sectors of the farm are plotted, each of them has an entry; qed") =
-        Some(sector_metadata);
-
-    // Inform others that this sector is no longer being modified
-    sectors_being_modified.write().await.remove(&sector_index);
-
-    if last_queued {
-        if replotting {
-            info!("Replotting complete");
-        } else {
-            info!("Initial plotting complete");
-        }
-    }
-
-    drop(plotting_permit);
-}
-
-enum PlotSingleSectorResult<F> {
-    Scheduled(F),
-    Skipped,
-    FatalError(PlottingError),
-}
-
-struct SectorPlottingResult<'a> {
-    sector_metadata: SectorMetadataChecksummed,
+/// A sector to plot at the latest replot point of its index
+#[derive(Debug, Copy, Clone, PartialEq)]
+struct SectorToPlot {
+    sector_index: SectorIndex,
+    /// History size the sector is plotted at, the latest replot point of its index
+    target: HistorySize,
+    /// Whether a sector that is plotted is replotted rather than plotted for the first time
     replotting: bool,
+    /// Whether the plotted sector is invalidated
+    invalidated: bool,
+    /// Progress so far in % (not including this sector)
+    progress: f32,
+    /// Whether this is the last sector queued so far
     last_queued: bool,
-    plotting_permit: SemaphoreGuard<'a>,
+}
+
+/// State of a sector last reported by the plotting loop
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+enum ReportedSectorState {
+    /// Valid until history reaches this next replot point
+    Valid { next_point: HistorySize },
+    /// The sector needs replotting
+    NeedsReplotting,
 }
 
 /// Entropy of the period with `period_index`, `None` if it is not known yet
@@ -304,23 +166,407 @@ where
     Ok((current_period_entropy, previous_period_entropy))
 }
 
-async fn plot_single_sector<'a, NC>(
-    sector_to_plot: SectorToPlot,
-    sector_plotting_options: &'a SectorPlottingOptions<'a, NC>,
-    sectors_metadata: &'a AsyncRwLock<Box<[Option<SectorMetadataChecksummed>]>>,
-    sectors_being_modified: &'a AsyncRwLock<HashSet<SectorIndex>>,
-    plotting_semaphore: &'a Semaphore,
-) -> PlotSingleSectorResult<
-    impl Future<Output = Result<SectorPlottingResult<'a>, PlottingError>> + 'a,
->
+/// Everything a [scan](PlottingState::scan()) at a history size needs
+struct ScanInputs<'a> {
+    history_size: HistorySize,
+    current_period_entropy: Option<ReplotPeriodEntropy>,
+    previous_period_entropy: Option<ReplotPeriodEntropy>,
+    sectors_metadata: RwLockReadGuard<'a, Box<[Option<SectorMetadataChecksummed>]>>,
+}
+
+impl<'a> ScanInputs<'a> {
+    /// Fetch the period entropies needed at `history_size` and lock sectors metadata for reading
+    async fn fetch<NC>(
+        history_size: HistorySize,
+        node_client: &NC,
+        replot_schedule: &ReplotSchedule,
+        sectors_metadata: &'a AsyncRwLock<Box<[Option<SectorMetadataChecksummed>]>>,
+    ) -> Result<Self, PlottingError>
+    where
+        NC: NodeClient,
+    {
+        let (current_period_entropy, previous_period_entropy) =
+            latest_point_entropies(node_client, replot_schedule, history_size).await?;
+
+        Ok(Self {
+            history_size,
+            current_period_entropy,
+            previous_period_entropy,
+            sectors_metadata: sectors_metadata.read().await,
+        })
+    }
+}
+
+/// Sectors to plot at the latest scanned history size and sectors being plotted
+struct PlottingState<'a> {
+    replot_position_key: ReplotPositionKey,
+    /// Sectors that are not plotted yet, lowest sector index first
+    sectors_to_plot: VecDeque<SectorToPlot>,
+    /// Sectors to replot, invalidated sectors first, then ordered by target and sector index
+    sectors_to_replot: VecDeque<SectorToPlot>,
+    /// Sectors being plotted and whether each of them is being replotted
+    sectors_in_flight: HashMap<SectorIndex, bool>,
+    /// States that were last reported for each sector index, so that every change is reported once
+    reported_states: Box<[Option<ReportedSectorState>]>,
+    handlers: &'a Handlers,
+    metrics: Option<&'a Arc<SingleDiskFarmMetrics>>,
+}
+
+impl<'a> PlottingState<'a> {
+    fn new(
+        replot_position_key: ReplotPositionKey,
+        sector_count: usize,
+        handlers: &'a Handlers,
+        metrics: Option<&'a Arc<SingleDiskFarmMetrics>>,
+    ) -> Self {
+        Self {
+            replot_position_key,
+            sectors_to_plot: VecDeque::new(),
+            sectors_to_replot: VecDeque::new(),
+            sectors_in_flight: HashMap::new(),
+            reported_states: vec![None; sector_count].into_boxed_slice(),
+            handlers,
+            metrics,
+        }
+    }
+
+    /// Replace sectors to plot with sectors that need plotting at `history_size`, except those
+    /// being plotted, and report changes of sector states
+    fn scan(
+        &mut self,
+        history_size: HistorySize,
+        current_period_entropy: Option<&ReplotPeriodEntropy>,
+        previous_period_entropy: Option<&ReplotPeriodEntropy>,
+        sectors_metadata: &[Option<SectorMetadataChecksummed>],
+    ) {
+        trace!(%history_size, "Scanning sectors");
+
+        let sector_count = u16::try_from(sectors_metadata.len())
+            .expect("There is metadata of at most `u16::MAX` sectors; qed");
+        let current_period_index = ReplotPeriodIndex::from_history_size(history_size);
+        // Whether some sectors can't be checked until the node knows the period entropies
+        let mut period_entropy_missing = false;
+
+        self.sectors_to_plot.clear();
+        self.sectors_to_replot.clear();
+
+        for (sector_index, maybe_sector_metadata) in (0..sector_count)
+            .map(SectorIndex::from)
+            .zip(sectors_metadata)
+        {
+            // A sector being plotted is checked again by the first scan after it is plotted
+            if self.sectors_in_flight.contains_key(&sector_index) {
+                continue;
+            }
+
+            // A sector plotted with a node that was ahead of the current one is left alone unless
+            // it is invalidated
+            if let Some(sector_metadata) = maybe_sector_metadata
+                && sector_metadata.history_size > history_size
+                && !sector_metadata.is_invalidated()
+            {
+                continue;
+            }
+
+            let Some(target) = self.replot_position_key.latest_replot_point(
+                sector_index,
+                history_size,
+                current_period_entropy,
+                previous_period_entropy,
+            ) else {
+                period_entropy_missing = true;
+                continue;
+            };
+
+            let Some(sector_metadata) = maybe_sector_metadata else {
+                self.sectors_to_plot.push_back(SectorToPlot {
+                    sector_index,
+                    target,
+                    replotting: false,
+                    invalidated: false,
+                    progress: f32::from(u16::from(sector_index)) / f32::from(sector_count) * 100.0,
+                    last_queued: false,
+                });
+                continue;
+            };
+            let sector_history_size = sector_metadata.history_size;
+            let invalidated = sector_metadata.is_invalidated();
+
+            let state = if sector_history_size == target && !invalidated {
+                // The next replot point is only known without fetching more entropy if it is in
+                // the current period
+                current_period_entropy
+                    .map(|current_period_entropy| {
+                        self.replot_position_key.replot_point(
+                            sector_index,
+                            current_period_index,
+                            current_period_entropy,
+                        )
+                    })
+                    .filter(|&next_point| next_point > history_size)
+                    .map(|next_point| ReportedSectorState::Valid { next_point })
+            } else {
+                // Whether the sector is due within its grace, missed it, isn't at a replot point or
+                // is invalidated, it is replotted at the latest replot point
+                debug!(
+                    %sector_index,
+                    %sector_history_size,
+                    %target,
+                    "Sector needs replotting, scheduling replotting"
+                );
+                self.sectors_to_replot.push_back(SectorToPlot {
+                    sector_index,
+                    target,
+                    replotting: true,
+                    invalidated,
+                    progress: 0.0,
+                    last_queued: false,
+                });
+                Some(ReportedSectorState::NeedsReplotting)
+            };
+
+            self.report(sector_index, state);
+        }
+
+        if period_entropy_missing {
+            // This is practically unreachable, history size comes from super segments that the
+            // node already has, while the entropies come from super segments before them
+            warn!(
+                %history_size,
+                "Replot period entropy is not known yet, checking sectors again with the next \
+                super segment"
+            );
+        }
+
+        // An invalidated sector earns nothing until it is replotted, while a sector that is due
+        // still farms within its grace, so invalidated sectors are replotted first. Otherwise, a
+        // sector whose latest replot point is older was due earlier, so its grace ends earlier.
+        self.sectors_to_replot
+            .make_contiguous()
+            .sort_by_key(|sector_to_plot| {
+                (
+                    !sector_to_plot.invalidated,
+                    sector_to_plot.target,
+                    sector_to_plot.sector_index,
+                )
+            });
+        let sectors_to_replot_count = u16::try_from(self.sectors_to_replot.len())
+            .expect("There are at most `u16::MAX` sectors; qed");
+        for (sector_to_plot, position) in self.sectors_to_replot.iter_mut().zip(0_u16..) {
+            sector_to_plot.progress =
+                f32::from(position) / f32::from(sectors_to_replot_count) * 100.0;
+        }
+
+        if let Some(sector_to_plot) = self.sectors_to_plot.back_mut() {
+            sector_to_plot.last_queued = true;
+        }
+        if let Some(sector_to_plot) = self.sectors_to_replot.back_mut() {
+            sector_to_plot.last_queued = true;
+        }
+    }
+
+    /// Take the next sector to plot, it is being plotted until [`Self::sector_plotted()`] is
+    /// called.
+    ///
+    /// Sectors that are not plotted come before sectors to replot, including invalidated ones,
+    /// since neither earns anything until it is plotted.
+    fn next_sector(&mut self) -> Option<SectorToPlot> {
+        let sector_to_plot = self
+            .sectors_to_plot
+            .pop_front()
+            .or_else(|| self.sectors_to_replot.pop_front())?;
+        self.sectors_in_flight
+            .insert(sector_to_plot.sector_index, sector_to_plot.replotting);
+
+        Some(sector_to_plot)
+    }
+
+    /// Plotting of a sector from [`Self::next_sector()`] has finished
+    fn sector_plotted(&mut self, sector_index: SectorIndex) {
+        let replotting = self
+            .sectors_in_flight
+            .remove(&sector_index)
+            .expect("Only sectors from `next_sector()` are plotted; qed");
+
+        // Only plotting changes whether a sector is plotted, so a sector that is not replotted was
+        // not plotted before
+        if !replotting && let Some(metrics) = self.metrics {
+            metrics.move_sector(SectorState::NotPlotted, SectorState::Plotted);
+        }
+        // The new sector is reported once it needs replotting
+        self.report(sector_index, None);
+
+        let sectors_left = if replotting {
+            &self.sectors_to_replot
+        } else {
+            &self.sectors_to_plot
+        };
+        if sectors_left.is_empty()
+            && !self
+                .sectors_in_flight
+                .values()
+                .any(|&in_flight_replotting| in_flight_replotting == replotting)
+        {
+            if replotting {
+                info!("Replotting complete");
+            } else {
+                info!("Initial plotting complete");
+            }
+        }
+    }
+
+    /// Report the state of a sector if it changed
+    fn report(&mut self, sector_index: SectorIndex, state: Option<ReportedSectorState>) {
+        let Some(reported_state) = self.reported_states.get_mut(usize::from(sector_index)) else {
+            return;
+        };
+        if *reported_state == state {
+            return;
+        }
+
+        // A sector that needed replotting was replotted
+        if *reported_state == Some(ReportedSectorState::NeedsReplotting)
+            && let Some(metrics) = self.metrics
+        {
+            metrics.move_sector(SectorState::Expired, SectorState::Plotted);
+        }
+
+        *reported_state = state;
+        match state {
+            Some(ReportedSectorState::Valid { next_point }) => {
+                self.handlers.sector_update.call_simple(&(
+                    sector_index,
+                    SectorUpdate::Expiration(SectorExpirationDetails::Determined {
+                        expires_at: next_point.segment_index(),
+                    }),
+                ));
+            }
+            Some(ReportedSectorState::NeedsReplotting) => {
+                if let Some(metrics) = self.metrics {
+                    metrics.move_sector(SectorState::Plotted, SectorState::Expired);
+                }
+                self.handlers.sector_update.call_simple(&(
+                    sector_index,
+                    SectorUpdate::Expiration(SectorExpirationDetails::Expired),
+                ));
+            }
+            None => {}
+        }
+    }
+}
+
+/// Starts plotting process.
+///
+/// Sectors are scanned at the history size of the newest super segment, after the processing
+/// delay, and again whenever it changes. Sectors that are not plotted are plotted first, then
+/// sectors that need replotting, at most `max_plotting_sectors_per_farm` at a time.
+///
+/// NOTE: Returned future is async, but does blocking operations and should be running in dedicated
+/// thread.
+pub(super) async fn plotting<NC>(
+    plotting_options: PlottingOptions<'_, NC>,
+) -> Result<(), PlottingError>
 where
     NC: NodeClient,
 {
+    let PlottingOptions {
+        node_client,
+        replot_position_key,
+        mut new_segment_index_receiver,
+        sectors_metadata,
+        sectors_being_modified,
+        sector_plotting_options,
+        max_plotting_sectors_per_farm,
+    } = plotting_options;
+
+    let sector_plotting_options = &sector_plotting_options;
+    let replot_schedule = &sector_plotting_options.farmer_protocol_info.replot_schedule;
+    let mut plotting_state = PlottingState::new(
+        replot_position_key,
+        sectors_metadata.read().await.len(),
+        sector_plotting_options.handlers,
+        sector_plotting_options.metrics.as_ref(),
+    );
+    let mut sectors_being_plotted = FuturesUnordered::new();
+
+    let history_size = HistorySize::from(*new_segment_index_receiver.borrow_and_update());
+    let scan_inputs_fut =
+        ScanInputs::fetch(history_size, node_client, replot_schedule, sectors_metadata).fuse();
+    let mut scan_inputs_fut = pin!(scan_inputs_fut);
+    // Plotting of the next sector until the plotter accepts it (backpressure)
+    let mut sector_plotting_init_fut = pin!(Fuse::terminated());
+
+    // Start plotting of the next sector whenever there is capacity, while waiting for sectors that
+    // already started plotting to finish plotting and for history size changes. The loop waits
+    // only in `select!` and never in its branches. A future that waits for an async lock or the
+    // global mutex is the only one woken up when it becomes available, so not polling a sector
+    // being plotted or the next scan at that time would block everyone else waiting for it.
+    loop {
+        if sector_plotting_init_fut.is_terminated()
+            && plotting_state.sectors_in_flight.len() < max_plotting_sectors_per_farm.get()
+            && let Some(sector_to_plot) = plotting_state.next_sector()
+        {
+            let sector_index = sector_to_plot.sector_index;
+            sector_plotting_init_fut.set(
+                plot_single_sector(
+                    sector_to_plot,
+                    sector_plotting_options,
+                    sectors_metadata,
+                    sectors_being_modified,
+                )
+                .instrument(info_span!("", %sector_index))
+                .fuse(),
+            );
+        }
+
+        select! {
+            sector_plotting_fut = sector_plotting_init_fut => {
+                sectors_being_plotted.push(sector_plotting_fut);
+            }
+            sector_plotting_result = sectors_being_plotted.select_next_some() => {
+                let sector_index = sector_plotting_result?;
+                plotting_state.sector_plotted(sector_index);
+            }
+            result = new_segment_index_receiver.changed().fuse() => {
+                if result.is_err() {
+                    // Super segment notifications ended
+                    return Ok(());
+                }
+
+                let history_size =
+                    HistorySize::from(*new_segment_index_receiver.borrow_and_update());
+                scan_inputs_fut.set(
+                    ScanInputs::fetch(history_size, node_client, replot_schedule, sectors_metadata)
+                        .fuse(),
+                );
+            }
+            scan_inputs = scan_inputs_fut => {
+                let scan_inputs = scan_inputs?;
+                plotting_state.scan(
+                    scan_inputs.history_size,
+                    scan_inputs.current_period_entropy.as_ref(),
+                    scan_inputs.previous_period_entropy.as_ref(),
+                    &scan_inputs.sectors_metadata,
+                );
+            }
+        }
+    }
+}
+
+/// Plot a sector, returns once the plotter accepted it.
+///
+/// The returned future finishes plotting and updates the metadata of the sector in memory, it
+/// resolves to the sector index.
+async fn plot_single_sector<'a>(
+    sector_to_plot: SectorToPlot,
+    sector_plotting_options: &'a SectorPlottingOptions<'a>,
+    sectors_metadata: &'a AsyncRwLock<Box<[Option<SectorMetadataChecksummed>]>>,
+    sectors_being_modified: &'a AsyncRwLock<HashSet<SectorIndex>>,
+) -> impl Future<Output = Result<SectorIndex, PlottingError>> + 'a {
     let SectorPlottingOptions {
         public_key,
         farm_commitments,
-        replot_position_key,
-        node_client,
+        farmer_protocol_info,
         pieces_in_sector,
         sector_size,
         plot_file,
@@ -333,23 +579,16 @@ where
 
     let SectorToPlot {
         sector_index,
-        current_history_size: scheduler_history_size,
+        target,
+        replotting,
+        invalidated: _,
         progress,
         last_queued,
-        acknowledgement_sender: _acknowledgement_sender,
     } = sector_to_plot;
     trace!("Preparing to plot sector");
 
     // Inform others that this sector is being modified
-    {
-        let mut sectors_being_modified = sectors_being_modified.write().await;
-        if !sectors_being_modified.insert(sector_index) {
-            debug!("Skipped sector plotting, it is already in progress");
-            return PlotSingleSectorResult::Skipped;
-        }
-    }
-
-    let plotting_permit = plotting_semaphore.acquire().await;
+    sectors_being_modified.write().await.insert(sector_index);
 
     let maybe_old_sector_metadata = sectors_metadata
         .read()
@@ -357,77 +596,6 @@ where
         .get(usize::from(sector_index))
         .and_then(Option::as_ref)
         .cloned();
-    let replotting = maybe_old_sector_metadata.is_some();
-
-    // Initial plotting queues every new sector only once, so a new sector waits until the node
-    // knows the period entropies instead of being skipped, while a sector being replotted is
-    // checked again by the scheduler with every super segment and is skipped
-    let (mut protocol_info, target) = loop {
-        let protocol_info = match node_client.farmer_app_info().await {
-            Ok(farmer_app_info) => farmer_app_info.protocol_info,
-            Err(error) => {
-                return PlotSingleSectorResult::FatalError(PlottingError::FailedToGetFarmerInfo {
-                    error,
-                });
-            }
-        };
-        // The scheduler and the node may each be behind the other, so use the newer history size
-        let current_history_size = scheduler_history_size.max(protocol_info.history_size);
-
-        let latest_point_entropies_fut = latest_point_entropies(
-            *node_client,
-            &protocol_info.replot_schedule,
-            current_history_size,
-        );
-        let (current_period_entropy, previous_period_entropy) =
-            match latest_point_entropies_fut.await {
-                Ok(latest_point_entropies) => latest_point_entropies,
-                Err(error) => {
-                    return PlotSingleSectorResult::FatalError(error);
-                }
-            };
-
-        // The latest replot point of the index, the same whether the index is new, due for
-        // replotting or missed its grace
-        let Some(target) = replot_position_key.latest_replot_point(
-            sector_index,
-            current_history_size,
-            current_period_entropy.as_ref(),
-            previous_period_entropy.as_ref(),
-        ) else {
-            if replotting {
-                debug!(
-                    %current_history_size,
-                    "Skipped sector replotting, replot period entropy is not known yet"
-                );
-                sectors_being_modified.write().await.remove(&sector_index);
-                return PlotSingleSectorResult::Skipped;
-            }
-
-            warn!(
-                %current_history_size,
-                "Replot period entropy is not known yet, retrying in {PLOTTING_RETRY_DELAY:?}"
-            );
-            tokio::time::sleep(PLOTTING_RETRY_DELAY).await;
-            continue;
-        };
-
-        // The scheduler may queue a sector again before it was replotted
-        if let Some(old_sector_metadata) = &maybe_old_sector_metadata
-            && old_sector_metadata.history_size == target
-            && !old_sector_metadata.is_invalidated()
-        {
-            debug!(
-                %current_history_size,
-                %target,
-                "Skipped sector plotting, the old sector is already at the latest replot point"
-            );
-            sectors_being_modified.write().await.remove(&sector_index);
-            return PlotSingleSectorResult::Skipped;
-        }
-
-        break (protocol_info, target);
-    };
 
     if let Some(metrics) = metrics {
         metrics.sector_plotting.inc();
@@ -443,11 +611,13 @@ where
 
     let start = Instant::now();
 
-    // TODO: This is a hack: plotters take the history size of the sector from the protocol info,
-    //  which also has fields they don't use, they should take the history size and only the fields
-    //  they use instead
-    protocol_info.history_size = target;
-
+    // TODO: Plotters take the history size of the sector from the protocol info, which also has
+    //  fields they don't use, they should take the history size and only the fields they use
+    //  instead
+    let farmer_protocol_info = FarmerProtocolInfo {
+        history_size: target,
+        ..*farmer_protocol_info
+    };
     let farm_commitments_root = farm_commitments.farm_commitments_root();
 
     // Initiate plotting, returns once the plotter accepted the sector
@@ -459,7 +629,7 @@ where
                 *public_key,
                 farm_commitments_root,
                 sector_index,
-                protocol_info,
+                farmer_protocol_info,
                 *pieces_in_sector,
                 replotting,
                 progress_sender,
@@ -477,7 +647,7 @@ where
 
     let mut progress_receiver = initiate_plotting().await;
 
-    PlotSingleSectorResult::Scheduled(async move {
+    async move {
         let plotted_sector = loop {
             match plot_single_sector_internal(
                 sector_index,
@@ -513,7 +683,7 @@ where
                 &farm_commitments_root,
                 old_sector_metadata,
                 *pieces_in_sector,
-                &protocol_info,
+                &farmer_protocol_info,
             )
         });
 
@@ -529,12 +699,6 @@ where
         if let Some(metrics) = metrics {
             metrics.sector_plotting_time.observe(time.as_secs_f64());
             metrics.sector_plotted.inc();
-            let previous_state = if replotting {
-                SectorState::Expired
-            } else {
-                SectorState::NotPlotted
-            };
-            metrics.move_sector(previous_state, SectorState::Plotted);
         }
         let sector_state = SectorUpdate::Plotting(SectorPlottingDetails::Finished {
             plotted_sector,
@@ -545,13 +709,19 @@ where
             .sector_update
             .call_simple(&(sector_index, sector_state));
 
-        Ok(SectorPlottingResult {
-            sector_metadata,
-            replotting,
-            last_queued,
-            plotting_permit,
-        })
-    })
+        *sectors_metadata
+            .write()
+            .await
+            .get_mut(usize::from(sector_index))
+            .expect("Only sectors of the farm are plotted, each of them has an entry; qed") =
+            Some(sector_metadata);
+
+        // Inform others that this sector is no longer being modified
+        sectors_being_modified.write().await.remove(&sector_index);
+
+        Ok(sector_index)
+    }
+    .in_current_span()
 }
 
 /// Outer error is used to indicate irrecoverable plotting errors, while inner result is for
@@ -733,74 +903,7 @@ async fn plot_single_sector_internal(
     Ok(Ok(plotted_sector))
 }
 
-pub(super) struct PlottingSchedulerOptions<NC> {
-    pub(super) replot_schedule: ReplotSchedule,
-    pub(super) replot_position_key: ReplotPositionKey,
-    pub(super) target_sector_count: u16,
-    pub(super) last_archived_segment_index: SegmentIndex,
-    pub(super) node_client: NC,
-    pub(super) handlers: Arc<Handlers>,
-    pub(super) sectors_metadata: StdArc<AsyncRwLock<Box<[Option<SectorMetadataChecksummed>]>>>,
-    pub(super) sectors_to_plot_sender: mpsc::Sender<SectorToPlot>,
-    // Max delay between segment header being acknowledged by farmer and potentially
-    // triggering replotting
-    pub(super) new_segment_processing_delay: Duration,
-    pub(super) metrics: Option<Arc<SingleDiskFarmMetrics>>,
-}
-
-pub(super) async fn plotting_scheduler<NC>(
-    plotting_scheduler_options: PlottingSchedulerOptions<NC>,
-) -> Result<(), BackgroundTaskError>
-where
-    NC: NodeClient,
-{
-    let PlottingSchedulerOptions {
-        replot_schedule,
-        replot_position_key,
-        target_sector_count,
-        last_archived_segment_index,
-        node_client,
-        handlers,
-        sectors_metadata,
-        sectors_to_plot_sender,
-        new_segment_processing_delay,
-        metrics,
-    } = plotting_scheduler_options;
-
-    // Create a proxy channel with atomically updatable last archived segment that allows to not
-    // buffer messages from RPC subscription but also access the most recent value at any time
-    let (new_segment_index_sender, new_segment_index_receiver) =
-        watch::channel(last_archived_segment_index);
-
-    let read_new_super_segments_notifications_fut = read_new_segment_index_notifications(
-        &node_client,
-        new_segment_index_sender,
-        new_segment_processing_delay,
-    );
-
-    let send_plotting_notifications_fut = send_plotting_notifications(
-        &replot_schedule,
-        &replot_position_key,
-        target_sector_count,
-        &node_client,
-        &handlers,
-        sectors_metadata,
-        new_segment_index_receiver,
-        sectors_to_plot_sender,
-        metrics.as_ref(),
-    );
-
-    select! {
-        result = read_new_super_segments_notifications_fut.fuse() => {
-            result
-        }
-        result = send_plotting_notifications_fut.fuse() => {
-            result
-        }
-    }
-}
-
-async fn read_new_segment_index_notifications<NC>(
+pub(super) async fn read_new_segment_index_notifications<NC>(
     node_client: &NC,
     new_super_segments_sender: watch::Sender<SegmentIndex>,
     new_segment_processing_delay: Duration,
@@ -829,244 +932,6 @@ where
             .send(super_segment_header.max_segment_index.as_inner())
             .is_err()
         {
-            break;
-        }
-    }
-
-    Ok(())
-}
-
-struct SectorToReplot {
-    sector_index: SectorIndex,
-    /// History size the sector is replotted at, the latest replot point of its index
-    target: HistorySize,
-}
-
-/// State of a sector last reported by the scheduler, so that every change is reported once
-#[derive(Debug, Copy, Clone, Eq, PartialEq)]
-enum ReportedSectorState {
-    /// Valid until history reaches this next replot point
-    Valid { next_point: HistorySize },
-    /// The sector at this history size needs replotting
-    NeedsReplotting { history_size: HistorySize },
-}
-
-#[expect(clippy::too_many_arguments, reason = "Internal API")]
-async fn send_plotting_notifications<NC>(
-    replot_schedule: &ReplotSchedule,
-    replot_position_key: &ReplotPositionKey,
-    target_sector_count: u16,
-    node_client: &NC,
-    handlers: &Handlers,
-    sectors_metadata: StdArc<AsyncRwLock<Box<[Option<SectorMetadataChecksummed>]>>>,
-    mut new_segment_index_receiver: watch::Receiver<SegmentIndex>,
-    mut sectors_to_plot_sender: mpsc::Sender<SectorToPlot>,
-    metrics: Option<&Arc<SingleDiskFarmMetrics>>,
-) -> Result<(), BackgroundTaskError>
-where
-    NC: NodeClient,
-{
-    // Finish initial plotting if some sectors were not plotted yet. Sectors metadata is read again
-    // for every sector index rather than held, since plotting needs to update it while sectors are
-    // queued.
-    let last_sector_index_to_plot = sectors_metadata
-        .read()
-        .await
-        .iter()
-        .rposition(Option::is_none)
-        .map(|sector_index| {
-            SectorIndex::from(
-                u16::try_from(sector_index)
-                    .expect("There is metadata of at most `target_sector_count` sectors; qed"),
-            )
-        });
-    for sector_index in last_sector_index_to_plot
-        .into_iter()
-        .flat_map(|last_sector_index_to_plot| SectorIndex::ZERO..=last_sector_index_to_plot)
-    {
-        let not_plotted = sectors_metadata
-            .read()
-            .await
-            .get(usize::from(sector_index))
-            .is_some_and(Option::is_none);
-        if !not_plotted {
-            continue;
-        }
-
-        let current_history_size = HistorySize::from(*new_segment_index_receiver.borrow());
-        let (acknowledgement_sender, acknowledgement_receiver) = oneshot::channel();
-        if let Err(error) = sectors_to_plot_sender
-            .send(SectorToPlot {
-                sector_index,
-                current_history_size,
-                progress: f32::from(u16::from(sector_index)) / f32::from(target_sector_count)
-                    * 100.0,
-                last_queued: Some(sector_index) == last_sector_index_to_plot,
-                acknowledgement_sender,
-            })
-            .await
-        {
-            warn!(%error, "Failed to send sector index for initial plotting");
-            return Ok(());
-        }
-
-        // We do not care if message was sent back or sender was just dropped
-        let _: Result<(), _> = acknowledgement_receiver.await;
-    }
-
-    // States that were last reported for each sector index
-    let mut reported_states = vec![None::<ReportedSectorState>; usize::from(target_sector_count)];
-    // 10% capacity is generous and should prevent reallocation in most cases
-    let mut sectors_to_replot = Vec::with_capacity(usize::from(target_sector_count) / 10);
-
-    loop {
-        let current_history_size =
-            HistorySize::from(*new_segment_index_receiver.borrow_and_update());
-        trace!(%current_history_size, "New super segment received");
-
-        // At history size 1 every sector is at the latest replot point of its index or above it
-        if current_history_size != HistorySize::ONE {
-            let (current_period_entropy, previous_period_entropy) =
-                latest_point_entropies(node_client, replot_schedule, current_history_size).await?;
-            let current_period_index = ReplotPeriodIndex::from_history_size(current_history_size);
-            // Whether some sectors can't be checked until the node knows the period entropies
-            let mut period_entropy_missing = false;
-
-            let sectors_metadata = sectors_metadata.read().await;
-            for (sector_index, maybe_sector_metadata) in (0..target_sector_count)
-                .map(SectorIndex::from)
-                .zip(sectors_metadata.iter())
-            {
-                // A sector plotted with a node that was ahead of the current one is left alone
-                // unless it is invalidated
-                if let Some(sector_metadata) = maybe_sector_metadata
-                    && sector_metadata.history_size > current_history_size
-                    && !sector_metadata.is_invalidated()
-                {
-                    continue;
-                }
-
-                let Some(target) = replot_position_key.latest_replot_point(
-                    sector_index,
-                    current_history_size,
-                    current_period_entropy.as_ref(),
-                    previous_period_entropy.as_ref(),
-                ) else {
-                    period_entropy_missing = true;
-                    continue;
-                };
-
-                let Some(sector_metadata) = maybe_sector_metadata else {
-                    // A sector that is not plotted is not expired, it is plotted at the latest
-                    // replot point of its index once there is capacity
-                    sectors_to_replot.push(SectorToReplot {
-                        sector_index,
-                        target,
-                    });
-                    continue;
-                };
-                let history_size = sector_metadata.history_size;
-
-                let state = if history_size == target && !sector_metadata.is_invalidated() {
-                    // The next replot point is only known without fetching more entropy if it is
-                    // in the current period
-                    current_period_entropy
-                        .map(|current_period_entropy| {
-                            replot_position_key.replot_point(
-                                sector_index,
-                                current_period_index,
-                                &current_period_entropy,
-                            )
-                        })
-                        .filter(|&next_point| next_point > current_history_size)
-                        .map(|next_point| ReportedSectorState::Valid { next_point })
-                } else {
-                    // Whether the sector is due within its grace, missed it, isn't at a replot
-                    // point or is invalidated, it is replotted at the latest replot point once
-                    // there is capacity
-                    debug!(
-                        %sector_index,
-                        %history_size,
-                        %target,
-                        "Sector needs replotting, scheduling replotting"
-                    );
-                    sectors_to_replot.push(SectorToReplot {
-                        sector_index,
-                        target,
-                    });
-                    Some(ReportedSectorState::NeedsReplotting { history_size })
-                };
-
-                if let Some(reported_state) = reported_states.get_mut(usize::from(sector_index))
-                    && *reported_state != state
-                {
-                    *reported_state = state;
-                    match state {
-                        Some(ReportedSectorState::Valid { next_point }) => {
-                            handlers.sector_update.call_simple(&(
-                                sector_index,
-                                SectorUpdate::Expiration(SectorExpirationDetails::Determined {
-                                    expires_at: next_point.segment_index(),
-                                }),
-                            ));
-                        }
-                        Some(ReportedSectorState::NeedsReplotting { history_size: _ }) => {
-                            if let Some(metrics) = metrics {
-                                metrics.move_sector(SectorState::Plotted, SectorState::Expired);
-                            }
-                            handlers.sector_update.call_simple(&(
-                                sector_index,
-                                SectorUpdate::Expiration(SectorExpirationDetails::Expired),
-                            ));
-                        }
-                        None => {}
-                    }
-                }
-            }
-            drop(sectors_metadata);
-
-            if period_entropy_missing {
-                warn!(
-                    %current_history_size,
-                    "Replot period entropy is not known yet, checking sectors again with the next \
-                    super segment"
-                );
-            }
-        }
-
-        let sectors_queued = sectors_to_replot.len();
-        // A sector whose latest replot point is older was due earlier, so its grace ends earlier
-        sectors_to_replot.sort_by_key(|sector_to_replot| {
-            (sector_to_replot.target, sector_to_replot.sector_index)
-        });
-        for (
-            index,
-            SectorToReplot {
-                sector_index,
-                target: _,
-            },
-        ) in sectors_to_replot.drain(..).enumerate()
-        {
-            let (acknowledgement_sender, acknowledgement_receiver) = oneshot::channel();
-            if let Err(error) = sectors_to_plot_sender
-                .send(SectorToPlot {
-                    sector_index,
-                    current_history_size,
-                    progress: index as f32 / sectors_queued as f32 * 100.0,
-                    last_queued: index + 1 == sectors_queued,
-                    acknowledgement_sender,
-                })
-                .await
-            {
-                warn!(%error, "Failed to send sector index for replotting");
-                return Ok(());
-            }
-
-            // We do not care if message was sent back or sender was just dropped
-            let _: Result<(), _> = acknowledgement_receiver.await;
-        }
-
-        if new_segment_index_receiver.changed().await.is_err() {
             break;
         }
     }

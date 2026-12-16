@@ -156,9 +156,14 @@ impl DiskPlotCache {
     /// Number of sectors up to and including the last plotted one, the space after them is free
     /// for the cache.
     ///
-    /// Sectors that are not plotted are plotted lowest index first and their metadata is updated in
-    /// the order their plotting started, so sectors plotted after the last known plotted one
-    /// directly follow it. The number never decreases, a plotted sector stays plotted.
+    /// Sectors that are not plotted are plotted lowest index first, so sectors plotted after the
+    /// last known plotted one follow it. The number never decreases, a plotted sector stays
+    /// plotted.
+    ///
+    /// TODO: A sector that finishes plotting before a sector with a lower index that is not plotted
+    ///  is only counted once that sector is plotted too, and a sector being written is not counted
+    ///  at all, so the cache may write into them, plotting should advance the number before it
+    ///  writes a sector
     fn plotted_sectors_count(&self, sectors_metadata: &[Option<SectorMetadataChecksummed>]) -> u16 {
         let mut plotted_sectors_count = self.plotted_sectors_count.load(Ordering::Relaxed);
         while sectors_metadata

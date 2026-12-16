@@ -36,7 +36,7 @@ use crate::single_disk_farm::plot_cache::DiskPlotCache;
 use crate::single_disk_farm::plotted_sectors::SingleDiskPlottedSectors;
 pub use crate::single_disk_farm::plotting::PlottingError;
 use crate::single_disk_farm::plotting::{
-    PlottingOptions, PlottingSchedulerOptions, SectorPlottingOptions, plotting, plotting_scheduler,
+    PlottingOptions, SectorPlottingOptions, plotting, read_new_segment_index_notifications,
 };
 use crate::utils::{AsyncJoinOnDrop, tokio_rayon_spawn_handler};
 use crate::{KNOWN_PEERS_CACHE_SIZE, farm};
@@ -85,7 +85,7 @@ use std::time::Duration;
 use std::{fmt, fs, io};
 use thiserror::Error;
 use tokio::runtime::Handle;
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, watch};
 use tokio::task;
 use tracing::{Instrument, Span, error, info, trace, warn};
 use triomphe::Arc;
@@ -1020,7 +1020,6 @@ impl SingleDiskFarm {
                 &public_key.hash(),
             )
         }));
-        let replot_schedule = farmer_app_info.protocol_info.replot_schedule;
         let replot_position_key =
             ReplotPositionKey::derive(&farm_commitments.farm_commitments_root());
         let pieces_in_sector = single_disk_farm_info.pieces_in_sector();
@@ -1055,7 +1054,10 @@ impl SingleDiskFarm {
         let (start_sender, mut start_receiver) = broadcast::channel::<()>(1);
         let (stop_sender, mut stop_receiver) = broadcast::channel::<()>(1);
         let sectors_being_modified = Arc::<AsyncRwLock<HashSet<SectorIndex>>>::default();
-        let (sectors_to_plot_sender, sectors_to_plot_receiver) = mpsc::channel(1);
+        // Proxy channel with atomically updatable last archived segment that allows to not buffer
+        // messages from RPC subscription but also access the most recent value at any time
+        let (new_segment_index_sender, new_segment_index_receiver) =
+            watch::channel(farmer_app_info.protocol_info.history_size.segment_index());
 
         let farming_thread_pool = ThreadPoolBuilder::new()
             .thread_name(move |thread_index| format!("farming-{farm_index}.{thread_index}"))
@@ -1098,14 +1100,15 @@ impl SingleDiskFarm {
                 let _span_guard = span.enter();
 
                 let plotting_options = PlottingOptions {
+                    node_client: &node_client,
+                    replot_position_key,
+                    new_segment_index_receiver,
                     sectors_metadata: &sectors_metadata,
                     sectors_being_modified: &sectors_being_modified,
-                    sectors_to_plot_receiver,
                     sector_plotting_options: SectorPlottingOptions {
                         public_key,
                         farm_commitments,
-                        replot_position_key,
-                        node_client: &node_client,
+                        farmer_protocol_info: farmer_app_info.protocol_info,
                         pieces_in_sector,
                         sector_size,
                         plot_file,
@@ -1167,19 +1170,18 @@ impl SingleDiskFarm {
 
         let public_key_hash = public_key.hash();
 
-        let plotting_scheduler_options = PlottingSchedulerOptions {
-            replot_schedule,
-            replot_position_key,
-            target_sector_count,
-            last_archived_segment_index: farmer_app_info.protocol_info.history_size.segment_index(),
-            node_client: node_client.clone(),
-            handlers: Arc::clone(&handlers),
-            sectors_metadata: StdArc::clone(&sectors_metadata),
-            sectors_to_plot_sender,
-            new_segment_processing_delay: NEW_SEGMENT_PROCESSING_DELAY,
-            metrics: metrics.clone(),
-        };
-        tasks.push(Box::pin(plotting_scheduler(plotting_scheduler_options)));
+        tasks.push(Box::pin({
+            let node_client = node_client.clone();
+
+            async move {
+                read_new_segment_index_notifications(
+                    &node_client,
+                    new_segment_index_sender,
+                    NEW_SEGMENT_PROCESSING_DELAY,
+                )
+                .await
+            }
+        }));
 
         let (slot_info_forwarder_sender, slot_info_forwarder_receiver) = mpsc::channel(0);
 
