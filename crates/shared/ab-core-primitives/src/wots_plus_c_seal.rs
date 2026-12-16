@@ -57,7 +57,7 @@ use ab_wots::wots_plus_c::{
 use ab_wots::{ChainStep, HASH_BYTES, HashLen, Lanes, NUM_LANES, Winternitz, WotsHasher};
 use core::fmt;
 #[cfg(feature = "scale-codec")]
-use parity_scale_codec::{Decode, Encode, MaxEncodedLen};
+use parity_scale_codec::{Decode, Encode, Input, MaxEncodedLen};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 #[cfg(feature = "serde")]
@@ -93,7 +93,13 @@ const {
 ///
 /// It is stored as its 3-byte little-endian encoding, which is canonical because the index is
 /// below [`Self::NUM_KEYS`]. The same encoding is hashed into every hash of the key.
-#[derive(Copy, Clone, Eq, PartialEq, Hash)]
+///
+/// Parsing, SCALE decoding and deserialization reject indices that are not below
+/// [`Self::NUM_KEYS`]. Serialization uses the index as a number.
+#[derive(Default, Copy, Clone, Eq, PartialEq, Hash, TrivialType)]
+#[cfg_attr(feature = "scale-codec", derive(Encode, MaxEncodedLen))]
+#[repr(C)]
+#[trivial_type(validate = Self::is_valid)]
 pub struct WotsPlusCSealKeyIndex([u8; WotsPlusCSealKeyIndex::SIZE]);
 
 impl fmt::Debug for WotsPlusCSealKeyIndex {
@@ -101,6 +107,42 @@ impl fmt::Debug for WotsPlusCSealKeyIndex {
         f.debug_tuple("WotsPlusCSealKeyIndex")
             .field(&u32::from(*self))
             .finish()
+    }
+}
+
+#[cfg(feature = "scale-codec")]
+impl Decode for WotsPlusCSealKeyIndex {
+    fn decode<I>(input: &mut I) -> Result<Self, parity_scale_codec::Error>
+    where
+        I: Input,
+    {
+        let bytes = Decode::decode(input)
+            .map_err(|error| error.chain("Could not decode `WotsPlusCSealKeyIndex`"))?;
+
+        Self::from_bytes(bytes).ok_or_else(|| "Invalid `WotsPlusCSealKeyIndex`".into())
+    }
+}
+
+#[cfg(feature = "serde")]
+impl Serialize for WotsPlusCSealKeyIndex {
+    #[inline]
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        u32::from(*self).serialize(serializer)
+    }
+}
+
+#[cfg(feature = "serde")]
+impl<'de> Deserialize<'de> for WotsPlusCSealKeyIndex {
+    #[inline]
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        Self::new(u32::deserialize(deserializer)?)
+            .ok_or_else(|| serde::de::Error::custom("Invalid `WotsPlusCSealKeyIndex`"))
     }
 }
 
@@ -112,11 +154,19 @@ const impl From<WotsPlusCSealKeyIndex> for u32 {
     }
 }
 
+impl From<WotsPlusCSealKeyIndex> for usize {
+    #[inline(always)]
+    fn from(value: WotsPlusCSealKeyIndex) -> Self {
+        Self::try_from(u32::from(value))
+            .expect("The crate requires `usize` to be at least 32 bits; qed")
+    }
+}
+
 impl WotsPlusCSealKeyIndex {
     /// Size of the encoding in bytes
     pub const SIZE: usize = 3;
     /// Number of seal keys of a farm
-    pub const NUM_KEYS: u32 = 2u32.pow(18);
+    pub const NUM_KEYS: u32 = 2u32.pow(20);
 
     /// Create a new instance, returns `None` if `index` is not below [`Self::NUM_KEYS`]
     #[inline(always)]
@@ -138,12 +188,21 @@ impl WotsPlusCSealKeyIndex {
     /// Decode from [`Self::to_bytes()`], returns `None` for indices not below [`Self::NUM_KEYS`]
     #[inline(always)]
     pub const fn from_bytes(bytes: [u8; Self::SIZE]) -> Option<Self> {
-        let [byte_0, byte_1, byte_2] = bytes;
-        if u32::from_le_bytes([byte_0, byte_1, byte_2, 0]) < Self::NUM_KEYS {
-            Some(Self(bytes))
+        let key_index = Self(bytes);
+        if key_index.is_valid() {
+            Some(key_index)
         } else {
             None
         }
+    }
+
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "`validate` functions take a reference"
+    )]
+    #[inline(always)]
+    const fn is_valid(&self) -> bool {
+        u32::from(*self) < Self::NUM_KEYS
     }
 }
 
