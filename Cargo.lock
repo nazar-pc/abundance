@@ -496,7 +496,6 @@ dependencies = [
  "clap",
  "criterion",
  "derive_more",
- "ed25519-dalek",
  "event-listener",
  "event-listener-primitives",
  "fs4",

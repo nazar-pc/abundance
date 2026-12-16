@@ -42,7 +42,6 @@ use crate::utils::{AsyncJoinOnDrop, tokio_rayon_spawn_handler};
 use crate::{KNOWN_PEERS_CACHE_SIZE, farm};
 use ab_core_primitives::address::Address;
 use ab_core_primitives::block::BlockRoot;
-use ab_core_primitives::ed25519::Ed25519PublicKey;
 use ab_core_primitives::farm_commitments::ShardMembershipCommitmentsSeed;
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pieces::{Piece, PieceIndex, Record};
@@ -182,8 +181,8 @@ pub enum SingleDiskFarmInfo {
         id: FarmId,
         /// Genesis root of the beacon chain used for farm creation
         genesis_root: BlockRoot,
-        /// Public key of identity used for farm creation
-        public_key: Ed25519PublicKey,
+        /// Identity hash of the identity used for farm creation
+        identity_hash: Blake3Hash,
         /// Secret seed of shard membership commitment chains of the farm
         shard_membership_commitments_seed: ShardMembershipCommitmentsSeed,
         /// How many pieces does one sector contain.
@@ -200,7 +199,7 @@ impl SingleDiskFarmInfo {
     pub fn new(
         id: FarmId,
         genesis_root: BlockRoot,
-        public_key: Ed25519PublicKey,
+        identity_hash: Blake3Hash,
         shard_membership_commitments_seed: ShardMembershipCommitmentsSeed,
         pieces_in_sector: u16,
         allocated_space: u64,
@@ -208,7 +207,7 @@ impl SingleDiskFarmInfo {
         Self::V0 {
             id,
             genesis_root,
-            public_key,
+            identity_hash,
             shard_membership_commitments_seed,
             pieces_in_sector,
             allocated_space,
@@ -285,14 +284,14 @@ impl SingleDiskFarmInfo {
         genesis_root
     }
 
-    /// Public key of identity used for farm creation
+    /// Identity hash of the identity used for farm creation
     #[expect(
         clippy::rest_pattern_accessible_field,
         reason = "Do not need other fields"
     )]
-    pub fn public_key(&self) -> &Ed25519PublicKey {
-        let Self::V0 { public_key, .. } = self;
-        public_key
+    pub fn identity_hash(&self) -> &Blake3Hash {
+        let Self::V0 { identity_hash, .. } = self;
+        identity_hash
     }
 
     /// Secret seed of shard membership commitment chains of the farm
@@ -451,18 +450,19 @@ pub enum SingleDiskFarmError {
         /// Hex-encoded current genesis hash
         wrong_chain: String,
     },
-    /// Public key in identity doesn't match metadata
+    /// Identity hash of the identity doesn't match metadata
     #[error(
-        "Public key of farm {id} {wrong_public_key} is different from {correct_public_key} when \
-        farm was created, something went wrong, likely due to manual edits"
+        "Identity hash of farm {id} {wrong_identity_hash} is different from \
+        {correct_identity_hash} when farm was created, something went wrong, likely due to manual \
+        edits"
     )]
     IdentityMismatch {
         /// Farm ID
         id: FarmId,
-        /// Public key used during farm creation
-        correct_public_key: Ed25519PublicKey,
-        /// Current public key
-        wrong_public_key: Ed25519PublicKey,
+        /// Identity hash used during farm creation
+        correct_identity_hash: Blake3Hash,
+        /// Current identity hash
+        wrong_identity_hash: Blake3Hash,
     },
     /// Invalid number pieces in sector
     #[error(
@@ -571,13 +571,16 @@ pub enum SingleDiskFarmScrubError {
         /// Low-level error
         error: IdentityError,
     },
-    /// Identity public key doesn't match public key in the disk farm info
-    #[error("Identity public key {identity} doesn't match public key in the disk farm info {info}")]
-    PublicKeyMismatch {
-        /// Identity public key
-        identity: Ed25519PublicKey,
-        /// Disk farm info public key
-        info: Ed25519PublicKey,
+    /// Identity hash of the identity doesn't match identity hash in the disk farm info
+    #[error(
+        "Identity hash of the identity {identity} doesn't match identity hash in the disk farm \
+        info {info}"
+    )]
+    IdentityHashMismatch {
+        /// Identity hash of the identity
+        identity: Blake3Hash,
+        /// Disk farm info identity hash
+        info: Blake3Hash,
     },
     /// Metadata file does not exist
     #[error("Metadata file does not exist at {file}")]
@@ -980,7 +983,7 @@ impl SingleDiskFarm {
             )
         };
 
-        let identity_hash = single_disk_farm_info.public_key().hash();
+        let identity_hash = *single_disk_farm_info.identity_hash();
 
         let metrics = registry.map(|registry| {
             let plotted_sectors_count = sectors_metadata.read_blocking().iter().flatten().count();
@@ -1434,7 +1437,7 @@ impl SingleDiskFarm {
                 ))
             })?
         };
-        let public_key = identity.public_key();
+        let identity_hash = identity.identity_hash();
 
         let (single_disk_farm_info, single_disk_farm_info_lock) = if let Some(
             mut single_disk_farm_info,
@@ -1449,11 +1452,11 @@ impl SingleDiskFarm {
                 });
             }
 
-            if &public_key != single_disk_farm_info.public_key() {
+            if &identity_hash != single_disk_farm_info.identity_hash() {
                 return Err(SingleDiskFarmError::IdentityMismatch {
                     id: *single_disk_farm_info.id(),
-                    correct_public_key: *single_disk_farm_info.public_key(),
-                    wrong_public_key: public_key,
+                    correct_identity_hash: *single_disk_farm_info.identity_hash(),
+                    wrong_identity_hash: identity_hash,
                 });
             }
 
@@ -1512,7 +1515,7 @@ impl SingleDiskFarm {
             let single_disk_farm_info = SingleDiskFarmInfo::new(
                 FarmId::new(),
                 farmer_app_info.genesis_root,
-                public_key,
+                identity_hash,
                 identity.shard_membership_commitments_seed(),
                 max_pieces_in_sector,
                 allocated_space,
@@ -1770,7 +1773,7 @@ impl SingleDiskFarm {
     /// shard assignment of the farm
     pub fn shard_membership_info(&self) -> FarmerShardMembershipInfo {
         FarmerShardMembershipInfo {
-            identity_hash: self.single_disk_farm_info.public_key().hash(),
+            identity_hash: *self.single_disk_farm_info.identity_hash(),
             shard_membership_commitments_seed: *self
                 .single_disk_farm_info
                 .shard_membership_commitments_seed(),
@@ -1786,7 +1789,7 @@ impl SingleDiskFarm {
     /// Read information about sectors plotted so far
     pub fn plotted_sectors(&self) -> SingleDiskPlottedSectors {
         SingleDiskPlottedSectors {
-            identity_hash: self.single_disk_farm_info.public_key().hash(),
+            identity_hash: *self.single_disk_farm_info.identity_hash(),
             farm_commitments: StdArc::clone(&self.farm_commitments),
             pieces_in_sector: self.pieces_in_sector,
             farmer_protocol_info: self.farmer_protocol_info,
@@ -1955,10 +1958,10 @@ impl SingleDiskFarm {
                 }
             };
 
-            if &identity.public_key() != info.public_key() {
-                return Err(SingleDiskFarmScrubError::PublicKeyMismatch {
-                    identity: identity.public_key(),
-                    info: *info.public_key(),
+            if &identity.identity_hash() != info.identity_hash() {
+                return Err(SingleDiskFarmScrubError::IdentityHashMismatch {
+                    identity: identity.identity_hash(),
+                    info: *info.identity_hash(),
                 });
             }
 

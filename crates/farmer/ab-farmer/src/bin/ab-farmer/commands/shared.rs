@@ -123,7 +123,7 @@ impl FromStr for DiskFarm {
 
 pub(in super::super) fn derive_libp2p_keypair(identity: &Identity) -> Keypair {
     let keypair = ed25519::Keypair::from(
-        ed25519::SecretKey::try_from_bytes(&mut identity.secret_key())
+        ed25519::SecretKey::try_from_bytes(&mut *identity.identity_secret().libp2p_secret_key())
             .expect("Secret key is exactly 32 bytes in size; qed"),
     );
 
@@ -136,7 +136,7 @@ pub(super) fn print_disk_farm_info(directory: PathBuf, farm_index: usize) {
         SingleDiskFarmSummary::Found { info, directory } => {
             println!("  ID: {}", info.id());
             println!("  Genesis hash: {}", hex::encode(info.genesis_root()));
-            println!("  Public key: {}", hex::encode(info.public_key()));
+            println!("  Identity hash: {}", info.identity_hash());
             println!(
                 "  Allocated space: {} ({})",
                 ByteSize::b(info.allocated_space()).display().iec(),

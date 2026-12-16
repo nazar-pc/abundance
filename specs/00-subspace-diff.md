@@ -33,9 +33,9 @@ solution range adjustment and better sync implementation.
 `Solution` data structure no longer includes reward address in it, reward claiming mechanism is different (not
 implemented right now, details will be added later).
 
-`Solution` doesn't have `public_key`, instead it only has `identity_hash`, the identity of the farm, which for now is
-the hash of the farmer's Ed25519 public key. The hash is the only thing needed for consensus anyway and makes the data
-structure constant size in case other kinds of public keys (PQC) with different sizes are introduced in the future.
+`Solution` doesn't have `public_key`, instead it only has `identity_hash`, the identity of the farm, which is derived
+from the identity secret of the farm. Nothing verifies it against a key: seals are bound to solutions through `SectorId`
+instead (see [Block seal](#block-seal)), so the data structure stays constant size whatever kind of keys seal blocks.
 
 `Solution` contains a shard membership commitment of the farm with its proof, which assigns the farm to a shard for
 each shard rotation. Shard membership commitments are values of hash chains that a farm commits to once through the farm

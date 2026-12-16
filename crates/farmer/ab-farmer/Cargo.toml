@@ -20,7 +20,7 @@ required-features = ["binary"]
 [dependencies]
 ab-aligned-buffer = { workspace = true }
 ab-cli-utils = { workspace = true, optional = true }
-ab-core-primitives = { workspace = true, features = ["ed25519"] }
+ab-core-primitives = { workspace = true }
 ab-data-retrieval = { workspace = true }
 ab-direct-io-file = { workspace = true }
 ab-erasure-coding = { workspace = true }
@@ -39,7 +39,6 @@ bytesize = { workspace = true }
 clap = { workspace = true, optional = true }
 criterion = { workspace = true, features = ["rayon", "async"], optional = true }
 derive_more = { workspace = true, features = ["full"] }
-ed25519-dalek = { workspace = true, features = ["fast"] }
 event-listener = { workspace = true }
 event-listener-primitives = { workspace = true }
 fs4 = { workspace = true }

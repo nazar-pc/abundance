@@ -1,9 +1,8 @@
 //! Farm identity
 
-use ab_core_primitives::ed25519::Ed25519PublicKey;
 use ab_core_primitives::farm_commitments::ShardMembershipCommitmentsSeed;
+use ab_core_primitives::hashes::Blake3Hash;
 use ab_farmer_components::identity_secret::IdentitySecret;
-use ed25519_dalek::{SigningKey, VerifyingKey};
 use parity_scale_codec::{Decode, Encode};
 use rand::TryRng;
 use rand::rngs::{SysError, SysRng};
@@ -35,8 +34,7 @@ pub enum IdentityError {
 /// Identity of a farm, stored in a file next to the farm.
 ///
 /// Holds the identity secret, which all secrets of the farm are derived from, see
-/// [`IdentitySecret`]. The identity secret is also the ed25519 secret key of the farm, whose
-/// public key hash is the identity hash and which is the libp2p key of the farmer.
+/// [`IdentitySecret`].
 #[derive(Debug, Clone)]
 pub struct Identity {
     identity_secret: IdentitySecret,
@@ -76,7 +74,7 @@ impl Identity {
     {
         let identity_file = base_directory.as_ref().join(Self::FILE_NAME);
         if identity_file.exists() {
-            debug!("Opening existing keypair");
+            debug!("Opening existing identity");
             let bytes = Zeroizing::new(fs::read(identity_file)?);
             let identity_file_contents =
                 Zeroizing::new(IdentityFileContents::decode(&mut bytes.as_ref())?);
@@ -85,7 +83,7 @@ impl Identity {
                 identity_secret: IdentitySecret::new(identity_file_contents.identity_secret),
             }))
         } else {
-            debug!("Existing keypair not found");
+            debug!("Existing identity not found");
             Ok(None)
         }
     }
@@ -100,7 +98,7 @@ impl Identity {
         B: AsRef<Path>,
     {
         let identity_file = base_directory.as_ref().join(Self::FILE_NAME);
-        debug!("Generating new keypair");
+        debug!("Generating new identity");
 
         let mut identity_file_contents = Zeroizing::new(IdentityFileContents {
             identity_secret: [0; _],
@@ -117,9 +115,9 @@ impl Identity {
         })
     }
 
-    /// Returns the public key of the identity
-    pub fn public_key(&self) -> Ed25519PublicKey {
-        Ed25519PublicKey::from(VerifyingKey::from(&self.signing_key()))
+    /// Identity hash of the farm, see [`IdentitySecret::identity_hash()`]
+    pub fn identity_hash(&self) -> Blake3Hash {
+        self.identity_secret.identity_hash()
     }
 
     /// Identity secret, which all secrets of the farm are derived from
@@ -130,14 +128,5 @@ impl Identity {
     /// Secret seed of shard membership commitment chains of the farm
     pub fn shard_membership_commitments_seed(&self) -> ShardMembershipCommitmentsSeed {
         self.identity_secret.shard_membership_commitments_seed()
-    }
-
-    /// Returns the secret key of the identity
-    pub fn secret_key(&self) -> [u8; 32] {
-        *self.identity_secret.as_bytes()
-    }
-
-    fn signing_key(&self) -> SigningKey {
-        SigningKey::from(self.identity_secret.as_bytes())
     }
 }

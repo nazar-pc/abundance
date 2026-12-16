@@ -147,7 +147,7 @@ fn farm_commitments(
     let identity = Identity::open(disk_farm)
         .map_err(|error| anyhow!("Failed to open identity of the farm: {error}"))?
         .ok_or_else(|| anyhow!("Identity of the farm doesn't exist"))?;
-    let identity_hash = single_disk_farm_info.public_key().hash();
+    let identity_hash = single_disk_farm_info.identity_hash();
     let seal_keys_file = OpenOptions::new()
         .read(true)
         .write(true)
@@ -157,14 +157,14 @@ fn farm_commitments(
     let (seal_keys, _seal_keys_worker) = SealKeys::new(
         seal_keys_file,
         &identity.identity_secret().wots_secret_seed(),
-        &identity_hash,
+        identity_hash,
         RealSealKeySubtrees::ALL,
     )
     .map_err(|error| anyhow!("Failed to open seal keys of the farm: {error}"))?;
 
     Ok(FarmCommitments::new(
         single_disk_farm_info.shard_membership_commitments_seed(),
-        &identity_hash,
+        identity_hash,
         &seal_keys.seal_key_commitments_root(),
     ))
 }
@@ -184,7 +184,7 @@ where
         filter,
     } = audit_options;
 
-    let identity_hash = &single_disk_farm_info.public_key().hash();
+    let identity_hash = single_disk_farm_info.identity_hash();
     let farm_commitments = &farm_commitments(&disk_farm, &single_disk_farm_info)?;
     let pieces_in_sector = single_disk_farm_info.pieces_in_sector();
     let sector_size = sector_size(pieces_in_sector);
@@ -360,7 +360,7 @@ where
         limit_sector_count,
     } = prove_options;
 
-    let identity_hash = &single_disk_farm_info.public_key().hash();
+    let identity_hash = single_disk_farm_info.identity_hash();
     let farm_commitments = &farm_commitments(&disk_farm, &single_disk_farm_info)?;
     let pieces_in_sector = single_disk_farm_info.pieces_in_sector();
     let erasure_coding = ErasureCoding::new();
