@@ -62,7 +62,7 @@ alloc = [
     "dep:triomphe",
     "serde?/alloc",
 ]
-# Enables signature verification and conversions from `ed25519-dalek` types
+# Enables ed25519 public key and signature types with signature verification
 ed25519 = [
     "dep:ed25519-dalek",
 ]
