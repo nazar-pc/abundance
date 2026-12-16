@@ -432,7 +432,7 @@ pub enum SectorPlottingDetails {
     Writing,
     /// Written sector
     Written(Duration),
-    /// Finished plotting
+    /// Finished plotting, the sector can be read from now on
     Finished {
         /// Information about plotted sector
         plotted_sector: PlottedSector,

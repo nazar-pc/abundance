@@ -27,7 +27,6 @@ use chacha20::ChaCha8Rng;
 use chacha20::rand_core::{Rng, SeedableRng};
 use criterion::{Criterion, Throughput, criterion_group, criterion_main};
 use futures::executor::block_on;
-use std::collections::HashSet;
 use std::fs::OpenOptions;
 use std::hint::black_box;
 use std::io::Write;
@@ -182,7 +181,6 @@ pub fn criterion_benchmark(c: &mut Criterion) {
                     black_box(solution_range),
                     black_box(&plotted_sector_bytes.as_slice()),
                     black_box(&sectors_metadata),
-                    black_box(&HashSet::default()),
                 )
                 .unwrap(),
             );
@@ -231,7 +229,6 @@ pub fn criterion_benchmark(c: &mut Criterion) {
                         black_box(solution_range),
                         black_box(&plot_file),
                         black_box(&sectors_metadata),
-                        black_box(&HashSet::default()),
                     )
                     .unwrap(),
                 );

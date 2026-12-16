@@ -28,7 +28,6 @@ use chacha20::ChaCha8Rng;
 use chacha20::rand_core::{Rng, SeedableRng};
 use criterion::{BatchSize, Criterion, Throughput, criterion_group, criterion_main};
 use futures::executor::block_on;
-use std::collections::HashSet;
 use std::fs::OpenOptions;
 use std::hint::black_box;
 use std::io::Write;
@@ -183,7 +182,6 @@ pub fn criterion_benchmark(c: &mut Criterion) {
             solution_range,
             &plot,
             &sectors_metadata,
-            &HashSet::default(),
         )
         .unwrap();
 
@@ -260,7 +258,6 @@ pub fn criterion_benchmark(c: &mut Criterion) {
                 solution_range,
                 &plot_file,
                 &sectors_metadata,
-                &HashSet::default(),
             )
             .unwrap();
             let solution_candidates = audit_results

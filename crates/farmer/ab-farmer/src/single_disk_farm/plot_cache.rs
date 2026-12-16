@@ -10,6 +10,7 @@ use crate::cache_element::{ChecksumMismatch, ELEMENT_PAGES, ELEMENT_SIZE};
 use crate::farm::{FarmError, MaybePieceStoredResult, PlotCache};
 use crate::utils::AsyncJoinOnDrop;
 use ab_core_primitives::pieces::{Piece, PieceIndex};
+use ab_core_primitives::sectors::SectorIndex;
 use ab_direct_io_file::{DirectIoFile, IoBufError, OwnedPages};
 use ab_farmer_components::sector::SectorMetadataChecksummed;
 use ab_networking::libp2p::kad::RecordKey;
@@ -60,7 +61,8 @@ pub struct DiskPlotCache {
     file: Weak<DirectIoFile>,
     sectors_metadata: Weak<AsyncRwLock<Box<[Option<SectorMetadataChecksummed>]>>>,
     cached_pieces: Arc<RwLock<CachedPieces>>,
-    /// Last result of [`Self::plotted_sectors_count()`]
+    /// Number of sectors up to and including the last one that is plotted or being written, the
+    /// space after them is free for the cache
     plotted_sectors_count: Arc<AtomicU16>,
     target_sector_count: u16,
     sector_size: u64,
@@ -153,31 +155,17 @@ impl DiskPlotCache {
         }
     }
 
-    /// Number of sectors up to and including the last plotted one, the space after them is free
-    /// for the cache.
+    /// Exclude the space of sectors up to and including `sector_index` from the cache before a
+    /// sector is written there.
     ///
-    /// Sectors that are not plotted are plotted lowest index first, so sectors plotted after the
-    /// last known plotted one follow it. The number never decreases, a plotted sector stays
-    /// plotted.
-    ///
-    /// TODO: A sector that finishes plotting before a sector with a lower index that is not plotted
-    ///  is only counted once that sector is plotted too, and a sector being written is not counted
-    ///  at all, so the cache may write into them, plotting should advance the number before it
-    ///  writes a sector
-    fn plotted_sectors_count(&self, sectors_metadata: &[Option<SectorMetadataChecksummed>]) -> u16 {
-        let mut plotted_sectors_count = self.plotted_sectors_count.load(Ordering::Relaxed);
-        while sectors_metadata
-            .get(usize::from(plotted_sectors_count))
-            .is_some_and(Option::is_some)
-        {
-            plotted_sectors_count = plotted_sectors_count
-                .checked_add(1)
-                .expect("Index of an existing sector is below `u16::MAX`; qed");
-        }
+    /// Must be called while sectors metadata is locked for writing, which waits for pieces being
+    /// written into the cache, since they hold a read lock.
+    pub(super) fn exclude_sector(&self, sector_index: SectorIndex) {
+        let sectors_count = u16::from(sector_index)
+            .checked_add(1)
+            .expect("Sector index of a farm is below `u16::MAX`; qed");
         self.plotted_sectors_count
-            .fetch_max(plotted_sectors_count, Ordering::Relaxed);
-
-        plotted_sectors_count
+            .fetch_max(sectors_count, Ordering::Relaxed);
     }
 
     /// Check if piece is potentially stored in this cache (not guaranteed to be because it might be
@@ -197,15 +185,13 @@ impl DiskPlotCache {
             offset
         };
 
-        let Some(sectors_metadata) = self.sectors_metadata.upgrade() else {
+        // Sectors metadata is dropped when the farm stops, pieces of a stopped farm can't be read
+        if self.sectors_metadata.strong_count() == 0 {
             return MaybePieceStoredResult::No;
-        };
+        }
 
         let element_offset = u64::from(offset) * u64::from(ELEMENT_SIZE);
-        // Blocking read is fine because writes in farmer are rare and brief. A pending writer
-        // waits for the read that farming holds through proving though, and this read waits for
-        // that writer, so it can take as long as proving.
-        let plotted_sectors_count = self.plotted_sectors_count(&sectors_metadata.read_blocking());
+        let plotted_sectors_count = self.plotted_sectors_count.load(Ordering::Relaxed);
         let plotted_bytes = self.sector_size * u64::from(plotted_sectors_count);
 
         // Make sure offset is after anything that is already plotted
@@ -250,8 +236,10 @@ impl DiskPlotCache {
         };
 
         let element_offset = u64::from(offset) * u64::from(ELEMENT_SIZE);
+        // The read guard is held until the piece is written, so plotting can't exclude the space of
+        // a sector from the cache and write the sector at the same time
         let sectors_metadata = sectors_metadata.read().await;
-        let plotted_sectors_count = self.plotted_sectors_count(&sectors_metadata);
+        let plotted_sectors_count = self.plotted_sectors_count.load(Ordering::Relaxed);
         let plotted_bytes = self.sector_size * u64::from(plotted_sectors_count);
 
         // Make sure offset is after anything that is already plotted
@@ -337,10 +325,8 @@ impl DiskPlotCache {
                 .unwrap_or_default()
         };
 
-        if maybe_piece.is_none()
-            && let Some(sectors_metadata) = self.sectors_metadata.upgrade()
-        {
-            let plotted_sectors_count = self.plotted_sectors_count(&sectors_metadata.read().await);
+        if maybe_piece.is_none() {
+            let plotted_sectors_count = self.plotted_sectors_count.load(Ordering::Relaxed);
 
             let mut cached_pieces = self.cached_pieces.write();
             if plotted_sectors_count == self.target_sector_count {

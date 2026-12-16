@@ -71,7 +71,6 @@ use prometheus_client::registry::Registry;
 use rayon::prelude::*;
 use rayon::{ThreadPoolBuildError, ThreadPoolBuilder};
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
 use std::fs::{File, OpenOptions};
 use std::future::Future;
 use std::io::Write;
@@ -1023,7 +1022,6 @@ impl SingleDiskFarm {
         let replot_position_key =
             ReplotPositionKey::derive(&farm_commitments.farm_commitments_root());
         let pieces_in_sector = single_disk_farm_info.pieces_in_sector();
-        let sector_size = sector_size(pieces_in_sector);
 
         let metrics = registry.map(|registry| {
             let plotted_sectors_count = sectors_metadata.read_blocking().iter().flatten().count();
@@ -1053,7 +1051,6 @@ impl SingleDiskFarm {
         let handlers = Arc::<Handlers>::default();
         let (start_sender, mut start_receiver) = broadcast::channel::<()>(1);
         let (stop_sender, mut stop_receiver) = broadcast::channel::<()>(1);
-        let sectors_being_modified = Arc::<AsyncRwLock<HashSet<SectorIndex>>>::default();
         // Proxy channel with atomically updatable last archived segment that allows to not buffer
         // messages from RPC subscription but also access the most recent value at any time
         let (new_segment_index_sender, new_segment_index_receiver) =
@@ -1088,9 +1085,9 @@ impl SingleDiskFarm {
             let farm_commitments = StdArc::clone(&farm_commitments);
             let sectors_metadata = StdArc::clone(&sectors_metadata);
             let handlers = Arc::clone(&handlers);
-            let sectors_being_modified = Arc::clone(&sectors_being_modified);
             let node_client = node_client.clone();
             let plot_file = StdArc::clone(&plot_file);
+            let plot_cache = plot_cache.clone();
             let error_sender = Arc::clone(&error_sender);
             let span = span.clone();
             let global_mutex = Arc::clone(&global_mutex);
@@ -1103,16 +1100,15 @@ impl SingleDiskFarm {
                     node_client: &node_client,
                     replot_position_key,
                     new_segment_index_receiver,
-                    sectors_metadata: &sectors_metadata,
-                    sectors_being_modified: &sectors_being_modified,
                     sector_plotting_options: SectorPlottingOptions {
                         public_key,
                         farm_commitments,
                         farmer_protocol_info: farmer_app_info.protocol_info,
                         pieces_in_sector,
-                        sector_size,
+                        sectors_metadata: &sectors_metadata,
                         plot_file,
                         metadata_file: Arc::new(metadata_file),
+                        plot_cache,
                         handlers: &handlers,
                         global_mutex: &global_mutex,
                         plotter,
@@ -1200,7 +1196,6 @@ impl SingleDiskFarm {
             let farm_commitments = StdArc::clone(&farm_commitments);
             let erasure_coding = erasure_coding.clone();
             let handlers = Arc::clone(&handlers);
-            let sectors_being_modified = Arc::clone(&sectors_being_modified);
             let sectors_metadata = StdArc::clone(&sectors_metadata);
             let mut start_receiver = start_sender.subscribe();
             let mut stop_receiver = stop_sender.subscribe();
@@ -1228,7 +1223,6 @@ impl SingleDiskFarm {
                         sectors_metadata,
                         erasure_coding,
                         handlers,
-                        sectors_being_modified,
                         slot_info_notifications: slot_info_forwarder_receiver,
                         thread_pool: farming_thread_pool,
                         global_mutex,
@@ -1275,7 +1269,6 @@ impl SingleDiskFarm {
             plot_file,
             StdArc::clone(&sectors_metadata),
             erasure_coding,
-            sectors_being_modified,
             global_mutex,
         );
 

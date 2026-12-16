@@ -28,7 +28,6 @@ use async_lock::{Mutex as AsyncMutex, RwLock as AsyncRwLock};
 use futures::StreamExt;
 use futures::channel::mpsc;
 use rayon::ThreadPool;
-use std::collections::HashSet;
 use std::sync::Arc as StdArc;
 use std::time::Instant;
 use tracing::{Span, debug, error, info, trace, warn};
@@ -72,7 +71,7 @@ where
 
 /// Plot audit options
 #[derive(Debug)]
-pub struct PlotAuditOptions<'a, 'b, PosTable>
+pub struct PlotAuditOptions<'a, PosTable>
 where
     PosTable: Table,
 {
@@ -86,14 +85,11 @@ where
     pub sectors_metadata: &'a [Option<SectorMetadataChecksummed>],
     /// Erasure coding instance
     pub erasure_coding: &'a ErasureCoding,
-    /// Optional sector that is currently being modified (for example replotted) and should not be
-    /// audited
-    pub sectors_being_modified: &'b HashSet<SectorIndex>,
     /// Proof of space table generator
     pub table_generator: &'a PosTable::Generator,
 }
 
-impl<PosTable> Clone for PlotAuditOptions<'_, '_, PosTable>
+impl<PosTable> Clone for PlotAuditOptions<'_, PosTable>
 where
     PosTable: Table,
 {
@@ -103,7 +99,7 @@ where
     }
 }
 
-impl<PosTable> Copy for PlotAuditOptions<'_, '_, PosTable> where PosTable: Table {}
+impl<PosTable> Copy for PlotAuditOptions<'_, PosTable> where PosTable: Table {}
 
 /// Plot auditing implementation
 #[derive(Debug)]
@@ -125,9 +121,9 @@ where
         clippy::type_complexity,
         reason = "Probably not worth creating type aliases"
     )]
-    pub fn audit<'b, PosTable>(
+    pub fn audit<PosTable>(
         &'a self,
-        options: PlotAuditOptions<'a, 'b, PosTable>,
+        options: PlotAuditOptions<'a, PosTable>,
     ) -> Result<
         Vec<(
             SectorIndex,
@@ -144,7 +140,6 @@ where
             slot_info,
             sectors_metadata,
             erasure_coding,
-            sectors_being_modified,
             table_generator,
         } = options;
 
@@ -156,7 +151,6 @@ where
             slot_info.solution_range,
             &self.0,
             sectors_metadata,
-            sectors_being_modified,
         )?;
 
         Ok(audit_results
@@ -207,7 +201,6 @@ pub(super) struct FarmingOptions<NC, PlotAudit> {
     pub(super) sectors_metadata: StdArc<AsyncRwLock<Box<[Option<SectorMetadataChecksummed>]>>>,
     pub(super) erasure_coding: ErasureCoding,
     pub(super) handlers: Arc<Handlers>,
-    pub(super) sectors_being_modified: Arc<AsyncRwLock<HashSet<SectorIndex>>>,
     pub(super) slot_info_notifications: mpsc::Receiver<SlotInfo>,
     pub(super) thread_pool: ThreadPool,
     pub(super) global_mutex: Arc<AsyncMutex<()>>,
@@ -236,7 +229,6 @@ where
         sectors_metadata,
         erasure_coding,
         handlers,
-        sectors_being_modified,
         mut slot_info_notifications,
         thread_pool,
         global_mutex,
@@ -266,11 +258,8 @@ where
         let mut problematic_sectors = Vec::new();
         let result = try {
             let start = Instant::now();
-            // Sectors being modified are locked before sectors metadata, the same way as in the
-            // piece reader, otherwise pending writers of both locks can deadlock. The read guard
-            // is held until proving ends, so marking a sector as being modified waits for audits
-            // and proving that may still read it.
-            let sectors_being_modified = sectors_being_modified.read().await;
+            // The read guard is held until proving ends, so taking the metadata of a sector before
+            // it is written waits for audits and proving that may still read it
             let sectors_metadata = sectors_metadata.read().await;
             let sectors_count = u16::try_from(sectors_metadata.iter().flatten().count())
                 .expect("There is metadata of at most `u16::MAX` sectors; qed");
@@ -287,7 +276,6 @@ where
                         slot_info,
                         sectors_metadata: &sectors_metadata,
                         erasure_coding: &erasure_coding,
-                        sectors_being_modified: &sectors_being_modified,
                         table_generator: &table_generator,
                     })
                 })

@@ -90,7 +90,13 @@ async fn basic() {
     // Can't store pieces when all sectors are plotted
     sectors_metadata
         .write_blocking()
-        .fill(Some(plotted_sector_metadata.clone()));
+        .fill(Some(plotted_sector_metadata));
+    let disk_plot_cache = DiskPlotCache::new(
+        &file,
+        &sectors_metadata,
+        TARGET_SECTOR_COUNT,
+        u64::from(FAKE_SECTOR_SIZE),
+    );
     assert!(
         !disk_plot_cache
             .try_store_piece(piece_index_0, &piece_0)
@@ -157,8 +163,8 @@ async fn basic() {
     );
     assert!(disk_plot_cache.read_piece(&record_key_2).await.unwrap() == piece_2);
 
-    // Write almost all sectors even without updating metadata, this will result in internal piece
-    // read error due to checksum mismatch and eviction of the piece from cache
+    // Write almost all sectors without excluding them from the cache, this will result in internal
+    // piece read error due to checksum mismatch and eviction of the piece from cache
     let zeroes = OwnedPages::zeroed(u32::from(TARGET_SECTOR_COUNT - 1) * FAKE_SECTOR_SIZE);
     file.write_at(zeroes, 0).unwrap();
     assert_matches!(
@@ -171,13 +177,12 @@ async fn basic() {
         MaybePieceStoredResult::Vacant
     );
 
-    // Updating metadata will immediately evict piece
+    // Excluding sectors before they are written will immediately evict piece
     assert_matches!(
         disk_plot_cache.is_piece_maybe_stored(&record_key_1),
         MaybePieceStoredResult::Yes
     );
-    sectors_metadata.write_blocking()[..usize::from(TARGET_SECTOR_COUNT - 1)]
-        .fill(Some(plotted_sector_metadata));
+    disk_plot_cache.exclude_sector(SectorIndex::from(TARGET_SECTOR_COUNT - 2));
     assert_matches!(
         disk_plot_cache.is_piece_maybe_stored(&record_key_1),
         MaybePieceStoredResult::No

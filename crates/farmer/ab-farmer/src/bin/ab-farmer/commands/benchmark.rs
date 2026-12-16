@@ -16,7 +16,6 @@ use anyhow::anyhow;
 use clap::{Parser, Subcommand};
 use criterion::{BatchSize, Criterion, Throughput};
 use rayon::{ThreadPool, ThreadPoolBuildError, ThreadPoolBuilder};
-use std::collections::HashSet;
 use std::fs::OpenOptions;
 use std::hint::black_box;
 use std::num::NonZeroUsize;
@@ -199,7 +198,6 @@ where
                             },
                             sectors_metadata: &sectors_metadata,
                             erasure_coding: &erasure_coding,
-                            sectors_being_modified: &HashSet::default(),
                             table_generator: &table_generator,
                         };
 
@@ -238,7 +236,6 @@ where
                             },
                             sectors_metadata: &sectors_metadata,
                             erasure_coding: &erasure_coding,
-                            sectors_being_modified: &HashSet::default(),
                             table_generator: &table_generator,
                         };
 
@@ -269,7 +266,6 @@ where
                             },
                             sectors_metadata: &sectors_metadata,
                             erasure_coding: &erasure_coding,
-                            sectors_being_modified: &HashSet::default(),
                             table_generator: &table_generator,
                         };
 
@@ -369,7 +365,6 @@ where
                 },
                 sectors_metadata: &sectors_metadata,
                 erasure_coding: &erasure_coding,
-                sectors_being_modified: &HashSet::default(),
                 table_generator: &table_generator,
             };
 
@@ -421,7 +416,6 @@ where
                 },
                 sectors_metadata: &sectors_metadata,
                 erasure_coding: &erasure_coding,
-                sectors_being_modified: &HashSet::default(),
                 table_generator: &table_generator,
             };
 
@@ -465,7 +459,6 @@ where
                 },
                 sectors_metadata: &sectors_metadata,
                 erasure_coding: &erasure_coding,
-                sectors_being_modified: &HashSet::default(),
                 table_generator: &table_generator,
             };
 

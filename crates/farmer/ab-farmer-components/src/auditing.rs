@@ -14,7 +14,6 @@ use ab_core_primitives::sectors::{SBucket, SectorId, SectorIndex, SectorSlotChal
 use ab_core_primitives::solutions::{ShardRotationIndex, SolutionDistance, SolutionRange};
 use ab_direct_io_file::OwnedPages;
 use rayon::prelude::*;
-use std::collections::HashSet;
 use std::{io, mem};
 use thiserror::Error;
 
@@ -125,8 +124,7 @@ where
 /// [`plotting`](crate::plotting) module earlier, sectors whose metadata is `None` are not plotted
 /// and are skipped.
 // TODO: Struct for arguments
-#[expect(clippy::too_many_arguments, reason = "TODO")]
-pub fn audit_plot_sync<'a, 'b, Plot>(
+pub fn audit_plot_sync<'a, Plot>(
     public_key_hash: &'a Blake3Hash,
     farm_commitments: &'a FarmCommitments,
     shard_rotation_index: ShardRotationIndex,
@@ -134,7 +132,6 @@ pub fn audit_plot_sync<'a, 'b, Plot>(
     solution_range: SolutionRange,
     plot: &'a Plot,
     sectors_metadata: &'a [Option<SectorMetadataChecksummed>],
-    sectors_being_modified: &'b HashSet<SectorIndex>,
 ) -> Result<Vec<AuditResult<'a, ReadAtOffset<'a, Plot>>>, AuditingError>
 where
     Plot: ReadAtSync + 'a,
@@ -159,11 +156,6 @@ where
         .map_init(
             || OwnedPages::EMPTY,
             |buffer, (sector_auditing_info, sector_metadata)| {
-                if sectors_being_modified.contains(&sector_metadata.sector_index) {
-                    // Skip sector that is being modified right now
-                    return Ok(None);
-                }
-
                 if sector_auditing_info.s_bucket_audit_size == 0 {
                     // S-bucket is empty
                     return Ok(None);

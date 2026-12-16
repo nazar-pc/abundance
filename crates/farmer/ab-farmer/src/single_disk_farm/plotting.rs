@@ -5,7 +5,10 @@ use crate::farm::{SectorExpirationDetails, SectorPlottingDetails, SectorUpdate};
 use crate::node_client::NodeClient;
 use crate::plotter::{Plotter, SectorPlottingProgress};
 use crate::single_disk_farm::metrics::{SectorState, SingleDiskFarmMetrics};
+use crate::single_disk_farm::plot_cache::DiskPlotCache;
 use crate::single_disk_farm::{BackgroundTaskError, Handlers, RESERVED_PLOT_METADATA};
+use ab_aligned_buffer::SharedAlignedBuffer;
+use ab_aligned_buffer::alignment::Align4096;
 use ab_core_primitives::ed25519::Ed25519PublicKey;
 use ab_core_primitives::replot_schedule::{
     ReplotPeriodEntropy, ReplotPeriodIndex, ReplotPositionKey, ReplotSchedule,
@@ -16,18 +19,18 @@ use ab_direct_io_file::{DirectIoFile, IoBufError, OwnedPages};
 use ab_farmer_components::FarmerProtocolInfo;
 use ab_farmer_components::farm_commitments::FarmCommitments;
 use ab_farmer_components::plotting::PlottedSector;
-use ab_farmer_components::sector::SectorMetadataChecksummed;
+use ab_farmer_components::sector::{SectorMetadataChecksummed, sector_size};
 use async_lock::{Mutex as AsyncMutex, RwLock as AsyncRwLock, RwLockReadGuard};
 use futures::channel::mpsc;
 use futures::future::{Fuse, FusedFuture};
 use futures::stream::FuturesUnordered;
-use futures::{FutureExt, StreamExt, select};
+use futures::{FutureExt, Stream, StreamExt, select};
 use rand::prelude::*;
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 use std::future::Future;
 use std::io;
 use std::num::NonZeroUsize;
-use std::pin::pin;
+use std::pin::{Pin, pin};
 use std::sync::Arc as StdArc;
 use std::time::{Duration, Instant};
 use thiserror::Error;
@@ -74,9 +77,10 @@ pub(super) struct SectorPlottingOptions<'a> {
     /// Protocol info, all fields except history size are chain constants
     pub(super) farmer_protocol_info: FarmerProtocolInfo,
     pub(super) pieces_in_sector: u16,
-    pub(super) sector_size: usize,
+    pub(super) sectors_metadata: &'a AsyncRwLock<Box<[Option<SectorMetadataChecksummed>]>>,
     pub(super) plot_file: StdArc<DirectIoFile>,
     pub(super) metadata_file: Arc<DirectIoFile>,
+    pub(super) plot_cache: DiskPlotCache,
     pub(super) handlers: &'a Handlers,
     pub(super) global_mutex: &'a AsyncMutex<()>,
     pub(super) plotter: StdArc<dyn Plotter>,
@@ -88,8 +92,6 @@ pub(super) struct PlottingOptions<'a, NC> {
     pub(super) replot_position_key: ReplotPositionKey,
     /// Max segment index of the newest super segment, after the processing delay
     pub(super) new_segment_index_receiver: watch::Receiver<SegmentIndex>,
-    pub(super) sectors_metadata: &'a AsyncRwLock<Box<[Option<SectorMetadataChecksummed>]>>,
-    pub(super) sectors_being_modified: &'a AsyncRwLock<HashSet<SectorIndex>>,
     pub(super) sector_plotting_options: SectorPlottingOptions<'a>,
     pub(super) max_plotting_sectors_per_farm: NonZeroUsize,
 }
@@ -473,13 +475,12 @@ where
         node_client,
         replot_position_key,
         mut new_segment_index_receiver,
-        sectors_metadata,
-        sectors_being_modified,
         sector_plotting_options,
         max_plotting_sectors_per_farm,
     } = plotting_options;
 
     let sector_plotting_options = &sector_plotting_options;
+    let sectors_metadata = sector_plotting_options.sectors_metadata;
     let replot_schedule = &sector_plotting_options.farmer_protocol_info.replot_schedule;
     let mut plotting_state = PlottingState::new(
         replot_position_key,
@@ -508,14 +509,9 @@ where
         {
             let sector_index = sector_to_plot.sector_index;
             sector_plotting_init_fut.set(
-                plot_single_sector(
-                    sector_to_plot,
-                    sector_plotting_options,
-                    sectors_metadata,
-                    sectors_being_modified,
-                )
-                .instrument(info_span!("", %sector_index))
-                .fuse(),
+                plot_single_sector(sector_to_plot, sector_plotting_options)
+                    .instrument(info_span!("", %sector_index))
+                    .fuse(),
             );
         }
 
@@ -560,19 +556,18 @@ where
 async fn plot_single_sector<'a>(
     sector_to_plot: SectorToPlot,
     sector_plotting_options: &'a SectorPlottingOptions<'a>,
-    sectors_metadata: &'a AsyncRwLock<Box<[Option<SectorMetadataChecksummed>]>>,
-    sectors_being_modified: &'a AsyncRwLock<HashSet<SectorIndex>>,
 ) -> impl Future<Output = Result<SectorIndex, PlottingError>> + 'a {
     let SectorPlottingOptions {
         public_key,
         farm_commitments,
         farmer_protocol_info,
         pieces_in_sector,
-        sector_size,
-        plot_file,
-        metadata_file,
+        sectors_metadata,
+        plot_file: _,
+        metadata_file: _,
+        plot_cache,
         handlers,
-        global_mutex,
+        global_mutex: _,
         plotter,
         metrics,
     } = sector_plotting_options;
@@ -586,16 +581,6 @@ async fn plot_single_sector<'a>(
         last_queued,
     } = sector_to_plot;
     trace!("Preparing to plot sector");
-
-    // Inform others that this sector is being modified
-    sectors_being_modified.write().await.insert(sector_index);
-
-    let maybe_old_sector_metadata = sectors_metadata
-        .read()
-        .await
-        .get(usize::from(sector_index))
-        .and_then(Option::as_ref)
-        .cloned();
 
     if let Some(metrics) = metrics {
         metrics.sector_plotting.inc();
@@ -648,44 +633,67 @@ async fn plot_single_sector<'a>(
     let mut progress_receiver = initiate_plotting().await;
 
     async move {
-        let plotted_sector = loop {
-            match plot_single_sector_internal(
-                sector_index,
-                *sector_size,
-                plot_file,
-                metadata_file,
-                handlers,
-                global_mutex,
-                progress_receiver,
-                metrics.as_ref(),
-            )
-            .await?
-            {
-                Ok(plotted_sector) => {
-                    break plotted_sector;
-                }
-                Err(error) => {
-                    warn!(
-                        %error,
-                        "Failed to plot sector, retrying in {PLOTTING_RETRY_DELAY:?}"
-                    );
+        // Metadata of the sector before it was written, taken once, `None` inside if the sector
+        // was not plotted
+        let mut maybe_old_sector_metadata = None;
 
-                    tokio::time::sleep(PLOTTING_RETRY_DELAY).await;
+        let plotted_sector = loop {
+            let error = match wait_for_plotted_sector(
+                sector_index,
+                sector_plotting_options,
+                progress_receiver,
+            )
+            .await
+            {
+                Ok((plotted_sector, sector)) => {
+                    // Taking the metadata of the sector excludes it from audits, piece reads and
+                    // plotted sectors of the farm, and waits for those that may still use the old
+                    // sector, since they hold a read lock. The sector stays without metadata across
+                    // retries, it may be partially written already.
+                    if maybe_old_sector_metadata.is_none() {
+                        let mut sectors_metadata = sectors_metadata.write().await;
+                        maybe_old_sector_metadata = Some(
+                            sectors_metadata
+                                .get_mut(usize::from(sector_index))
+                                .expect("Every sector of the farm has an entry; qed")
+                                .take(),
+                        );
+                        // Pieces being written into the plot cache hold a read lock too, so none of
+                        // them is written into the sector after this
+                        plot_cache.exclude_sector(sector_index);
+                    }
+
+                    let write_sector_fut = write_sector(
+                        sector_index,
+                        sector_plotting_options,
+                        &plotted_sector,
+                        sector,
+                    );
+                    match write_sector_fut.await? {
+                        Ok(()) => {
+                            break plotted_sector;
+                        }
+                        Err(error) => error,
+                    }
                 }
-            }
+                Err(error) => error,
+            };
+
+            warn!(
+                %error,
+                "Failed to plot sector, retrying in {PLOTTING_RETRY_DELAY:?}"
+            );
+            tokio::time::sleep(PLOTTING_RETRY_DELAY).await;
 
             progress_receiver = initiate_plotting().await;
         };
 
-        let maybe_old_plotted_sector = maybe_old_sector_metadata.map(|old_sector_metadata| {
-            PlottedSector::from_sector_metadata(
-                &public_key.hash(),
-                &farm_commitments_root,
-                old_sector_metadata,
-                *pieces_in_sector,
-                &farmer_protocol_info,
-            )
-        });
+        *sectors_metadata
+            .write()
+            .await
+            .get_mut(usize::from(sector_index))
+            .expect("Every sector of the farm has an entry; qed") =
+            Some(plotted_sector.sector_metadata.clone());
 
         if replotting {
             debug!("Sector replotted successfully");
@@ -693,7 +701,17 @@ async fn plot_single_sector<'a>(
             debug!("Sector plotted successfully");
         }
 
-        let sector_metadata = plotted_sector.sector_metadata.clone();
+        let maybe_old_plotted_sector = maybe_old_sector_metadata
+            .expect("Taken before the sector is written; qed")
+            .map(|old_sector_metadata| {
+                PlottedSector::from_sector_metadata(
+                    &public_key.hash(),
+                    &farm_commitments_root,
+                    old_sector_metadata,
+                    *pieces_in_sector,
+                    &farmer_protocol_info,
+                )
+            });
 
         let time = start.elapsed();
         if let Some(metrics) = metrics {
@@ -709,198 +727,201 @@ async fn plot_single_sector<'a>(
             .sector_update
             .call_simple(&(sector_index, sector_state));
 
-        *sectors_metadata
-            .write()
-            .await
-            .get_mut(usize::from(sector_index))
-            .expect("Only sectors of the farm are plotted, each of them has an entry; qed") =
-            Some(sector_metadata);
-
-        // Inform others that this sector is no longer being modified
-        sectors_being_modified.write().await.remove(&sector_index);
-
         Ok(sector_index)
     }
     .in_current_span()
 }
 
-/// Outer error is used to indicate irrecoverable plotting errors, while inner result is for
-/// recoverable errors
-#[expect(clippy::too_many_arguments, reason = "Internal API")]
-async fn plot_single_sector_internal(
+/// Wait for the plotter to finish plotting of a sector, returns the plotted sector and the stream
+/// of its bytes, all errors are recoverable
+async fn wait_for_plotted_sector(
     sector_index: SectorIndex,
-    sector_size: usize,
-    plot_file: &StdArc<DirectIoFile>,
-    metadata_file: &Arc<DirectIoFile>,
-    handlers: &Handlers,
-    global_mutex: &AsyncMutex<()>,
+    sector_plotting_options: &SectorPlottingOptions<'_>,
     mut progress_receiver: mpsc::Receiver<SectorPlottingProgress>,
-    metrics: Option<&Arc<SingleDiskFarmMetrics>>,
-) -> Result<Result<PlottedSector, PlottingError>, PlottingError> {
-    // Process plotting progress notifications
-    let progress_processor_fut = async {
-        while let Some(progress) = progress_receiver.next().await {
-            match progress {
-                SectorPlottingProgress::Downloading => {
-                    if let Some(metrics) = metrics {
-                        metrics.sector_downloading.inc();
-                    }
-                    handlers.sector_update.call_simple(&(
-                        sector_index,
-                        SectorUpdate::Plotting(SectorPlottingDetails::Downloading),
-                    ));
+) -> Result<
+    (
+        PlottedSector,
+        Pin<Box<dyn Stream<Item = Result<SharedAlignedBuffer<Align4096>, String>> + Send + Sync>>,
+    ),
+    PlottingError,
+> {
+    let handlers = sector_plotting_options.handlers;
+    let metrics = sector_plotting_options.metrics.as_ref();
+
+    while let Some(progress) = progress_receiver.next().await {
+        match progress {
+            SectorPlottingProgress::Downloading => {
+                if let Some(metrics) = metrics {
+                    metrics.sector_downloading.inc();
                 }
-                SectorPlottingProgress::Downloaded(time) => {
-                    if let Some(metrics) = metrics {
-                        metrics.sector_downloading_time.observe(time.as_secs_f64());
-                        metrics.sector_downloaded.inc();
-                    }
-                    handlers.sector_update.call_simple(&(
-                        sector_index,
-                        SectorUpdate::Plotting(SectorPlottingDetails::Downloaded(time)),
-                    ));
+                handlers.sector_update.call_simple(&(
+                    sector_index,
+                    SectorUpdate::Plotting(SectorPlottingDetails::Downloading),
+                ));
+            }
+            SectorPlottingProgress::Downloaded(time) => {
+                if let Some(metrics) = metrics {
+                    metrics.sector_downloading_time.observe(time.as_secs_f64());
+                    metrics.sector_downloaded.inc();
                 }
-                SectorPlottingProgress::Encoding => {
-                    if let Some(metrics) = metrics {
-                        metrics.sector_encoding.inc();
-                    }
-                    handlers.sector_update.call_simple(&(
-                        sector_index,
-                        SectorUpdate::Plotting(SectorPlottingDetails::Encoding),
-                    ));
+                handlers.sector_update.call_simple(&(
+                    sector_index,
+                    SectorUpdate::Plotting(SectorPlottingDetails::Downloaded(time)),
+                ));
+            }
+            SectorPlottingProgress::Encoding => {
+                if let Some(metrics) = metrics {
+                    metrics.sector_encoding.inc();
                 }
-                SectorPlottingProgress::Encoded(time) => {
-                    if let Some(metrics) = metrics {
-                        metrics.sector_encoding_time.observe(time.as_secs_f64());
-                        metrics.sector_encoded.inc();
-                    }
-                    handlers.sector_update.call_simple(&(
-                        sector_index,
-                        SectorUpdate::Plotting(SectorPlottingDetails::Encoded(time)),
-                    ));
+                handlers.sector_update.call_simple(&(
+                    sector_index,
+                    SectorUpdate::Plotting(SectorPlottingDetails::Encoding),
+                ));
+            }
+            SectorPlottingProgress::Encoded(time) => {
+                if let Some(metrics) = metrics {
+                    metrics.sector_encoding_time.observe(time.as_secs_f64());
+                    metrics.sector_encoded.inc();
                 }
-                SectorPlottingProgress::Finished {
-                    plotted_sector,
-                    time: _,
-                    sector,
-                } => {
-                    return Ok((plotted_sector, sector));
+                handlers.sector_update.call_simple(&(
+                    sector_index,
+                    SectorUpdate::Plotting(SectorPlottingDetails::Encoded(time)),
+                ));
+            }
+            SectorPlottingProgress::Finished {
+                plotted_sector,
+                time: _,
+                sector,
+            } => {
+                return Ok((plotted_sector, sector));
+            }
+            SectorPlottingProgress::Error { error } => {
+                if let Some(metrics) = metrics {
+                    metrics.sector_plotting_error.inc();
                 }
-                SectorPlottingProgress::Error { error } => {
-                    if let Some(metrics) = metrics {
-                        metrics.sector_plotting_error.inc();
-                    }
-                    handlers.sector_update.call_simple(&(
-                        sector_index,
-                        SectorUpdate::Plotting(SectorPlottingDetails::Error(error.clone())),
-                    ));
-                    return Err(error);
-                }
+                handlers.sector_update.call_simple(&(
+                    sector_index,
+                    SectorUpdate::Plotting(SectorPlottingDetails::Error(error.clone())),
+                ));
+                return Err(PlottingError::LowLevel(error));
             }
         }
+    }
 
-        Err("Plotting progress stream ended before plotting finished".to_string())
-    };
+    Err(PlottingError::LowLevel(
+        "Plotting progress stream ended before plotting finished".to_string(),
+    ))
+}
 
-    let (plotted_sector, mut sector) = match progress_processor_fut.await {
-        Ok(result) => result,
-        Err(error) => {
-            return Ok(Err(PlottingError::LowLevel(error)));
-        }
-    };
+/// Write a plotted sector and its metadata.
+///
+/// Outer error is used to indicate irrecoverable plotting errors, while inner result is for
+/// recoverable errors.
+async fn write_sector<Sector>(
+    sector_index: SectorIndex,
+    sector_plotting_options: &SectorPlottingOptions<'_>,
+    plotted_sector: &PlottedSector,
+    mut sector: Sector,
+) -> Result<Result<(), PlottingError>, PlottingError>
+where
+    Sector: Stream<Item = Result<SharedAlignedBuffer<Align4096>, String>> + Unpin,
+{
+    let handlers = sector_plotting_options.handlers;
+    let metrics = sector_plotting_options.metrics.as_ref();
+    let sector_size = sector_size(sector_plotting_options.pieces_in_sector);
+
+    // Take mutex briefly to make sure writing is allowed right now
+    sector_plotting_options.global_mutex.lock().await;
+
+    if let Some(metrics) = metrics {
+        metrics.sector_writing.inc();
+    }
+    handlers.sector_update.call_simple(&(
+        sector_index,
+        SectorUpdate::Plotting(SectorPlottingDetails::Writing),
+    ));
+
+    let start = Instant::now();
 
     {
-        // Take mutex briefly to make sure writing is allowed right now
-        global_mutex.lock().await;
-
-        if let Some(metrics) = metrics {
-            metrics.sector_writing.inc();
-        }
-        handlers.sector_update.call_simple(&(
-            sector_index,
-            SectorUpdate::Plotting(SectorPlottingDetails::Writing),
-        ));
-
-        let start = Instant::now();
-
-        {
-            let sector_write_base_offset = u64::from(sector_index) * sector_size as u64;
-            let mut total_received = 0;
-            let mut sector_write_offset = sector_write_base_offset;
-            while let Some(maybe_sector_chunk) = sector.next().await {
-                let sector_chunk = match maybe_sector_chunk {
-                    Ok(sector_chunk) => sector_chunk,
-                    Err(error) => {
-                        return Ok(Err(PlottingError::LowLevel(format!(
-                            "Sector chunk receive error: {error}"
-                        ))));
-                    }
-                };
-
-                total_received += sector_chunk.len() as usize;
-
-                if total_received > sector_size {
+        let sector_write_base_offset = u64::from(sector_index)
+            * u64::try_from(sector_size).expect("Sector size fits into `u64`; qed");
+        let mut total_received = 0;
+        let mut sector_write_offset = sector_write_base_offset;
+        while let Some(maybe_sector_chunk) = sector.next().await {
+            let sector_chunk = match maybe_sector_chunk {
+                Ok(sector_chunk) => sector_chunk,
+                Err(error) => {
                     return Ok(Err(PlottingError::LowLevel(format!(
-                        "Received too many bytes {total_received} instead of expected \
-                        {sector_size} bytes"
+                        "Sector chunk receive error: {error}"
                     ))));
                 }
+            };
 
-                let sector_chunk_size = u64::from(sector_chunk.len());
+            total_received += usize::try_from(sector_chunk.len())
+                .expect("Sector chunk size fits into `usize`; qed");
 
-                trace!(sector_chunk_size, "Writing sector chunk to disk");
-                let write_fut = task::spawn_blocking({
-                    let plot_file = StdArc::clone(plot_file);
-
-                    move || plot_file.write_at(sector_chunk, sector_write_offset)
-                });
-                write_fut.await.map_err(|error| {
-                    PlottingError::LowLevel(format!("Failed to spawn blocking tokio task: {error}"))
-                })??;
-
-                sector_write_offset += sector_chunk_size;
-            }
-            drop(sector);
-
-            if total_received != sector_size {
+            if total_received > sector_size {
                 return Ok(Err(PlottingError::LowLevel(format!(
-                    "Received only {total_received} sector bytes out of {sector_size} \
-                    expected bytes"
+                    "Received too many bytes {total_received} instead of expected \
+                    {sector_size} bytes"
                 ))));
             }
-        }
-        // Sector metadata is written after the sector on purpose. A sector is only (re)plotted when
-        // it is plotted for the first time, is due under the replot schedule, is invalid or is
-        // corrupted, and in all those cases the old sector is replaced anyway, so invalidating its
-        // metadata before writing the sector would only increase write amplification.
-        {
-            let encoded_sector_metadata = plotted_sector.sector_metadata.encode_for_disk();
-            let sector_metadata_offset = RESERVED_PLOT_METADATA
-                + u64::from(sector_index)
-                    * u64::from(SectorMetadataChecksummed::DISK_PAGES)
-                    * u64::from(OwnedPages::ALIGN);
-            let write_fut = task::spawn_blocking({
-                let metadata_file = Arc::clone(metadata_file);
 
-                move || metadata_file.write_at(encoded_sector_metadata, sector_metadata_offset)
+            let sector_chunk_size = u64::from(sector_chunk.len());
+
+            trace!(sector_chunk_size, "Writing sector chunk to disk");
+            let write_fut = task::spawn_blocking({
+                let plot_file = StdArc::clone(&sector_plotting_options.plot_file);
+
+                move || plot_file.write_at(sector_chunk, sector_write_offset)
             });
             write_fut.await.map_err(|error| {
                 PlottingError::LowLevel(format!("Failed to spawn blocking tokio task: {error}"))
             })??;
-        }
 
-        let time = start.elapsed();
-        if let Some(metrics) = metrics {
-            metrics.sector_writing_time.observe(time.as_secs_f64());
-            metrics.sector_written.inc();
+            sector_write_offset += sector_chunk_size;
         }
-        handlers.sector_update.call_simple(&(
-            sector_index,
-            SectorUpdate::Plotting(SectorPlottingDetails::Written(time)),
-        ));
+        drop(sector);
+
+        if total_received != sector_size {
+            return Ok(Err(PlottingError::LowLevel(format!(
+                "Received only {total_received} sector bytes out of {sector_size} \
+                expected bytes"
+            ))));
+        }
+    }
+    // Sector metadata is written after the sector on purpose. A sector is only (re)plotted when
+    // it is plotted for the first time, is due under the replot schedule, is invalid or is
+    // corrupted, and in all those cases the old sector is replaced anyway, so invalidating its
+    // metadata before writing the sector would only increase write amplification.
+    {
+        let encoded_sector_metadata = plotted_sector.sector_metadata.encode_for_disk();
+        let sector_metadata_offset = RESERVED_PLOT_METADATA
+            + u64::from(sector_index)
+                * u64::from(SectorMetadataChecksummed::DISK_PAGES)
+                * u64::from(OwnedPages::ALIGN);
+        let write_fut = task::spawn_blocking({
+            let metadata_file = Arc::clone(&sector_plotting_options.metadata_file);
+
+            move || metadata_file.write_at(encoded_sector_metadata, sector_metadata_offset)
+        });
+        write_fut.await.map_err(|error| {
+            PlottingError::LowLevel(format!("Failed to spawn blocking tokio task: {error}"))
+        })??;
     }
 
-    Ok(Ok(plotted_sector))
+    let time = start.elapsed();
+    if let Some(metrics) = metrics {
+        metrics.sector_writing_time.observe(time.as_secs_f64());
+        metrics.sector_written.inc();
+    }
+    handlers.sector_update.call_simple(&(
+        sector_index,
+        SectorUpdate::Plotting(SectorPlottingDetails::Written(time)),
+    ));
+
+    Ok(Ok(()))
 }
 
 pub(super) async fn read_new_segment_index_notifications<NC>(

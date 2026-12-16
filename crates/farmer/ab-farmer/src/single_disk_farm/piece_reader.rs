@@ -15,10 +15,9 @@ use async_lock::{Mutex as AsyncMutex, RwLock as AsyncRwLock};
 use async_trait::async_trait;
 use futures::channel::{mpsc, oneshot};
 use futures::{SinkExt, StreamExt};
-use std::collections::HashSet;
 use std::future::Future;
 use std::sync::Arc as StdArc;
-use tracing::{error, warn};
+use tracing::{debug, error, warn};
 use triomphe::Arc;
 
 #[derive(Debug)]
@@ -51,7 +50,6 @@ impl DiskPieceReader {
     ///
     /// NOTE: Background future is async, but does blocking operations and should be running in
     /// dedicated thread.
-    #[expect(clippy::too_many_arguments, reason = "Internal API")]
     pub(super) fn new<PosTable>(
         public_key_hash: Blake3Hash,
         farm_commitments: StdArc<FarmCommitments>,
@@ -59,7 +57,6 @@ impl DiskPieceReader {
         plot_file: StdArc<DirectIoFile>,
         sectors_metadata: StdArc<AsyncRwLock<Box<[Option<SectorMetadataChecksummed>]>>>,
         erasure_coding: ErasureCoding,
-        sectors_being_modified: Arc<AsyncRwLock<HashSet<SectorIndex>>>,
         global_mutex: Arc<AsyncMutex<()>>,
     ) -> (Self, impl Future<Output = ()>)
     where
@@ -75,7 +72,6 @@ impl DiskPieceReader {
                 &*plot_file,
                 sectors_metadata,
                 erasure_coding,
-                sectors_being_modified,
                 read_piece_receiver,
                 global_mutex,
             )
@@ -118,7 +114,6 @@ async fn read_pieces<PosTable, S>(
     plot_file: S,
     sectors_metadata: StdArc<AsyncRwLock<Box<[Option<SectorMetadataChecksummed>]>>>,
     erasure_coding: ErasureCoding,
-    sectors_being_modified: Arc<AsyncRwLock<HashSet<SectorIndex>>>,
     mut read_piece_receiver: mpsc::Receiver<ReadPieceRequest>,
     global_mutex: Arc<AsyncMutex<()>>,
 ) where
@@ -139,22 +134,18 @@ async fn read_pieces<PosTable, S>(
             continue;
         }
 
-        let sectors_being_modified = &*sectors_being_modified.read().await;
-
-        if sectors_being_modified.contains(&sector_index) {
-            // Skip sector that is being modified right now
-            continue;
-        }
-
-        let sector_metadata = if let Some(Some(sector_metadata)) =
-            sectors_metadata.read().await.get(usize::from(sector_index))
-            && !sector_metadata.is_invalidated()
-        {
-            sector_metadata.clone()
-        } else {
-            error!(
+        // The read guard is held until the piece is read, so plotting can't take the metadata of
+        // the sector and write the sector while it is being read
+        let sectors_metadata = sectors_metadata.read().await;
+        let Some(sector_metadata) = sectors_metadata
+            .get(usize::from(sector_index))
+            .and_then(Option::as_ref)
+            .filter(|sector_metadata| !sector_metadata.is_invalidated())
+        else {
+            debug!(
                 %sector_index,
-                "Tried to read piece from sector that is not yet plotted or is invalidated"
+                "Tried to read piece from sector that is not plotted, is invalidated or is being \
+                written"
             );
             continue;
         };
@@ -177,7 +168,7 @@ async fn read_pieces<PosTable, S>(
             &public_key_hash,
             &farm_commitments.farm_commitments_root(),
             piece_offset,
-            &sector_metadata,
+            sector_metadata,
             // TODO: Async
             &ReadAt::from_sync(&sector),
             &erasure_coding,
