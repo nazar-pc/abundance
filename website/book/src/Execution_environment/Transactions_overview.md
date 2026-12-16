@@ -58,17 +58,7 @@ pub trait TxHandler {
 High-level transaction processing workflow:
 
 ```d2
-vars: {
-    d2-config: {
-        pad: 0
-        theme-overrides: {
-            N7: transparent
-        }
-        dark-theme-overrides: {
-            N7: transparent
-        }
-    }
-}
+...@src/prelude
 
 direction: right
 
@@ -163,17 +153,7 @@ fn modify_data(data: &mut Data) {}
 Here is a visual example:
 
 ```d2
-vars: {
-    d2-config: {
-        pad: 0
-        theme-overrides: {
-            N7: transparent
-        }
-        dark-theme-overrides: {
-            N7: transparent
-        }
-    }
-}
+...@src/prelude
 
 direction: right
 
@@ -200,17 +180,7 @@ Reads.read -> Reads.read: ✅
 Such a loop will be caught and the transaction will be aborted:
 
 ```d2
-vars: {
-    d2-config: {
-        pad: 0
-        theme-overrides: {
-            N7: transparent
-        }
-        dark-theme-overrides: {
-            N7: transparent
-        }
-    }
-}
+...@src/prelude
 
 direction: right
 
