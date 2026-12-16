@@ -21,11 +21,6 @@ where
     Element: TrivialType,
     [(); NON_ZERO_SIZED::<Element>]:,
 {
-    // TODO: Technically redundant with the where-clause, which is not enforced in generic code
-    //  due to https://github.com/rust-lang/rust/issues/164019, remove once fixed
-    if size_of::<Element>() == 0 {
-        return false;
-    }
     // SAFETY: `ptr` is valid for reads of `size` initialized bytes, which are not written to
     // during the call (function contract)
     let bytes = unsafe { slice::from_raw_parts(ptr.as_ptr().cast::<u8>(), size as usize) };
@@ -51,10 +46,13 @@ where
     size: NonNull<u32>,
     capacity: u32,
     memory: PhantomData<&'a ()>,
-    // TODO: Technically redundant with the where-clause, which is not enforced in generic code
-    //  due to https://github.com/rust-lang/rust/issues/164019, remove once fixed. Every instance
-    //  evaluates the check through this field. It is initialized in `const` blocks, which are
-    //  evaluated even if optimizations remove the field.
+    // TODO: Technically redundant with the where-clause of the `IoType` impl, which is not
+    //  enforced for inherent methods: they require `Self: IoType` rather than the bound itself,
+    //  so that crates without nightly features can call them generically, and the where-clause
+    //  of an impl that is only required by a trait bound is not evaluated during
+    //  monomorphization due to https://github.com/rust-lang/rust/issues/167708, remove once
+    //  fixed. Every instance evaluates the check through this field. It is initialized in `const`
+    //  blocks, which are evaluated even if optimizations remove the field.
     _supported: [(); NON_ZERO_SIZED::<Element>],
 }
 

@@ -462,10 +462,6 @@ where
         [(); SUPPORTED_LEAVES_ARRAY_SIZE::<N>]:,
         Item: Into<[u8; H::OUT_LEN]> + Copy,
     {
-        // TODO: Technically redundant with the where-clause, which is not enforced in generic code
-        //  due to https://github.com/rust-lang/rust/issues/164019, remove once fixed
-        const { SUPPORTED_LEAVES_ARRAY_SIZE::<N> };
-
         let hasher = H::new_for_tree_size(context, USIZE_TO_U64::<N>);
         // Iterating over indices rather than with `leaves.iter().copied()` allows the compiler to
         // prove that the root always exists on aarch64 and riscv64 too

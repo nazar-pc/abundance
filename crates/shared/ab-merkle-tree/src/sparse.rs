@@ -268,10 +268,6 @@ where
         H: 'a,
         Iter: IntoIterator<Item = Leaf<'a, H>> + 'a,
     {
-        // TODO: Technically redundant with the where-clause, which is not enforced in generic code
-        //  due to https://github.com/rust-lang/rust/issues/164019, remove once fixed
-        const { ENSURE_SUPPORTED_BITS::<BITS> };
-
         let hasher = H::new(context);
 
         // Stack of intermediate nodes per tree level
@@ -757,10 +753,6 @@ where
         leaf_index: u128,
         leaf: [u8; H::OUT_LEN],
     ) -> bool {
-        // TODO: Technically redundant with the where-clause, which is not enforced in generic code
-        //  due to https://github.com/rust-lang/rust/issues/164019, remove once fixed
-        const { ENSURE_SUPPORTED_BITS::<BITS> };
-
         // For `BITS == u128::BITS` any index is valid by definition
         if u32::from(BITS) < u128::BITS && leaf_index >= 2u128.pow(u32::from(BITS)) {
             return false;

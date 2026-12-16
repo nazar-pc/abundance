@@ -1,5 +1,3 @@
-#![expect(clippy::unusual_byte_groupings, reason = "Test readability")]
-
 use crate::hart::BasicHart;
 use crate::instructions::Instruction;
 use crate::instructions::rv32::Rv32Instruction;

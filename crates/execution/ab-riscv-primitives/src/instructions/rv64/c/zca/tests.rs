@@ -1,5 +1,4 @@
 #![expect(clippy::identity_op, reason = "Test readability")]
-#![expect(clippy::unusual_byte_groupings, reason = "Test readability")]
 
 use crate::hart::BasicHart;
 use crate::instructions::Instruction;

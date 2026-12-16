@@ -2,6 +2,7 @@
 
 Breaking changes:
 
+* Newer nightly Rust is required, `nightly-2026-12-16` is guaranteed to work, later versions will likely work too
 * `MerkleHasher::Context` is the runtime state hashers are created from, `()` for hashers without state, which every
   hasher has to define
 * Methods of `BalancedMerkleTree`, `UnbalancedMerkleTree` and `SparseMerkleTree` that hash take the context of the

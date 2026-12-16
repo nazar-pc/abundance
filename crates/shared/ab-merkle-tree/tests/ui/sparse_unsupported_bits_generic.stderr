@@ -14,18 +14,6 @@ error[E0080]: evaluation panicked: This Sparse Merkle Tree must have more than o
   | |     );
   | |_____- in this macro invocation
 
-note: erroneous constant encountered
- --> src/sparse.rs
-  |
-  |         const { ENSURE_SUPPORTED_BITS::<BITS> };
-  |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-note: erroneous constant encountered
- --> src/sparse.rs
-  |
-  |         const { ENSURE_SUPPORTED_BITS::<BITS> };
-  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
 note: the above error was encountered while instantiating `fn SparseMerkleTree::<0, Blake3MerkleHasher>::compute_root_only::<'_, [Leaf<'_, Blake3MerkleHasher>; 0]>`
   --> tests/ui/sparse_unsupported_bits_generic.rs:16:5
    |
@@ -67,18 +55,6 @@ error[E0080]: evaluation panicked: This Sparse Merkle Tree doesn't support more 
   | |         "This Sparse Merkle Tree doesn't support more than 2^128 leaves"
   | |     );
   | |_____- in this macro invocation
-
-note: erroneous constant encountered
- --> src/sparse.rs
-  |
-  |         const { ENSURE_SUPPORTED_BITS::<BITS> };
-  |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-note: erroneous constant encountered
- --> src/sparse.rs
-  |
-  |         const { ENSURE_SUPPORTED_BITS::<BITS> };
-  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 note: the above error was encountered while instantiating `fn SparseMerkleTree::<130, Blake3MerkleHasher>::verify`
   --> tests/ui/sparse_unsupported_bits_generic.rs:20:5

@@ -35,9 +35,9 @@ error[E0080]: evaluation panicked: Capacity must not exceed `u32::MAX`
   | |_____- in this macro invocation
 
 note: the above error was encountered while instantiating `fn elements_try_from_bytes::<(), 4294967297>`
-  --> tests/ui/fixed_capacity_elements_capacity_generic.rs:61:5
+  --> tests/ui/fixed_capacity_elements_capacity_generic.rs:60:5
    |
-61 |     elements_try_from_bytes::<(), { (1 << 32) + 1 }>(&[]);
+60 |     elements_try_from_bytes::<(), { (1 << 32) + 1 }>(&[]);
    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 error[E0080]: evaluation panicked: Type size must be smaller than 2^32
@@ -58,9 +58,9 @@ error[E0080]: evaluation panicked: Type size must be smaller than 2^32
   | |_____- in this macro invocation
 
 note: the above error was encountered while instantiating `fn bytes_default::<4294967292>`
-  --> tests/ui/fixed_capacity_elements_capacity_generic.rs:63:5
+  --> tests/ui/fixed_capacity_elements_capacity_generic.rs:62:5
    |
-63 |     bytes_default::<{ u32::MAX as usize - 3 }>();
+62 |     bytes_default::<{ u32::MAX as usize - 3 }>();
    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 error[E0080]: evaluation panicked: Type size must be smaller than 2^32
@@ -81,9 +81,9 @@ error[E0080]: evaluation panicked: Type size must be smaller than 2^32
   | |_____- in this macro invocation
 
 note: the above error was encountered while instantiating `fn ab_io_type::fixed_capacity_string::FixedCapacityString::<4294967293>::try_from_str`
-  --> tests/ui/fixed_capacity_elements_capacity_generic.rs:48:13
+  --> tests/ui/fixed_capacity_elements_capacity_generic.rs:47:13
    |
-48 |     let _ = FixedCapacityString::<CAPACITY>::try_from_str(string);
+47 |     let _ = FixedCapacityString::<CAPACITY>::try_from_str(string);
    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 error[E0080]: evaluation panicked: Type size must be smaller than 2^32
@@ -104,9 +104,9 @@ error[E0080]: evaluation panicked: Type size must be smaller than 2^32
   | |_____- in this macro invocation
 
 note: the above error was encountered while instantiating `fn ab_io_type::fixed_capacity_elements::FixedCapacityElements::<u128, 268435455>::len`
-  --> tests/ui/fixed_capacity_elements_capacity_generic.rs:36:5
+  --> tests/ui/fixed_capacity_elements_capacity_generic.rs:35:5
    |
-36 |     FixedCapacityElements::<Element, CAPACITY>::len
+35 |     FixedCapacityElements::<Element, CAPACITY>::len
    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 error[E0080]: evaluation panicked: Type size must be smaller than 2^32
@@ -127,7 +127,7 @@ error[E0080]: evaluation panicked: Type size must be smaller than 2^32
   | |_____- in this macro invocation
 
 note: the above error was encountered while instantiating `fn metadata::<u16, 2147483648>`
-  --> tests/ui/fixed_capacity_elements_capacity_generic.rs:69:5
+  --> tests/ui/fixed_capacity_elements_capacity_generic.rs:68:5
    |
-69 |     metadata::<u16, { 1 << 31 }>();
+68 |     metadata::<u16, { 1 << 31 }>();
    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

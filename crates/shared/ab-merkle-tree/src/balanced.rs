@@ -73,10 +73,6 @@ where
     /// If that is the case, use `new_boxed()` method.
     #[cfg_attr(feature = "no-panic", no_panic::no_panic)]
     pub fn new(context: H::Context, leaves: &'a [[u8; H::OUT_LEN]; N]) -> Self {
-        // TODO: Technically redundant with the where-clause, which is not enforced in generic code
-        //  due to https://github.com/rust-lang/rust/issues/164019, remove once fixed
-        const { TREE_SIZE_WITHOUT_LEAVES::<N> };
-
         let mut tree = [MaybeUninit::<[u8; H::OUT_LEN]>::uninit(); _];
 
         Self::init_internal(context, leaves, &mut tree);
@@ -95,10 +91,6 @@ where
         instance: &'b mut MaybeUninit<Self>,
         leaves: &'a [[u8; H::OUT_LEN]; N],
     ) -> &'b mut Self {
-        // TODO: Technically redundant with the where-clause, which is not enforced in generic code
-        //  due to https://github.com/rust-lang/rust/issues/164019, remove once fixed
-        const { TREE_SIZE_WITHOUT_LEAVES::<N> };
-
         let instance_ptr = instance.as_mut_ptr();
         // SAFETY: Valid and correctly aligned non-null pointer
         unsafe {
@@ -190,10 +182,6 @@ where
         context: H::Context,
         leaves: &[[u8; H::OUT_LEN]; N],
     ) -> [u8; H::OUT_LEN] {
-        // TODO: Technically redundant with the where-clause, which is not enforced in generic code
-        //  due to https://github.com/rust-lang/rust/issues/164019, remove once fixed
-        const { TREE_SIZE_WITHOUT_LEAVES::<N> };
-
         let hasher = Self::new_hasher(context);
 
         // Trees smaller than a batch are hashed one level at a time
@@ -277,10 +265,6 @@ where
         leaf_index: usize,
         leaf: [u8; H::OUT_LEN],
     ) -> Option<[u8; H::OUT_LEN]> {
-        // TODO: Technically redundant with the where-clause, which is not enforced in generic code
-        //  due to https://github.com/rust-lang/rust/issues/164019, remove once fixed
-        const { TREE_SIZE_WITHOUT_LEAVES::<N> };
-
         if leaf_index >= N {
             return None;
         }
@@ -312,10 +296,6 @@ where
         leaf_index: usize,
         leaf: [u8; H::OUT_LEN],
     ) -> bool {
-        // TODO: Technically redundant with the where-clause, which is not enforced in generic code
-        //  due to https://github.com/rust-lang/rust/issues/164019, remove once fixed
-        const { TREE_SIZE_WITHOUT_LEAVES::<N> };
-
         if leaf_index >= N {
             return false;
         }
