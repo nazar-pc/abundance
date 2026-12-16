@@ -34,8 +34,9 @@ const RECENT_HISTORY_FRACTION: (HistorySize, HistorySize) = (
 const HISTORY_SIZE: HistorySize = HistorySize::new(NonZeroU64::new(60).unwrap());
 /// Max segment index of the super segment before the one with the last segments of history
 const PREVIOUS_MAX_SEGMENT_INDEX: SegmentIndex = SegmentIndex::from(56);
-/// Piece verification only needs the root to be the same everywhere
-const FARM_COMMITMENTS_ROOT: FarmCommitmentsRoot = FarmCommitmentsRoot::new([7; _]);
+/// Piece verification only needs the farm commitments root, and so the shard rotation index it is
+/// recomputed for, to be the same everywhere
+const SHARD_ROTATION_INDEX: ShardRotationIndex = ShardRotationIndex::from(7);
 /// Entropy of every replot period
 const PERIOD_ENTROPY: ReplotPeriodEntropy = ReplotPeriodEntropy::new([8; _]);
 const GRACE_BLOCKS: BlockNumber = BlockNumber::from(10);
@@ -105,8 +106,14 @@ fn replot_schedule() -> ReplotSchedule {
 }
 
 /// Sector index whose replot point in the period of [`HISTORY_SIZE`] is [`HISTORY_SIZE`]
+/// Farm commitments root of solutions in piece verification tests, which keep the identity hash
+/// and the shard membership commitment of the genesis solution
+fn genesis_farm_commitments_root() -> FarmCommitmentsRoot {
+    Solution::genesis_solution().farm_commitments_root(SHARD_ROTATION_INDEX)
+}
+
 fn sector_index() -> SectorIndex {
-    let replot_position_key = ReplotPositionKey::derive(&FARM_COMMITMENTS_ROOT);
+    let replot_position_key = ReplotPositionKey::derive(&genesis_farm_commitments_root());
 
     (0..=u16::MAX)
         .map(SectorIndex::from)
@@ -168,7 +175,7 @@ fn piece_offsets(
     solution: &Solution,
     segment_index: SegmentIndex,
 ) -> [(PieceOffset, PieceIndex); 2] {
-    let sector_id = solution.sector_id(&FARM_COMMITMENTS_ROOT);
+    let sector_id = solution.sector_id(&solution.farm_commitments_root(SHARD_ROTATION_INDEX));
     let find_piece_offset = |recent_history_only: bool| {
         (PieceOffset::ZERO..)
             .take(usize::from(MAX_PIECES_IN_SECTOR))
@@ -247,7 +254,7 @@ fn verify_piece() {
                 piece_position,
             );
             assert_eq!(
-                correct_solution.verify_piece(&FARM_COMMITMENTS_ROOT, &params),
+                correct_solution.verify_piece(SHARD_ROTATION_INDEX, &params),
                 Ok(())
             );
 
@@ -264,14 +271,14 @@ fn verify_piece() {
                     piece_position,
                 );
                 assert_eq!(
-                    other_solution.verify_piece(&FARM_COMMITMENTS_ROOT, &params),
+                    other_solution.verify_piece(SHARD_ROTATION_INDEX, &params),
                     Err(SolutionVerifyError::SegmentNotInSuperSegment)
                 );
             }
 
             // A super segment that doesn't contain the segment of the piece
             assert_eq!(
-                correct_solution.verify_piece(&FARM_COMMITMENTS_ROOT, &other_params),
+                correct_solution.verify_piece(SHARD_ROTATION_INDEX, &other_params),
                 Err(SolutionVerifyError::PieceSegmentNotInSuperSegment {
                     segment_index,
                     max_segment_index: other_super_segment.header.max_segment_index.as_inner(),
@@ -287,7 +294,7 @@ fn verify_piece() {
                 piece_position,
             );
             assert_eq!(
-                other_solution.verify_piece(&FARM_COMMITMENTS_ROOT, &other_params),
+                other_solution.verify_piece(SHARD_ROTATION_INDEX, &other_params),
                 Err(SolutionVerifyError::PieceSegmentNotInSuperSegment {
                     segment_index,
                     max_segment_index: other_super_segment.header.max_segment_index.as_inner(),
@@ -321,10 +328,7 @@ fn verify_piece_replot_schedule() {
         piece_index.position(),
     );
 
-    assert_eq!(
-        solution.verify_piece(&FARM_COMMITMENTS_ROOT, &params),
-        Ok(())
-    );
+    assert_eq!(solution.verify_piece(SHARD_ROTATION_INDEX, &params), Ok(()));
 
     let future_history_size = HistorySize::new(NonZeroU64::new(61).unwrap());
     assert_eq!(
@@ -332,17 +336,21 @@ fn verify_piece_replot_schedule() {
             history_size: future_history_size,
             ..solution
         }
-        .verify_piece(&FARM_COMMITMENTS_ROOT, &params),
+        .verify_piece(SHARD_ROTATION_INDEX, &params),
         Err(SolutionVerifyError::FutureHistorySize {
             current: HISTORY_SIZE,
             solution: future_history_size,
         })
     );
 
-    // Replot points are derived from the same farm commitments root as the sector, with another
-    // root the sector index has another replot point
+    // Replot points are derived from the same farm commitments root as the sector, with the root of
+    // another shard rotation the sector index has another replot point
+    assert_ne!(
+        solution.farm_commitments_root(ShardRotationIndex::from(8)),
+        genesis_farm_commitments_root()
+    );
     assert_eq!(
-        solution.verify_piece(&FarmCommitmentsRoot::new([9; _]), &params),
+        solution.verify_piece(ShardRotationIndex::from(8), &params),
         Err(SolutionVerifyError::InvalidSector {
             error: SectorValidityError::NotAtReplotPoint {
                 history_size: HISTORY_SIZE,

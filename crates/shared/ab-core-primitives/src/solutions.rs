@@ -1187,50 +1187,50 @@ impl Solution {
 
     /// Check solution validity.
     ///
-    /// `farm_commitments_root` is the root recomputed with [`Self::farm_commitments_root()`] for
-    /// the shard rotation of the block.
+    /// Same as [`Self::verify_stateless()`] followed by [`Self::verify_piece()`], but recomputes
+    /// the farm commitments root only once.
     pub fn verify_full<PotVerifier>(
         &self,
         slot: SlotNumber,
-        farm_commitments_root: &FarmCommitmentsRoot,
+        shard_rotation_index: ShardRotationIndex,
         params: &SolutionVerifyFullParams,
     ) -> Result<(), SolutionVerifyError>
     where
         PotVerifier: SolutionPotVerifier,
     {
-        let sector_id = self.sector_id(farm_commitments_root);
+        let farm_commitments_root = self.farm_commitments_root(shard_rotation_index);
+        let sector_id = self.sector_id(&farm_commitments_root);
 
         self.verify_stateless_inner::<PotVerifier>(
             &sector_id,
-            farm_commitments_root,
+            &farm_commitments_root,
             slot,
             &params.stateless,
         )?;
 
-        self.verify_piece_inner(&sector_id, farm_commitments_root, &params.piece)
+        self.verify_piece_inner(&sector_id, &farm_commitments_root, &params.piece)
     }
 
     /// Stateless solution verification.
     ///
-    /// Checks most things, except checking that the piece belongs to the global history.
+    /// Checks most things, except checking that the piece belongs to the global history, for that
+    /// use [`Self::verify_piece()`] or call [`Self::verify_full()`] to verify both at once.
     ///
-    /// For piece verification use [`Self::verify_piece()`] or call [`Self::verify_full()`] for more
-    /// efficient verification of both at once.
-    ///
-    /// `farm_commitments_root` is the root recomputed with [`Self::farm_commitments_root()`] for
-    /// the shard rotation of the block.
+    /// `shard_rotation_index` is that of the block, the farm commitments root of the solution is
+    /// recomputed for it, see [`Self::farm_commitments_root()`].
     pub fn verify_stateless<PotVerifier>(
         &self,
         slot: SlotNumber,
-        farm_commitments_root: &FarmCommitmentsRoot,
+        shard_rotation_index: ShardRotationIndex,
         params: &SolutionVerifyStatelessParams,
     ) -> Result<(), SolutionVerifyError>
     where
         PotVerifier: SolutionPotVerifier,
     {
-        let sector_id = self.sector_id(farm_commitments_root);
+        let farm_commitments_root = self.farm_commitments_root(shard_rotation_index);
+        let sector_id = self.sector_id(&farm_commitments_root);
 
-        self.verify_stateless_inner::<PotVerifier>(&sector_id, farm_commitments_root, slot, params)
+        self.verify_stateless_inner::<PotVerifier>(&sector_id, &farm_commitments_root, slot, params)
     }
 
     fn verify_stateless_inner<PotVerifier>(
@@ -1337,16 +1337,18 @@ impl Solution {
     /// Verify the piece details of the solution and validity of its sector under the replot
     /// schedule.
     ///
-    /// `farm_commitments_root` is the root recomputed with [`Self::farm_commitments_root()`] for
-    /// the shard rotation of the block.
+    /// `shard_rotation_index` is that of the block, the farm commitments root of the solution is
+    /// recomputed for it, see [`Self::farm_commitments_root()`]. Replot points of the sector are
+    /// derived from the same root as its sector ID.
     pub fn verify_piece(
         &self,
-        farm_commitments_root: &FarmCommitmentsRoot,
+        shard_rotation_index: ShardRotationIndex,
         piece_check_params: &SolutionVerifyPieceParams,
     ) -> Result<(), SolutionVerifyError> {
-        let sector_id = self.sector_id(farm_commitments_root);
+        let farm_commitments_root = self.farm_commitments_root(shard_rotation_index);
+        let sector_id = self.sector_id(&farm_commitments_root);
 
-        self.verify_piece_inner(&sector_id, farm_commitments_root, piece_check_params)
+        self.verify_piece_inner(&sector_id, &farm_commitments_root, piece_check_params)
     }
 
     fn verify_piece_inner(
