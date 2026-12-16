@@ -1,27 +1,15 @@
 use crate::single_disk_farm::{
-    PlotMetadataHeader, RESERVED_PLOT_METADATA, SECTOR_METADATA_READ_BATCH, SingleDiskFarm,
-    read_sectors_metadata,
+    SECTOR_METADATA_READ_BATCH, SingleDiskFarm, read_sectors_metadata, sector_metadata_entry_size,
+    sector_metadata_offset,
 };
 use ab_core_primitives::pieces::Record;
 use ab_core_primitives::sectors::SectorIndex;
 use ab_core_primitives::segments::{HistorySize, SegmentIndex};
-use ab_direct_io_file::{DirectIoFile, OwnedPages};
+use ab_direct_io_file::DirectIoFile;
 use ab_farmer_components::sector::{SectorMetadata, SectorMetadataChecksummed};
-use parity_scale_codec::{Decode, Encode};
+use parity_scale_codec::Encode;
 use std::fs::OpenOptions;
 use tempfile::tempdir;
-
-#[test]
-fn metadata_header_page() {
-    let metadata_header = PlotMetadataHeader { version: 1 };
-
-    let page = metadata_header.encode_page();
-    assert_eq!(page.len(), OwnedPages::ALIGN);
-    let (header_bytes, padding) = page.split_at(metadata_header.encoded_size());
-    let decoded = PlotMetadataHeader::decode(&mut &*header_bytes).unwrap();
-    assert_eq!(decoded.version, metadata_header.version);
-    assert!(padding.iter().all(|&byte| byte == 0));
-}
 
 #[test]
 // TODO: Extremely slow under Miri: https://github.com/rust-lang/miri/issues/4463
@@ -38,8 +26,7 @@ fn read_sectors_metadata_in_batches() {
 
     // Two whole batches and a partial one
     let sector_count = SECTOR_METADATA_READ_BATCH * 2 + 1;
-    let sector_metadata_size = SectorMetadataChecksummed::disk_size() as u64;
-    file.set_len(RESERVED_PLOT_METADATA + u64::from(sector_count) * sector_metadata_size)
+    file.set_len(u64::from(sector_count) * sector_metadata_entry_size())
         .unwrap();
     let sectors_metadata = (0..sector_count)
         .map(|sector_index| {
@@ -50,10 +37,10 @@ fn read_sectors_metadata_in_batches() {
             })
         })
         .collect::<Vec<_>>();
-    for (offset, sector_metadata) in (0..).zip(&sectors_metadata) {
+    for sector_metadata in &sectors_metadata {
         file.write_at(
             sector_metadata.encode_for_disk(),
-            RESERVED_PLOT_METADATA + offset * sector_metadata_size,
+            sector_metadata_offset(sector_metadata.sector_index),
         )
         .unwrap();
     }
@@ -90,14 +77,7 @@ fn read_all_sectors_metadata_with_sectors_that_are_not_plotted() {
 
     // A plotted sector, a sector with metadata of a different sector and a sector whose metadata
     // was never written
-    let sector_metadata_size =
-        u64::from(SectorMetadataChecksummed::DISK_PAGES) * u64::from(OwnedPages::ALIGN);
-    file.set_len(RESERVED_PLOT_METADATA + 3 * sector_metadata_size)
-        .unwrap();
-    let metadata_header = PlotMetadataHeader {
-        version: SingleDiskFarm::SUPPORTED_PLOT_VERSION,
-    };
-    file.write_at(metadata_header.encode_page(), 0).unwrap();
+    file.set_len(3 * sector_metadata_entry_size()).unwrap();
     let plotted_sector_metadata = SectorMetadataChecksummed::from(SectorMetadata {
         sector_index: SectorIndex::ZERO,
         s_bucket_sizes: Box::new([1; Record::NUM_S_BUCKETS]),
@@ -105,12 +85,12 @@ fn read_all_sectors_metadata_with_sectors_that_are_not_plotted() {
     });
     file.write_at(
         plotted_sector_metadata.encode_for_disk(),
-        RESERVED_PLOT_METADATA,
+        sector_metadata_offset(plotted_sector_metadata.sector_index),
     )
     .unwrap();
     file.write_at(
         plotted_sector_metadata.encode_for_disk(),
-        RESERVED_PLOT_METADATA + sector_metadata_size,
+        sector_metadata_offset(SectorIndex::from(1)),
     )
     .unwrap();
 

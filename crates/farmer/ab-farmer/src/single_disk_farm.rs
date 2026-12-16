@@ -65,7 +65,6 @@ use fs4::FileExt as _;
 use futures::channel::{mpsc, oneshot};
 use futures::stream::FuturesUnordered;
 use futures::{FutureExt, StreamExt, select};
-use parity_scale_codec::{Decode, Encode};
 use parking_lot::Mutex;
 use prometheus_client::registry::Registry;
 use rayon::prelude::*;
@@ -95,13 +94,6 @@ const {
     assert!(size_of::<usize>() >= size_of::<u64>());
 }
 
-/// Reserve 1M of space for plot metadata (for potential future expansion)
-const RESERVED_PLOT_METADATA: u64 = 1024 * 1024;
-/// [`RESERVED_PLOT_METADATA`] in pages of [`OwnedPages::ALIGN`] bytes
-const RESERVED_PLOT_METADATA_PAGES: u64 = {
-    assert!(RESERVED_PLOT_METADATA.is_multiple_of(OwnedPages::ALIGN as u64));
-    RESERVED_PLOT_METADATA / OwnedPages::ALIGN as u64
-};
 /// Reserve 1M of space for farm info (for potential future expansion)
 const RESERVED_FARM_INFO: u64 = 1024 * 1024;
 /// Maximum random delay before the farmer acts on a new super segment, which gives newly archived
@@ -121,6 +113,16 @@ const SECTOR_METADATA_READ_BATCH: u16 = {
     batch as u16
 };
 
+/// Size of an entry with metadata of one sector in the metadata file
+fn sector_metadata_entry_size() -> u64 {
+    u64::from(SectorMetadataChecksummed::DISK_PAGES) * u64::from(OwnedPages::ALIGN)
+}
+
+/// Offset of metadata of the sector with `sector_index` in the metadata file
+fn sector_metadata_offset(sector_index: SectorIndex) -> u64 {
+    u64::from(sector_index) * sector_metadata_entry_size()
+}
+
 /// Read metadata of `sector_count` sectors from `metadata_file` in batches of up to
 /// [`SECTOR_METADATA_READ_BATCH`] sectors, `None` for sectors that are not plotted
 fn read_sectors_metadata(
@@ -134,8 +136,8 @@ fn read_sectors_metadata(
         batch_bytes = metadata_file.read_pages_at(
             batch_bytes,
             u32::from(batch_len) * SectorMetadataChecksummed::DISK_PAGES,
-            RESERVED_PLOT_METADATA_PAGES
-                + u64::from(SectorMetadataChecksummed::DISK_PAGES) * u64::from(first_sector_index),
+            sector_metadata_offset(SectorIndex::from(first_sector_index))
+                / u64::from(OwnedPages::ALIGN),
         )?;
 
         // Whole entries were read, so there is no remainder
@@ -355,21 +357,6 @@ pub enum SingleDiskFarmSummary {
     },
 }
 
-#[derive(Debug, Encode, Decode)]
-struct PlotMetadataHeader {
-    version: u8,
-}
-
-impl PlotMetadataHeader {
-    /// Encode header into a whole disk page, padded with zeroes, such that it can be written
-    /// without read-modify-write
-    fn encode_page(&self) -> OwnedPages {
-        let mut page = OwnedPages::zeroed(OwnedPages::ALIGN);
-        self.encode_to(&mut page.as_mut_slice());
-        page
-    }
-}
-
 /// Options used to open single disk farm
 #[derive(Debug)]
 pub struct SingleDiskFarmOptions<'a, NC>
@@ -478,12 +465,6 @@ pub enum SingleDiskFarmError {
         /// Number of pieces in sector farm is initialized with
         initialized_with: u16,
     },
-    /// Failed to decode metadata header
-    #[error("Failed to decode metadata header: {0}")]
-    FailedToDecodeMetadataHeader(parity_scale_codec::Error),
-    /// Unexpected metadata version
-    #[error("Unexpected metadata version {0}")]
-    UnexpectedMetadataVersion(u8),
     /// Allocated space is not enough for one sector
     #[error(
         "Allocated space is not enough for one sector. \
@@ -535,18 +516,6 @@ pub enum SingleDiskFarmScrubError {
     FailedToDetermineFileSize {
         /// Affected file
         file: PathBuf,
-        /// Low-level error
-        error: io::Error,
-    },
-    /// Failed to read bytes from file
-    #[error("Failed to read {size} bytes from {file} at offset {offset}: {error}")]
-    FailedToReadBytes {
-        /// Affected file
-        file: PathBuf,
-        /// Number of bytes to read
-        size: u64,
-        /// Offset in the file
-        offset: u64,
         /// Low-level error
         error: io::Error,
     },
@@ -612,25 +581,6 @@ pub enum SingleDiskFarmScrubError {
         /// Low-level error
         error: io::Error,
     },
-    /// Metadata file too small
-    #[error(
-        "Metadata file at {file} is too small: reserved size is {reserved_size} bytes, file size \
-        is {size}"
-    )]
-    MetadataFileTooSmall {
-        /// Metadata file
-        file: PathBuf,
-        /// Reserved size
-        reserved_size: u64,
-        /// File size
-        size: u64,
-    },
-    /// Failed to decode metadata header
-    #[error("Failed to decode metadata header: {0}")]
-    FailedToDecodeMetadataHeader(parity_scale_codec::Error),
-    /// Unexpected metadata version
-    #[error("Unexpected metadata version {0}")]
-    UnexpectedMetadataVersion(u8),
     /// Cache can't be opened
     #[error("Cache at {file} can't be opened: {error}")]
     CacheCantBeOpened {
@@ -741,8 +691,7 @@ impl AllocatedSpaceDistribution {
     ) -> Result<Self, SingleDiskFarmError> {
         let single_sector_overhead = sector_size + sector_metadata_size;
         // Fixed space usage regardless of plot size
-        let fixed_space_usage = RESERVED_PLOT_METADATA
-            + RESERVED_FARM_INFO
+        let fixed_space_usage = RESERVED_FARM_INFO
             + Identity::file_size() as u64
             + KnownPeersManager::file_size(KNOWN_PEERS_CACHE_SIZE) as u64;
         // Calculate how many sectors can fit
@@ -809,8 +758,7 @@ impl AllocatedSpaceDistribution {
             piece_cache_capacity,
             plot_file_size,
             target_sector_count,
-            metadata_file_size: RESERVED_PLOT_METADATA
-                + sector_metadata_size * u64::from(target_sector_count),
+            metadata_file_size: sector_metadata_size * u64::from(target_sector_count),
         })
     }
 }
@@ -920,7 +868,6 @@ impl SingleDiskFarm {
     pub const PLOT_FILE: &'static str = "plot.bin";
     /// Name of the metadata file
     pub const METADATA_FILE: &'static str = "metadata.bin";
-    const SUPPORTED_PLOT_VERSION: u8 = 0;
 
     /// Create new single disk farm instance
     pub async fn new<NC, PosTable>(
@@ -1470,43 +1417,18 @@ impl SingleDiskFarm {
 
         let metadata_size = metadata_file.len()?;
         let expected_metadata_size = allocated_space_distribution.metadata_file_size;
-        // Align plot file size for disk sector size
+        // Align metadata file size for disk sector size
         let expected_metadata_size =
             expected_metadata_size.next_multiple_of(u64::from(OwnedPages::ALIGN));
-        if metadata_size == 0 {
-            let metadata_header = PlotMetadataHeader {
-                version: SingleDiskFarm::SUPPORTED_PLOT_VERSION,
-            };
-
+        if metadata_size != expected_metadata_size {
+            // Allocating the whole file (`set_len` below can create a sparse file, which will cause
+            // writes to fail later)
             metadata_file
                 .file()
                 .allocate(expected_metadata_size)
                 .map_err(SingleDiskFarmError::CantPreallocateMetadataFile)?;
-            metadata_file.write_at(metadata_header.encode_page(), 0)?;
-        } else {
-            let metadata_header_page = metadata_file.read_pages_at(OwnedPages::EMPTY, 1, 0)?;
-
-            let metadata_header = PlotMetadataHeader::decode(&mut metadata_header_page.as_slice())
-                .map_err(SingleDiskFarmError::FailedToDecodeMetadataHeader)?;
-
-            // Check version before resizing, such that metadata file of unsupported version is not
-            // modified
-            if metadata_header.version != SingleDiskFarm::SUPPORTED_PLOT_VERSION {
-                return Err(SingleDiskFarmError::UnexpectedMetadataVersion(
-                    metadata_header.version,
-                ));
-            }
-
-            if metadata_size != expected_metadata_size {
-                // Allocating the whole file (`set_len` below can create a sparse file, which will
-                // cause writes to fail later)
-                metadata_file
-                    .file()
-                    .allocate(expected_metadata_size)
-                    .map_err(SingleDiskFarmError::CantPreallocateMetadataFile)?;
-                // Truncating file (if necessary)
-                metadata_file.set_len(expected_metadata_size)?;
-            }
+            // Truncating file (if necessary)
+            metadata_file.set_len(expected_metadata_size)?;
         }
 
         let sectors_metadata = read_sectors_metadata(&metadata_file, target_sector_count)?;
@@ -1664,28 +1586,10 @@ impl SingleDiskFarm {
         let metadata_file = DirectIoFile::open(open_options, directory.join(Self::METADATA_FILE))?;
 
         let metadata_size = metadata_file.len()?;
-        let sector_metadata_size =
-            u64::from(SectorMetadataChecksummed::DISK_PAGES) * u64::from(OwnedPages::ALIGN);
-
-        let metadata_header_page = metadata_file.read_pages_at(OwnedPages::EMPTY, 1, 0)?;
-
-        let metadata_header = PlotMetadataHeader::decode(&mut metadata_header_page.as_slice())
-            .map_err(|error| {
-                io::Error::other(format!("Failed to decode metadata header: {error}"))
-            })?;
-
-        if metadata_header.version != SingleDiskFarm::SUPPORTED_PLOT_VERSION {
-            return Err(io::Error::other(format!(
-                "Unsupported metadata version {}",
-                metadata_header.version
-            )));
-        }
-
         let sector_count =
-            u16::try_from((metadata_size - RESERVED_PLOT_METADATA) / sector_metadata_size)
-                .map_err(|error| {
-                    io::Error::other(format!("Too many sectors in metadata file: {error}"))
-                })?;
+            u16::try_from(metadata_size / sector_metadata_entry_size()).map_err(|error| {
+                io::Error::other(format!("Too many sectors in metadata file: {error}"))
+            })?;
 
         Ok(read_sectors_metadata(&metadata_file, sector_count)?)
     }
@@ -1914,44 +1818,10 @@ impl SingleDiskFarm {
                     }
                 };
 
-                if metadata_size < RESERVED_PLOT_METADATA {
-                    return Err(SingleDiskFarmScrubError::MetadataFileTooSmall {
-                        file: metadata_file_path,
-                        reserved_size: RESERVED_PLOT_METADATA,
-                        size: metadata_size,
-                    });
-                }
-
-                let metadata_header = {
-                    let mut reserved_metadata = vec![0; RESERVED_PLOT_METADATA as usize];
-
-                    if let Err(error) = metadata_file.read_exact_at(&mut reserved_metadata, 0) {
-                        return Err(SingleDiskFarmScrubError::FailedToReadBytes {
-                            file: metadata_file_path,
-                            size: RESERVED_PLOT_METADATA,
-                            offset: 0,
-                            error,
-                        });
-                    }
-
-                    PlotMetadataHeader::decode(&mut reserved_metadata.as_slice())
-                        .map_err(SingleDiskFarmScrubError::FailedToDecodeMetadataHeader)?
-                };
-
-                if metadata_header.version != SingleDiskFarm::SUPPORTED_PLOT_VERSION {
-                    return Err(SingleDiskFarmScrubError::UnexpectedMetadataVersion(
-                        metadata_header.version,
-                    ));
-                }
-
                 // A farm has fewer than `u16::MAX` sectors, extra entries of a larger file are
                 // ignored
-                let sector_count = u16::try_from(
-                    (metadata_size - RESERVED_PLOT_METADATA)
-                        / (u64::from(SectorMetadataChecksummed::DISK_PAGES)
-                            * u64::from(OwnedPages::ALIGN)),
-                )
-                .unwrap_or(u16::MAX);
+                let sector_count =
+                    u16::try_from(metadata_size / sector_metadata_entry_size()).unwrap_or(u16::MAX);
 
                 (metadata_file, sector_count)
             };
@@ -2011,8 +1881,7 @@ impl SingleDiskFarm {
                     |scratch_buffer, sector_index| {
                         let _span_guard = span.enter();
 
-                        let offset = RESERVED_PLOT_METADATA
-                            + u64::from(sector_index) * sector_metadata_size as u64;
+                        let offset = sector_metadata_offset(sector_index);
                         if let Err(error) = metadata_file
                             .read_exact_at(&mut scratch_buffer[..sector_metadata_size], offset)
                         {
@@ -2355,8 +2224,7 @@ fn erase_sector_metadata(
     sector_index: SectorIndex,
 ) -> Result<(), SingleDiskFarmScrubError> {
     let zeroes = OwnedPages::zeroed(SectorMetadataChecksummed::DISK_PAGES * OwnedPages::ALIGN);
-    let sector_offset = RESERVED_PLOT_METADATA
-        + u64::from(sector_index) * SectorMetadataChecksummed::disk_size() as u64;
+    let sector_offset = sector_metadata_offset(sector_index);
     metadata_file
         .write_all_at(zeroes.as_slice(), sector_offset)
         .map_err(|error| SingleDiskFarmScrubError::FailedToWriteBytes {

@@ -6,7 +6,7 @@ use crate::node_client::NodeClient;
 use crate::plotter::{Plotter, SectorPlottingProgress};
 use crate::single_disk_farm::metrics::{SectorState, SingleDiskFarmMetrics};
 use crate::single_disk_farm::plot_cache::DiskPlotCache;
-use crate::single_disk_farm::{BackgroundTaskError, Handlers, RESERVED_PLOT_METADATA};
+use crate::single_disk_farm::{BackgroundTaskError, Handlers, sector_metadata_offset};
 use ab_aligned_buffer::SharedAlignedBuffer;
 use ab_aligned_buffer::alignment::Align4096;
 use ab_core_primitives::ed25519::Ed25519PublicKey;
@@ -15,7 +15,7 @@ use ab_core_primitives::replot_schedule::{
 };
 use ab_core_primitives::sectors::SectorIndex;
 use ab_core_primitives::segments::{HistorySize, SegmentIndex};
-use ab_direct_io_file::{DirectIoFile, IoBufError, OwnedPages};
+use ab_direct_io_file::{DirectIoFile, IoBufError};
 use ab_farmer_components::FarmerProtocolInfo;
 use ab_farmer_components::farm_commitments::FarmCommitments;
 use ab_farmer_components::plotting::PlottedSector;
@@ -897,10 +897,7 @@ where
     // metadata before writing the sector would only increase write amplification.
     {
         let encoded_sector_metadata = plotted_sector.sector_metadata.encode_for_disk();
-        let sector_metadata_offset = RESERVED_PLOT_METADATA
-            + u64::from(sector_index)
-                * u64::from(SectorMetadataChecksummed::DISK_PAGES)
-                * u64::from(OwnedPages::ALIGN);
+        let sector_metadata_offset = sector_metadata_offset(sector_index);
         let write_fut = task::spawn_blocking({
             let metadata_file = Arc::clone(&sector_plotting_options.metadata_file);
 
