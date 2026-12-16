@@ -38,6 +38,10 @@ harness = false
 name = "farm_commitments"
 harness = false
 
+[[bench]]
+name = "seal_key_commitments"
+harness = false
+
 [dependencies]
 ab-aligned-buffer = { workspace = true }
 ab-archiving = { workspace = true, features = ["parallel"] }

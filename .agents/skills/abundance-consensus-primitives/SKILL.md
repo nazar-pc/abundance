@@ -85,7 +85,8 @@ live in `ab_core_primitives::trees`, where every tree has its own BLAKE3 key. Ru
   block, which costs the same single compression as two 32-byte nodes. The seal key commitments tree has a leaf per
   seal key, too many to keep. Consensus only has the whole tree (`SealKeyCommitmentsMerkleTree`), whose roots verifiers
   recover from paths, and its hasher (`SealKeyCommitmentsMerkleHasher`) for computing parts of it, relying on
-  composability.
+  composability. Partial trees are a farmer implementation detail: `ab-farmer-components` keeps the roots of subtrees
+  and computes the rest on the fly.
 - Commit to the number of leaves only when it isn't known at compile time. Fixed-size trees use a static key,
   runtime-sized ones derive the key from the size. Proposals to commit to the size everywhere were rejected. The MMR
   appends, so it can't depend on the size at all.
