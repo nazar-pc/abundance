@@ -461,14 +461,16 @@ jobs:
       # NOTE: Running tests under Miri with nextest is SLOWER than without it:
       #  https://github.com/nextest-rs/nextest/issues/27#issuecomment-4187292411
       # Targets without OS (`none` in the name) can't run tests, so crates are only built (not checked, to catch
-      #  post-monomorphization errors), nothing is linked
+      #  post-monomorphization errors), nothing is linked. `-Zjson-target-spec` is only passed for custom targets,
+      #  stable Cargo used by Miri on Windows rejects it
       command: >-
         ${{
           contains(matrix.platform.target, '-none') && 'build' ||
           matrix.platform.miri == true && 'miri test' ||
           'nextest run --no-tests pass'
         }}
-        ${{ matrix.platform.target != '' && format('-Zjson-target-spec --target {0}', matrix.platform.target) || '' }}
+        ${{ endsWith(matrix.platform.target, '.json') && '-Zjson-target-spec' || '' }}
+        ${{ matrix.platform.target != '' && format('--target {0}', matrix.platform.target) || '' }}
       # `cargo nextest` doesn't support doc tests, so they are run with regular `cargo test` separately (only natively,
       #  not under Miri or for other targets)
       doc_test_command: >-
@@ -736,6 +738,39 @@ jobs:
 
           rustc "${{ runner.temp }}/miri_wrapper.rs" -o "$miri_bin"
         if: matrix.platform.miri == true
+
+      # TODO: Workaround for https://github.com/rust-lang/miri/issues/5234: with the new build directory layout Cargo
+      #  passes a dependency search path for every dependency, rustc command lines of larger crates exceed the Windows
+      #  limit and Cargo falls back to an argument file, which `cargo-miri` doesn't support. Cargo 1.99 is the last
+      #  release with the old layout and a single search path. The sysroot is prepared with nightly Cargo first, which
+      #  it needs, then `cargo-miri` is replaced with a wrapper that makes it use the older Cargo for the rest
+      - name: Use older Cargo with Miri (Windows)
+        shell: bash
+        run: |
+          rustup toolchain install 1.99 --profile minimal
+          cargo miri setup ${{ matrix.platform.target != '' && format('--target {0}', matrix.platform.target) || '' }}
+
+          cargo_miri_bin="$(rustup which cargo-miri)"
+          mv "$cargo_miri_bin" "$(dirname "$cargo_miri_bin")/cargo-miri.real"
+
+          cat > "${{ runner.temp }}/cargo_miri_wrapper.rs" << 'RUST_EOF'
+              use std::{env, process};
+
+              fn main() {
+                  let exe = env::current_exe().unwrap();
+                  let cargo_miri_real = exe.parent().unwrap().join("cargo-miri.real");
+                  let status = process::Command::new(&cargo_miri_real)
+                      .args(env::args_os().skip(1))
+                      .env("CARGO", env!("MIRI_CARGO"))
+                      .status()
+                      .expect("failed to exec cargo-miri.real");
+                  process::exit(status.code().unwrap_or(1));
+              }
+          RUST_EOF
+
+          MIRI_CARGO="$(rustup which --toolchain 1.99 cargo)" \
+            rustc "${{ runner.temp }}/cargo_miri_wrapper.rs" -o "$cargo_miri_bin"
+        if: matrix.platform.miri == true && runner.os == 'Windows'
 
       - name: cargo ${{ env.command }} --capture (together)
         shell: bash
