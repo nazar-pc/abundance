@@ -538,7 +538,6 @@ fn beacon_chain_block_with_body(
         )
         .unwrap()
         .with_seal(BlockHeaderSeal::Ed25519(&seal()))
-        .unwrap()
 }
 
 /// Minimal beacon chain block, `salt` makes blocks with the same number and parent unique
@@ -605,7 +604,6 @@ pub(crate) fn intermediate_shard_block(
         )
         .unwrap()
         .with_seal(BlockHeaderSeal::Ed25519(&seal()))
-        .unwrap()
 }
 
 /// Minimal block of leaf shard `shard_index` at `number` on top of `parent_root`, `salt` makes
@@ -626,7 +624,6 @@ pub(crate) fn leaf_shard_block(
         )
         .unwrap()
         .with_seal(BlockHeaderSeal::Ed25519(&seal()))
-        .unwrap()
 }
 
 /// Info of an intermediate shard block at `number` with `segments`, whose leaf shard blocks are
@@ -647,8 +644,7 @@ fn intermediate_shard_block_info(
                     &SHARD_BLOCK_BEACON_CHAIN_INFO,
                 )
                 .unwrap()
-                .with_seal(BlockHeaderSeal::Ed25519(&seal()))
-                .unwrap();
+                .with_seal(BlockHeaderSeal::Ed25519(&seal()));
 
             OwnedLeafShardBlockInfo::from_block(&block.block())
         })
@@ -667,8 +663,7 @@ fn intermediate_shard_block_info(
         &SHARD_BLOCK_BEACON_CHAIN_INFO,
     )
     .unwrap()
-    .with_seal(BlockHeaderSeal::Ed25519(&seal()))
-    .unwrap();
+    .with_seal(BlockHeaderSeal::Ed25519(&seal()));
 
     OwnedIntermediateShardBlockInfo::from_block(&block.block())
 }

@@ -16,16 +16,16 @@ where
     info!("Subscribing to block sealing notifications");
 
     let mut block_sealing_info_notifications = node_client.subscribe_block_sealing().await?;
-    let own_public_key_hash = identity.public_key().hash();
+    let own_identity_hash = identity.public_key().hash();
 
     let block_sealing_fut = async move {
         while let Some(BlockSealInfo {
             pre_seal_hash,
-            public_key_hash,
+            identity_hash,
         }) = block_sealing_info_notifications.next().await
         {
             // Multiple plots might have solved, only sign with the correct one
-            if public_key_hash != own_public_key_hash {
+            if identity_hash != own_identity_hash {
                 continue;
             }
 

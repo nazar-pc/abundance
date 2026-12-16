@@ -72,8 +72,8 @@ pub struct NewSlotNotification {
 pub struct BlockSealNotification {
     /// Hash to be signed.
     pub pre_seal_hash: Blake3Hash,
-    /// Public key hash of the plot identity that should create signature
-    pub public_key_hash: Blake3Hash,
+    /// Identity hash of the farm that should create the seal
+    pub identity_hash: Blake3Hash,
     /// Sender that can be used to send the seal
     pub seal_sender: oneshot::Sender<OwnedBlockHeaderSeal>,
 }
@@ -297,7 +297,7 @@ where
 
             let seal_block = {
                 let block_sealing_notification_sender = &mut self.block_sealing_notification_sender;
-                let public_key_hash = claimed_slot.consensus_info.solution.public_key_hash;
+                let identity_hash = claimed_slot.consensus_info.solution.identity_hash;
 
                 move |pre_seal_hash| async move {
                     let (seal_sender, seal_receiver) = oneshot::channel::<OwnedBlockHeaderSeal>();
@@ -305,7 +305,7 @@ where
                     if let Err(error) =
                         block_sealing_notification_sender.try_send(BlockSealNotification {
                             pre_seal_hash,
-                            public_key_hash,
+                            identity_hash,
                             seal_sender,
                         })
                     {

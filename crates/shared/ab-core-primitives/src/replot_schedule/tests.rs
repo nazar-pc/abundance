@@ -6,13 +6,13 @@ use crate::replot_schedule::{
 };
 use crate::sectors::SectorIndex;
 use crate::segments::{HistorySize, SegmentIndex};
-use crate::solutions::ShardCommitmentHash;
+use crate::solutions::FarmCommitmentsRoot;
 use chacha20::ChaCha8Rng;
 use chacha20::rand_core::{Rng, SeedableRng};
 use core::iter;
 use core::num::NonZeroU64;
 
-const FARM_COMMITMENTS_ROOT: ShardCommitmentHash = ShardCommitmentHash::new([1; _]);
+const FARM_COMMITMENTS_ROOT: FarmCommitmentsRoot = FarmCommitmentsRoot::new([1; _]);
 const PERIOD_ENTROPY: ReplotPeriodEntropy = ReplotPeriodEntropy::new([2; _]);
 
 fn history_size(history_size: u64) -> HistorySize {
@@ -281,7 +281,7 @@ fn replot_position_key() {
     for (description, other_replot_point) in [
         (
             "Farm commitments root",
-            ReplotPositionKey::derive(&ShardCommitmentHash::new([3; _])).replot_point(
+            ReplotPositionKey::derive(&FarmCommitmentsRoot::new([3; _])).replot_point(
                 sector_index,
                 period_index,
                 &PERIOD_ENTROPY,
@@ -807,10 +807,10 @@ fn sector_validity_over_time() {
         let grace_blocks = replot_schedule.grace_blocks;
 
         for _ in 0..4 {
-            let mut farm_commitments_root = [0; ShardCommitmentHash::SIZE];
+            let mut farm_commitments_root = [0; FarmCommitmentsRoot::SIZE];
             rng.fill_bytes(&mut farm_commitments_root);
             let replot_position_key =
-                ReplotPositionKey::derive(&ShardCommitmentHash::new(farm_commitments_root));
+                ReplotPositionKey::derive(&FarmCommitmentsRoot::new(farm_commitments_root));
 
             // History size after each super segment and the number of the block that includes that
             // super segment, until history reaches period 7. That block still sees the previous

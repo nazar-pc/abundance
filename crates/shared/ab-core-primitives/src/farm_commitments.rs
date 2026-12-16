@@ -8,6 +8,9 @@
 //! commitment doesn't allow predicting the next one, see [`ShardMembershipCommitmentChain`] for
 //! details. The ends of the chains are the leaves of the shard membership commitments tree.
 //!
+//! Every farm also has [`WotsPlusCSealKeyIndex::NUM_KEYS`] WOTS+C seal keys, their public keys are
+//! the leaves of the seal key commitments tree, see [`SealKeyCommitmentsMerkleTree`].
+//!
 //! The root of the shard membership commitments tree is in turn committed to by the farm
 //! commitments root, see [`FarmCommitmentsHashingKeys::farm_commitments_root()`]. All sectors of
 //! the farm, whatever history size they are plotted at, are bound to the farm commitments root
@@ -18,13 +21,16 @@
 //! seed, which is private to the farm and the node it trusts.
 //!
 //! [`SectorId`]: crate::sectors::SectorId
+//! [`WotsPlusCSealKeyIndex::NUM_KEYS`]: crate::wots_plus_c_seal::WotsPlusCSealKeyIndex::NUM_KEYS
+//! [`SealKeyCommitmentsMerkleTree`]: crate::trees::SealKeyCommitmentsMerkleTree
 //! [`NumShards::derive_shard_index()`]: crate::shard::NumShards::derive_shard_index
 
 #[cfg(test)]
 mod tests;
 
 use crate::hashes::Blake3Hash;
-use crate::solutions::{ShardCommitmentHash, ShardMembershipCommitment, ShardRotationIndex};
+use crate::solutions::{FarmCommitmentsRoot, ShardMembershipCommitment, ShardRotationIndex};
+use crate::wots_plus_c_seal::WotsPlusCSealPublicSeed;
 use ab_blake3::{KEY_LEN, OUT_LEN, single_block_derive_key, single_block_keyed_hash};
 use core::fmt;
 use core::iter::{FusedIterator, TrustedLen};
@@ -122,14 +128,14 @@ impl ShardMembershipCommitmentsSeed {
     }
 }
 
-/// BLAKE3 keys used to build farm commitments of a farm, together with the public key hash of the
+/// BLAKE3 keys used to build farm commitments of a farm, together with the identity hash of the
 /// farm.
 ///
-/// Derived from the public key hash of the farm, so everyone can compute them.
+/// Derived from the identity hash of the farm, so everyone can compute them.
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
 pub struct FarmCommitmentsHashingKeys {
-    /// Public key hash of the farm the keys are derived for
-    pub mut(self) public_key_hash: Blake3Hash,
+    /// Identity hash of the farm the keys are derived for
+    pub mut(self) identity_hash: Blake3Hash,
     /// Key of steps of shard membership commitment chains, see
     /// [`ShardMembershipCommitmentChain`]
     pub mut(self) shard_membership_commitment_chain_key: [u8; KEY_LEN],
@@ -140,6 +146,14 @@ pub struct FarmCommitmentsHashingKeys {
     pub mut(self) shard_membership_commitments_tree_key: [u8; KEY_LEN],
     /// Key of the farm commitments root, see [`Self::farm_commitments_root()`]
     pub mut(self) farm_commitments_root_key: [u8; KEY_LEN],
+    /// Public seed of WOTS+C seal keys
+    pub mut(self) wots_public_seed: WotsPlusCSealPublicSeed,
+    /// Key of the seal key commitments tree, see [`SealKeyCommitmentsMerkleTree`].
+    ///
+    /// Its context names WOTS+C, so the tree only commits to public keys of WOTS+C seal keys.
+    ///
+    /// [`SealKeyCommitmentsMerkleTree`]: crate::trees::SealKeyCommitmentsMerkleTree
+    pub mut(self) seal_key_commitments_tree_key: [u8; KEY_LEN],
 }
 
 impl FarmCommitmentsHashingKeys {
@@ -152,14 +166,19 @@ impl FarmCommitmentsHashingKeys {
     /// Context of [`Self::farm_commitments_root_key`]
     const FARM_COMMITMENTS_ROOT_KEY_CONTEXT: &'static str =
         "abundance 2026-12-13 farm commitments root";
+    /// Context of [`Self::wots_public_seed`]
+    const WOTS_PUBLIC_SEED_CONTEXT: &'static str = "abundance 2026-12-13 WOTS+C public seed";
+    /// Context of [`Self::seal_key_commitments_tree_key`]
+    const SEAL_KEY_COMMITMENTS_TREE_KEY_CONTEXT: &'static str =
+        "abundance 2026-12-13 WOTS+C seal key commitments tree";
 
-    /// Derive keys of the farm with `public_key_hash`
+    /// Derive keys of the farm with `identity_hash`
     #[inline]
-    pub fn derive(public_key_hash: &Blake3Hash) -> Self {
-        let key_material = public_key_hash.as_bytes();
+    pub fn derive(identity_hash: &Blake3Hash) -> Self {
+        let key_material = identity_hash.as_bytes();
 
         Self {
-            public_key_hash: *public_key_hash,
+            identity_hash: *identity_hash,
             shard_membership_commitment_chain_key: single_block_derive_key(
                 Self::SHARD_MEMBERSHIP_COMMITMENT_CHAIN_KEY_CONTEXT,
                 key_material,
@@ -175,6 +194,15 @@ impl FarmCommitmentsHashingKeys {
                 key_material,
             )
             .expect("Context and key material fit into a single block each; qed"),
+            wots_public_seed: WotsPlusCSealPublicSeed::new(
+                single_block_derive_key(Self::WOTS_PUBLIC_SEED_CONTEXT, key_material)
+                    .expect("Context and key material fit into a single block each; qed"),
+            ),
+            seal_key_commitments_tree_key: single_block_derive_key(
+                Self::SEAL_KEY_COMMITMENTS_TREE_KEY_CONTEXT,
+                key_material,
+            )
+            .expect("Context and key material fit into a single block each; qed"),
         }
     }
 
@@ -186,9 +214,9 @@ impl FarmCommitmentsHashingKeys {
     pub fn farm_commitments_root(
         &self,
         shard_membership_commitments_root: &[u8; ShardMembershipCommitment::SIZE],
-    ) -> ShardCommitmentHash {
+    ) -> FarmCommitmentsRoot {
         // TODO: Commit to seal key commitments of WOTS+C block sealing as well
-        ShardCommitmentHash::new(
+        FarmCommitmentsRoot::new(
             single_block_keyed_hash(
                 &self.farm_commitments_root_key,
                 shard_membership_commitments_root,
@@ -204,6 +232,8 @@ const {
         FarmCommitmentsHashingKeys::SHARD_MEMBERSHIP_COMMITMENT_CHAIN_KEY_CONTEXT.as_bytes(),
         FarmCommitmentsHashingKeys::SHARD_MEMBERSHIP_COMMITMENTS_TREE_KEY_CONTEXT.as_bytes(),
         FarmCommitmentsHashingKeys::FARM_COMMITMENTS_ROOT_KEY_CONTEXT.as_bytes(),
+        FarmCommitmentsHashingKeys::WOTS_PUBLIC_SEED_CONTEXT.as_bytes(),
+        FarmCommitmentsHashingKeys::SEAL_KEY_COMMITMENTS_TREE_KEY_CONTEXT.as_bytes(),
     ];
 
     let mut i = 0;
@@ -223,7 +253,7 @@ const {
 /// Shard membership commitment chain of a farm.
 ///
 /// A chain is a BLAKE3 hash chain of [`ShardMembershipCommitment::CHAIN_LENGTH`] values followed by
-/// its chain end. Value 0 is the keyed hash of the public key hash of the farm and the chain index
+/// its chain end. Value 0 is the keyed hash of the identity hash of the farm and the chain index
 /// with the [`ShardMembershipCommitmentsSeed`] of the farm. Every next value is the keyed hash of
 /// the chain index, the index of the step (the index of the previous value) and the previous value
 /// with [`FarmCommitmentsHashingKeys::shard_membership_commitment_chain_key`]. All of them are
@@ -309,7 +339,7 @@ impl<'a> ShardMembershipCommitmentChain<'a> {
         chain_index: u8,
     ) -> Self {
         let mut input = [0; Blake3Hash::SIZE + size_of::<u8>()];
-        input[..Blake3Hash::SIZE].copy_from_slice(hashing_keys.public_key_hash.as_bytes());
+        input[..Blake3Hash::SIZE].copy_from_slice(hashing_keys.identity_hash.as_bytes());
         input[Blake3Hash::SIZE] = chain_index;
 
         let hash = single_block_keyed_hash(seed.as_bytes(), &input)

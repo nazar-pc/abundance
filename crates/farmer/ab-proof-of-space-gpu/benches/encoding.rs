@@ -2,7 +2,7 @@ use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pieces::{Piece, Record};
 use ab_core_primitives::sectors::{SectorId, SectorIndex};
 use ab_core_primitives::segments::HistorySize;
-use ab_core_primitives::solutions::ShardCommitmentHash;
+use ab_core_primitives::solutions::FarmCommitmentsRoot;
 use ab_erasure_coding::ErasureCoding;
 use ab_farmer_components::plotting::RecordsEncoder;
 use ab_proof_of_space_gpu::{Device, DeviceType};
@@ -30,7 +30,7 @@ fn criterion_benchmark(c: &mut Criterion) {
     let abort_early = AtomicBool::new(false);
     let sector_id = SectorId::new(
         &Blake3Hash::default(),
-        &ShardCommitmentHash::default(),
+        &FarmCommitmentsRoot::default(),
         SectorIndex::ZERO,
         HistorySize::ONE,
     );

@@ -7,7 +7,7 @@ use std::hint::black_box;
 
 pub fn criterion_benchmark(c: &mut Criterion) {
     let shard_membership_commitments_seed = &ShardMembershipCommitmentsSeed::new([1; _]);
-    let public_key_hash = &Blake3Hash::new([2; _]);
+    let identity_hash = &Blake3Hash::new([2; _]);
 
     let mut group = c.benchmark_group("farm-commitments");
 
@@ -15,12 +15,12 @@ pub fn criterion_benchmark(c: &mut Criterion) {
         b.iter(|| {
             FarmCommitments::new(
                 black_box(shard_membership_commitments_seed),
-                black_box(public_key_hash),
+                black_box(identity_hash),
             )
         });
     });
 
-    let farm_commitments = FarmCommitments::new(shard_membership_commitments_seed, public_key_hash);
+    let farm_commitments = FarmCommitments::new(shard_membership_commitments_seed, identity_hash);
     // Rotation 0 reveals the last value of the chain, which takes the most hashing
     group.bench_function("shard-membership-commitment/rotation-0", |b| {
         b.iter(|| {

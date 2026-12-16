@@ -5,7 +5,7 @@ use ab_core_primitives::pieces::Record;
 use ab_core_primitives::replot_schedule::{ReplotPeriodEntropy, ReplotPositionKey};
 use ab_core_primitives::sectors::SectorIndex;
 use ab_core_primitives::segments::HistorySize;
-use ab_core_primitives::solutions::ShardCommitmentHash;
+use ab_core_primitives::solutions::FarmCommitmentsRoot;
 use ab_farmer_components::sector::{SectorMetadata, SectorMetadataChecksummed};
 use event_listener_primitives::HandlerId;
 use parking_lot::Mutex;
@@ -21,7 +21,7 @@ fn history_size(value: u64) -> HistorySize {
 }
 
 fn replot_position_key() -> ReplotPositionKey {
-    ReplotPositionKey::derive(&ShardCommitmentHash::new([1; ShardCommitmentHash::SIZE]))
+    ReplotPositionKey::derive(&FarmCommitmentsRoot::new([1; FarmCommitmentsRoot::SIZE]))
 }
 
 fn current_period_entropy() -> ReplotPeriodEntropy {

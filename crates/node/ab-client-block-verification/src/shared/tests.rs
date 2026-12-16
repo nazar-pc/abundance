@@ -120,7 +120,6 @@ fn beacon_chain_block() -> OwnedBeaconChainBlock {
             slot: SlotNumber::ZERO,
             proof_of_time: PotOutput::default(),
             future_proof_of_time: PotOutput::default(),
-            // Its public key hash is that of the seal below
             solution: Solution::genesis_solution(),
         },
         &OwnedBlockHeaderConsensusParameters {
@@ -139,7 +138,6 @@ fn beacon_chain_block() -> OwnedBeaconChainBlock {
         public_key: Ed25519PublicKey::default(),
         signature: Ed25519Signature::default(),
     }))
-    .unwrap()
 }
 
 #[test]

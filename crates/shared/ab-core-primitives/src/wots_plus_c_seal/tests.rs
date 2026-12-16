@@ -13,8 +13,10 @@ use ab_wots::wots_plus_c::{WotsCHasher, WotsPlusC};
 use ab_wots::{ChainStep, HASH_BYTES, NUM_LANES, WotsHasher};
 #[cfg(feature = "serde")]
 use core::fmt;
+#[cfg(feature = "scale-codec")]
+use parity_scale_codec::{Decode, Encode, MaxEncodedLen};
 #[cfg(feature = "serde")]
-use serde::de::value::{Error, StrDeserializer};
+use serde::de::value::{Error, StrDeserializer, U32Deserializer};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 
@@ -109,19 +111,61 @@ fn key_index_encoding() {
     assert_eq!(WotsPlusCSealKeyIndex::new(u32::MAX), None);
 
     assert_eq!(key_index(0x01_23_45).to_bytes(), [0x45, 0x23, 0x01]);
-    assert_eq!(key_index(max).to_bytes(), [0xff, 0xff, 0x03]);
+    assert_eq!(key_index(max).to_bytes(), [0xff, 0xff, 0x0f]);
     for index in [0, 0x01_23_45, max] {
         assert_eq!(
             WotsPlusCSealKeyIndex::from_bytes(key_index(index).to_bytes()),
             Some(key_index(index))
         );
     }
-    assert_eq!(WotsPlusCSealKeyIndex::from_bytes([0x00, 0x00, 0x04]), None);
+    assert_eq!(WotsPlusCSealKeyIndex::from_bytes([0x00, 0x00, 0x10]), None);
     assert_eq!(WotsPlusCSealKeyIndex::from_bytes([0xff; _]), None);
     assert_eq!(
         format!("{:?}", key_index(max)),
-        "WotsPlusCSealKeyIndex(262143)"
+        "WotsPlusCSealKeyIndex(1048575)"
     );
+    assert_eq!(WotsPlusCSealKeyIndex::default(), key_index(0));
+    assert_eq!(usize::from(key_index(0x01_23_45)), 0x01_23_45);
+    assert_eq!(usize::from(key_index(max)), 1_048_575);
+}
+
+/// Parsing accepts the same encodings as [`WotsPlusCSealKeyIndex::from_bytes()`]
+#[test]
+fn key_index_parsing() {
+    let (parsed, remainder) =
+        WotsPlusCSealKeyIndex::try_from_bytes(&[0xff, 0xff, 0x0f, 1]).unwrap();
+    assert_eq!(*parsed, key_index(WotsPlusCSealKeyIndex::NUM_KEYS - 1));
+    assert_eq!(remainder, [1]);
+    assert!(WotsPlusCSealKeyIndex::try_from_bytes(&[0x00, 0x00, 0x10]).is_none());
+    assert!(WotsPlusCSealKeyIndex::try_from_bytes(&[0xff; 3]).is_none());
+}
+
+/// SCALE encoding is the 3-byte encoding, decoding rejects indices that are out of range
+#[cfg(feature = "scale-codec")]
+#[test]
+fn key_index_scale_codec() {
+    let max = key_index(WotsPlusCSealKeyIndex::NUM_KEYS - 1);
+    assert_eq!(WotsPlusCSealKeyIndex::max_encoded_len(), 3);
+    assert_eq!(max.encode(), [0xff, 0xff, 0x0f]);
+    assert_eq!(
+        WotsPlusCSealKeyIndex::decode(&mut [0xff, 0xff, 0x0f].as_slice()),
+        Ok(max)
+    );
+    WotsPlusCSealKeyIndex::decode(&mut [0x00, 0x00, 0x10].as_slice()).unwrap_err();
+    WotsPlusCSealKeyIndex::decode(&mut [0xff; 3].as_slice()).unwrap_err();
+}
+
+/// Serialization uses the index as a number, deserialization rejects indices that are out of range
+#[cfg(feature = "serde")]
+#[test]
+fn key_index_serde() {
+    let max = WotsPlusCSealKeyIndex::NUM_KEYS - 1;
+    assert_eq!(HumanReadable(&key_index(max)).to_string(), "1048575");
+    assert_eq!(
+        WotsPlusCSealKeyIndex::deserialize(U32Deserializer::<Error>::new(max)).unwrap(),
+        key_index(max)
+    );
+    WotsPlusCSealKeyIndex::deserialize(U32Deserializer::<Error>::new(max + 1)).unwrap_err();
 }
 
 #[test]
@@ -372,6 +416,9 @@ fn serde_human_readable() {
     }
 }
 
+/// Key index of known answers, which uses all three bytes of the encoding
+const KNOWN_ANSWERS_KEY_INDEX: u32 = 0x03_ff_ff;
+
 /// Values that an independent implementation of the documented hashes computes, which must not
 /// change
 #[test]
@@ -380,7 +427,7 @@ fn serde_human_readable() {
     ignore = "Generates keys and signs, which takes minutes under Miri"
 )]
 fn known_answers() {
-    let key = key_index(WotsPlusCSealKeyIndex::NUM_KEYS - 1);
+    let key = key_index(KNOWN_ANSWERS_KEY_INDEX);
     let public_key = SECRET_SEED.public_key(&PUBLIC_SEED, key);
     let signature = SECRET_SEED.sign(&PUBLIC_SEED, key, &MESSAGE).unwrap();
 
@@ -400,7 +447,7 @@ fn known_answers() {
 /// [`MESSAGE`] whose smallest digit is that large.
 #[test]
 fn known_answer_recovery() {
-    let key = key_index(WotsPlusCSealKeyIndex::NUM_KEYS - 1);
+    let key = key_index(KNOWN_ANSWERS_KEY_INDEX);
     let mut message = *MESSAGE.as_bytes();
     *message.first_chunk_mut().unwrap() = 2_557_201_u32.to_le_bytes();
     let message = Blake3Hash::new(message);

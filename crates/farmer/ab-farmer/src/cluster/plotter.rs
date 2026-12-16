@@ -14,9 +14,9 @@ use crate::plotter::{Plotter, SectorPlottingProgress};
 use crate::utils::AsyncJoinOnDrop;
 use ab_aligned_buffer::alignment::Align4096;
 use ab_aligned_buffer::{OwnedAlignedBuffer, SharedAlignedBuffer};
-use ab_core_primitives::ed25519::Ed25519PublicKey;
+use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::sectors::SectorIndex;
-use ab_core_primitives::solutions::ShardCommitmentHash;
+use ab_core_primitives::solutions::FarmCommitmentsRoot;
 use ab_direct_io_file::OwnedPages;
 use ab_farmer_components::FarmerProtocolInfo;
 use ab_farmer_components::plotting::PlottedSector;
@@ -167,8 +167,8 @@ enum ClusterSectorPlottingProgress {
 /// Request to plot sector from plotter
 #[derive(Debug, Clone, Encode, Decode)]
 struct ClusterPlotterPlotSectorRequest {
-    public_key: Ed25519PublicKey,
-    farm_commitments_root: ShardCommitmentHash,
+    identity_hash: Blake3Hash,
+    farm_commitments_root: FarmCommitmentsRoot,
     sector_index: SectorIndex,
     farmer_protocol_info: FarmerProtocolInfo,
     pieces_in_sector: u16,
@@ -191,7 +191,7 @@ fn sector_chunk_size(nats_client: &NatsClient) -> u32 {
 
 #[derive(Default, Debug)]
 struct Handlers {
-    plotting_progress: Handler3<Ed25519PublicKey, SectorIndex, SectorPlottingProgress>,
+    plotting_progress: Handler3<Blake3Hash, SectorIndex, SectorPlottingProgress>,
 }
 
 /// Cluster plotter
@@ -226,8 +226,8 @@ impl Plotter for ClusterPlotter {
 
     async fn plot_sector(
         &self,
-        public_key: Ed25519PublicKey,
-        farm_commitments_root: ShardCommitmentHash,
+        identity_hash: Blake3Hash,
+        farm_commitments_root: FarmCommitmentsRoot,
         sector_index: SectorIndex,
         farmer_protocol_info: FarmerProtocolInfo,
         pieces_in_sector: u16,
@@ -247,7 +247,7 @@ impl Plotter for ClusterPlotter {
                 warn!(%error, "Failed to acquire sector encoding permit");
 
                 let progress_updater = ProgressUpdater {
-                    public_key,
+                    identity_hash,
                     sector_index,
                     handlers: Arc::clone(&self.handlers),
                 };
@@ -268,7 +268,7 @@ impl Plotter for ClusterPlotter {
         self.plot_sector_internal(
             start,
             sector_encoding_permit,
-            public_key,
+            identity_hash,
             farm_commitments_root,
             sector_index,
             farmer_protocol_info,
@@ -280,8 +280,8 @@ impl Plotter for ClusterPlotter {
 
     async fn try_plot_sector(
         &self,
-        public_key: Ed25519PublicKey,
-        farm_commitments_root: ShardCommitmentHash,
+        identity_hash: Blake3Hash,
+        farm_commitments_root: FarmCommitmentsRoot,
         sector_index: SectorIndex,
         farmer_protocol_info: FarmerProtocolInfo,
         pieces_in_sector: u16,
@@ -299,7 +299,7 @@ impl Plotter for ClusterPlotter {
         self.plot_sector_internal(
             start,
             sector_encoding_permit,
-            public_key,
+            identity_hash,
             farm_commitments_root,
             sector_index,
             farmer_protocol_info,
@@ -363,7 +363,7 @@ impl ClusterPlotter {
     /// Subscribe to plotting progress notifications
     pub fn on_plotting_progress(
         &self,
-        callback: HandlerFn3<Ed25519PublicKey, SectorIndex, SectorPlottingProgress>,
+        callback: HandlerFn3<Blake3Hash, SectorIndex, SectorPlottingProgress>,
     ) -> HandlerId {
         self.handlers.plotting_progress.add(callback)
     }
@@ -373,8 +373,8 @@ impl ClusterPlotter {
         &self,
         start: Instant,
         sector_encoding_permit: OwnedSemaphorePermit,
-        public_key: Ed25519PublicKey,
-        farm_commitments_root: ShardCommitmentHash,
+        identity_hash: Blake3Hash,
+        farm_commitments_root: FarmCommitmentsRoot,
         sector_index: SectorIndex,
         farmer_protocol_info: FarmerProtocolInfo,
         pieces_in_sector: u16,
@@ -385,7 +385,7 @@ impl ClusterPlotter {
         trace!("Starting plotting, getting plotting permit");
 
         let progress_updater = ProgressUpdater {
-            public_key,
+            identity_hash,
             sector_index,
             handlers: Arc::clone(&self.handlers),
         };
@@ -430,7 +430,7 @@ impl ClusterPlotter {
                 let response_stream_result = nats_client
                     .stream_request(
                         &ClusterPlotterPlotSectorRequest {
-                            public_key,
+                            identity_hash,
                             farm_commitments_root,
                             sector_index,
                             farmer_protocol_info,
@@ -528,7 +528,7 @@ impl ClusterPlotter {
 
             self.handlers
                 .plotting_progress
-                .call_simple(&public_key, &sector_index, &progress);
+                .call_simple(&identity_hash, &sector_index, &progress);
         }
     }
 }
@@ -762,7 +762,7 @@ where
 }
 
 struct ProgressUpdater {
-    public_key: Ed25519PublicKey,
+    identity_hash: Blake3Hash,
     sector_index: SectorIndex,
     handlers: Arc<Handlers>,
 }
@@ -778,7 +778,7 @@ impl ProgressUpdater {
         PS: Sink<SectorPlottingProgress, Error: Error> + Unpin,
     {
         self.handlers.plotting_progress.call_simple(
-            &self.public_key,
+            &self.identity_hash,
             &self.sector_index,
             &progress,
         );
@@ -913,7 +913,7 @@ async fn process_plot_sector_request<P>(
     P: Plotter,
 {
     let ClusterPlotterPlotSectorRequest {
-        public_key,
+        identity_hash,
         farm_commitments_root,
         sector_index,
         farmer_protocol_info,
@@ -928,7 +928,7 @@ async fn process_plot_sector_request<P>(
 
         if !plotter
             .try_plot_sector(
-                public_key,
+                identity_hash,
                 farm_commitments_root,
                 sector_index,
                 farmer_protocol_info,
@@ -990,7 +990,7 @@ async fn process_plot_sector_request<P>(
     };
 
     inner_fut
-        .instrument(info_span!("", %public_key, %sector_index))
+        .instrument(info_span!("", %identity_hash, %sector_index))
         .await;
 }
 

@@ -557,6 +557,7 @@ dependencies = [
  "tracing",
  "transparent-wrapper",
  "windows 0.101.0",
+ "zeroize",
 ]
 
 [[package]]
@@ -566,6 +567,7 @@ dependencies = [
  "ab-core-primitives",
  "ab-farmer-components",
  "ab-networking",
+ "hex",
  "parity-scale-codec",
  "serde",
 ]
@@ -690,7 +692,6 @@ dependencies = [
  "ab-farmer-rpc-primitives",
  "ab-networking",
  "async-lock",
- "ed25519-dalek",
  "futures",
  "jsonrpsee",
  "parking_lot 0.13.0",

@@ -629,16 +629,12 @@ where
             beacon_chain_info,
         )?;
 
-        let farm_commitments_root = consensus_info
-            .solution
-            .farm_commitments_root(shard_rotation_index);
-
         // Verify that the solution is valid (stateless half)
         consensus_info
             .solution
             .verify_stateless::<PosTable>(
                 slot,
-                &farm_commitments_root,
+                shard_rotation_index,
                 &SolutionVerifyStatelessParams {
                     shard_index: ShardIndex::BEACON_CHAIN,
                     proof_of_time: consensus_info.proof_of_time,
@@ -740,6 +736,8 @@ where
                 self.consensus_constants.shard_rotation_interval,
                 self.consensus_constants.shard_rotation_delay,
             );
+            // Only used to look up the inputs of piece verification, which recomputes the root
+            // from the solution itself
             let farm_commitments_root = consensus_info
                 .solution
                 .farm_commitments_root(shard_rotation_index);
@@ -779,7 +777,7 @@ where
                 let current_history_size = HistorySize::from(max_segment_index);
 
                 let segment_index = SectorId::new(
-                    &solution.public_key_hash,
+                    &solution.identity_hash,
                     &farm_commitments_root,
                     solution.sector_index,
                     solution.history_size,
@@ -875,7 +873,7 @@ where
 
             solution
                 .verify_piece(
-                    &farm_commitments_root,
+                    shard_rotation_index,
                     &SolutionVerifyPieceParams {
                         max_pieces_in_sector,
                         super_segment_root: solution_super_segment_header.root,

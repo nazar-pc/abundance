@@ -31,14 +31,11 @@ use std::slice;
 use std::sync::atomic::AtomicBool;
 
 const PIECES_IN_SECTOR: u16 = 1;
-const PUBLIC_KEY_HASH: Blake3Hash = Blake3Hash::new([0; _]);
+const IDENTITY_HASH: Blake3Hash = Blake3Hash::new([0; _]);
 const SECTOR_INDEX: SectorIndex = SectorIndex::ZERO;
 
 fn farm_commitments() -> FarmCommitments {
-    FarmCommitments::new(
-        &ShardMembershipCommitmentsSeed::new([0; _]),
-        &PUBLIC_KEY_HASH,
-    )
+    FarmCommitments::new(&ShardMembershipCommitmentsSeed::new([0; _]), &IDENTITY_HASH)
 }
 
 fn plot_test_sector(
@@ -64,7 +61,7 @@ fn plot_test_sector(
 
     // Contents of pieces don't matter for these tests
     let sector_id = SectorId::new(
-        &PUBLIC_KEY_HASH,
+        &IDENTITY_HASH,
         farm_commitments_root,
         SECTOR_INDEX,
         history_size,
@@ -85,7 +82,7 @@ fn plot_test_sector(
 
     let mut sector = OwnedAlignedBuffer::EMPTY;
     let plotted_sector = block_on(plot_sector(PlotSectorOptions {
-        public_key_hash: &PUBLIC_KEY_HASH,
+        identity_hash: &IDENTITY_HASH,
         farm_commitments_root,
         sector_index: SECTOR_INDEX,
         piece_getter: &piece_getter,
@@ -110,7 +107,7 @@ fn plot_test_sector(
 /// Find a global challenge for which the audited s-bucket is not empty according to metadata
 fn find_global_challenge(sector_metadata: &SectorMetadataChecksummed) -> Blake3Hash {
     let sector_id = SectorId::new(
-        &PUBLIC_KEY_HASH,
+        &IDENTITY_HASH,
         &farm_commitments().farm_commitments_root(),
         sector_metadata.sector_index,
         sector_metadata.history_size,
@@ -135,7 +132,7 @@ fn audit_test_sector<'a>(
     global_challenge: &Blake3Hash,
 ) -> AuditResult<'a, &'a [u8]> {
     audit_sector_sync(
-        &PUBLIC_KEY_HASH,
+        &IDENTITY_HASH,
         farm_commitments,
         shard_rotation_index,
         global_challenge,

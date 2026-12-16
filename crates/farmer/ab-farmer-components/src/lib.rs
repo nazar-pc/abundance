@@ -5,6 +5,7 @@
 
 #![feature(
     const_block_items,
+    const_cmp,
     const_convert,
     const_trait_impl,
     iter_array_chunks,
@@ -17,9 +18,11 @@
 pub mod auditing;
 pub mod farm_commitments;
 pub mod file_ext;
+pub mod identity_secret;
 pub mod plotting;
 pub mod proving;
 pub mod reading;
+pub mod seal_key_commitments;
 pub mod sector;
 mod segment_reconstruction;
 

@@ -53,8 +53,9 @@ use ab_erasure_coding::ErasureCoding;
 use ab_farmer_components::FarmerProtocolInfo;
 use ab_farmer_components::farm_commitments::FarmCommitments;
 use ab_farmer_components::file_ext::FileExt;
+use ab_farmer_components::seal_key_commitments::SealKeyCommitments;
 use ab_farmer_components::sector::{SectorMetadataChecksummed, sector_size};
-use ab_farmer_rpc_primitives::{FarmerAppInfo, SolutionResponse};
+use ab_farmer_rpc_primitives::{FarmerAppInfo, FarmerShardMembershipInfo, SolutionResponse};
 use ab_networking::KnownPeersManager;
 use ab_proof_of_space::Table;
 use async_lock::{Mutex as AsyncMutex, RwLock as AsyncRwLock};
@@ -382,7 +383,8 @@ where
     /// Percentage of allocated space dedicated for caching purposes
     pub cache_percentage: u8,
     /// Thread pool size used for farming (mostly for blocking I/O, but also for some
-    /// compute-intensive operations during proving)
+    /// compute-intensive operations during proving and for generating seal key commitments once
+    /// per identity)
     pub farming_thread_pool_size: usize,
     /// Notification for plotter to start, can be used to delay plotting until some initialization
     /// has happened externally
@@ -693,6 +695,8 @@ impl AllocatedSpaceDistribution {
         // Fixed space usage regardless of plot size
         let fixed_space_usage = RESERVED_FARM_INFO
             + Identity::file_size() as u64
+            + u64::try_from(SealKeyCommitments::FILE_SIZE)
+                .expect("Small constant fits into `u64`; qed")
             + KnownPeersManager::file_size(KNOWN_PEERS_CACHE_SIZE) as u64;
         // Calculate how many sectors can fit
         let target_sector_count = {
@@ -794,6 +798,7 @@ pub struct SingleDiskFarm {
     farmer_protocol_info: FarmerProtocolInfo,
     single_disk_farm_info: SingleDiskFarmInfo,
     farm_commitments: StdArc<FarmCommitments>,
+    seal_key_commitments: StdArc<SealKeyCommitments>,
     /// Metadata of all sectors, `None` for sectors that are not plotted
     sectors_metadata: StdArc<AsyncRwLock<Box<[Option<SectorMetadataChecksummed>]>>>,
     pieces_in_sector: u16,
@@ -959,11 +964,11 @@ impl SingleDiskFarm {
             )
         };
 
-        let public_key = *single_disk_farm_info.public_key();
+        let identity_hash = single_disk_farm_info.public_key().hash();
         let farm_commitments = StdArc::new(task::block_in_place(|| {
             FarmCommitments::new(
                 single_disk_farm_info.shard_membership_commitments_seed(),
-                &public_key.hash(),
+                &identity_hash,
             )
         }));
         let replot_position_key =
@@ -1009,24 +1014,45 @@ impl SingleDiskFarm {
             .spawn_handler(tokio_rayon_spawn_handler())
             .build()
             .map_err(SingleDiskFarmError::FailedToCreateThreadPool)?;
-        let farming_plot_fut = task::spawn_blocking(|| {
-            farming_thread_pool
-                .install(move || {
-                    RayonFiles::open_with(directory.join(Self::PLOT_FILE), |path| {
-                        let mut open_options = OpenOptions::new();
-                        open_options
-                            .read(true)
-                            .write(true)
-                            .create(true)
-                            .truncate(false);
-                        DirectIoFile::open(open_options, path)
+        let farming_plot_fut = task::spawn_blocking({
+            let wots_secret_seed = identity.identity_secret().wots_secret_seed();
+            let span = span.clone();
+
+            move || {
+                farming_thread_pool
+                    .install(move || {
+                        let _span_guard = span.enter();
+
+                        // Generated in parallel on the farming thread pool if they are not stored
+                        // yet, which happens once per identity
+                        let seal_key_commitments = SealKeyCommitments::open_or_create(
+                            &directory.join(SealKeyCommitments::FILE_NAME),
+                            &wots_secret_seed,
+                            &identity_hash,
+                        )?;
+
+                        let farming_plot =
+                            RayonFiles::open_with(directory.join(Self::PLOT_FILE), |path| {
+                                let mut open_options = OpenOptions::new();
+                                open_options
+                                    .read(true)
+                                    .write(true)
+                                    .create(true)
+                                    .truncate(false);
+                                DirectIoFile::open(open_options, path)
+                            })?;
+
+                        Ok::<_, io::Error>((farming_plot, seal_key_commitments))
                     })
-                })
-                .map(|farming_plot| (farming_plot, farming_thread_pool))
+                    .map(|(farming_plot, seal_key_commitments)| {
+                        (farming_plot, seal_key_commitments, farming_thread_pool)
+                    })
+            }
         });
 
-        let (farming_plot, farming_thread_pool) =
+        let (farming_plot, seal_key_commitments, farming_thread_pool) =
             AsyncJoinOnDrop::new(farming_plot_fut, false).await??;
+        let seal_key_commitments = StdArc::new(seal_key_commitments);
 
         let plotting_join_handle = task::spawn_blocking({
             let farm_commitments = StdArc::clone(&farm_commitments);
@@ -1048,7 +1074,7 @@ impl SingleDiskFarm {
                     replot_position_key,
                     new_segment_index_receiver,
                     sector_plotting_options: SectorPlottingOptions {
-                        public_key,
+                        identity_hash,
                         farm_commitments,
                         farmer_protocol_info: farmer_app_info.protocol_info,
                         pieces_in_sector,
@@ -1111,8 +1137,6 @@ impl SingleDiskFarm {
             })
         }));
 
-        let public_key_hash = public_key.hash();
-
         tasks.push(Box::pin({
             let node_client = node_client.clone();
 
@@ -1162,7 +1186,7 @@ impl SingleDiskFarm {
                     let plot_audit = PlotAudit::new(&farming_plot);
 
                     let farming_options = FarmingOptions {
-                        public_key_hash,
+                        identity_hash,
                         farm_commitments,
                         reward_address,
                         node_client,
@@ -1211,7 +1235,7 @@ impl SingleDiskFarm {
         }));
 
         let (piece_reader, reading_fut) = DiskPieceReader::new::<PosTable>(
-            public_key_hash,
+            identity_hash,
             StdArc::clone(&farm_commitments),
             pieces_in_sector,
             plot_file,
@@ -1268,6 +1292,7 @@ impl SingleDiskFarm {
             farmer_protocol_info: farmer_app_info.protocol_info,
             single_disk_farm_info,
             farm_commitments,
+            seal_key_commitments,
             sectors_metadata,
             pieces_in_sector,
             total_sectors_count: target_sector_count,
@@ -1508,6 +1533,8 @@ impl SingleDiskFarm {
 
                 effective_disk_usage = single_disk_farm_info.allocated_space();
                 effective_disk_usage -= Identity::file_size() as u64;
+                effective_disk_usage -= u64::try_from(SealKeyCommitments::FILE_SIZE)
+                    .expect("Small constant fits into `u64`; qed");
                 effective_disk_usage -= allocated_space_distribution.metadata_file_size;
                 effective_disk_usage -= allocated_space_distribution.plot_file_size;
                 effective_disk_usage -= allocated_space_distribution.piece_cache_file_size;
@@ -1520,6 +1547,22 @@ impl SingleDiskFarm {
 
         if Identity::open(directory)?.is_some() {
             effective_disk_usage += Identity::file_size() as u64;
+        }
+
+        match OpenOptions::new()
+            .read(true)
+            .open(directory.join(SealKeyCommitments::FILE_NAME))
+        {
+            Ok(seal_key_commitments_file) => {
+                effective_disk_usage += seal_key_commitments_file.size()?;
+            }
+            Err(error) => {
+                if error.kind() == io::ErrorKind::NotFound {
+                    // File is not stored on disk
+                } else {
+                    return Err(error.into());
+                }
+            }
         }
 
         match OpenOptions::new()
@@ -1604,6 +1647,18 @@ impl SingleDiskFarm {
         &self.single_disk_farm_info
     }
 
+    /// Shard membership info of the identity of this farm, which allows the node to follow the
+    /// shard assignment of the farm
+    pub fn shard_membership_info(&self) -> FarmerShardMembershipInfo {
+        FarmerShardMembershipInfo {
+            identity_hash: self.single_disk_farm_info.public_key().hash(),
+            shard_membership_commitments_seed: *self
+                .single_disk_farm_info
+                .shard_membership_commitments_seed(),
+            seal_key_commitments_root: self.seal_key_commitments.seal_key_commitments_root(),
+        }
+    }
+
     /// Number of sectors in this farm
     pub fn total_sectors_count(&self) -> u16 {
         self.total_sectors_count
@@ -1612,7 +1667,7 @@ impl SingleDiskFarm {
     /// Read information about sectors plotted so far
     pub fn plotted_sectors(&self) -> SingleDiskPlottedSectors {
         SingleDiskPlottedSectors {
-            public_key_hash: self.single_disk_farm_info.public_key().hash(),
+            identity_hash: self.single_disk_farm_info.public_key().hash(),
             farm_commitments: StdArc::clone(&self.farm_commitments),
             pieces_in_sector: self.pieces_in_sector,
             farmer_protocol_info: self.farmer_protocol_info,
@@ -1706,6 +1761,16 @@ impl SingleDiskFarm {
             if identity.exists() {
                 info!("Deleting identity file at {}", identity.display());
                 fs::remove_file(identity)?;
+            }
+        }
+        {
+            let seal_key_commitments = directory.join(SealKeyCommitments::FILE_NAME);
+            if seal_key_commitments.exists() {
+                info!(
+                    "Deleting seal key commitments file at {}",
+                    seal_key_commitments.display()
+                );
+                fs::remove_file(seal_key_commitments)?;
             }
         }
 

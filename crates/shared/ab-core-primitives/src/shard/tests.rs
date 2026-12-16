@@ -1,6 +1,6 @@
 use crate::nano_u256::NanoU256;
 use crate::shard::{NumShards, ShardIndex, ShardKind};
-use crate::solutions::{ShardCommitmentHash, ShardMembershipCommitment, ShardMembershipEntropy};
+use crate::solutions::{FarmCommitmentsRoot, ShardMembershipCommitment, ShardMembershipEntropy};
 use core::array;
 use core::num::NonZeroU16;
 
@@ -58,7 +58,7 @@ fn derive_shard_index() {
     // With a single leaf shard it is always that shard
     assert_eq!(
         num_shards(1, 1).derive_shard_index(
-            &ShardCommitmentHash::default(),
+            &FarmCommitmentsRoot::default(),
             &ShardMembershipCommitment::default(),
             &ShardMembershipEntropy::default(),
         ),
@@ -66,11 +66,11 @@ fn derive_shard_index() {
     );
 
     let num_shards = num_shards(2, 3);
-    let farm_commitments_root = ShardCommitmentHash::new([1; _]);
+    let farm_commitments_root = FarmCommitmentsRoot::new([1; _]);
     let shard_membership_entropy = ShardMembershipEntropy::new([2; _]);
 
     let derive_shard_indices =
-        |farm_commitments_root: &ShardCommitmentHash,
+        |farm_commitments_root: &FarmCommitmentsRoot,
          shard_membership_entropy: &ShardMembershipEntropy| {
             array::from_fn::<_, 16, _>(|shard_membership_commitment| {
                 let shard_membership_commitment = ShardMembershipCommitment::new(
@@ -114,7 +114,7 @@ fn derive_shard_index() {
         shard_indices
     );
     assert_ne!(
-        derive_shard_indices(&ShardCommitmentHash::new([3; _]), &shard_membership_entropy),
+        derive_shard_indices(&FarmCommitmentsRoot::new([3; _]), &shard_membership_entropy),
         shard_indices
     );
 }

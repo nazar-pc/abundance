@@ -8,7 +8,7 @@ use ab_core_primitives::farm_commitments::{
 };
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::solutions::{
-    ShardCommitmentHash, ShardMembershipCommitment, ShardMembershipCommitmentProof,
+    FarmCommitmentsRoot, ShardMembershipCommitment, ShardMembershipCommitmentProof,
     ShardRotationIndex,
 };
 use ab_core_primitives::trees::ShardMembershipCommitmentsMerkleTree;
@@ -22,19 +22,19 @@ pub struct FarmCommitments {
     shard_membership_commitments_seed: ShardMembershipCommitmentsSeed,
     hashing_keys: FarmCommitmentsHashingKeys,
     chain_ends: [[u8; ShardMembershipCommitment::SIZE]; ShardMembershipCommitment::NUM_CHAINS],
-    farm_commitments_root: ShardCommitmentHash,
+    farm_commitments_root: FarmCommitmentsRoot,
 }
 
 impl FarmCommitments {
     /// Create farm commitments of the farm with `shard_membership_commitments_seed` and
-    /// `public_key_hash`.
+    /// `identity_hash`.
     ///
     /// Hashes all shard membership commitment chains, which is expensive.
     pub fn new(
         shard_membership_commitments_seed: &ShardMembershipCommitmentsSeed,
-        public_key_hash: &Blake3Hash,
+        identity_hash: &Blake3Hash,
     ) -> Self {
-        let hashing_keys = FarmCommitmentsHashingKeys::derive(public_key_hash);
+        let hashing_keys = FarmCommitmentsHashingKeys::derive(identity_hash);
 
         let mut chain_ends =
             [[0; ShardMembershipCommitment::SIZE]; ShardMembershipCommitment::NUM_CHAINS];
@@ -64,7 +64,7 @@ impl FarmCommitments {
     }
 
     /// Farm commitments root, which all sectors of the farm are bound to
-    pub fn farm_commitments_root(&self) -> ShardCommitmentHash {
+    pub fn farm_commitments_root(&self) -> FarmCommitmentsRoot {
         self.farm_commitments_root
     }
 

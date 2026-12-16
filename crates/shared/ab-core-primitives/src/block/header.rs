@@ -2,6 +2,8 @@
 
 #[cfg(feature = "alloc")]
 pub mod owned;
+#[cfg(test)]
+mod tests;
 
 #[cfg(feature = "alloc")]
 use crate::block::header::owned::{
@@ -10,6 +12,7 @@ use crate::block::header::owned::{
 };
 use crate::block::{BlockNumber, BlockRoot, BlockTimestamp};
 use crate::ed25519::{Ed25519PublicKey, Ed25519Signature};
+use crate::farm_commitments::FarmCommitmentsHashingKeys;
 use crate::hashes::Blake3Hash;
 use crate::pot::{PotOutput, PotParametersChange, SlotNumber};
 use crate::segments::SuperSegmentRoot;
@@ -17,6 +20,10 @@ use crate::shard::{NumShards, NumShardsUnchecked, RealShardKind, ShardIndex, Sha
 use crate::solutions::{Solution, SolutionRange};
 use crate::trees::{
     BeaconChainHeaderMerkleTree, IntermediateShardHeaderMerkleTree, LeafShardHeaderMerkleTree,
+    SealKeyCommitmentsMerkleTree,
+};
+use crate::wots_plus_c_seal::{
+    WotsPlusCSealKeyIndex, WotsPlusCSealPublicKey, WotsPlusCSealSignature,
 };
 #[cfg(feature = "alloc")]
 use ab_aligned_buffer::SharedAlignedBuffer;
@@ -27,11 +34,13 @@ use blake3::CHUNK_LEN;
 use core::fmt;
 use core::num::NonZeroU32;
 use core::ops::Deref;
-use derive_more::From;
+use derive_more::{Deref, DerefMut, From, Into};
 #[cfg(feature = "scale-codec")]
 use parity_scale_codec::{Decode, Encode, MaxEncodedLen};
 #[cfg(feature = "serde")]
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+#[cfg(feature = "serde")]
+use transparent_wrapper::TransparentWrapper;
 use yoke::Yokeable;
 
 /// Generic block header
@@ -529,6 +538,164 @@ pub struct BlockHeaderEd25519Seal {
     pub signature: Ed25519Signature,
 }
 
+/// Path of the public key of a seal key in the seal key commitments tree, see
+/// [`SealKeyCommitmentsMerkleTree`]
+#[derive(Copy, Clone, Eq, PartialEq, Hash, Deref, DerefMut, From, Into, TrivialType)]
+#[cfg_attr(feature = "scale-codec", derive(Encode, Decode, MaxEncodedLen))]
+#[repr(C)]
+pub struct SealKeyCommitmentProof(
+    [[u8; WotsPlusCSealPublicKey::SIZE]; SealKeyCommitmentProof::NUM_HASHES],
+);
+
+impl fmt::Debug for SealKeyCommitmentProof {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "[")?;
+        for hash in self.0 {
+            for byte in hash {
+                write!(f, "{byte:02x}")?;
+            }
+            write!(f, ", ")?;
+        }
+        write!(f, "]")?;
+        Ok(())
+    }
+}
+
+#[cfg(feature = "serde")]
+#[derive(Serialize, Deserialize)]
+#[serde(transparent)]
+struct SealKeyCommitmentProofBinary(
+    [[u8; WotsPlusCSealPublicKey::SIZE]; SealKeyCommitmentProof::NUM_HASHES],
+);
+
+#[cfg(feature = "serde")]
+#[derive(Serialize, Deserialize, TransparentWrapper)]
+#[serde(transparent)]
+#[repr(transparent)]
+struct SealKeyCommitmentProofHexHash(#[serde(with = "hex")] [u8; WotsPlusCSealPublicKey::SIZE]);
+
+#[cfg(feature = "serde")]
+#[derive(Serialize, Deserialize)]
+#[serde(transparent)]
+struct SealKeyCommitmentProofHex(
+    [SealKeyCommitmentProofHexHash; SealKeyCommitmentProof::NUM_HASHES],
+);
+
+#[cfg(feature = "serde")]
+impl Serialize for SealKeyCommitmentProof {
+    #[inline]
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        if serializer.is_human_readable() {
+            SealKeyCommitmentProofHex(<[SealKeyCommitmentProofHexHash; Self::NUM_HASHES]>::wrap(
+                self.0,
+            ))
+            .serialize(serializer)
+        } else {
+            SealKeyCommitmentProofBinary(self.0).serialize(serializer)
+        }
+    }
+}
+
+#[cfg(feature = "serde")]
+impl<'de> Deserialize<'de> for SealKeyCommitmentProof {
+    #[inline]
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        Ok(Self(if deserializer.is_human_readable() {
+            SealKeyCommitmentProofHex::deserialize(deserializer)?
+                .0
+                .peel()
+        } else {
+            SealKeyCommitmentProofBinary::deserialize(deserializer)?.0
+        }))
+    }
+}
+
+impl Default for SealKeyCommitmentProof {
+    #[inline]
+    fn default() -> Self {
+        Self([[0; WotsPlusCSealPublicKey::SIZE]; _])
+    }
+}
+
+impl AsRef<[u8]> for SealKeyCommitmentProof {
+    #[inline]
+    fn as_ref(&self) -> &[u8] {
+        self.0.as_flattened()
+    }
+}
+
+impl AsMut<[u8]> for SealKeyCommitmentProof {
+    #[inline]
+    fn as_mut(&mut self) -> &mut [u8] {
+        self.0.as_flattened_mut()
+    }
+}
+
+impl SealKeyCommitmentProof {
+    /// Size of seal key commitment proof in bytes
+    pub const SIZE: usize = WotsPlusCSealPublicKey::SIZE * Self::NUM_HASHES;
+    const NUM_HASHES: usize = {
+        let Ok(num_hashes) = usize::try_from(WotsPlusCSealKeyIndex::NUM_KEYS.ilog2()) else {
+            unreachable!();
+        };
+        num_hashes
+    };
+}
+
+/// WOTS+C seal.
+///
+/// A one-time signature of the pre-seal hash with a seal key of the farm, with the path that
+/// connects the public key of the seal key to the seal key commitments root of the farm.
+#[derive(Debug, Default, Copy, Clone, Eq, PartialEq, TrivialType)]
+#[cfg_attr(feature = "scale-codec", derive(Encode, Decode, MaxEncodedLen))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "camelCase"))]
+#[repr(C)]
+pub struct BlockHeaderWotsPlusCSeal {
+    /// Index of the seal key, which is the leaf index of its public key in the seal key
+    /// commitments tree
+    pub key_index: WotsPlusCSealKeyIndex,
+    /// Path of the public key of the seal key in the seal key commitments tree
+    pub path: SealKeyCommitmentProof,
+    /// Signature of the pre-seal hash
+    pub signature: WotsPlusCSealSignature,
+}
+
+impl BlockHeaderWotsPlusCSeal {
+    /// Root of the seal key commitments tree that this seal of `pre_seal_hash` opens.
+    ///
+    /// The public key of the seal key is recovered from the signature and hashed along the path.
+    /// Returns `None` if the message digest of the signature is invalid, any other invalid seal
+    /// results in a root that the farm didn't commit to.
+    #[inline]
+    pub fn seal_key_commitments_root(
+        &self,
+        hashing_keys: &FarmCommitmentsHashingKeys,
+        pre_seal_hash: &Blake3Hash,
+    ) -> Option<[u8; WotsPlusCSealPublicKey::SIZE]> {
+        let public_key = self.signature.public_key(
+            &hashing_keys.wots_public_seed,
+            self.key_index,
+            pre_seal_hash,
+        )?;
+        let seal_key_commitments_root = SealKeyCommitmentsMerkleTree::root_from_proof(
+            &hashing_keys.seal_key_commitments_tree_key,
+            &self.path,
+            usize::from(self.key_index),
+            *public_key.as_bytes(),
+        )
+        .expect("Key index is below the number of keys, which is the number of leaves; qed");
+
+        Some(seal_key_commitments_root)
+    }
+}
+
 /// Owned version of [`BlockHeaderSeal`]
 #[derive(Debug, Copy, Clone)]
 #[cfg_attr(feature = "scale-codec", derive(Encode, Decode, MaxEncodedLen))]
@@ -636,17 +803,6 @@ pub enum BlockHeaderConsistencyError {
         shard_index: ShardIndex,
         /// Shard kind of the header
         shard_kind: RealShardKind,
-    },
-    /// Public key hash of the seal doesn't match the solution
-    #[error(
-        "Seal public key hash {seal_public_key_hash} doesn't match solution public key hash \
-        {solution_public_key_hash}"
-    )]
-    SealPublicKeyHashMismatch {
-        /// Public key hash of the solution
-        solution_public_key_hash: Blake3Hash,
-        /// Public key hash of the seal
-        seal_public_key_hash: Blake3Hash,
     },
 }
 
@@ -757,7 +913,6 @@ impl<'a> BeaconChainHeader<'a> {
         let pre_seal_bytes = &bytes[..bytes.len() - remainder.len()];
 
         let (seal, remainder) = BlockHeaderSeal::try_from_bytes(remainder)?;
-        BlockHeader::check_seal(&consensus_info.solution.public_key_hash, seal).ok()?;
 
         let shared = SharedBlockHeader {
             prefix,
@@ -822,11 +977,11 @@ impl<'a> BeaconChainHeader<'a> {
     }
 
     /// Verify seal against [`BeaconChainHeader::pre_seal_hash()`] and check that its public key
-    /// hash corresponds to the solution
+    /// hash is the identity hash of the solution
     #[cfg(feature = "ed25519")]
     #[inline]
     pub fn is_sealed_correctly(&self) -> bool {
-        self.consensus_info.solution.public_key_hash == self.seal.public_key_hash()
+        self.consensus_info.solution.identity_hash == self.seal.public_key_hash()
             && self.seal.is_seal_valid(&self.pre_seal_hash())
     }
 
@@ -992,7 +1147,6 @@ impl<'a> IntermediateShardHeader<'a> {
         let pre_seal_bytes = &bytes[..bytes.len() - remainder.len()];
 
         let (seal, remainder) = BlockHeaderSeal::try_from_bytes(remainder)?;
-        BlockHeader::check_seal(&consensus_info.solution.public_key_hash, seal).ok()?;
 
         let shared = SharedBlockHeader {
             prefix,
@@ -1065,11 +1219,11 @@ impl<'a> IntermediateShardHeader<'a> {
     }
 
     /// Verify seal against [`IntermediateShardHeader::pre_seal_hash()`] and check that its public
-    /// key hash corresponds to the solution
+    /// key hash is the identity hash of the solution
     #[cfg(feature = "ed25519")]
     #[inline]
     pub fn is_sealed_correctly(&self) -> bool {
-        self.consensus_info.solution.public_key_hash == self.seal.public_key_hash()
+        self.consensus_info.solution.identity_hash == self.seal.public_key_hash()
             && self.seal.is_seal_valid(&self.pre_seal_hash())
     }
 
@@ -1228,7 +1382,6 @@ impl<'a> LeafShardHeader<'a> {
         let pre_seal_bytes = &bytes[..bytes.len() - remainder.len()];
 
         let (seal, remainder) = BlockHeaderSeal::try_from_bytes(remainder)?;
-        BlockHeader::check_seal(&consensus_info.solution.public_key_hash, seal).ok()?;
 
         let shared = SharedBlockHeader {
             prefix,
@@ -1290,11 +1443,11 @@ impl<'a> LeafShardHeader<'a> {
     }
 
     /// Verify seal against [`LeafShardHeader::pre_seal_hash()`] and check that its public key hash
-    /// corresponds to the solution
+    /// is the identity hash of the solution
     #[cfg(feature = "ed25519")]
     #[inline]
     pub fn is_sealed_correctly(&self) -> bool {
-        self.consensus_info.solution.public_key_hash == self.seal.public_key_hash()
+        self.consensus_info.solution.identity_hash == self.seal.public_key_hash()
             && self.seal.is_seal_valid(&self.pre_seal_hash())
     }
 
@@ -1476,26 +1629,6 @@ impl<'a> BlockHeader<'a> {
         Ok(())
     }
 
-    /// Check that the seal was created by the solution's public key.
-    ///
-    /// Both the parser and headers created from parts use it, so they accept the same seals.
-    #[inline]
-    fn check_seal(
-        solution_public_key_hash: &Blake3Hash,
-        seal: BlockHeaderSeal<'_>,
-    ) -> Result<(), BlockHeaderConsistencyError> {
-        let seal_public_key_hash = seal.public_key_hash();
-
-        if seal_public_key_hash != *solution_public_key_hash {
-            return Err(BlockHeaderConsistencyError::SealPublicKeyHashMismatch {
-                solution_public_key_hash: *solution_public_key_hash,
-                seal_public_key_hash,
-            });
-        }
-
-        Ok(())
-    }
-
     /// Create an owned version of this header
     #[cfg(feature = "alloc")]
     #[inline(always)]
@@ -1518,7 +1651,7 @@ impl<'a> BlockHeader<'a> {
     }
 
     /// Verify seal against [`BlockHeader::pre_seal_hash()`] and check that its public key hash
-    /// corresponds to the solution
+    /// is the identity hash of the solution
     #[cfg(feature = "ed25519")]
     #[inline]
     pub fn is_sealed_correctly(&self) -> bool {

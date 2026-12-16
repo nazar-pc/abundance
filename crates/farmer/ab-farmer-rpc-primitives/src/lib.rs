@@ -6,6 +6,7 @@ use ab_core_primitives::farm_commitments::ShardMembershipCommitmentsSeed;
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pot::SlotNumber;
 use ab_core_primitives::solutions::{ShardRotationIndex, Solution, SolutionRange};
+use ab_core_primitives::wots_plus_c_seal::WotsPlusCSealPublicKey;
 use ab_farmer_components::FarmerProtocolInfo;
 use ab_networking::libp2p::Multiaddr;
 use parity_scale_codec::{Decode, Encode, EncodeLike, Input, Output};
@@ -136,8 +137,8 @@ pub struct SolutionResponse {
 pub struct BlockSealInfo {
     /// Block pre-seal hash to be signed
     pub pre_seal_hash: Blake3Hash,
-    /// Public key hash of the plot identity that should create signature
-    pub public_key_hash: Blake3Hash,
+    /// Identity hash of the farm that should create the seal
+    pub identity_hash: Blake3Hash,
 }
 
 /// Block sealing response
@@ -154,8 +155,12 @@ pub struct BlockSealResponse {
 #[derive(Debug, Clone, Eq, PartialEq, Encode, Decode, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FarmerShardMembershipInfo {
-    /// Public key hash of the plot identity
-    pub public_key_hash: Blake3Hash,
+    /// Identity hash of the farm
+    pub identity_hash: Blake3Hash,
     /// Secret seed of shard membership commitment chains of the farm
     pub shard_membership_commitments_seed: ShardMembershipCommitmentsSeed,
+    /// Root of the seal key commitments tree of the farm, which the node can't compute without the
+    /// secret seed of seal keys
+    #[serde(with = "hex")]
+    pub seal_key_commitments_root: [u8; WotsPlusCSealPublicKey::SIZE],
 }

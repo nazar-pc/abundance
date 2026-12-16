@@ -9,7 +9,7 @@ use crate::single_disk_farm::plot_cache::DiskPlotCache;
 use crate::single_disk_farm::{BackgroundTaskError, Handlers, sector_metadata_offset};
 use ab_aligned_buffer::SharedAlignedBuffer;
 use ab_aligned_buffer::alignment::Align4096;
-use ab_core_primitives::ed25519::Ed25519PublicKey;
+use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::replot_schedule::{
     ReplotPeriodEntropy, ReplotPeriodIndex, ReplotPositionKey, ReplotSchedule,
 };
@@ -72,7 +72,7 @@ impl<B> From<IoBufError<B>> for PlottingError {
 }
 
 pub(super) struct SectorPlottingOptions<'a> {
-    pub(super) public_key: Ed25519PublicKey,
+    pub(super) identity_hash: Blake3Hash,
     pub(super) farm_commitments: StdArc<FarmCommitments>,
     /// Protocol info, all fields except history size are chain constants
     pub(super) farmer_protocol_info: FarmerProtocolInfo,
@@ -558,7 +558,7 @@ async fn plot_single_sector<'a>(
     sector_plotting_options: &'a SectorPlottingOptions<'a>,
 ) -> impl Future<Output = Result<SectorIndex, PlottingError>> + 'a {
     let SectorPlottingOptions {
-        public_key,
+        identity_hash,
         farm_commitments,
         farmer_protocol_info,
         pieces_in_sector,
@@ -611,7 +611,7 @@ async fn plot_single_sector<'a>(
 
         plotter
             .plot_sector(
-                *public_key,
+                *identity_hash,
                 farm_commitments_root,
                 sector_index,
                 farmer_protocol_info,
@@ -705,7 +705,7 @@ async fn plot_single_sector<'a>(
             .expect("Taken before the sector is written; qed")
             .map(|old_sector_metadata| {
                 PlottedSector::from_sector_metadata(
-                    &public_key.hash(),
+                    identity_hash,
                     &farm_commitments_root,
                     old_sector_metadata,
                     *pieces_in_sector,

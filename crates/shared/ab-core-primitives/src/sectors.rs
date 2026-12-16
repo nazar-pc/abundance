@@ -8,7 +8,7 @@ use crate::nano_u256::NanoU256;
 use crate::pieces::{PieceIndex, PieceOffset, Record};
 use crate::pos::PosSeed;
 use crate::segments::HistorySize;
-use crate::solutions::ShardCommitmentHash;
+use crate::solutions::FarmCommitmentsRoot;
 use ab_blake3::{single_block_hash, single_block_keyed_hash};
 use ab_io_type::trivial_type::TrivialType;
 use core::hash::Hash;
@@ -167,24 +167,24 @@ impl SectorId {
     /// Size in bytes
     const SIZE: usize = Blake3Hash::SIZE;
 
-    /// Create a new sector ID by deriving it from the public key hash, the farm commitments root
-    /// of the farm, the sector index and the history size
+    /// Create a new sector ID by deriving it from the identity hash, the farm commitments root of
+    /// the farm, the sector index and the history size
     #[inline]
     pub fn new(
-        public_key_hash: &Blake3Hash,
-        farm_commitments_root: &ShardCommitmentHash,
+        identity_hash: &Blake3Hash,
+        farm_commitments_root: &FarmCommitmentsRoot,
         sector_index: SectorIndex,
         history_size: HistorySize,
     ) -> Self {
         let mut bytes_to_hash =
-            [0; SectorIndex::SIZE + HistorySize::SIZE as usize + ShardCommitmentHash::SIZE];
+            [0; SectorIndex::SIZE + HistorySize::SIZE as usize + FarmCommitmentsRoot::SIZE];
         bytes_to_hash[..SectorIndex::SIZE].copy_from_slice(&sector_index.to_bytes());
         bytes_to_hash[SectorIndex::SIZE..][..HistorySize::SIZE as usize]
             .copy_from_slice(&history_size.as_non_zero_u64().get().to_le_bytes());
         bytes_to_hash[SectorIndex::SIZE + HistorySize::SIZE as usize..]
             .copy_from_slice(farm_commitments_root.as_bytes());
         Self(Blake3Hash::new(
-            single_block_keyed_hash(public_key_hash, &bytes_to_hash)
+            single_block_keyed_hash(identity_hash, &bytes_to_hash)
                 .expect("Less than a single block worth of bytes; qed"),
         ))
     }

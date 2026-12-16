@@ -6,7 +6,7 @@ use ab_core_primitives::pieces::Record;
 use ab_core_primitives::pos::PosProof;
 use ab_core_primitives::sectors::{SectorId, SectorIndex};
 use ab_core_primitives::segments::HistorySize;
-use ab_core_primitives::solutions::ShardCommitmentHash;
+use ab_core_primitives::solutions::FarmCommitmentsRoot;
 use ab_erasure_coding::ErasureCoding;
 use ab_farmer_components::plotting::{CpuRecordsEncoder, RecordsEncoder};
 use ab_farmer_components::sector::FoundProofs;
@@ -36,12 +36,12 @@ fn basic() {
         &global_mutex,
     );
 
-    let public_key_hash = Blake3Hash::from([1; _]);
-    let farm_commitments_root = &ShardCommitmentHash::default();
+    let identity_hash = Blake3Hash::from([1; _]);
+    let farm_commitments_root = &FarmCommitmentsRoot::default();
     let sector_index = SectorIndex::from(1);
     let history_size = HistorySize::ONE;
     let sector_id = SectorId::new(
-        &public_key_hash,
+        &identity_hash,
         farm_commitments_root,
         sector_index,
         history_size,

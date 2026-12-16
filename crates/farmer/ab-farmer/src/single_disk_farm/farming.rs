@@ -75,8 +75,8 @@ pub struct PlotAuditOptions<'a, PosTable>
 where
     PosTable: Table,
 {
-    /// Public key of the farm
-    pub public_key_hash: &'a Blake3Hash,
+    /// Identity hash of the farm
+    pub identity_hash: &'a Blake3Hash,
     /// Farm commitments of the farm
     pub farm_commitments: &'a FarmCommitments,
     /// Slot info for the audit
@@ -137,7 +137,7 @@ where
         PosTable: Table,
     {
         let PlotAuditOptions {
-            public_key_hash,
+            identity_hash,
             farm_commitments,
             slot_info,
             pieces_in_sector,
@@ -147,7 +147,7 @@ where
         } = options;
 
         let audit_results = audit_plot_sync(
-            public_key_hash,
+            identity_hash,
             farm_commitments,
             slot_info.shard_rotation_index,
             &slot_info.global_challenge,
@@ -192,7 +192,7 @@ where
 }
 
 pub(super) struct FarmingOptions<NC, PlotAudit> {
-    pub(super) public_key_hash: Blake3Hash,
+    pub(super) identity_hash: Blake3Hash,
     pub(super) farm_commitments: StdArc<FarmCommitments>,
     // TODO: Use `reward_address` in the future
     #[expect(
@@ -225,7 +225,7 @@ where
     Plot: ReadAtSync + 'a,
 {
     let FarmingOptions {
-        public_key_hash,
+        identity_hash,
         farm_commitments,
         // TODO: Use `reward_address` in the future
         reward_address: _,
@@ -277,7 +277,7 @@ where
                     let _span_guard = span.enter();
 
                     plot_audit.audit(PlotAuditOptions::<PosTable> {
-                        public_key_hash: &public_key_hash,
+                        identity_hash: &identity_hash,
                         farm_commitments: &farm_commitments,
                         slot_info,
                         pieces_in_sector,
