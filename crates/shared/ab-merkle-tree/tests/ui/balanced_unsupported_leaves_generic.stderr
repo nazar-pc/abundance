@@ -14,18 +14,6 @@ error[E0080]: evaluation panicked: Balanced Merkle Tree must have a number of le
   | |     );
   | |_____- in this macro invocation
 
-note: erroneous constant encountered
- --> src/balanced.rs
-  |
-  |         const { TREE_SIZE_WITHOUT_LEAVES::<N> };
-  |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-note: erroneous constant encountered
- --> src/balanced.rs
-  |
-  |         const { TREE_SIZE_WITHOUT_LEAVES::<N> };
-  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
 note: the above error was encountered while instantiating `fn BalancedMerkleTree::<'_, 48, Blake3MerkleHasher>::compute_root_only`
   --> tests/ui/balanced_unsupported_leaves_generic.rs:17:5
    |
@@ -47,18 +35,6 @@ error[E0080]: evaluation panicked: Balanced Merkle Tree must have a number of le
   | |         "Balanced Merkle Tree must have a number of leaves that is a power of 2"
   | |     );
   | |_____- in this macro invocation
-
-note: erroneous constant encountered
- --> src/balanced.rs
-  |
-  |         const { TREE_SIZE_WITHOUT_LEAVES::<N> };
-  |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-note: erroneous constant encountered
- --> src/balanced.rs
-  |
-  |         const { TREE_SIZE_WITHOUT_LEAVES::<N> };
-  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 note: the above error was encountered while instantiating `fn BalancedMerkleTree::<'_, 3, Blake3MerkleHasher>::verify`
   --> tests/ui/balanced_unsupported_leaves_generic.rs:21:5
@@ -82,18 +58,6 @@ error[E0080]: evaluation panicked: Balanced Merkle Tree must have a number of le
   | |     );
   | |_____- in this macro invocation
 
-note: erroneous constant encountered
- --> src/balanced.rs
-  |
-  |         const { TREE_SIZE_WITHOUT_LEAVES::<N> };
-  |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-note: erroneous constant encountered
- --> src/balanced.rs
-  |
-  |         const { TREE_SIZE_WITHOUT_LEAVES::<N> };
-  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
 note: the above error was encountered while instantiating `fn BalancedMerkleTree::<'_, 5, Blake3MerkleHasher>::new`
   --> tests/ui/balanced_unsupported_leaves_generic.rs:25:5
    |
@@ -115,18 +79,6 @@ error[E0080]: evaluation panicked: Balanced Merkle Tree must have a number of le
   | |         "Balanced Merkle Tree must have a number of leaves that is a power of 2"
   | |     );
   | |_____- in this macro invocation
-
-note: erroneous constant encountered
- --> src/balanced.rs
-  |
-  |         const { TREE_SIZE_WITHOUT_LEAVES::<N> };
-  |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-note: erroneous constant encountered
- --> src/balanced.rs
-  |
-  |         const { TREE_SIZE_WITHOUT_LEAVES::<N> };
-  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 note: the above error was encountered while instantiating `fn BalancedMerkleTree::<'_, 6, Blake3MerkleHasher>::new_in`
   --> tests/ui/balanced_unsupported_leaves_generic.rs:35:5

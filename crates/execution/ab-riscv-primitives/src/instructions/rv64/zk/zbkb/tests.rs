@@ -1,5 +1,3 @@
-#![expect(clippy::unusual_byte_groupings, reason = "Test readability")]
-
 use crate::hart::{BasicHart, HartConfig};
 use crate::instructions::rv64::b::zbb::{Rv64ZbbInstruction, Rv64ZbbZbkbSharedInstruction};
 use crate::instructions::rv64::zk::zbkb::Rv64ZbkbInstruction;

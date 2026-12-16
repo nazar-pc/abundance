@@ -1,3 +1,9 @@
+# 0.4.0
+
+Breaking changes:
+
+* Newer nightly Rust is required, `nightly-2026-12-16` is guaranteed to work, later versions will likely work too
+
 # 0.3.0
 
 Threaded execution is faster: common instruction handlers take about 30% fewer native instructions, raising the CoreMark

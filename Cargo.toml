@@ -37,7 +37,7 @@ ab-data-retrieval = { version = "0.1.0", path = "crates/shared/ab-data-retrieval
 ab-erasure-coding = { version = "0.1.0", path = "crates/shared/ab-erasure-coding" }
 ab-farmer-components = { version = "0.1.0", path = "crates/farmer/ab-farmer-components" }
 ab-farmer-rpc-primitives = { version = "0.1.0", path = "crates/farmer/ab-farmer-rpc-primitives" }
-ab-io-type = { version = "0.3.0", path = "crates/shared/ab-io-type" }
+ab-io-type = { version = "0.4.0", path = "crates/shared/ab-io-type" }
 ab-io-type-derive = { version = "0.3.0", path = "crates/shared/ab-io-type-derive" }
 ab-executor-native = { version = "0.0.1", path = "crates/execution/ab-executor-native" }
 ab-executor-slots = { version = "0.0.1", path = "crates/execution/ab-executor-slots" }
@@ -47,11 +47,11 @@ ab-node-rpc-server = { version = "0.1.0", path = "crates/node/ab-node-rpc-server
 ab-proof-of-space = { version = "0.1.0", path = "crates/shared/ab-proof-of-space" }
 ab-proof-of-space-gpu = { version = "0.1.0", path = "crates/farmer/ab-proof-of-space-gpu" }
 ab-proof-of-time = { version = "0.1.0", path = "crates/shared/ab-proof-of-time" }
-ab-riscv-interpreter = { version = "0.3.0", path = "crates/execution/ab-riscv-interpreter" }
+ab-riscv-interpreter = { version = "0.4.0", path = "crates/execution/ab-riscv-interpreter" }
 ab-riscv-macros = { version = "0.3.0", path = "crates/execution/ab-riscv-macros", default-features = false }
 ab-riscv-macros-common = { version = "0.1.0", path = "crates/execution/ab-riscv-macros-common" }
 ab-riscv-macros-impl = { version = "0.3.0", path = "crates/execution/ab-riscv-macros-impl" }
-ab-riscv-primitives = { version = "0.3.0", path = "crates/execution/ab-riscv-primitives" }
+ab-riscv-primitives = { version = "0.4.0", path = "crates/execution/ab-riscv-primitives" }
 ab-system-contract-address-allocator = { version = "0.0.1", path = "crates/contracts/system/ab-system-contract-address-allocator" }
 ab-system-contract-block = { version = "0.0.1", path = "crates/contracts/system/ab-system-contract-block" }
 ab-system-contract-code = { version = "0.0.1", path = "crates/contracts/system/ab-system-contract-code" }
@@ -144,7 +144,7 @@ tracing = { version = "0.1.44", default-features = false }
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 transparent-wrapper = { version = "0.1.0", features = ["const-trait"] }
 triomphe = { version = "0.1.17", default-features = false }
-trybuild = "1.0.126"
+trybuild = "1.0.128"
 ulid = "3.0.0"
 unsigned-varint = "0.8.0"
 void = "1.0.2"

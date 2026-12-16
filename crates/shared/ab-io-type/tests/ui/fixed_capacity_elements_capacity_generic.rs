@@ -1,7 +1,7 @@
 //! Capacity of fixed capacity elements, bytes and strings is checked for generic code in crates
 //! with `gca_const_items` too, which doesn't have to propagate the bound, the check is evaluated
-//! for every instance instead. Each case uses a different capacity since an error is only reported
-//! once per capacity.
+//! when methods are instantiated instead. Each case uses a different capacity since an error is
+//! only reported once per capacity.
 
 #![expect(incomplete_features, reason = "generic_const_*")]
 #![feature(
@@ -27,7 +27,6 @@ fn bytes_default<const CAPACITY: usize>() {
     let _ = FixedCapacityBytes::<CAPACITY>::default();
 }
 
-// Methods don't create instances, so the check is evaluated with the layout instead
 fn elements_len<Element, const CAPACITY: usize>()
 -> fn(&FixedCapacityElements<Element, CAPACITY>) -> u32
 where

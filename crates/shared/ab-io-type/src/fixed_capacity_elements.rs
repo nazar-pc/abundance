@@ -71,11 +71,6 @@ where
 {
     len: [u8; LEN_SIZE::<Element>],
     elements: [Element; CAPACITY],
-    // TODO: Technically redundant with the where-clause, which is not enforced in generic code
-    //  due to https://github.com/rust-lang/rust/issues/164019, remove once fixed. Every instance
-    //  evaluates the check through this field. It is initialized in `const` blocks, which are
-    //  evaluated even if optimizations remove the field.
-    _supported: [(); SUPPORTED_CAPACITY::<Element, CAPACITY>],
 }
 
 impl<Element, const CAPACITY: usize> fmt::Debug for FixedCapacityElements<Element, CAPACITY>
@@ -101,7 +96,6 @@ where
         Self {
             len: [0; LEN_SIZE::<Element>],
             elements: [Element::default(); CAPACITY],
-            _supported: const { [(); SUPPORTED_CAPACITY::<Element, CAPACITY>] },
         }
     }
 }

@@ -1402,80 +1402,38 @@ where
         let csr_index = payload as u16;
 
         let error = match tag {
-            // TODO: Associated constant doesn't compile right now:
-            //  https://github.com/rust-lang/rust/issues/162679
-            // Self::TAG_STOPPED
-            0 => {
+            Self::TAG_STOPPED => {
                 return ThreadedExecutionResult::stopped(program_counter);
             }
-            // TODO: Associated constant doesn't compile right now:
-            //  https://github.com/rust-lang/rust/issues/162679
-            // Self::TAG_UNALIGNED_INSTRUCTION
-            1 => ExecutionError::UnalignedInstruction {
+            Self::TAG_UNALIGNED_INSTRUCTION => ExecutionError::UnalignedInstruction {
                 address: PackedAddress::new(Address::<I>::truncate_from_u64(payload)),
             },
-            // TODO: Associated constant doesn't compile right now:
-            //  https://github.com/rust-lang/rust/issues/162679
-            // Self::TAG_OUT_OF_BOUNDS_READ
-            2 => ExecutionError::OutOfBoundsRead {
+            Self::TAG_OUT_OF_BOUNDS_READ => ExecutionError::OutOfBoundsRead {
                 address: PackedAddress::new(payload),
             },
-            // TODO: Associated constant doesn't compile right now:
-            //  https://github.com/rust-lang/rust/issues/162679
-            // Self::TAG_OUT_OF_BOUNDS_WRITE
-            3 => ExecutionError::OutOfBoundsWrite {
+            Self::TAG_OUT_OF_BOUNDS_WRITE => ExecutionError::OutOfBoundsWrite {
                 address: PackedAddress::new(payload),
             },
-            // TODO: Associated constant doesn't compile right now:
-            //  https://github.com/rust-lang/rust/issues/162679
-            // Self::TAG_MISALIGNED_READ
-            4 => ExecutionError::MisalignedRead {
+            Self::TAG_MISALIGNED_READ => ExecutionError::MisalignedRead {
                 address: PackedAddress::new(payload),
             },
-            // TODO: Associated constant doesn't compile right now:
-            //  https://github.com/rust-lang/rust/issues/162679
-            // Self::TAG_MISALIGNED_WRITE
-            5 => ExecutionError::MisalignedWrite {
+            Self::TAG_MISALIGNED_WRITE => ExecutionError::MisalignedWrite {
                 address: PackedAddress::new(payload),
             },
-            // TODO: Associated constant doesn't compile right now:
-            //  https://github.com/rust-lang/rust/issues/162679
-            // Self::TAG_MISALIGNED_ATOMIC
-            6 => ExecutionError::MisalignedAtomic {
+            Self::TAG_MISALIGNED_ATOMIC => ExecutionError::MisalignedAtomic {
                 address: PackedAddress::new(payload),
             },
-            // TODO: Associated constant doesn't compile right now:
-            //  https://github.com/rust-lang/rust/issues/162679
-            // Self::TAG_ECALL_UNSUPPORTED
-            7 => ExecutionError::EcallUnsupported {
+            Self::TAG_ECALL_UNSUPPORTED => ExecutionError::EcallUnsupported {
                 address: PackedAddress::new(Address::<I>::truncate_from_u64(payload)),
             },
-            // TODO: Associated constant doesn't compile right now:
-            //  https://github.com/rust-lang/rust/issues/162679
-            // Self::TAG_ILLEGAL_INSTRUCTION
-            8 => ExecutionError::IllegalInstruction {
+            Self::TAG_ILLEGAL_INSTRUCTION => ExecutionError::IllegalInstruction {
                 address: PackedAddress::new(Address::<I>::truncate_from_u64(payload)),
             },
-            // TODO: Associated constant doesn't compile right now:
-            //  https://github.com/rust-lang/rust/issues/162679
-            // Self::TAG_CSR_READ_ONLY
-            9 => ExecutionError::CsrReadOnly { csr_index },
-            // TODO: Associated constant doesn't compile right now:
-            //  https://github.com/rust-lang/rust/issues/162679
-            // Self::TAG_CSR_ILLEGAL_READ
-            10 => ExecutionError::CsrIllegalRead { csr_index },
-            // TODO: Associated constant doesn't compile right now:
-            //  https://github.com/rust-lang/rust/issues/162679
-            // Self::TAG_CSR_ILLEGAL_WRITE
-            11 => ExecutionError::CsrIllegalWrite { csr_index },
-            // TODO: Associated constant doesn't compile right now:
-            //  https://github.com/rust-lang/rust/issues/162679
-            // Self::TAG_CSR_UNKNOWN
-            12 => ExecutionError::CsrUnknown { csr_index },
-            // TODO: Associated constant doesn't compile right now:
-            //  https://github.com/rust-lang/rust/issues/162679
-            // Self::TAG_CSR_INSUFFICIENT_PRIVILEGE
-            13 => {
+            Self::TAG_CSR_READ_ONLY => ExecutionError::CsrReadOnly { csr_index },
+            Self::TAG_CSR_ILLEGAL_READ => ExecutionError::CsrIllegalRead { csr_index },
+            Self::TAG_CSR_ILLEGAL_WRITE => ExecutionError::CsrIllegalWrite { csr_index },
+            Self::TAG_CSR_UNKNOWN => ExecutionError::CsrUnknown { csr_index },
+            Self::TAG_CSR_INSUFFICIENT_PRIVILEGE => {
                 // SAFETY: `::new()` constructor created this value with `to_bits()`
                 let required =
                     unsafe { PrivilegeLevel::from_bits((payload >> 16) as u8).unwrap_unchecked() };
@@ -1489,14 +1447,8 @@ where
                     current,
                 }
             }
-            // TODO: Associated constant doesn't compile right now:
-            //  https://github.com/rust-lang/rust/issues/162679
-            // Self::TAG_UNSUPPORTED_PLATFORM
-            14 => ExecutionError::UnsupportedPlatform,
-            // TODO: Associated constant doesn't compile right now:
-            //  https://github.com/rust-lang/rust/issues/162679
-            // Self::TAG_CUSTOM
-            15 => ExecutionError::Custom(payload.to_le_bytes()),
+            Self::TAG_UNSUPPORTED_PLATFORM => ExecutionError::UnsupportedPlatform,
+            Self::TAG_CUSTOM => ExecutionError::Custom(payload.to_le_bytes()),
             _ => {
                 // SAFETY: Lanes are private and only ever produced by `new()`, which uses one of
                 // the tags above
