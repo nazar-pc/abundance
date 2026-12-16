@@ -10,6 +10,7 @@ mod tests;
 
 use crate::address::Address;
 use crate::solutions::ShardMembershipCommitment;
+use crate::wots_plus_c_seal::{WotsPlusCSealKeyIndex, WotsPlusCSealPublicKey};
 use ab_io_type::trivial_type::TrivialType;
 use ab_merkle_tree::balanced::BalancedMerkleTree;
 use ab_merkle_tree::blake3::Blake3MerkleHasher;
@@ -57,8 +58,9 @@ type StateOwnerContractsSparseMerkleHasher = Blake3StaticMerkleHasher<
 type BlockMerkleMountainRangeHasher =
     Blake3StaticMerkleHasher<{ ab_blake3::const_hash(b"block-merkle-mountain-range") }>;
 
-// Static keys of trees must be unique. The shard membership commitments tree is keyed at runtime
-// with a derived key instead, contexts of such keys are checked in `farm_commitments.rs`.
+// Static keys of trees must be unique. The shard membership commitments and seal key commitments
+// trees are keyed at runtime with derived keys instead, contexts of such keys are checked in
+// `farm_commitments.rs`.
 const {
     let keys = [
         Blake3MerkleHasher::KEY,
@@ -95,6 +97,15 @@ const {
 
 /// Number of bits in [`Address`], which is the number of levels of state sparse Merkle Trees
 const ADDRESS_BITS: u8 = Address::SIZE as u8 * u8::BITS as u8;
+/// Number of leaves of [`SealKeyCommitmentsMerkleTree`], one per seal key
+const SEAL_KEY_COMMITMENTS_LEAVES: usize = 2usize.pow(WotsPlusCSealKeyIndex::NUM_KEYS.ilog2());
+
+const {
+    assert!(
+        WotsPlusCSealKeyIndex::NUM_KEYS.is_power_of_two(),
+        "Every seal key has a leaf in the seal key commitments tree"
+    );
+}
 
 /// Segment roots of own segments of a shard
 pub type SegmentRootsMerkleTree = UnbalancedMerkleTree<SegmentRootsMerkleHasher>;
@@ -142,6 +153,14 @@ pub type ShardMembershipCommitmentsMerkleTree<'a, 'key> = BalancedMerkleTree<
     { ShardMembershipCommitment::NUM_CHAINS },
     Blake3ContextKeyMerkleHasher<'key, { ShardMembershipCommitment::SIZE }>,
 >;
+/// Hasher of [`SealKeyCommitmentsMerkleTree`], for computing parts of the tree, such as subtrees
+/// and the levels above their roots, separately
+pub type SealKeyCommitmentsMerkleHasher<'key> =
+    Blake3ContextKeyMerkleHasher<'key, { WotsPlusCSealPublicKey::SIZE }>;
+/// Public keys of seal keys of a farm by key index, keyed by the seal key commitments tree key of
+/// that farm
+pub type SealKeyCommitmentsMerkleTree<'a, 'key> =
+    BalancedMerkleTree<'a, SEAL_KEY_COMMITMENTS_LEAVES, SealKeyCommitmentsMerkleHasher<'key>>;
 /// Beacon chain block roots.
 ///
 /// NOTE: `u32` is smaller than `BlockNumber`'s internal `u64` but will be sufficient for a long

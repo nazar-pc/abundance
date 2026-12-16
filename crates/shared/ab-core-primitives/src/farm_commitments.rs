@@ -8,6 +8,9 @@
 //! commitment doesn't allow predicting the next one, see [`ShardMembershipCommitmentChain`] for
 //! details. The ends of the chains are the leaves of the shard membership commitments tree.
 //!
+//! Every farm also has [`WotsPlusCSealKeyIndex::NUM_KEYS`] WOTS+C seal keys, their public keys are
+//! the leaves of the seal key commitments tree, see [`SealKeyCommitmentsMerkleTree`].
+//!
 //! The root of the shard membership commitments tree is in turn committed to by the farm
 //! commitments root, see [`FarmCommitmentsHashingKeys::farm_commitments_root()`]. All sectors of
 //! the farm, whatever history size they are plotted at, are bound to the farm commitments root
@@ -18,6 +21,8 @@
 //! seed, which is private to the farm and the node it trusts.
 //!
 //! [`SectorId`]: crate::sectors::SectorId
+//! [`WotsPlusCSealKeyIndex::NUM_KEYS`]: crate::wots_plus_c_seal::WotsPlusCSealKeyIndex::NUM_KEYS
+//! [`SealKeyCommitmentsMerkleTree`]: crate::trees::SealKeyCommitmentsMerkleTree
 //! [`NumShards::derive_shard_index()`]: crate::shard::NumShards::derive_shard_index
 
 #[cfg(test)]
@@ -25,6 +30,7 @@ mod tests;
 
 use crate::hashes::Blake3Hash;
 use crate::solutions::{FarmCommitmentsRoot, ShardMembershipCommitment, ShardRotationIndex};
+use crate::wots_plus_c_seal::WotsPlusCSealPublicSeed;
 use ab_blake3::{KEY_LEN, OUT_LEN, single_block_derive_key, single_block_keyed_hash};
 use core::fmt;
 use core::iter::{FusedIterator, TrustedLen};
@@ -140,6 +146,14 @@ pub struct FarmCommitmentsHashingKeys {
     pub mut(self) shard_membership_commitments_tree_key: [u8; KEY_LEN],
     /// Key of the farm commitments root, see [`Self::farm_commitments_root()`]
     pub mut(self) farm_commitments_root_key: [u8; KEY_LEN],
+    /// Public seed of WOTS+C seal keys
+    pub mut(self) wots_public_seed: WotsPlusCSealPublicSeed,
+    /// Key of the seal key commitments tree, see [`SealKeyCommitmentsMerkleTree`].
+    ///
+    /// Its context names WOTS+C, so the tree only commits to public keys of WOTS+C seal keys.
+    ///
+    /// [`SealKeyCommitmentsMerkleTree`]: crate::trees::SealKeyCommitmentsMerkleTree
+    pub mut(self) seal_key_commitments_tree_key: [u8; KEY_LEN],
 }
 
 impl FarmCommitmentsHashingKeys {
@@ -152,6 +166,11 @@ impl FarmCommitmentsHashingKeys {
     /// Context of [`Self::farm_commitments_root_key`]
     const FARM_COMMITMENTS_ROOT_KEY_CONTEXT: &'static str =
         "abundance 2026-12-13 farm commitments root";
+    /// Context of [`Self::wots_public_seed`]
+    const WOTS_PUBLIC_SEED_CONTEXT: &'static str = "abundance 2026-12-13 WOTS+C public seed";
+    /// Context of [`Self::seal_key_commitments_tree_key`]
+    const SEAL_KEY_COMMITMENTS_TREE_KEY_CONTEXT: &'static str =
+        "abundance 2026-12-13 WOTS+C seal key commitments tree";
 
     /// Derive keys of the farm with `identity_hash`
     #[inline]
@@ -172,6 +191,15 @@ impl FarmCommitmentsHashingKeys {
             .expect("Context and key material fit into a single block each; qed"),
             farm_commitments_root_key: single_block_derive_key(
                 Self::FARM_COMMITMENTS_ROOT_KEY_CONTEXT,
+                key_material,
+            )
+            .expect("Context and key material fit into a single block each; qed"),
+            wots_public_seed: WotsPlusCSealPublicSeed::new(
+                single_block_derive_key(Self::WOTS_PUBLIC_SEED_CONTEXT, key_material)
+                    .expect("Context and key material fit into a single block each; qed"),
+            ),
+            seal_key_commitments_tree_key: single_block_derive_key(
+                Self::SEAL_KEY_COMMITMENTS_TREE_KEY_CONTEXT,
                 key_material,
             )
             .expect("Context and key material fit into a single block each; qed"),
@@ -204,6 +232,8 @@ const {
         FarmCommitmentsHashingKeys::SHARD_MEMBERSHIP_COMMITMENT_CHAIN_KEY_CONTEXT.as_bytes(),
         FarmCommitmentsHashingKeys::SHARD_MEMBERSHIP_COMMITMENTS_TREE_KEY_CONTEXT.as_bytes(),
         FarmCommitmentsHashingKeys::FARM_COMMITMENTS_ROOT_KEY_CONTEXT.as_bytes(),
+        FarmCommitmentsHashingKeys::WOTS_PUBLIC_SEED_CONTEXT.as_bytes(),
+        FarmCommitmentsHashingKeys::SEAL_KEY_COMMITMENTS_TREE_KEY_CONTEXT.as_bytes(),
     ];
 
     let mut i = 0;
