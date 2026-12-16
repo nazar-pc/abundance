@@ -436,7 +436,8 @@ pub enum SectorPlottingDetails {
     Finished {
         /// Information about plotted sector
         plotted_sector: PlottedSector,
-        /// Information about old plotted sector that was replaced
+        /// Information about old plotted sector that was replaced, its metadata is invalidated
+        /// (all s-buckets are empty) if the old sector failed proving
         old_plotted_sector: Option<PlottedSector>,
         /// How much time it took to plot a sector
         time: Duration,

@@ -18,6 +18,7 @@ use async_lock::RwLock as AsyncRwLock;
 use async_trait::async_trait;
 use parking_lot::RwLock;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::{Arc as StdArc, Weak};
 use std::{io, mem};
 use thiserror::Error;
@@ -57,8 +58,10 @@ struct CachedPieces {
 #[derive(Debug, Clone)]
 pub struct DiskPlotCache {
     file: Weak<DirectIoFile>,
-    sectors_metadata: Weak<AsyncRwLock<Vec<SectorMetadataChecksummed>>>,
+    sectors_metadata: Weak<AsyncRwLock<Box<[Option<SectorMetadataChecksummed>]>>>,
     cached_pieces: Arc<RwLock<CachedPieces>>,
+    /// Last result of [`Self::plotted_sectors_count()`]
+    plotted_sectors_count: Arc<AtomicU16>,
     target_sector_count: u16,
     sector_size: u64,
 }
@@ -90,19 +93,25 @@ impl PlotCache for DiskPlotCache {
 impl DiskPlotCache {
     pub(crate) fn new(
         file: &StdArc<DirectIoFile>,
-        sectors_metadata: &StdArc<AsyncRwLock<Vec<SectorMetadataChecksummed>>>,
+        sectors_metadata: &StdArc<AsyncRwLock<Box<[Option<SectorMetadataChecksummed>]>>>,
         target_sector_count: u16,
         sector_size: u64,
     ) -> Self {
         info!("Checking plot cache contents, this can take a while");
+        let plotted_sectors_count = sectors_metadata
+            .read_blocking()
+            .iter()
+            .rposition(Option::is_some)
+            .map_or(0, |last_plotted_sector| last_plotted_sector + 1);
+        let plotted_sectors_count = u16::try_from(plotted_sectors_count)
+            .expect("There is metadata of at most `target_sector_count` sectors; qed");
         let cached_pieces = {
-            let sectors_metadata = sectors_metadata.read_blocking();
             let mut element = OwnedPages::EMPTY;
             let mut map = HashMap::new();
             let mut next_offset = None;
 
             let file_size = sector_size * u64::from(target_sector_count);
-            let plotted_size = sector_size * sectors_metadata.len() as u64;
+            let plotted_size = sector_size * u64::from(plotted_sectors_count);
 
             // Step over all free potential offsets for pieces that could have been cached
             let from_offset = (plotted_size / u64::from(ELEMENT_SIZE)) as u32;
@@ -138,9 +147,32 @@ impl DiskPlotCache {
             file: StdArc::downgrade(file),
             sectors_metadata: StdArc::downgrade(sectors_metadata),
             cached_pieces: Arc::new(RwLock::new(cached_pieces)),
+            plotted_sectors_count: Arc::new(AtomicU16::new(plotted_sectors_count)),
             target_sector_count,
             sector_size,
         }
+    }
+
+    /// Number of sectors up to and including the last plotted one, the space after them is free
+    /// for the cache.
+    ///
+    /// Sectors that are not plotted are plotted lowest index first and their metadata is updated in
+    /// the order their plotting started, so sectors plotted after the last known plotted one
+    /// directly follow it. The number never decreases, a plotted sector stays plotted.
+    fn plotted_sectors_count(&self, sectors_metadata: &[Option<SectorMetadataChecksummed>]) -> u16 {
+        let mut plotted_sectors_count = self.plotted_sectors_count.load(Ordering::Relaxed);
+        while sectors_metadata
+            .get(usize::from(plotted_sectors_count))
+            .is_some_and(Option::is_some)
+        {
+            plotted_sectors_count = plotted_sectors_count
+                .checked_add(1)
+                .expect("Index of an existing sector is below `u16::MAX`; qed");
+        }
+        self.plotted_sectors_count
+            .fetch_max(plotted_sectors_count, Ordering::Relaxed);
+
+        plotted_sectors_count
     }
 
     /// Check if piece is potentially stored in this cache (not guaranteed to be because it might be
@@ -165,8 +197,11 @@ impl DiskPlotCache {
         };
 
         let element_offset = u64::from(offset) * u64::from(ELEMENT_SIZE);
-        // Blocking read is fine because writes in farmer are very rare and very brief
-        let plotted_bytes = self.sector_size * sectors_metadata.read_blocking().len() as u64;
+        // Blocking read is fine because writes in farmer are rare and brief. A pending writer
+        // waits for the read that farming holds through proving though, and this read waits for
+        // that writer, so it can take as long as proving.
+        let plotted_sectors_count = self.plotted_sectors_count(&sectors_metadata.read_blocking());
+        let plotted_bytes = self.sector_size * u64::from(plotted_sectors_count);
 
         // Make sure offset is after anything that is already plotted
         if element_offset < plotted_bytes {
@@ -211,7 +246,7 @@ impl DiskPlotCache {
 
         let element_offset = u64::from(offset) * u64::from(ELEMENT_SIZE);
         let sectors_metadata = sectors_metadata.read().await;
-        let plotted_sectors_count = sectors_metadata.len() as u16;
+        let plotted_sectors_count = self.plotted_sectors_count(&sectors_metadata);
         let plotted_bytes = self.sector_size * u64::from(plotted_sectors_count);
 
         // Make sure offset is after anything that is already plotted
@@ -300,7 +335,7 @@ impl DiskPlotCache {
         if maybe_piece.is_none()
             && let Some(sectors_metadata) = self.sectors_metadata.upgrade()
         {
-            let plotted_sectors_count = sectors_metadata.read().await.len() as u16;
+            let plotted_sectors_count = self.plotted_sectors_count(&sectors_metadata.read().await);
 
             let mut cached_pieces = self.cached_pieces.write();
             if plotted_sectors_count == self.target_sector_count {

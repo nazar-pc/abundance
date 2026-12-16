@@ -7,6 +7,7 @@ use ab_direct_io_file::{DirectIoFile, OwnedPages};
 use ab_farmer_components::sector::{SectorMetadata, SectorMetadataChecksummed};
 use ab_networking::libp2p::kad::RecordKey;
 use ab_networking::utils::multihash::ToMultihash;
+use async_lock::RwLock as AsyncRwLock;
 use fs4::FileExt;
 use rand::prelude::*;
 use std::assert_matches;
@@ -20,10 +21,10 @@ const TARGET_SECTOR_COUNT: u16 = 5;
 
 #[tokio::test(flavor = "multi_thread")]
 async fn basic() {
-    let dummy_sector_metadata = SectorMetadataChecksummed::from(SectorMetadata {
+    let plotted_sector_metadata = SectorMetadataChecksummed::from(SectorMetadata {
         sector_index: SectorIndex::ZERO,
         pieces_in_sector: 0,
-        s_bucket_sizes: Box::new([0u16; Record::NUM_S_BUCKETS]),
+        s_bucket_sizes: Box::new([1u16; Record::NUM_S_BUCKETS]),
         history_size: HistorySize::new(NonZeroU64::MIN),
     });
 
@@ -68,7 +69,9 @@ async fn basic() {
     let record_key_1 = RecordKey::from(piece_index_1.to_multihash());
     let record_key_2 = RecordKey::from(piece_index_2.to_multihash());
 
-    let sectors_metadata = Arc::default();
+    let sectors_metadata = Arc::new(AsyncRwLock::new(
+        vec![None; usize::from(TARGET_SECTOR_COUNT)].into_boxed_slice(),
+    ));
 
     let disk_plot_cache = DiskPlotCache::new(
         &file,
@@ -85,10 +88,9 @@ async fn basic() {
     );
 
     // Can't store pieces when all sectors are plotted
-    sectors_metadata.write_blocking().resize(
-        usize::from(TARGET_SECTOR_COUNT),
-        dummy_sector_metadata.clone(),
-    );
+    sectors_metadata
+        .write_blocking()
+        .fill(Some(plotted_sector_metadata.clone()));
     assert!(
         !disk_plot_cache
             .try_store_piece(piece_index_0, &piece_0)
@@ -101,7 +103,7 @@ async fn basic() {
     );
 
     // Clear plotted sectors and reopen
-    sectors_metadata.write_blocking().clear();
+    sectors_metadata.write_blocking().fill(None);
     let disk_plot_cache = DiskPlotCache::new(
         &file,
         &sectors_metadata,
@@ -174,9 +176,8 @@ async fn basic() {
         disk_plot_cache.is_piece_maybe_stored(&record_key_1),
         MaybePieceStoredResult::Yes
     );
-    sectors_metadata
-        .write_blocking()
-        .resize(usize::from(TARGET_SECTOR_COUNT - 1), dummy_sector_metadata);
+    sectors_metadata.write_blocking()[..usize::from(TARGET_SECTOR_COUNT - 1)]
+        .fill(Some(plotted_sector_metadata));
     assert_matches!(
         disk_plot_cache.is_piece_maybe_stored(&record_key_1),
         MaybePieceStoredResult::No

@@ -2,9 +2,7 @@ use crate::farm::{SectorExpirationDetails, SectorPlottingDetails, SectorUpdate};
 use crate::node_client::NodeClient;
 use crate::plotter::{Plotter, SectorPlottingProgress};
 use crate::single_disk_farm::metrics::{SectorState, SingleDiskFarmMetrics};
-use crate::single_disk_farm::{
-    BackgroundTaskError, Handlers, PlotMetadataHeader, RESERVED_PLOT_METADATA,
-};
+use crate::single_disk_farm::{BackgroundTaskError, Handlers, RESERVED_PLOT_METADATA};
 use ab_core_primitives::ed25519::Ed25519PublicKey;
 use ab_core_primitives::replot_schedule::{
     ReplotPeriodEntropy, ReplotPeriodIndex, ReplotPositionKey, ReplotSchedule,
@@ -24,7 +22,6 @@ use std::collections::HashSet;
 use std::future::Future;
 use std::io;
 use std::num::NonZeroUsize;
-use std::ops::Range;
 use std::pin::pin;
 use std::sync::Arc as StdArc;
 use std::time::{Duration, Instant};
@@ -99,8 +96,7 @@ pub(super) struct SectorPlottingOptions<'a, NC> {
 }
 
 pub(super) struct PlottingOptions<'a, NC> {
-    pub(super) metadata_header: PlotMetadataHeader,
-    pub(super) sectors_metadata: &'a AsyncRwLock<Vec<SectorMetadataChecksummed>>,
+    pub(super) sectors_metadata: &'a AsyncRwLock<Box<[Option<SectorMetadataChecksummed>]>>,
     pub(super) sectors_being_modified: &'a AsyncRwLock<HashSet<SectorIndex>>,
     pub(super) sectors_to_plot_receiver: mpsc::Receiver<SectorToPlot>,
     pub(super) sector_plotting_options: SectorPlottingOptions<'a, NC>,
@@ -118,7 +114,6 @@ where
     NC: NodeClient,
 {
     let PlottingOptions {
-        mut metadata_header,
         sectors_metadata,
         sectors_being_modified,
         mut sectors_to_plot_receiver,
@@ -138,10 +133,8 @@ where
                 sector_plotting_result,
                 sectors_metadata,
                 sectors_being_modified,
-                &mut metadata_header,
-                Arc::clone(&sector_plotting_options.metadata_file),
             )
-            .await?;
+            .await;
         }
 
         unreachable!(
@@ -152,7 +145,7 @@ where
     let mut process_plotting_result_fut = pin!(process_plotting_result_fut);
 
     // Wait for new sectors to plot from `sectors_to_plot_receiver` and wait for sectors that
-    // already started plotting to finish plotting and then update metadata header
+    // already started plotting to finish plotting
     loop {
         select! {
             maybe_sector_to_plot = sectors_to_plot_receiver.next() => {
@@ -173,8 +166,7 @@ where
                 let mut sector_plotting_init_fut = pin!(sector_plotting_init_fut);
 
                 // Wait for plotting of new sector to start (backpressure), while also waiting
-                // for sectors that already started plotting to finish plotting and then update
-                // metadata header
+                // for sectors that already started plotting to finish plotting
                 loop {
                     select! {
                         sector_plotting_init_result = sector_plotting_init_fut => {
@@ -219,11 +211,9 @@ where
 
 async fn process_plotting_result(
     sector_plotting_result: SectorPlottingResult<'_>,
-    sectors_metadata: &AsyncRwLock<Vec<SectorMetadataChecksummed>>,
+    sectors_metadata: &AsyncRwLock<Box<[Option<SectorMetadataChecksummed>]>>,
     sectors_being_modified: &AsyncRwLock<HashSet<SectorIndex>>,
-    metadata_header: &mut PlotMetadataHeader,
-    metadata_file: Arc<DirectIoFile>,
-) -> Result<(), PlottingError> {
+) {
     let SectorPlottingResult {
         sector_metadata,
         replotting,
@@ -233,30 +223,15 @@ async fn process_plotting_result(
 
     let sector_index = sector_metadata.sector_index;
 
-    {
-        let mut sectors_metadata = sectors_metadata.write().await;
-        // If exists then we're replotting, otherwise we create sector for the first time
-        if let Some(existing_sector_metadata) = sectors_metadata.get_mut(usize::from(sector_index))
-        {
-            *existing_sector_metadata = sector_metadata;
-        } else {
-            sectors_metadata.push(sector_metadata);
-        }
-    }
+    *sectors_metadata
+        .write()
+        .await
+        .get_mut(usize::from(sector_index))
+        .expect("Only sectors of the farm are plotted, each of them has an entry; qed") =
+        Some(sector_metadata);
 
     // Inform others that this sector is no longer being modified
     sectors_being_modified.write().await.remove(&sector_index);
-
-    if u16::from(sector_index) + 1 > metadata_header.plotted_sector_count {
-        metadata_header.plotted_sector_count = u16::from(sector_index) + 1;
-
-        let encoded_metadata_header = metadata_header.encode_page();
-        let write_fut =
-            task::spawn_blocking(move || metadata_file.write_at(encoded_metadata_header, 0));
-        write_fut.await.map_err(|error| {
-            PlottingError::LowLevel(format!("Failed to spawn blocking tokio task: {error}"))
-        })??;
-    }
 
     if last_queued {
         if replotting {
@@ -267,8 +242,6 @@ async fn process_plotting_result(
     }
 
     drop(plotting_permit);
-
-    Ok(())
 }
 
 enum PlotSingleSectorResult<F> {
@@ -334,7 +307,7 @@ where
 async fn plot_single_sector<'a, NC>(
     sector_to_plot: SectorToPlot,
     sector_plotting_options: &'a SectorPlottingOptions<'a, NC>,
-    sectors_metadata: &'a AsyncRwLock<Vec<SectorMetadataChecksummed>>,
+    sectors_metadata: &'a AsyncRwLock<Box<[Option<SectorMetadataChecksummed>]>>,
     sectors_being_modified: &'a AsyncRwLock<HashSet<SectorIndex>>,
     plotting_semaphore: &'a Semaphore,
 ) -> PlotSingleSectorResult<
@@ -382,6 +355,7 @@ where
         .read()
         .await
         .get(usize::from(sector_index))
+        .and_then(Option::as_ref)
         .cloned();
     let replotting = maybe_old_sector_metadata.is_some();
 
@@ -441,6 +415,7 @@ where
         // The scheduler may queue a sector again before it was replotted
         if let Some(old_sector_metadata) = &maybe_old_sector_metadata
             && old_sector_metadata.history_size == target
+            && !old_sector_metadata.is_invalidated()
         {
             debug!(
                 %current_history_size,
@@ -761,12 +736,11 @@ async fn plot_single_sector_internal(
 pub(super) struct PlottingSchedulerOptions<NC> {
     pub(super) replot_schedule: ReplotSchedule,
     pub(super) replot_position_key: ReplotPositionKey,
-    pub(super) sectors_indices_left_to_plot: Range<SectorIndex>,
     pub(super) target_sector_count: u16,
     pub(super) last_archived_segment_index: SegmentIndex,
     pub(super) node_client: NC,
     pub(super) handlers: Arc<Handlers>,
-    pub(super) sectors_metadata: StdArc<AsyncRwLock<Vec<SectorMetadataChecksummed>>>,
+    pub(super) sectors_metadata: StdArc<AsyncRwLock<Box<[Option<SectorMetadataChecksummed>]>>>,
     pub(super) sectors_to_plot_sender: mpsc::Sender<SectorToPlot>,
     // Max delay between segment header being acknowledged by farmer and potentially
     // triggering replotting
@@ -783,7 +757,6 @@ where
     let PlottingSchedulerOptions {
         replot_schedule,
         replot_position_key,
-        sectors_indices_left_to_plot,
         target_sector_count,
         last_archived_segment_index,
         node_client,
@@ -808,7 +781,6 @@ where
     let send_plotting_notifications_fut = send_plotting_notifications(
         &replot_schedule,
         &replot_position_key,
-        sectors_indices_left_to_plot,
         target_sector_count,
         &node_client,
         &handlers,
@@ -883,11 +855,10 @@ enum ReportedSectorState {
 async fn send_plotting_notifications<NC>(
     replot_schedule: &ReplotSchedule,
     replot_position_key: &ReplotPositionKey,
-    sectors_indices_left_to_plot: Range<SectorIndex>,
     target_sector_count: u16,
     node_client: &NC,
     handlers: &Handlers,
-    sectors_metadata: StdArc<AsyncRwLock<Vec<SectorMetadataChecksummed>>>,
+    sectors_metadata: StdArc<AsyncRwLock<Box<[Option<SectorMetadataChecksummed>]>>>,
     mut new_segment_index_receiver: watch::Receiver<SegmentIndex>,
     mut sectors_to_plot_sender: mpsc::Sender<SectorToPlot>,
     metrics: Option<&Arc<SingleDiskFarmMetrics>>,
@@ -895,8 +866,33 @@ async fn send_plotting_notifications<NC>(
 where
     NC: NodeClient,
 {
-    // Finish initial plotting if some sectors were not plotted fully yet
-    for sector_index in sectors_indices_left_to_plot {
+    // Finish initial plotting if some sectors were not plotted yet. Sectors metadata is read again
+    // for every sector index rather than held, since plotting needs to update it while sectors are
+    // queued.
+    let last_sector_index_to_plot = sectors_metadata
+        .read()
+        .await
+        .iter()
+        .rposition(Option::is_none)
+        .map(|sector_index| {
+            SectorIndex::from(
+                u16::try_from(sector_index)
+                    .expect("There is metadata of at most `target_sector_count` sectors; qed"),
+            )
+        });
+    for sector_index in last_sector_index_to_plot
+        .into_iter()
+        .flat_map(|last_sector_index_to_plot| SectorIndex::ZERO..=last_sector_index_to_plot)
+    {
+        let not_plotted = sectors_metadata
+            .read()
+            .await
+            .get(usize::from(sector_index))
+            .is_some_and(Option::is_none);
+        if !not_plotted {
+            continue;
+        }
+
         let current_history_size = HistorySize::from(*new_segment_index_receiver.borrow());
         let (acknowledgement_sender, acknowledgement_receiver) = oneshot::channel();
         if let Err(error) = sectors_to_plot_sender
@@ -905,7 +901,7 @@ where
                 current_history_size,
                 progress: f32::from(u16::from(sector_index)) / f32::from(target_sector_count)
                     * 100.0,
-                last_queued: u16::from(sector_index) + 1 == target_sector_count,
+                last_queued: Some(sector_index) == last_sector_index_to_plot,
                 acknowledgement_sender,
             })
             .await
@@ -937,12 +933,16 @@ where
             let mut period_entropy_missing = false;
 
             let sectors_metadata = sectors_metadata.read().await;
-            for sector_metadata in sectors_metadata.iter() {
-                let sector_index = sector_metadata.sector_index;
-                let history_size = sector_metadata.history_size;
-
-                // The sector was plotted with a node that was ahead of the current one
-                if history_size > current_history_size {
+            for (sector_index, maybe_sector_metadata) in (0..target_sector_count)
+                .map(SectorIndex::from)
+                .zip(sectors_metadata.iter())
+            {
+                // A sector plotted with a node that was ahead of the current one is left alone
+                // unless it is invalidated
+                if let Some(sector_metadata) = maybe_sector_metadata
+                    && sector_metadata.history_size > current_history_size
+                    && !sector_metadata.is_invalidated()
+                {
                     continue;
                 }
 
@@ -956,7 +956,18 @@ where
                     continue;
                 };
 
-                let state = if history_size == target {
+                let Some(sector_metadata) = maybe_sector_metadata else {
+                    // A sector that is not plotted is not expired, it is plotted at the latest
+                    // replot point of its index once there is capacity
+                    sectors_to_replot.push(SectorToReplot {
+                        sector_index,
+                        target,
+                    });
+                    continue;
+                };
+                let history_size = sector_metadata.history_size;
+
+                let state = if history_size == target && !sector_metadata.is_invalidated() {
                     // The next replot point is only known without fetching more entropy if it is
                     // in the current period
                     current_period_entropy
@@ -970,8 +981,9 @@ where
                         .filter(|&next_point| next_point > current_history_size)
                         .map(|next_point| ReportedSectorState::Valid { next_point })
                 } else {
-                    // Whether the sector is due within its grace, missed it or isn't at a replot
-                    // point, it is replotted at the latest replot point once there is capacity
+                    // Whether the sector is due within its grace, missed it, isn't at a replot
+                    // point or is invalidated, it is replotted at the latest replot point once
+                    // there is capacity
                     debug!(
                         %sector_index,
                         %history_size,

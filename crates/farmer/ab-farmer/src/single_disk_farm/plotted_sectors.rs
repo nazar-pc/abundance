@@ -16,7 +16,7 @@ pub struct SingleDiskPlottedSectors {
     pub(super) farm_commitments: Arc<FarmCommitments>,
     pub(super) pieces_in_sector: u16,
     pub(super) farmer_protocol_info: FarmerProtocolInfo,
-    pub(super) sectors_metadata: Arc<AsyncRwLock<Vec<SectorMetadataChecksummed>>>,
+    pub(super) sectors_metadata: Arc<AsyncRwLock<Box<[Option<SectorMetadataChecksummed>]>>>,
 }
 
 #[async_trait]
@@ -29,10 +29,18 @@ impl PlottedSectors for SingleDiskPlottedSectors {
     > {
         let num_sectors = self.sectors_metadata.read().await.len();
         // Sector metadata is cloned one at a time as the stream is consumed rather than all of it
-        // upfront, sectors are never removed, so all of them up to `num_sectors` will be found
+        // upfront, sectors that are not plotted are skipped, and so are invalidated sectors, whose
+        // pieces can't be read
         Ok(Box::new(Box::pin(stream::iter(0..num_sectors).filter_map(
             move |index| async move {
-                let sector_metadata = self.sectors_metadata.read().await.get(index)?.clone();
+                let sector_metadata = self
+                    .sectors_metadata
+                    .read()
+                    .await
+                    .get(index)?
+                    .as_ref()
+                    .filter(|sector_metadata| !sector_metadata.is_invalidated())?
+                    .clone();
 
                 Some(Ok(PlottedSector::from_sector_metadata(
                     &self.public_key_hash,

@@ -168,6 +168,8 @@ pub fn criterion_benchmark(c: &mut Criterion) {
         fs::write(persisted_sector, plotted_sector_bytes.as_slice()).unwrap();
     }
 
+    let sectors_metadata = [Some(plotted_sector.sector_metadata.clone())];
+
     println!("Searching for solutions");
     let (global_challenge, solution_candidates) = &loop {
         let mut global_challenge = Blake3Hash::default();
@@ -180,7 +182,7 @@ pub fn criterion_benchmark(c: &mut Criterion) {
             &global_challenge,
             solution_range,
             &plot,
-            slice::from_ref(&plotted_sector.sector_metadata),
+            &sectors_metadata,
             &HashSet::default(),
         )
         .unwrap();
@@ -242,7 +244,7 @@ pub fn criterion_benchmark(c: &mut Criterion) {
         }
 
         let sectors_metadata = iter::repeat_n(
-            plotted_sector.sector_metadata.clone(),
+            Some(plotted_sector.sector_metadata.clone()),
             sectors_count as usize,
         )
         .collect::<Vec<_>>();

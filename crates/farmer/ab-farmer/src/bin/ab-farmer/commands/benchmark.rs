@@ -172,7 +172,9 @@ where
     {
         let mut group = criterion.benchmark_group("audit");
         group.throughput(Throughput::Bytes(
-            sector_size as u64 * sectors_metadata.len() as u64,
+            u64::try_from(sector_size).expect("Sector size fits into `u64`; qed")
+                * u64::try_from(sectors_metadata.iter().flatten().count())
+                    .expect("Number of sectors fits into `u64`; qed"),
         ));
         if with_single {
             let plot = OpenOptions::new()

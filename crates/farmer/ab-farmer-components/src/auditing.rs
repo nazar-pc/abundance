@@ -122,7 +122,8 @@ where
 /// not necessarily succeed, auditing only does quick checks and can't know for sure).
 ///
 /// Plot is assumed to contain concatenated series of sectors as created by functions in
-/// [`plotting`](crate::plotting) module earlier.
+/// [`plotting`](crate::plotting) module earlier, sectors whose metadata is `None` are not plotted
+/// and are skipped.
 // TODO: Struct for arguments
 #[expect(clippy::too_many_arguments, reason = "TODO")]
 pub fn audit_plot_sync<'a, 'b, Plot>(
@@ -132,15 +133,16 @@ pub fn audit_plot_sync<'a, 'b, Plot>(
     global_challenge: &Blake3Hash,
     solution_range: SolutionRange,
     plot: &'a Plot,
-    sectors_metadata: &'a [SectorMetadataChecksummed],
+    sectors_metadata: &'a [Option<SectorMetadataChecksummed>],
     sectors_being_modified: &'b HashSet<SectorIndex>,
 ) -> Result<Vec<AuditResult<'a, ReadAtOffset<'a, Plot>>>, AuditingError>
 where
     Plot: ReadAtSync + 'a,
 {
-    // Create auditing info for all sectors in parallel
+    // Create auditing info for all plotted sectors in parallel
     sectors_metadata
         .par_iter()
+        .filter_map(Option::as_ref)
         .map(|sector_metadata| {
             (
                 collect_sector_auditing_details(

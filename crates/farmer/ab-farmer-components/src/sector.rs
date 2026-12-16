@@ -84,6 +84,26 @@ pub struct SectorMetadata {
 }
 
 impl SectorMetadata {
+    /// Invalidate metadata of a sector that turned out to be corrupted, all of its s-buckets become
+    /// empty, while the sector index and history size still identify what was plotted
+    pub fn invalidate(&mut self) {
+        self.s_bucket_sizes.fill(0);
+    }
+
+    /// Whether this metadata was [invalidated](Self::invalidate())
+    pub fn is_invalidated(&self) -> bool {
+        // S-bucket sizes are compared in chunks with an all-zero array, which compiles to wide
+        // vector comparisons and is also fast under Miri, unlike a check of one s-bucket size at a
+        // time
+        const CHUNK_SIZE: usize = 256;
+        const {
+            assert!(Record::NUM_S_BUCKETS.is_multiple_of(CHUNK_SIZE));
+        }
+
+        let (chunks, _remainder) = self.s_bucket_sizes.as_chunks::<CHUNK_SIZE>();
+        chunks.iter().all(|chunk| *chunk == [0; CHUNK_SIZE])
+    }
+
     /// Returns offsets of each s-bucket relatively to the beginning of the sector (in chunks)
     pub fn s_bucket_offsets(&self) -> Box<[u32; Record::NUM_S_BUCKETS]> {
         let s_bucket_offsets = self

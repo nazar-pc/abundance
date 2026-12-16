@@ -167,6 +167,8 @@ pub fn criterion_benchmark(c: &mut Criterion) {
         fs::write(persisted_sector, plotted_sector_bytes.as_slice()).unwrap();
     }
 
+    let sectors_metadata = [Some(plotted_sector.sector_metadata.clone())];
+
     let mut group = c.benchmark_group("auditing");
     group.throughput(Throughput::Elements(1));
     group.bench_function("memory/sync", |b| {
@@ -179,7 +181,7 @@ pub fn criterion_benchmark(c: &mut Criterion) {
                     black_box(global_challenge),
                     black_box(solution_range),
                     black_box(&plotted_sector_bytes.as_slice()),
-                    black_box(slice::from_ref(&plotted_sector.sector_metadata)),
+                    black_box(&sectors_metadata),
                     black_box(&HashSet::default()),
                 )
                 .unwrap(),
@@ -212,7 +214,7 @@ pub fn criterion_benchmark(c: &mut Criterion) {
         }
 
         let sectors_metadata = iter::repeat_n(
-            plotted_sector.sector_metadata.clone(),
+            Some(plotted_sector.sector_metadata.clone()),
             sectors_count as usize,
         )
         .collect::<Vec<_>>();
