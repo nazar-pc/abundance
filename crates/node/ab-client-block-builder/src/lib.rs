@@ -37,17 +37,6 @@ pub enum BlockBuilderError {
     /// Failed to seal the block
     #[error("Failed to seal the block")]
     FailedToSeal,
-    /// Received invalid seal
-    #[error(
-        "Received invalid seal for pre-seal hash {pre_seal_hash} and public key hash \
-        {public_key_hash}"
-    )]
-    InvalidSeal {
-        /// Public key hash
-        public_key_hash: Blake3Hash,
-        /// Pre-seal hash
-        pre_seal_hash: Blake3Hash,
-    },
     /// Can't extend MMR, too many blocks; this is an implementation bug and must never happen
     #[error(
         "Can't extend MMR, too many blocks; this is an implementation bug and must never happen"

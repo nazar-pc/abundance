@@ -637,17 +637,6 @@ pub enum BlockHeaderConsistencyError {
         /// Shard kind of the header
         shard_kind: RealShardKind,
     },
-    /// Public key hash of the seal doesn't match the solution
-    #[error(
-        "Seal public key hash {seal_public_key_hash} doesn't match solution public key hash \
-        {solution_public_key_hash}"
-    )]
-    SealPublicKeyHashMismatch {
-        /// Public key hash of the solution
-        solution_public_key_hash: Blake3Hash,
-        /// Public key hash of the seal
-        seal_public_key_hash: Blake3Hash,
-    },
 }
 
 /// Part of the block header, shared for different kinds of shards
@@ -757,7 +746,6 @@ impl<'a> BeaconChainHeader<'a> {
         let pre_seal_bytes = &bytes[..bytes.len() - remainder.len()];
 
         let (seal, remainder) = BlockHeaderSeal::try_from_bytes(remainder)?;
-        BlockHeader::check_seal(&consensus_info.solution.public_key_hash, seal).ok()?;
 
         let shared = SharedBlockHeader {
             prefix,
@@ -992,7 +980,6 @@ impl<'a> IntermediateShardHeader<'a> {
         let pre_seal_bytes = &bytes[..bytes.len() - remainder.len()];
 
         let (seal, remainder) = BlockHeaderSeal::try_from_bytes(remainder)?;
-        BlockHeader::check_seal(&consensus_info.solution.public_key_hash, seal).ok()?;
 
         let shared = SharedBlockHeader {
             prefix,
@@ -1228,7 +1215,6 @@ impl<'a> LeafShardHeader<'a> {
         let pre_seal_bytes = &bytes[..bytes.len() - remainder.len()];
 
         let (seal, remainder) = BlockHeaderSeal::try_from_bytes(remainder)?;
-        BlockHeader::check_seal(&consensus_info.solution.public_key_hash, seal).ok()?;
 
         let shared = SharedBlockHeader {
             prefix,
@@ -1470,26 +1456,6 @@ impl<'a> BlockHeader<'a> {
             return Err(BlockHeaderConsistencyError::InvalidShardIndex {
                 shard_index: prefix.shard_index,
                 shard_kind,
-            });
-        }
-
-        Ok(())
-    }
-
-    /// Check that the seal was created by the solution's public key.
-    ///
-    /// Both the parser and headers created from parts use it, so they accept the same seals.
-    #[inline]
-    fn check_seal(
-        solution_public_key_hash: &Blake3Hash,
-        seal: BlockHeaderSeal<'_>,
-    ) -> Result<(), BlockHeaderConsistencyError> {
-        let seal_public_key_hash = seal.public_key_hash();
-
-        if seal_public_key_hash != *solution_public_key_hash {
-            return Err(BlockHeaderConsistencyError::SealPublicKeyHashMismatch {
-                solution_public_key_hash: *solution_public_key_hash,
-                seal_public_key_hash,
             });
         }
 
