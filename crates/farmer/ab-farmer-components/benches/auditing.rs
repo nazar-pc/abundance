@@ -27,7 +27,6 @@ use chacha20::ChaCha8Rng;
 use chacha20::rand_core::{Rng, SeedableRng};
 use criterion::{Criterion, Throughput, criterion_group, criterion_main};
 use futures::executor::block_on;
-use std::collections::HashSet;
 use std::fs::OpenOptions;
 use std::hint::black_box;
 use std::io::Write;
@@ -110,7 +109,6 @@ pub fn criterion_benchmark(c: &mut Criterion) {
         .unwrap();
         let sector_metadata = SectorMetadataChecksummed::from(SectorMetadata {
             sector_index,
-            pieces_in_sector,
             s_bucket_sizes: sector_contents_map.s_bucket_sizes(),
             history_size: farmer_protocol_info.history_size,
         });
@@ -167,6 +165,8 @@ pub fn criterion_benchmark(c: &mut Criterion) {
         fs::write(persisted_sector, plotted_sector_bytes.as_slice()).unwrap();
     }
 
+    let sectors_metadata = [Some(plotted_sector.sector_metadata.clone())];
+
     let mut group = c.benchmark_group("auditing");
     group.throughput(Throughput::Elements(1));
     group.bench_function("memory/sync", |b| {
@@ -178,9 +178,9 @@ pub fn criterion_benchmark(c: &mut Criterion) {
                     black_box(shard_rotation_index),
                     black_box(global_challenge),
                     black_box(solution_range),
+                    black_box(pieces_in_sector),
                     black_box(&plotted_sector_bytes.as_slice()),
-                    black_box(slice::from_ref(&plotted_sector.sector_metadata)),
-                    black_box(&HashSet::default()),
+                    black_box(&sectors_metadata),
                 )
                 .unwrap(),
             );
@@ -212,7 +212,7 @@ pub fn criterion_benchmark(c: &mut Criterion) {
         }
 
         let sectors_metadata = iter::repeat_n(
-            plotted_sector.sector_metadata.clone(),
+            Some(plotted_sector.sector_metadata.clone()),
             sectors_count as usize,
         )
         .collect::<Vec<_>>();
@@ -227,9 +227,9 @@ pub fn criterion_benchmark(c: &mut Criterion) {
                         black_box(shard_rotation_index),
                         black_box(global_challenge),
                         black_box(solution_range),
+                        black_box(pieces_in_sector),
                         black_box(&plot_file),
                         black_box(&sectors_metadata),
-                        black_box(&HashSet::default()),
                     )
                     .unwrap(),
                 );

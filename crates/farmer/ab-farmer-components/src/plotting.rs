@@ -53,6 +53,47 @@ pub struct PlottedSector {
     pub piece_indexes: Vec<PieceIndex>,
 }
 
+impl PlottedSector {
+    /// Create an instance for a sector described by `sector_metadata`, deriving its sector ID and
+    /// the indexes of its pieces
+    pub fn from_sector_metadata(
+        public_key_hash: &Blake3Hash,
+        farm_commitments_root: &ShardCommitmentHash,
+        sector_metadata: SectorMetadataChecksummed,
+        pieces_in_sector: u16,
+        farmer_protocol_info: &FarmerProtocolInfo,
+    ) -> Self {
+        let sector_index = sector_metadata.sector_index;
+        let history_size = sector_metadata.history_size;
+        let sector_id = SectorId::new(
+            public_key_hash,
+            farm_commitments_root,
+            sector_index,
+            history_size,
+        );
+
+        let piece_indexes = (PieceOffset::ZERO..)
+            .take(usize::from(pieces_in_sector))
+            .map(|piece_offset| {
+                sector_id.derive_piece_index(
+                    piece_offset,
+                    history_size,
+                    farmer_protocol_info.max_pieces_in_sector,
+                    farmer_protocol_info.recent_segments,
+                    farmer_protocol_info.recent_history_fraction,
+                )
+            })
+            .collect();
+
+        Self {
+            sector_id,
+            sector_index,
+            sector_metadata,
+            piece_indexes,
+        }
+    }
+}
+
 /// Plotting status
 #[derive(Debug, Error)]
 pub enum PlottingError {
@@ -530,17 +571,12 @@ where
         abort_early,
     } = encoding_options;
 
-    let pieces_in_sector = raw_sector.records.len().try_into().expect(
-        "Raw sector can only be created in this crate and it is always done correctly; qed",
-    );
-
     let sector_contents_map = records_encoder
         .encode_records(&sector_id, &mut raw_sector.records, abort_early)
         .map_err(|error| PlottingError::RecordsEncoderError { error })?;
 
     let sector_metadata = SectorMetadataChecksummed::from(SectorMetadata {
         sector_index,
-        pieces_in_sector,
         s_bucket_sizes: sector_contents_map.s_bucket_sizes(),
         history_size,
     });

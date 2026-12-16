@@ -13,24 +13,21 @@ use crate::single_disk_farm::Handlers;
 use crate::single_disk_farm::metrics::SingleDiskFarmMetrics;
 use ab_core_primitives::address::Address;
 use ab_core_primitives::hashes::Blake3Hash;
-use ab_core_primitives::pieces::Record;
 use ab_core_primitives::pos::PosSeed;
 use ab_core_primitives::sectors::SectorIndex;
-use ab_core_primitives::segments::{HistorySize, SegmentIndex};
 use ab_core_primitives::solutions::{Solution, SolutionDistance};
 use ab_erasure_coding::ErasureCoding;
 use ab_farmer_components::ReadAtSync;
 use ab_farmer_components::auditing::{AuditingError, audit_plot_sync};
 use ab_farmer_components::farm_commitments::FarmCommitments;
 use ab_farmer_components::proving::{ProvableSolutions, ProvingError};
-use ab_farmer_components::sector::{SectorMetadata, SectorMetadataChecksummed};
+use ab_farmer_components::sector::SectorMetadataChecksummed;
 use ab_farmer_rpc_primitives::{SlotInfo, SolutionResponse};
 use ab_proof_of_space::{Table, TableGenerator};
 use async_lock::{Mutex as AsyncMutex, RwLock as AsyncRwLock};
 use futures::StreamExt;
 use futures::channel::mpsc;
 use rayon::ThreadPool;
-use std::collections::HashSet;
 use std::sync::Arc as StdArc;
 use std::time::Instant;
 use tracing::{Span, debug, error, info, trace, warn};
@@ -74,7 +71,7 @@ where
 
 /// Plot audit options
 #[derive(Debug)]
-pub struct PlotAuditOptions<'a, 'b, PosTable>
+pub struct PlotAuditOptions<'a, PosTable>
 where
     PosTable: Table,
 {
@@ -84,18 +81,17 @@ where
     pub farm_commitments: &'a FarmCommitments,
     /// Slot info for the audit
     pub slot_info: SlotInfo,
-    /// Metadata of all sectors plotted so far
-    pub sectors_metadata: &'a [SectorMetadataChecksummed],
+    /// Number of pieces in each sector of the farm
+    pub pieces_in_sector: u16,
+    /// Metadata of all sectors, `None` for sectors that are not plotted
+    pub sectors_metadata: &'a [Option<SectorMetadataChecksummed>],
     /// Erasure coding instance
     pub erasure_coding: &'a ErasureCoding,
-    /// Optional sector that is currently being modified (for example replotted) and should not be
-    /// audited
-    pub sectors_being_modified: &'b HashSet<SectorIndex>,
     /// Proof of space table generator
     pub table_generator: &'a PosTable::Generator,
 }
 
-impl<PosTable> Clone for PlotAuditOptions<'_, '_, PosTable>
+impl<PosTable> Clone for PlotAuditOptions<'_, PosTable>
 where
     PosTable: Table,
 {
@@ -105,7 +101,7 @@ where
     }
 }
 
-impl<PosTable> Copy for PlotAuditOptions<'_, '_, PosTable> where PosTable: Table {}
+impl<PosTable> Copy for PlotAuditOptions<'_, PosTable> where PosTable: Table {}
 
 /// Plot auditing implementation
 #[derive(Debug)]
@@ -127,9 +123,9 @@ where
         clippy::type_complexity,
         reason = "Probably not worth creating type aliases"
     )]
-    pub fn audit<'b, PosTable>(
+    pub fn audit<PosTable>(
         &'a self,
-        options: PlotAuditOptions<'a, 'b, PosTable>,
+        options: PlotAuditOptions<'a, PosTable>,
     ) -> Result<
         Vec<(
             SectorIndex,
@@ -144,9 +140,9 @@ where
             public_key_hash,
             farm_commitments,
             slot_info,
+            pieces_in_sector,
             sectors_metadata,
             erasure_coding,
-            sectors_being_modified,
             table_generator,
         } = options;
 
@@ -156,9 +152,9 @@ where
             slot_info.shard_rotation_index,
             &slot_info.global_challenge,
             slot_info.solution_range,
+            pieces_in_sector,
             &self.0,
             sectors_metadata,
-            sectors_being_modified,
         )?;
 
         Ok(audit_results
@@ -206,10 +202,10 @@ pub(super) struct FarmingOptions<NC, PlotAudit> {
     pub(super) reward_address: Address,
     pub(super) node_client: NC,
     pub(super) plot_audit: PlotAudit,
-    pub(super) sectors_metadata: StdArc<AsyncRwLock<Vec<SectorMetadataChecksummed>>>,
+    pub(super) pieces_in_sector: u16,
+    pub(super) sectors_metadata: StdArc<AsyncRwLock<Box<[Option<SectorMetadataChecksummed>]>>>,
     pub(super) erasure_coding: ErasureCoding,
     pub(super) handlers: Arc<Handlers>,
-    pub(super) sectors_being_modified: Arc<AsyncRwLock<HashSet<SectorIndex>>>,
     pub(super) slot_info_notifications: mpsc::Receiver<SlotInfo>,
     pub(super) thread_pool: ThreadPool,
     pub(super) global_mutex: Arc<AsyncMutex<()>>,
@@ -235,10 +231,10 @@ where
         reward_address: _,
         node_client,
         plot_audit,
+        pieces_in_sector,
         sectors_metadata,
         erasure_coding,
         handlers,
-        sectors_being_modified,
         mut slot_info_notifications,
         thread_pool,
         global_mutex,
@@ -268,29 +264,29 @@ where
         let mut problematic_sectors = Vec::new();
         let result = try {
             let start = Instant::now();
+            // The read guard is held until proving ends, so taking the metadata of a sector before
+            // it is written waits for audits and proving that may still read it
             let sectors_metadata = sectors_metadata.read().await;
+            let sectors_count = u16::try_from(sectors_metadata.iter().flatten().count())
+                .expect("There is metadata of at most `u16::MAX` sectors; qed");
 
-            debug!(%slot, sector_count = %sectors_metadata.len(), "Reading sectors");
+            debug!(%slot, sector_count = %sectors_count, "Reading sectors");
 
-            let mut sectors_solutions = {
-                let sectors_being_modified = &*sectors_being_modified.read().await;
+            let mut sectors_solutions = thread_pool
+                .install(|| {
+                    let _span_guard = span.enter();
 
-                thread_pool
-                    .install(|| {
-                        let _span_guard = span.enter();
-
-                        plot_audit.audit(PlotAuditOptions::<PosTable> {
-                            public_key_hash: &public_key_hash,
-                            farm_commitments: &farm_commitments,
-                            slot_info,
-                            sectors_metadata: &sectors_metadata,
-                            erasure_coding: &erasure_coding,
-                            sectors_being_modified,
-                            table_generator: &table_generator,
-                        })
+                    plot_audit.audit(PlotAuditOptions::<PosTable> {
+                        public_key_hash: &public_key_hash,
+                        farm_commitments: &farm_commitments,
+                        slot_info,
+                        pieces_in_sector,
+                        sectors_metadata: &sectors_metadata,
+                        erasure_coding: &erasure_coding,
+                        table_generator: &table_generator,
                     })
-                    .map_err(FarmingError::LowLevelAuditing)?
-            };
+                })
+                .map_err(FarmingError::LowLevelAuditing)?;
 
             sectors_solutions.sort_by(|a, b| {
                 let a_solution_distance =
@@ -311,7 +307,7 @@ where
                 handlers
                     .farming_notification
                     .call_simple(&FarmingNotification::Auditing(AuditingDetails {
-                        sectors_count: sectors_metadata.len() as u16,
+                        sectors_count,
                         time,
                     }));
             }
@@ -340,7 +336,15 @@ where
                                 %error,
                                 "Failed to prove, scheduling sector for replotting"
                             );
-                            problematic_sectors.push(sector_index);
+                            // `PlotAudit` is a public trait, so a sector it returns may not be
+                            // plotted
+                            if let Some(sector_metadata) = sectors_metadata
+                                .get(usize::from(sector_index))
+                                .and_then(Option::as_ref)
+                            {
+                                problematic_sectors
+                                    .push((sector_index, sector_metadata.history_size));
+                            }
                             // Do not error completely as disk corruption or other reasons why
                             // proving might fail
                             start = Instant::now();
@@ -437,28 +441,25 @@ where
             handlers
                 .farming_notification
                 .call_simple(&FarmingNotification::NonFatalError(StdArc::new(error)));
-
-            for sector_index in problematic_sectors.drain(..) {
-                // Inform others that this sector is being modified
-                sectors_being_modified.write().await.insert(sector_index);
-                // Replace metadata with a dummy one, so it will be picked up for replotting next
-                if let Some(existing_sector_metadata) = sectors_metadata
-                    .write()
-                    .await
-                    .get_mut(usize::from(sector_index))
-                {
-                    *existing_sector_metadata = SectorMetadataChecksummed::from(SectorMetadata {
-                        sector_index,
-                        pieces_in_sector: existing_sector_metadata.pieces_in_sector,
-                        s_bucket_sizes: Box::new([0; Record::NUM_S_BUCKETS]),
-                        history_size: HistorySize::from(SegmentIndex::ZERO),
-                    });
-                }
-                // Inform others that this sector is no longer being modified
-                sectors_being_modified.write().await.remove(&sector_index);
-            }
         } else {
             non_fatal_errors = 0;
+        }
+
+        // Failed proving doesn't fail farming of the slot, so this runs regardless of the result
+        if !problematic_sectors.is_empty() {
+            let mut sectors_metadata = sectors_metadata.write().await;
+            for (sector_index, history_size) in problematic_sectors {
+                // Invalidate metadata, so the sector is replotted. The sector may have been
+                // replotted since it failed proving, but then at a different history size, since a
+                // sector that is plotted and not invalidated is only replotted when it is not at
+                // its latest replot point.
+                if let Some(Some(sector_metadata)) =
+                    sectors_metadata.get_mut(usize::from(sector_index))
+                    && sector_metadata.history_size == history_size
+                {
+                    sector_metadata.invalidate();
+                }
+            }
         }
     }
 

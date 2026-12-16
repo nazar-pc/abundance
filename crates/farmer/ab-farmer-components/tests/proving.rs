@@ -140,6 +140,7 @@ fn audit_test_sector<'a>(
         shard_rotation_index,
         global_challenge,
         SolutionRange::MAX,
+        PIECES_IN_SECTOR,
         sector,
         sector_metadata,
     )

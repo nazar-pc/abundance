@@ -35,7 +35,6 @@ fn read_test_record_chunks(
     sector_contents_map.iter_record_chunks_used_mut()[0] = *record_chunks_used;
     let s_bucket_offsets = SectorMetadata {
         sector_index: SectorIndex::ZERO,
-        pieces_in_sector: PIECES_IN_SECTOR,
         s_bucket_sizes: sector_contents_map.s_bucket_sizes(),
         history_size: HistorySize::new(NonZeroU64::MIN),
     }

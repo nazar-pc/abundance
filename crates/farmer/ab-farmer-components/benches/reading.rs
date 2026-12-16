@@ -106,7 +106,6 @@ pub fn criterion_benchmark(c: &mut Criterion) {
         .unwrap();
         let sector_metadata = SectorMetadataChecksummed::from(SectorMetadata {
             sector_index,
-            pieces_in_sector,
             s_bucket_sizes: sector_contents_map.s_bucket_sizes(),
             history_size: farmer_protocol_info.history_size,
         });
@@ -172,6 +171,7 @@ pub fn criterion_benchmark(c: &mut Criterion) {
             read_piece::<PosTable, _, _>(
                 black_box(piece_offset),
                 black_box(&plotted_sector.sector_id),
+                black_box(pieces_in_sector),
                 black_box(&plotted_sector.sector_metadata),
                 black_box(&ReadAt::from_sync(plotted_sector_bytes.as_slice())),
                 black_box(&erasure_coding),
@@ -215,6 +215,7 @@ pub fn criterion_benchmark(c: &mut Criterion) {
                     read_piece::<PosTable, _, _>(
                         black_box(piece_offset),
                         black_box(&plotted_sector.sector_id),
+                        black_box(pieces_in_sector),
                         black_box(&plotted_sector.sector_metadata),
                         black_box(&ReadAt::from_sync(&sector)),
                         black_box(&erasure_coding),

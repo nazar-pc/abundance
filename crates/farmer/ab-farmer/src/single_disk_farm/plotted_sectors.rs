@@ -1,7 +1,5 @@
 use crate::farm::{FarmError, PlottedSectors};
 use ab_core_primitives::hashes::Blake3Hash;
-use ab_core_primitives::pieces::PieceOffset;
-use ab_core_primitives::sectors::{SectorId, SectorIndex};
 use ab_farmer_components::FarmerProtocolInfo;
 use ab_farmer_components::farm_commitments::FarmCommitments;
 use ab_farmer_components::plotting::PlottedSector;
@@ -18,7 +16,7 @@ pub struct SingleDiskPlottedSectors {
     pub(super) farm_commitments: Arc<FarmCommitments>,
     pub(super) pieces_in_sector: u16,
     pub(super) farmer_protocol_info: FarmerProtocolInfo,
-    pub(super) sectors_metadata: Arc<AsyncRwLock<Vec<SectorMetadataChecksummed>>>,
+    pub(super) sectors_metadata: Arc<AsyncRwLock<Box<[Option<SectorMetadataChecksummed>]>>>,
 }
 
 #[async_trait]
@@ -31,41 +29,27 @@ impl PlottedSectors for SingleDiskPlottedSectors {
     > {
         let num_sectors = self.sectors_metadata.read().await.len();
         // Sector metadata is cloned one at a time as the stream is consumed rather than all of it
-        // upfront, sectors are never removed, so all of them up to `num_sectors` will be found
-        Ok(Box::new(Box::pin(
-            stream::iter((SectorIndex::ZERO..).zip(0..num_sectors)).filter_map(
-                move |(sector_index, index)| async move {
-                    let sector_metadata = self.sectors_metadata.read().await.get(index)?.clone();
+        // upfront, sectors that are not plotted are skipped, and so are invalidated sectors, whose
+        // pieces can't be read
+        Ok(Box::new(Box::pin(stream::iter(0..num_sectors).filter_map(
+            move |index| async move {
+                let sector_metadata = self
+                    .sectors_metadata
+                    .read()
+                    .await
+                    .get(index)?
+                    .as_ref()
+                    .filter(|sector_metadata| !sector_metadata.is_invalidated())?
+                    .clone();
 
-                    let sector_id = SectorId::new(
-                        &self.public_key_hash,
-                        &self.farm_commitments.farm_commitments_root(),
-                        sector_index,
-                        sector_metadata.history_size,
-                    );
-
-                    let mut piece_indexes = Vec::with_capacity(usize::from(self.pieces_in_sector));
-                    (PieceOffset::ZERO..)
-                        .take(usize::from(self.pieces_in_sector))
-                        .map(|piece_offset| {
-                            sector_id.derive_piece_index(
-                                piece_offset,
-                                sector_metadata.history_size,
-                                self.farmer_protocol_info.max_pieces_in_sector,
-                                self.farmer_protocol_info.recent_segments,
-                                self.farmer_protocol_info.recent_history_fraction,
-                            )
-                        })
-                        .collect_into(&mut piece_indexes);
-
-                    Some(Ok(PlottedSector {
-                        sector_id,
-                        sector_index,
-                        sector_metadata,
-                        piece_indexes,
-                    }))
-                },
-            ),
-        )))
+                Some(Ok(PlottedSector::from_sector_metadata(
+                    &self.public_key_hash,
+                    &self.farm_commitments.farm_commitments_root(),
+                    sector_metadata,
+                    self.pieces_in_sector,
+                    &self.farmer_protocol_info,
+                )))
+            },
+        ))))
     }
 }

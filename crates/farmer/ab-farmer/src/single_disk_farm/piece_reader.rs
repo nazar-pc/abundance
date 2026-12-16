@@ -15,10 +15,9 @@ use async_lock::{Mutex as AsyncMutex, RwLock as AsyncRwLock};
 use async_trait::async_trait;
 use futures::channel::{mpsc, oneshot};
 use futures::{SinkExt, StreamExt};
-use std::collections::HashSet;
 use std::future::Future;
 use std::sync::Arc as StdArc;
-use tracing::{error, warn};
+use tracing::{debug, error, warn};
 use triomphe::Arc;
 
 #[derive(Debug)]
@@ -51,15 +50,13 @@ impl DiskPieceReader {
     ///
     /// NOTE: Background future is async, but does blocking operations and should be running in
     /// dedicated thread.
-    #[expect(clippy::too_many_arguments, reason = "Internal API")]
     pub(super) fn new<PosTable>(
         public_key_hash: Blake3Hash,
         farm_commitments: StdArc<FarmCommitments>,
         pieces_in_sector: u16,
         plot_file: StdArc<DirectIoFile>,
-        sectors_metadata: StdArc<AsyncRwLock<Vec<SectorMetadataChecksummed>>>,
+        sectors_metadata: StdArc<AsyncRwLock<Box<[Option<SectorMetadataChecksummed>]>>>,
         erasure_coding: ErasureCoding,
-        sectors_being_modified: Arc<AsyncRwLock<HashSet<SectorIndex>>>,
         global_mutex: Arc<AsyncMutex<()>>,
     ) -> (Self, impl Future<Output = ()>)
     where
@@ -75,7 +72,6 @@ impl DiskPieceReader {
                 &*plot_file,
                 sectors_metadata,
                 erasure_coding,
-                sectors_being_modified,
                 read_piece_receiver,
                 global_mutex,
             )
@@ -116,9 +112,8 @@ async fn read_pieces<PosTable, S>(
     farm_commitments: StdArc<FarmCommitments>,
     pieces_in_sector: u16,
     plot_file: S,
-    sectors_metadata: StdArc<AsyncRwLock<Vec<SectorMetadataChecksummed>>>,
+    sectors_metadata: StdArc<AsyncRwLock<Box<[Option<SectorMetadataChecksummed>]>>>,
     erasure_coding: ErasureCoding,
-    sectors_being_modified: Arc<AsyncRwLock<HashSet<SectorIndex>>>,
     mut read_piece_receiver: mpsc::Receiver<ReadPieceRequest>,
     global_mutex: Arc<AsyncMutex<()>>,
 ) where
@@ -139,53 +134,25 @@ async fn read_pieces<PosTable, S>(
             continue;
         }
 
-        let sectors_being_modified = &*sectors_being_modified.read().await;
-
-        if sectors_being_modified.contains(&sector_index) {
-            // Skip sector that is being modified right now
+        // The read guard is held until the piece is read, so plotting can't take the metadata of
+        // the sector and write the sector while it is being read
+        let sectors_metadata = sectors_metadata.read().await;
+        let Some(sector_metadata) = sectors_metadata
+            .get(usize::from(sector_index))
+            .and_then(Option::as_ref)
+            .filter(|sector_metadata| !sector_metadata.is_invalidated())
+        else {
+            debug!(
+                %sector_index,
+                "Tried to read piece from sector that is not plotted, is invalidated or is being \
+                written"
+            );
             continue;
-        }
-
-        let (sector_metadata, sector_count) = {
-            let sectors_metadata = sectors_metadata.read().await;
-
-            let sector_count = sectors_metadata.len() as u16;
-
-            let sector_metadata =
-                if let Some(sector_metadata) = sectors_metadata.get(usize::from(sector_index)) {
-                    sector_metadata.clone()
-                } else {
-                    error!(
-                        %sector_index,
-                        %sector_count,
-                        "Tried to read piece from sector that is not yet plotted"
-                    );
-                    continue;
-                };
-
-            (sector_metadata, sector_count)
         };
 
-        // Sector must be plotted
-        if u16::from(sector_index) >= sector_count {
-            warn!(
-                %sector_index,
-                %piece_offset,
-                %sector_count,
-                "Incorrect sector offset"
-            );
-            // Doesn't matter if receiver still cares about it
-            let _: Result<(), _> = response_sender.send(None);
-            continue;
-        }
         // Piece must be within sector
         if u16::from(piece_offset) >= pieces_in_sector {
-            warn!(
-                %sector_index,
-                %piece_offset,
-                %sector_count,
-                "Incorrect piece offset"
-            );
+            warn!(%sector_index, %piece_offset, "Incorrect piece offset");
             // Doesn't matter if receiver still cares about it
             let _: Result<(), _> = response_sender.send(None);
             continue;
@@ -201,7 +168,8 @@ async fn read_pieces<PosTable, S>(
             &public_key_hash,
             &farm_commitments.farm_commitments_root(),
             piece_offset,
-            &sector_metadata,
+            pieces_in_sector,
+            sector_metadata,
             // TODO: Async
             &ReadAt::from_sync(&sector),
             &erasure_coding,
@@ -214,10 +182,12 @@ async fn read_pieces<PosTable, S>(
     }
 }
 
+#[expect(clippy::too_many_arguments, reason = "Private API")]
 async fn read_piece<PosTable, S, A>(
     public_key_hash: &Blake3Hash,
     farm_commitments_root: &ShardCommitmentHash,
     piece_offset: PieceOffset,
+    pieces_in_sector: u16,
     sector_metadata: &SectorMetadataChecksummed,
     sector: &ReadAt<S, A>,
     erasure_coding: &ErasureCoding,
@@ -240,6 +210,7 @@ where
     let piece = match reading::read_piece::<PosTable, _, _>(
         piece_offset,
         &sector_id,
+        pieces_in_sector,
         sector_metadata,
         sector,
         erasure_coding,

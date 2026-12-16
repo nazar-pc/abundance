@@ -255,37 +255,15 @@ impl SingleDiskFarmMetrics {
             .set(i64::from(sectors));
     }
 
-    pub(super) fn update_sector_state(&self, state: SectorState) {
+    /// Move one sector from state `from` to state `to`
+    pub(super) fn move_sector(&self, from: SectorState, to: SectorState) {
+        // The guard returned by `get_or_create` locks the whole family, so it must be dropped
+        // before the next call, otherwise it deadlocks
         self.sectors_total
-            .get_or_create(&vec![("state", state.to_string())])
+            .get_or_create(&vec![("state", from.to_string())])
+            .dec();
+        self.sectors_total
+            .get_or_create(&vec![("state", to.to_string())])
             .inc();
-        match state {
-            SectorState::NotPlotted => {
-                // Never called, doesn't make sense
-            }
-            SectorState::Plotted => {
-                // Separate blocks in because of mutex guard returned by `get_or_create` resulting
-                // in deadlock otherwise
-                {
-                    let not_plotted_sectors = self
-                        .sectors_total
-                        .get_or_create(&vec![("state", SectorState::NotPlotted.to_string())]);
-                    if not_plotted_sectors.get() > 0 {
-                        // Initial plotting
-                        not_plotted_sectors.dec();
-                        return;
-                    }
-                }
-                // Replaced expired sector
-                self.sectors_total
-                    .get_or_create(&vec![("state", SectorState::Expired.to_string())])
-                    .dec();
-            }
-            SectorState::Expired => {
-                self.sectors_total
-                    .get_or_create(&vec![("state", SectorState::Plotted.to_string())])
-                    .dec();
-            }
-        }
     }
 }

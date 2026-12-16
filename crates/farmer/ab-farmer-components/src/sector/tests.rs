@@ -26,7 +26,6 @@ fn sector_metadata_disk_encoding() {
 
     let sector_metadata = SectorMetadataChecksummed::from(SectorMetadata {
         sector_index: SectorIndex::from(3),
-        pieces_in_sector: 4,
         s_bucket_sizes: Box::new([5; Record::NUM_S_BUCKETS]),
         history_size: HistorySize::from(SegmentIndex::from(6)),
     });
@@ -46,7 +45,28 @@ fn sector_metadata_disk_encoding() {
 
     let decoded = SectorMetadataChecksummed::decode_from_disk(bytes.as_array().unwrap()).unwrap();
     assert_eq!(decoded.sector_index, sector_metadata.sector_index);
-    assert_eq!(decoded.pieces_in_sector, sector_metadata.pieces_in_sector);
     assert_eq!(decoded.s_bucket_sizes, sector_metadata.s_bucket_sizes);
     assert_eq!(decoded.history_size, sector_metadata.history_size);
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "Safe code, too slow under Miri")]
+fn sector_metadata_invalidate() {
+    // A plotted sector has at least one non-empty s-bucket
+    let mut s_bucket_sizes = Box::new([0; Record::NUM_S_BUCKETS]);
+    *s_bucket_sizes.last_mut().unwrap() = 1;
+    let mut sector_metadata = SectorMetadata {
+        sector_index: SectorIndex::from(3),
+        s_bucket_sizes,
+        history_size: HistorySize::from(SegmentIndex::from(6)),
+    };
+    assert!(!sector_metadata.is_invalidated());
+
+    sector_metadata.invalidate();
+    assert!(sector_metadata.is_invalidated());
+    assert_eq!(sector_metadata.sector_index, SectorIndex::from(3));
+    assert_eq!(
+        sector_metadata.history_size,
+        HistorySize::from(SegmentIndex::from(6))
+    );
 }
