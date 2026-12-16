@@ -341,7 +341,14 @@ where
                                 %error,
                                 "Failed to prove, scheduling sector for replotting"
                             );
-                            problematic_sectors.push(sector_index);
+                            // `PlotAudit` is a public trait, so a sector it returns may not be
+                            // plotted
+                            if let Some(sector_metadata) =
+                                sectors_metadata.get(usize::from(sector_index))
+                            {
+                                problematic_sectors
+                                    .push((sector_index, sector_metadata.history_size));
+                            }
                             // Do not error completely as disk corruption or other reasons why
                             // proving might fail
                             start = Instant::now();
@@ -438,13 +445,21 @@ where
             handlers
                 .farming_notification
                 .call_simple(&FarmingNotification::NonFatalError(StdArc::new(error)));
+        } else {
+            non_fatal_errors = 0;
+        }
 
-            for sector_index in problematic_sectors.drain(..) {
-                // Replace metadata with a dummy one, so it will be picked up for replotting next
-                if let Some(existing_sector_metadata) = sectors_metadata
-                    .write()
-                    .await
-                    .get_mut(usize::from(sector_index))
+        // Failed proving doesn't fail farming of the slot, so this runs regardless of the result
+        if !problematic_sectors.is_empty() {
+            let mut sectors_metadata = sectors_metadata.write().await;
+            for (sector_index, history_size) in problematic_sectors {
+                // Replace metadata with a dummy one, so it will be picked up for replotting next.
+                // The sector may have been replotted since it failed proving, but then at a
+                // different history size, since a sector is only replotted when it is not at its
+                // latest replot point.
+                if let Some(existing_sector_metadata) =
+                    sectors_metadata.get_mut(usize::from(sector_index))
+                    && existing_sector_metadata.history_size == history_size
                 {
                     *existing_sector_metadata = SectorMetadataChecksummed::from(SectorMetadata {
                         sector_index,
@@ -454,8 +469,6 @@ where
                     });
                 }
             }
-        } else {
-            non_fatal_errors = 0;
         }
     }
 
