@@ -13,7 +13,7 @@ use ab_aligned_buffer::SharedAlignedBuffer;
 use ab_aligned_buffer::alignment::Align4096;
 use ab_core_primitives::ed25519::Ed25519PublicKey;
 use ab_core_primitives::sectors::SectorIndex;
-use ab_core_primitives::solutions::ShardCommitmentHash;
+use ab_core_primitives::solutions::FarmCommitmentsRoot;
 use ab_farmer_components::FarmerProtocolInfo;
 use ab_farmer_components::plotting::PlottedSector;
 use async_trait::async_trait;
@@ -90,7 +90,7 @@ pub trait Plotter: fmt::Debug {
     async fn plot_sector(
         &self,
         public_key: Ed25519PublicKey,
-        farm_commitments_root: ShardCommitmentHash,
+        farm_commitments_root: FarmCommitmentsRoot,
         sector_index: SectorIndex,
         farmer_protocol_info: FarmerProtocolInfo,
         pieces_in_sector: u16,
@@ -107,7 +107,7 @@ pub trait Plotter: fmt::Debug {
     async fn try_plot_sector(
         &self,
         public_key: Ed25519PublicKey,
-        farm_commitments_root: ShardCommitmentHash,
+        farm_commitments_root: FarmCommitmentsRoot,
         sector_index: SectorIndex,
         farmer_protocol_info: FarmerProtocolInfo,
         pieces_in_sector: u16,
@@ -130,7 +130,7 @@ where
     async fn plot_sector(
         &self,
         public_key: Ed25519PublicKey,
-        farm_commitments_root: ShardCommitmentHash,
+        farm_commitments_root: FarmCommitmentsRoot,
         sector_index: SectorIndex,
         farmer_protocol_info: FarmerProtocolInfo,
         pieces_in_sector: u16,
@@ -154,7 +154,7 @@ where
     async fn try_plot_sector(
         &self,
         public_key: Ed25519PublicKey,
-        farm_commitments_root: ShardCommitmentHash,
+        farm_commitments_root: FarmCommitmentsRoot,
         sector_index: SectorIndex,
         farmer_protocol_info: FarmerProtocolInfo,
         pieces_in_sector: u16,

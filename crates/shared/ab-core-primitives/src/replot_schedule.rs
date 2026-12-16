@@ -49,7 +49,7 @@ use crate::block::BlockNumber;
 use crate::replot_schedule::position::ReplotPosition;
 use crate::sectors::SectorIndex;
 use crate::segments::{HistorySize, SegmentIndex, SuperSegmentRoot};
-use crate::solutions::ShardCommitmentHash;
+use crate::solutions::FarmCommitmentsRoot;
 use ab_blake3::{KEY_LEN, single_block_derive_key, single_block_keyed_hash};
 use derive_more::Display;
 #[cfg(feature = "scale-codec")]
@@ -372,7 +372,7 @@ impl ReplotPositionKey {
 
     /// Derive the key of the farm with `farm_commitments_root`
     #[inline]
-    pub fn derive(farm_commitments_root: &ShardCommitmentHash) -> Self {
+    pub fn derive(farm_commitments_root: &FarmCommitmentsRoot) -> Self {
         Self(
             single_block_derive_key(Self::CONTEXT, farm_commitments_root.as_bytes())
                 .expect("Context and key material fit into a single block each; qed"),

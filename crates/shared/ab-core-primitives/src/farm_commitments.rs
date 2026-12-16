@@ -24,7 +24,7 @@
 mod tests;
 
 use crate::hashes::Blake3Hash;
-use crate::solutions::{ShardCommitmentHash, ShardMembershipCommitment, ShardRotationIndex};
+use crate::solutions::{FarmCommitmentsRoot, ShardMembershipCommitment, ShardRotationIndex};
 use ab_blake3::{KEY_LEN, OUT_LEN, single_block_derive_key, single_block_keyed_hash};
 use core::fmt;
 use core::iter::{FusedIterator, TrustedLen};
@@ -186,9 +186,9 @@ impl FarmCommitmentsHashingKeys {
     pub fn farm_commitments_root(
         &self,
         shard_membership_commitments_root: &[u8; ShardMembershipCommitment::SIZE],
-    ) -> ShardCommitmentHash {
+    ) -> FarmCommitmentsRoot {
         // TODO: Commit to seal key commitments of WOTS+C block sealing as well
-        ShardCommitmentHash::new(
+        FarmCommitmentsRoot::new(
             single_block_keyed_hash(
                 &self.farm_commitments_root_key,
                 shard_membership_commitments_root,

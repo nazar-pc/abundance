@@ -4,7 +4,7 @@ use crate::farm::{FarmError, PieceReader};
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pieces::{Piece, PieceOffset};
 use ab_core_primitives::sectors::{SectorId, SectorIndex};
-use ab_core_primitives::solutions::ShardCommitmentHash;
+use ab_core_primitives::solutions::FarmCommitmentsRoot;
 use ab_direct_io_file::DirectIoFile;
 use ab_erasure_coding::ErasureCoding;
 use ab_farmer_components::farm_commitments::FarmCommitments;
@@ -185,7 +185,7 @@ async fn read_pieces<PosTable, S>(
 #[expect(clippy::too_many_arguments, reason = "Private API")]
 async fn read_piece<PosTable, S, A>(
     identity_hash: &Blake3Hash,
-    farm_commitments_root: &ShardCommitmentHash,
+    farm_commitments_root: &FarmCommitmentsRoot,
     piece_offset: PieceOffset,
     pieces_in_sector: u16,
     sector_metadata: &SectorMetadataChecksummed,

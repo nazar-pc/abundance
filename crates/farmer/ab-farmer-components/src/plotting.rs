@@ -20,7 +20,7 @@ use ab_core_primitives::pieces::{Piece, PieceIndex, PieceOffset, Record, RecordC
 use ab_core_primitives::pos::PosSeed;
 use ab_core_primitives::sectors::{SBucket, SectorId, SectorIndex};
 use ab_core_primitives::segments::HistorySize;
-use ab_core_primitives::solutions::ShardCommitmentHash;
+use ab_core_primitives::solutions::FarmCommitmentsRoot;
 use ab_data_retrieval::piece_getter::PieceGetter;
 use ab_erasure_coding::ErasureCoding;
 use ab_proof_of_space::{Table, TableGenerator};
@@ -58,7 +58,7 @@ impl PlottedSector {
     /// the indexes of its pieces
     pub fn from_sector_metadata(
         identity_hash: &Blake3Hash,
-        farm_commitments_root: &ShardCommitmentHash,
+        farm_commitments_root: &FarmCommitmentsRoot,
         sector_metadata: SectorMetadataChecksummed,
         pieces_in_sector: u16,
         farmer_protocol_info: &FarmerProtocolInfo,
@@ -170,7 +170,7 @@ pub struct PlotSectorOptions<'a, RE, PG> {
     /// Identity hash of the farm the sector belongs to
     pub identity_hash: &'a Blake3Hash,
     /// Farm commitments root of the farm
-    pub farm_commitments_root: &'a ShardCommitmentHash,
+    pub farm_commitments_root: &'a FarmCommitmentsRoot,
     /// Sector index
     pub sector_index: SectorIndex,
     /// Getter for pieces of archival history
@@ -276,7 +276,7 @@ pub struct DownloadSectorOptions<'a, PG> {
     /// Identity hash of the farm the sector belongs to
     pub identity_hash: &'a Blake3Hash,
     /// Farm commitments root of the farm
-    pub farm_commitments_root: &'a ShardCommitmentHash,
+    pub farm_commitments_root: &'a FarmCommitmentsRoot,
     /// Sector index
     pub sector_index: SectorIndex,
     /// Getter for pieces of archival history

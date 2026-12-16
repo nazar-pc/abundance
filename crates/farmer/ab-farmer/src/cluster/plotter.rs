@@ -16,7 +16,7 @@ use ab_aligned_buffer::alignment::Align4096;
 use ab_aligned_buffer::{OwnedAlignedBuffer, SharedAlignedBuffer};
 use ab_core_primitives::ed25519::Ed25519PublicKey;
 use ab_core_primitives::sectors::SectorIndex;
-use ab_core_primitives::solutions::ShardCommitmentHash;
+use ab_core_primitives::solutions::FarmCommitmentsRoot;
 use ab_direct_io_file::OwnedPages;
 use ab_farmer_components::FarmerProtocolInfo;
 use ab_farmer_components::plotting::PlottedSector;
@@ -168,7 +168,7 @@ enum ClusterSectorPlottingProgress {
 #[derive(Debug, Clone, Encode, Decode)]
 struct ClusterPlotterPlotSectorRequest {
     public_key: Ed25519PublicKey,
-    farm_commitments_root: ShardCommitmentHash,
+    farm_commitments_root: FarmCommitmentsRoot,
     sector_index: SectorIndex,
     farmer_protocol_info: FarmerProtocolInfo,
     pieces_in_sector: u16,
@@ -227,7 +227,7 @@ impl Plotter for ClusterPlotter {
     async fn plot_sector(
         &self,
         public_key: Ed25519PublicKey,
-        farm_commitments_root: ShardCommitmentHash,
+        farm_commitments_root: FarmCommitmentsRoot,
         sector_index: SectorIndex,
         farmer_protocol_info: FarmerProtocolInfo,
         pieces_in_sector: u16,
@@ -281,7 +281,7 @@ impl Plotter for ClusterPlotter {
     async fn try_plot_sector(
         &self,
         public_key: Ed25519PublicKey,
-        farm_commitments_root: ShardCommitmentHash,
+        farm_commitments_root: FarmCommitmentsRoot,
         sector_index: SectorIndex,
         farmer_protocol_info: FarmerProtocolInfo,
         pieces_in_sector: u16,
@@ -374,7 +374,7 @@ impl ClusterPlotter {
         start: Instant,
         sector_encoding_permit: OwnedSemaphorePermit,
         public_key: Ed25519PublicKey,
-        farm_commitments_root: ShardCommitmentHash,
+        farm_commitments_root: FarmCommitmentsRoot,
         sector_index: SectorIndex,
         farmer_protocol_info: FarmerProtocolInfo,
         pieces_in_sector: u16,

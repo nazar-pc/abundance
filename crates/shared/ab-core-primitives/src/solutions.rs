@@ -647,9 +647,9 @@ impl ShardMembershipEntropy {
 )]
 #[cfg_attr(feature = "scale-codec", derive(Encode, Decode, MaxEncodedLen))]
 #[repr(C)]
-pub struct ShardCommitmentHash([u8; ShardCommitmentHash::SIZE]);
+pub struct FarmCommitmentsRoot([u8; FarmCommitmentsRoot::SIZE]);
 
-impl fmt::Display for ShardCommitmentHash {
+impl fmt::Display for FarmCommitmentsRoot {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         for byte in self.0 {
             write!(f, "{byte:02x}")?;
@@ -661,44 +661,44 @@ impl fmt::Display for ShardCommitmentHash {
 #[cfg(feature = "serde")]
 #[derive(Serialize, Deserialize)]
 #[serde(transparent)]
-struct ShardCommitmentHashBinary([u8; ShardCommitmentHash::SIZE]);
+struct FarmCommitmentsRootBinary([u8; FarmCommitmentsRoot::SIZE]);
 
 #[cfg(feature = "serde")]
 #[derive(Serialize, Deserialize)]
 #[serde(transparent)]
-struct ShardCommitmentHashHex(#[serde(with = "hex")] [u8; ShardCommitmentHash::SIZE]);
+struct FarmCommitmentsRootHex(#[serde(with = "hex")] [u8; FarmCommitmentsRoot::SIZE]);
 
 #[cfg(feature = "serde")]
-impl Serialize for ShardCommitmentHash {
+impl Serialize for FarmCommitmentsRoot {
     #[inline]
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
     where
         S: Serializer,
     {
         if serializer.is_human_readable() {
-            ShardCommitmentHashHex(self.0).serialize(serializer)
+            FarmCommitmentsRootHex(self.0).serialize(serializer)
         } else {
-            ShardCommitmentHashBinary(self.0).serialize(serializer)
+            FarmCommitmentsRootBinary(self.0).serialize(serializer)
         }
     }
 }
 
 #[cfg(feature = "serde")]
-impl<'de> Deserialize<'de> for ShardCommitmentHash {
+impl<'de> Deserialize<'de> for FarmCommitmentsRoot {
     #[inline]
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: Deserializer<'de>,
     {
         Ok(Self(if deserializer.is_human_readable() {
-            ShardCommitmentHashHex::deserialize(deserializer)?.0
+            FarmCommitmentsRootHex::deserialize(deserializer)?.0
         } else {
-            ShardCommitmentHashBinary::deserialize(deserializer)?.0
+            FarmCommitmentsRootBinary::deserialize(deserializer)?.0
         }))
     }
 }
 
-impl fmt::Debug for ShardCommitmentHash {
+impl fmt::Debug for FarmCommitmentsRoot {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         for byte in self.0 {
             write!(f, "{byte:02x}")?;
@@ -707,28 +707,28 @@ impl fmt::Debug for ShardCommitmentHash {
     }
 }
 
-impl AsRef<[u8]> for ShardCommitmentHash {
+impl AsRef<[u8]> for FarmCommitmentsRoot {
     #[inline(always)]
     fn as_ref(&self) -> &[u8] {
         &self.0
     }
 }
 
-impl AsMut<[u8]> for ShardCommitmentHash {
+impl AsMut<[u8]> for FarmCommitmentsRoot {
     #[inline(always)]
     fn as_mut(&mut self) -> &mut [u8] {
         &mut self.0
     }
 }
 
-impl From<Hash> for ShardCommitmentHash {
+impl From<Hash> for FarmCommitmentsRoot {
     #[inline(always)]
     fn from(value: Hash) -> Self {
         Self(*value.as_bytes())
     }
 }
 
-impl ShardCommitmentHash {
+impl FarmCommitmentsRoot {
     /// Size in bytes
     pub const SIZE: usize = 32;
 
@@ -1153,7 +1153,7 @@ impl Solution {
     pub fn farm_commitments_root(
         &self,
         shard_rotation_index: ShardRotationIndex,
-    ) -> ShardCommitmentHash {
+    ) -> FarmCommitmentsRoot {
         let hashing_keys = FarmCommitmentsHashingKeys::derive(&self.identity_hash);
         let chain_end = ShardMembershipCommitmentChain::from_revealed(
             &hashing_keys,
@@ -1176,7 +1176,7 @@ impl Solution {
     }
 
     #[inline]
-    fn sector_id(&self, farm_commitments_root: &ShardCommitmentHash) -> SectorId {
+    fn sector_id(&self, farm_commitments_root: &FarmCommitmentsRoot) -> SectorId {
         SectorId::new(
             &self.identity_hash,
             farm_commitments_root,
@@ -1192,7 +1192,7 @@ impl Solution {
     pub fn verify_full<PotVerifier>(
         &self,
         slot: SlotNumber,
-        farm_commitments_root: &ShardCommitmentHash,
+        farm_commitments_root: &FarmCommitmentsRoot,
         params: &SolutionVerifyFullParams,
     ) -> Result<(), SolutionVerifyError>
     where
@@ -1222,7 +1222,7 @@ impl Solution {
     pub fn verify_stateless<PotVerifier>(
         &self,
         slot: SlotNumber,
-        farm_commitments_root: &ShardCommitmentHash,
+        farm_commitments_root: &FarmCommitmentsRoot,
         params: &SolutionVerifyStatelessParams,
     ) -> Result<(), SolutionVerifyError>
     where
@@ -1236,7 +1236,7 @@ impl Solution {
     fn verify_stateless_inner<PotVerifier>(
         &self,
         sector_id: &SectorId,
-        farm_commitments_root: &ShardCommitmentHash,
+        farm_commitments_root: &FarmCommitmentsRoot,
         slot: SlotNumber,
         params: &SolutionVerifyStatelessParams,
     ) -> Result<(), SolutionVerifyError>
@@ -1341,7 +1341,7 @@ impl Solution {
     /// the shard rotation of the block.
     pub fn verify_piece(
         &self,
-        farm_commitments_root: &ShardCommitmentHash,
+        farm_commitments_root: &FarmCommitmentsRoot,
         piece_check_params: &SolutionVerifyPieceParams,
     ) -> Result<(), SolutionVerifyError> {
         let sector_id = self.sector_id(farm_commitments_root);
@@ -1352,7 +1352,7 @@ impl Solution {
     fn verify_piece_inner(
         &self,
         sector_id: &SectorId,
-        farm_commitments_root: &ShardCommitmentHash,
+        farm_commitments_root: &FarmCommitmentsRoot,
         piece_check_params: &SolutionVerifyPieceParams,
     ) -> Result<(), SolutionVerifyError> {
         let SolutionVerifyPieceParams {

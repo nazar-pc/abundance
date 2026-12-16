@@ -15,7 +15,7 @@ use crate::segments::{
 };
 use crate::shard::ShardIndex;
 use crate::solutions::{
-    ShardCommitmentHash, ShardMembershipCommitment, ShardMembershipCommitmentProof,
+    FarmCommitmentsRoot, ShardMembershipCommitment, ShardMembershipCommitmentProof,
     ShardRotationIndex, Solution, SolutionVerifyError, SolutionVerifyPieceParams,
 };
 use crate::trees::ShardMembershipCommitmentsMerkleTree;
@@ -35,7 +35,7 @@ const HISTORY_SIZE: HistorySize = HistorySize::new(NonZeroU64::new(60).unwrap())
 /// Max segment index of the super segment before the one with the last segments of history
 const PREVIOUS_MAX_SEGMENT_INDEX: SegmentIndex = SegmentIndex::from(56);
 /// Piece verification only needs the root to be the same everywhere
-const FARM_COMMITMENTS_ROOT: ShardCommitmentHash = ShardCommitmentHash::new([7; _]);
+const FARM_COMMITMENTS_ROOT: FarmCommitmentsRoot = FarmCommitmentsRoot::new([7; _]);
 /// Entropy of every replot period
 const PERIOD_ENTROPY: ReplotPeriodEntropy = ReplotPeriodEntropy::new([8; _]);
 const GRACE_BLOCKS: BlockNumber = BlockNumber::from(10);
@@ -342,7 +342,7 @@ fn verify_piece_replot_schedule() {
     // Replot points are derived from the same farm commitments root as the sector, with another
     // root the sector index has another replot point
     assert_eq!(
-        solution.verify_piece(&ShardCommitmentHash::new([9; _]), &params),
+        solution.verify_piece(&FarmCommitmentsRoot::new([9; _]), &params),
         Err(SolutionVerifyError::InvalidSector {
             error: SectorValidityError::NotAtReplotPoint {
                 history_size: HISTORY_SIZE,

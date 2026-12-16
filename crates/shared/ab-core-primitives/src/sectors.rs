@@ -8,7 +8,7 @@ use crate::nano_u256::NanoU256;
 use crate::pieces::{PieceIndex, PieceOffset, Record};
 use crate::pos::PosSeed;
 use crate::segments::HistorySize;
-use crate::solutions::ShardCommitmentHash;
+use crate::solutions::FarmCommitmentsRoot;
 use ab_blake3::{single_block_hash, single_block_keyed_hash};
 use ab_io_type::trivial_type::TrivialType;
 use core::hash::Hash;
@@ -172,12 +172,12 @@ impl SectorId {
     #[inline]
     pub fn new(
         identity_hash: &Blake3Hash,
-        farm_commitments_root: &ShardCommitmentHash,
+        farm_commitments_root: &FarmCommitmentsRoot,
         sector_index: SectorIndex,
         history_size: HistorySize,
     ) -> Self {
         let mut bytes_to_hash =
-            [0; SectorIndex::SIZE + HistorySize::SIZE as usize + ShardCommitmentHash::SIZE];
+            [0; SectorIndex::SIZE + HistorySize::SIZE as usize + FarmCommitmentsRoot::SIZE];
         bytes_to_hash[..SectorIndex::SIZE].copy_from_slice(&sector_index.to_bytes());
         bytes_to_hash[SectorIndex::SIZE..][..HistorySize::SIZE as usize]
             .copy_from_slice(&history_size.as_non_zero_u64().get().to_le_bytes());

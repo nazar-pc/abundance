@@ -4,7 +4,7 @@
 mod tests;
 
 use crate::nano_u256::NanoU256;
-use crate::solutions::{ShardCommitmentHash, ShardMembershipCommitment, ShardMembershipEntropy};
+use crate::solutions::{FarmCommitmentsRoot, ShardMembershipCommitment, ShardMembershipEntropy};
 use ab_blake3::single_block_keyed_hash;
 use ab_io_type::trivial_type::TrivialType;
 use core::num::{NonZeroU16, NonZeroU32, NonZeroU128};
@@ -394,7 +394,7 @@ impl NumShards {
     #[inline]
     pub fn derive_shard_index(
         &self,
-        farm_commitments_root: &ShardCommitmentHash,
+        farm_commitments_root: &FarmCommitmentsRoot,
         shard_membership_commitment: &ShardMembershipCommitment,
         shard_membership_entropy: &ShardMembershipEntropy,
     ) -> ShardIndex {

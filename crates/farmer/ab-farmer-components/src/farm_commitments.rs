@@ -8,7 +8,7 @@ use ab_core_primitives::farm_commitments::{
 };
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::solutions::{
-    ShardCommitmentHash, ShardMembershipCommitment, ShardMembershipCommitmentProof,
+    FarmCommitmentsRoot, ShardMembershipCommitment, ShardMembershipCommitmentProof,
     ShardRotationIndex,
 };
 use ab_core_primitives::trees::ShardMembershipCommitmentsMerkleTree;
@@ -22,7 +22,7 @@ pub struct FarmCommitments {
     shard_membership_commitments_seed: ShardMembershipCommitmentsSeed,
     hashing_keys: FarmCommitmentsHashingKeys,
     chain_ends: [[u8; ShardMembershipCommitment::SIZE]; ShardMembershipCommitment::NUM_CHAINS],
-    farm_commitments_root: ShardCommitmentHash,
+    farm_commitments_root: FarmCommitmentsRoot,
 }
 
 impl FarmCommitments {
@@ -64,7 +64,7 @@ impl FarmCommitments {
     }
 
     /// Farm commitments root, which all sectors of the farm are bound to
-    pub fn farm_commitments_root(&self) -> ShardCommitmentHash {
+    pub fn farm_commitments_root(&self) -> FarmCommitmentsRoot {
         self.farm_commitments_root
     }
 
