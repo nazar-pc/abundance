@@ -6,18 +6,8 @@
     test,
     any(
         not(miri),
-        not(any(
-            feature = "ed25519",
-            feature = "parallel",
-            feature = "scale-codec",
-            feature = "serde"
-        )),
-        all(
-            feature = "ed25519",
-            feature = "parallel",
-            feature = "scale-codec",
-            feature = "serde"
-        ),
+        not(any(feature = "parallel", feature = "scale-codec", feature = "serde")),
+        all(feature = "parallel", feature = "scale-codec", feature = "serde"),
     ),
 ))]
 mod tests;

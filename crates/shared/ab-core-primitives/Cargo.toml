@@ -34,7 +34,6 @@ bech32 = { workspace = true }
 blake3 = { workspace = true }
 const-fn-specialization = { workspace = true }
 derive_more = { workspace = true, features = ["full"] }
-ed25519-dalek = { workspace = true, optional = true }
 hex = { workspace = true }
 parity-scale-codec = { workspace = true, features = ["derive", "max-encoded-len"], optional = true }
 rayon = { workspace = true, optional = true }
@@ -61,10 +60,6 @@ alloc = [
     "dep:once_cell",
     "dep:triomphe",
     "serde?/alloc",
-]
-# Enables ed25519 public key and signature types with signature verification
-ed25519 = [
-    "dep:ed25519-dalek",
 ]
 scale-codec = [
     "dep:parity-scale-codec",
