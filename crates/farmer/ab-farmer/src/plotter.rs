@@ -11,7 +11,7 @@ pub mod pool;
 
 use ab_aligned_buffer::SharedAlignedBuffer;
 use ab_aligned_buffer::alignment::Align4096;
-use ab_core_primitives::ed25519::Ed25519PublicKey;
+use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::sectors::SectorIndex;
 use ab_core_primitives::solutions::FarmCommitmentsRoot;
 use ab_farmer_components::FarmerProtocolInfo;
@@ -89,7 +89,7 @@ pub trait Plotter: fmt::Debug {
     #[expect(clippy::too_many_arguments, reason = "TODO")]
     async fn plot_sector(
         &self,
-        public_key: Ed25519PublicKey,
+        identity_hash: Blake3Hash,
         farm_commitments_root: FarmCommitmentsRoot,
         sector_index: SectorIndex,
         farmer_protocol_info: FarmerProtocolInfo,
@@ -106,7 +106,7 @@ pub trait Plotter: fmt::Debug {
     #[expect(clippy::too_many_arguments, reason = "TODO")]
     async fn try_plot_sector(
         &self,
-        public_key: Ed25519PublicKey,
+        identity_hash: Blake3Hash,
         farm_commitments_root: FarmCommitmentsRoot,
         sector_index: SectorIndex,
         farmer_protocol_info: FarmerProtocolInfo,
@@ -129,7 +129,7 @@ where
     #[inline]
     async fn plot_sector(
         &self,
-        public_key: Ed25519PublicKey,
+        identity_hash: Blake3Hash,
         farm_commitments_root: FarmCommitmentsRoot,
         sector_index: SectorIndex,
         farmer_protocol_info: FarmerProtocolInfo,
@@ -139,7 +139,7 @@ where
     ) {
         self.as_ref()
             .plot_sector(
-                public_key,
+                identity_hash,
                 farm_commitments_root,
                 sector_index,
                 farmer_protocol_info,
@@ -153,7 +153,7 @@ where
     #[inline]
     async fn try_plot_sector(
         &self,
-        public_key: Ed25519PublicKey,
+        identity_hash: Blake3Hash,
         farm_commitments_root: FarmCommitmentsRoot,
         sector_index: SectorIndex,
         farmer_protocol_info: FarmerProtocolInfo,
@@ -163,7 +163,7 @@ where
     ) -> bool {
         self.as_ref()
             .try_plot_sector(
-                public_key,
+                identity_hash,
                 farm_commitments_root,
                 sector_index,
                 farmer_protocol_info,

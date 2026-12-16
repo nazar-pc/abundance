@@ -7,7 +7,7 @@ use crate::plotter::{Plotter, SectorPlottingProgress};
 use crate::thread_pool_manager::PlottingThreadPoolManager;
 use crate::utils::AsyncJoinOnDrop;
 use ab_aligned_buffer::OwnedAlignedBuffer;
-use ab_core_primitives::ed25519::Ed25519PublicKey;
+use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::sectors::SectorIndex;
 use ab_core_primitives::solutions::FarmCommitmentsRoot;
 use ab_data_retrieval::piece_getter::PieceGetter;
@@ -46,7 +46,7 @@ type Handler3<A, B, C> = Bag<HandlerFn3<A, B, C>, A, B, C>;
 
 #[derive(Default, Debug)]
 struct Handlers {
-    plotting_progress: Handler3<Ed25519PublicKey, SectorIndex, SectorPlottingProgress>,
+    plotting_progress: Handler3<Blake3Hash, SectorIndex, SectorPlottingProgress>,
 }
 
 /// CPU plotter
@@ -92,7 +92,7 @@ where
 
     async fn plot_sector(
         &self,
-        public_key: Ed25519PublicKey,
+        identity_hash: Blake3Hash,
         farm_commitments_root: FarmCommitmentsRoot,
         sector_index: SectorIndex,
         farmer_protocol_info: FarmerProtocolInfo,
@@ -109,7 +109,7 @@ where
         self.plot_sector_internal(
             start,
             downloading_permit,
-            public_key,
+            identity_hash,
             farm_commitments_root,
             sector_index,
             farmer_protocol_info,
@@ -122,7 +122,7 @@ where
 
     async fn try_plot_sector(
         &self,
-        public_key: Ed25519PublicKey,
+        identity_hash: Blake3Hash,
         farm_commitments_root: FarmCommitmentsRoot,
         sector_index: SectorIndex,
         farmer_protocol_info: FarmerProtocolInfo,
@@ -139,7 +139,7 @@ where
         self.plot_sector_internal(
             start,
             downloading_permit,
-            public_key,
+            identity_hash,
             farm_commitments_root,
             sector_index,
             farmer_protocol_info,
@@ -224,7 +224,7 @@ where
     /// Subscribe to plotting progress notifications
     pub fn on_plotting_progress(
         &self,
-        callback: HandlerFn3<Ed25519PublicKey, SectorIndex, SectorPlottingProgress>,
+        callback: HandlerFn3<Blake3Hash, SectorIndex, SectorPlottingProgress>,
     ) -> HandlerId {
         self.handlers.plotting_progress.add(callback)
     }
@@ -234,7 +234,7 @@ where
         &self,
         start: Instant,
         downloading_permit: SemaphoreGuardArc,
-        public_key: Ed25519PublicKey,
+        identity_hash: Blake3Hash,
         farm_commitments_root: FarmCommitmentsRoot,
         sector_index: SectorIndex,
         farmer_protocol_info: FarmerProtocolInfo,
@@ -249,7 +249,7 @@ where
         }
 
         let progress_updater = ProgressUpdater {
-            public_key,
+            identity_hash,
             sector_index,
             handlers: Arc::clone(&self.handlers),
             metrics: self.metrics.clone(),
@@ -281,10 +281,9 @@ where
                     global_mutex.lock().await;
 
                     let downloading_start = Instant::now();
-                    let identity_hash = &public_key.hash();
 
                     let downloaded_sector_fut = download_sector(DownloadSectorOptions {
-                        identity_hash,
+                        identity_hash: &identity_hash,
                         farm_commitments_root: &farm_commitments_root,
                         sector_index,
                         piece_getter: &piece_getter,
@@ -459,13 +458,13 @@ where
 
             self.handlers
                 .plotting_progress
-                .call_simple(&public_key, &sector_index, &progress);
+                .call_simple(&identity_hash, &sector_index, &progress);
         }
     }
 }
 
 struct ProgressUpdater {
-    public_key: Ed25519PublicKey,
+    identity_hash: Blake3Hash,
     sector_index: SectorIndex,
     handlers: Arc<Handlers>,
     metrics: Option<Arc<CpuPlotterMetrics>>,
@@ -511,7 +510,7 @@ impl ProgressUpdater {
             }
         }
         self.handlers.plotting_progress.call_simple(
-            &self.public_key,
+            &self.identity_hash,
             &self.sector_index,
             &progress,
         );

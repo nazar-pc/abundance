@@ -1,8 +1,8 @@
 use ab_aligned_buffer::OwnedAlignedBuffer;
 use ab_archiving::archiver::Archiver;
 use ab_core_primitives::block::BlockNumber;
-use ab_core_primitives::ed25519::Ed25519PublicKey;
 use ab_core_primitives::farm_commitments::ShardMembershipCommitmentsSeed;
+use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pieces::PieceOffset;
 use ab_core_primitives::replot_schedule::ReplotSchedule;
 use ab_core_primitives::sectors::{SectorId, SectorIndex};
@@ -51,8 +51,7 @@ pub fn criterion_benchmark(c: &mut Criterion) {
     let sectors_count =
         env::var("SECTORS_COUNT").map_or(10, |sectors_count| sectors_count.parse().unwrap());
 
-    let public_key = Ed25519PublicKey::default();
-    let identity_hash = &public_key.hash();
+    let identity_hash = &Blake3Hash::new([1; _]);
     let shard_membership_commitments_seed = &ShardMembershipCommitmentsSeed::new([0; _]);
     let sector_index = SectorIndex::ZERO;
     let mut rng = ChaCha8Rng::from_seed(Default::default());

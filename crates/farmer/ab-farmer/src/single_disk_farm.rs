@@ -959,11 +959,11 @@ impl SingleDiskFarm {
             )
         };
 
-        let public_key = *single_disk_farm_info.public_key();
+        let identity_hash = single_disk_farm_info.public_key().hash();
         let farm_commitments = StdArc::new(task::block_in_place(|| {
             FarmCommitments::new(
                 single_disk_farm_info.shard_membership_commitments_seed(),
-                &public_key.hash(),
+                &identity_hash,
             )
         }));
         let replot_position_key =
@@ -1048,7 +1048,7 @@ impl SingleDiskFarm {
                     replot_position_key,
                     new_segment_index_receiver,
                     sector_plotting_options: SectorPlottingOptions {
-                        public_key,
+                        identity_hash,
                         farm_commitments,
                         farmer_protocol_info: farmer_app_info.protocol_info,
                         pieces_in_sector,
@@ -1110,8 +1110,6 @@ impl SingleDiskFarm {
                 }
             })
         }));
-
-        let identity_hash = public_key.hash();
 
         tasks.push(Box::pin({
             let node_client = node_client.clone();
