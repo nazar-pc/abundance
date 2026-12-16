@@ -557,6 +557,7 @@ dependencies = [
  "tracing",
  "transparent-wrapper",
  "windows 0.101.0",
+ "zeroize",
 ]
 
 [[package]]
