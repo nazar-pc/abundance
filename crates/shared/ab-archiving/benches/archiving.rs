@@ -15,7 +15,9 @@ fn criterion_benchmark(c: &mut Criterion) {
     let mut input = vec![0u8; AMOUNT_OF_DATA];
     rng.fill_bytes(input.as_mut_slice());
     let erasure_coding = ErasureCoding::new();
-    let archiver = Archiver::new(ShardIndex::BEACON_CHAIN, erasure_coding);
+    // Not the beacon chain, whose genesis block is followed by padding
+    let shard_index = ShardIndex::new(ShardIndex::MAX_SHARD_INDEX).unwrap();
+    let archiver = Archiver::new(shard_index, erasure_coding);
 
     c.bench_function("segment-archiving-whole-segment", |b| {
         b.iter(|| {

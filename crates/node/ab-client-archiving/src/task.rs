@@ -29,13 +29,10 @@ use ab_core_primitives::block::body::owned::GenericOwnedBlockBody;
 use ab_core_primitives::block::header::GenericBlockHeader;
 use ab_core_primitives::block::header::owned::GenericOwnedBlockHeader;
 use ab_core_primitives::block::owned::GenericOwnedBlock;
-use ab_core_primitives::block::{BlockNumber, BlockRoot, GenericBlock};
-use ab_core_primitives::segments::{LocalSegmentIndex, RecordedHistorySegment, SegmentHeader};
-use ab_core_primitives::shard::RealShardKind;
+use ab_core_primitives::block::{BlockNumber, BlockRoot};
+use ab_core_primitives::segments::{LocalSegmentIndex, SegmentHeader};
 use ab_erasure_coding::ErasureCoding;
 use bytesize::ByteSize;
-use chacha20::ChaCha8Rng;
-use chacha20::rand_core::{Rng, SeedableRng};
 use futures::channel::mpsc;
 use futures::prelude::*;
 use std::time::Duration;
@@ -106,34 +103,18 @@ pub fn encode_block<Block>(block: &Block) -> Vec<u8>
 where
     Block: GenericOwnedBlock,
 {
-    let is_beacon_chain_genesis_block = Block::Block::SHARD_KIND == RealShardKind::BeaconChain
-        && block.header().header().prefix.number == BlockNumber::ZERO;
     let header_buffer = block.header().buffer();
     let body_buffer = block.body().buffer();
 
     // TODO: Extra allocation here is unfortunate, would be nice to avoid it
-    let mut encoded_block = Vec::with_capacity(if is_beacon_chain_genesis_block {
-        RecordedHistorySegment::SIZE
-    } else {
-        size_of::<u32>() * 2 + header_buffer.len() as usize + body_buffer.len() as usize
-    });
+    let mut encoded_block = Vec::with_capacity(
+        size_of::<u32>() * 2 + header_buffer.len() as usize + body_buffer.len() as usize,
+    );
 
     encoded_block.extend_from_slice(&header_buffer.len().to_le_bytes());
     encoded_block.extend_from_slice(&body_buffer.len().to_le_bytes());
     encoded_block.extend_from_slice(header_buffer);
     encoded_block.extend_from_slice(body_buffer);
-
-    let encoded_block_length = encoded_block.len();
-    if is_beacon_chain_genesis_block && encoded_block_length < RecordedHistorySegment::SIZE {
-        // Encoding of the genesis block is extended with extra data such that the very first
-        // archived segment can be produced right away, bootstrapping the farming process.
-        //
-        // Note: we add it to the end of the encoded block, so during decoding it'll actually be
-        // ignored even though it is technically present in encoded form.
-        encoded_block.resize(RecordedHistorySegment::SIZE, 0);
-        let mut rng = ChaCha8Rng::from_seed(*block.header().header().result.state_root);
-        rng.fill_bytes(&mut encoded_block[encoded_block_length..]);
-    }
 
     encoded_block
 }

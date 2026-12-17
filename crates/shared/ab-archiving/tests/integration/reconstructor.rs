@@ -778,6 +778,57 @@ fn blocks_completed_at_segment_end() {
 }
 
 #[test]
+fn beacon_chain_genesis_segment_is_padded() {
+    let mut rng = ChaCha8Rng::from_seed(Default::default());
+    let erasure_coding = ErasureCoding::new();
+    // Segment item enum variant and bytes length
+    let block_item_overhead = 1 + size_of::<u32>();
+
+    for genesis_block_size in [
+        // Small genesis block is followed by padding
+        1024,
+        // Genesis block that fills the segment exactly doesn't need padding
+        RecordedHistorySegment::SIZE - block_item_overhead,
+        // Large genesis block continues in the next segment without padding
+        RecordedHistorySegment::SIZE * 3 / 2,
+    ] {
+        let genesis_block = {
+            let mut block = vec![0u8; genesis_block_size];
+            rng.fill_bytes(block.as_mut_slice());
+            block
+        };
+        let mut archiver = Archiver::new(ShardIndex::BEACON_CHAIN, erasure_coding.clone());
+
+        let archived_segments = archiver
+            .add_block(genesis_block.clone(), Vec::new())
+            .unwrap()
+            .archived_segments;
+
+        assert_eq!(archived_segments.len(), 1, "{genesis_block_size}");
+
+        let (_, contents) = Reconstructor::new(erasure_coding.clone())
+            .add_segment(&pieces_to_option_of_pieces(&archived_segments[0].pieces))
+            .unwrap();
+
+        if genesis_block_size < RecordedHistorySegment::SIZE {
+            assert_blocks(&contents.blocks, &[(0, &genesis_block)]);
+        } else {
+            assert_blocks(&contents.blocks, &[]);
+        }
+
+        // Blocks after the genesis block are not followed by padding
+        assert!(
+            archiver
+                .add_block(vec![0u8; 1024], Vec::new())
+                .unwrap()
+                .archived_segments
+                .is_empty(),
+            "{genesis_block_size}"
+        );
+    }
+}
+
+#[test]
 fn misplaced_parent_segment_header() {
     let erasure_coding = ErasureCoding::new();
     let (_, archived_segments) = archive_blocks_for_forging(&erasure_coding);
@@ -821,33 +872,24 @@ fn misplaced_parent_segment_header() {
         );
     }
 
-    // Second parent segment header after padding, both inserted before the end of the first block,
-    // with padding instead of the second block
-    let second_header_after_padding = {
+    {
         let mut segment = segment_1.clone();
-        let padding = segment.items[2].encoded_size()
-            - parent_segment_header.encoded_size()
-            - SegmentItem::Padding.encoded_size();
-        segment
-            .items
-            .splice(2..3, iter::repeat_n(SegmentItem::Padding, padding));
-        segment
-            .items
-            .splice(1..1, [SegmentItem::Padding, parent_segment_header.clone()]);
-        segment
-    };
-    // Second parent segment header that replaces the second block, after the end of the first block
-    let second_header_after_block_end = {
-        let mut segment = segment_1.clone();
-        let padding = segment.items[2].encoded_size() - parent_segment_header.encoded_size();
-        segment.items.splice(
-            2..3,
-            iter::once(parent_segment_header).chain(iter::repeat_n(SegmentItem::Padding, padding)),
-        );
-        segment
-    };
+        segment.items[2] = SegmentItem::Padding { size: 1 };
 
-    for segment in [second_header_after_padding, second_header_after_block_end] {
+        // Padding extends to the end of the segment, so the third block after it is invalid
+        let result = Reconstructor::new(erasure_coding.clone())
+            .add_segment(&segment_to_pieces(&segment))
+            .err();
+
+        assert_matches!(result, Some(ReconstructorError::SegmentDecoding(_)));
+    }
+
+    {
+        let mut segment = segment_1;
+        // Second parent segment header that replaces the second block, after the end of the first
+        // block
+        segment.items[2] = parent_segment_header;
+
         let (reconstructor, _) = Reconstructor::new(erasure_coding.clone())
             .add_segment(&pieces_to_option_of_pieces(&archived_segments[0].pieces))
             .unwrap();
@@ -952,14 +994,11 @@ fn block_number_overflow() {
     let SegmentItem::ParentSegmentHeader(segment_header_0) = segment_1.items[0] else {
         panic!("The second segment starts with a parent segment header");
     };
-    // The second segment with padding instead of the second block, such that the third block
-    // starts right after the end of the first block
+    // The second segment without the second block, such that the third block starts right after
+    // the end of the first block
     let segment_1_without_block_1 = {
         let mut segment = segment_1.clone();
-        let padding = segment.items[2].encoded_size();
-        segment
-            .items
-            .splice(2..3, iter::repeat_n(SegmentItem::Padding, padding));
+        segment.items.remove(2);
         segment
     };
     let with_last_archived_block =

@@ -249,7 +249,7 @@ impl Reconstructor {
                 reason = "Do not need other fields"
             )]
             match segment_item {
-                SegmentItem::Padding => {
+                SegmentItem::Padding { size: _ } => {
                     // Doesn't contain anything
                 }
                 SegmentItem::Block { bytes, .. } => {

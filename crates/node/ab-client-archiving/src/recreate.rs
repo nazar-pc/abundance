@@ -33,7 +33,7 @@ pub fn recreate_genesis_segment(
         .archived_segments
         .into_iter()
         .next()
-        .expect("Genesis block fills at least one segment; qed")
+        .expect("Beacon chain genesis block is padded to produce at least one segment; qed")
 }
 
 /// Error for [`recreate_segment()`]

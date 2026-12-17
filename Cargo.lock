@@ -76,7 +76,6 @@ dependencies = [
  "ab-core-primitives",
  "ab-erasure-coding",
  "bytesize",
- "chacha20",
  "futures",
  "thiserror 2.0.21",
  "tokio",

@@ -94,6 +94,10 @@ to little-endian `u32` as well, making them fixed size too. As a result, the who
 predictable and deterministic, allowing for efficient piece retrieval, the implementation is simpler and without tricky
 edge-cases around variable length encoding.
 
+The genesis block of the beacon chain that is smaller than a segment is followed by zero padding until the end of the
+segment rather than being extended with pseudorandom bytes, record contents don't affect plotting since they are masked
+with proof of space hashes.
+
 ## Erasure coding
 
 Erasure coding is no longer based on BLS12-381 (related to KZG), instead [reed-solomon-simd] library is used. Not only

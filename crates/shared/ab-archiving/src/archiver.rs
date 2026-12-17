@@ -90,6 +90,15 @@ impl Decode for Segment {
             }
 
             match SegmentItem::decode(input) {
+                Ok(SegmentItem::Padding { size: _ }) => {
+                    // Padding fills the rest of the segment
+                    while input.remaining_len()? != Some(0) {
+                        if input.read_byte()? != 0 {
+                            return Err("Non-zero byte in segment padding".into());
+                        }
+                    }
+                    break;
+                }
                 Ok(item) => {
                     items.push(item);
                 }
@@ -172,9 +181,14 @@ impl BlockBytes {
 /// Kinds of items that are contained within a segment
 #[derive(Debug, Clone, Eq, PartialEq, Encode, Decode)]
 pub enum SegmentItem {
-    /// Special dummy enum variant only used as an implementation detail for padding purposes
+    /// Padding with zero bytes until the end of the segment, never present in decoded segments
     #[codec(index = 0)]
-    Padding,
+    Padding {
+        /// Number of bytes, this is a convenience implementation detail and is not encoded
+        #[doc(hidden)]
+        #[codec(skip)]
+        size: usize,
+    },
     /// Contains a full block inside
     #[codec(index = 1)]
     Block {
@@ -209,6 +223,17 @@ pub enum SegmentItem {
     /// Segment header of the parent
     #[codec(index = 4)]
     ParentSegmentHeader(SegmentHeader),
+}
+
+impl SegmentItem {
+    /// Number of bytes the item occupies in a segment
+    fn size_in_segment(&self) -> usize {
+        if let Self::Padding { size } = self {
+            *size
+        } else {
+            self.encoded_size()
+        }
+    }
 }
 
 /// Newly archived segment as a combination of a segment header and corresponding archived history
@@ -287,12 +312,12 @@ impl SegmentItemsBuffer {
     }
 
     fn push_back(&mut self, item: SegmentItem) {
-        self.encoded_size += item.encoded_size();
+        self.encoded_size += item.size_in_segment();
         self.items.push_back(item);
     }
 
     fn push_front(&mut self, item: SegmentItem) {
-        self.encoded_size += item.encoded_size();
+        self.encoded_size += item.size_in_segment();
         self.items.push_front(item);
         // New item may have object mappings and shifts offsets of all other items, so all items are
         // considered unmapped (items that were mapped before have no block objects left anyway)
@@ -302,16 +327,16 @@ impl SegmentItemsBuffer {
 
     fn pop_front(&mut self) -> Option<SegmentItem> {
         let item = self.items.pop_front()?;
-        let item_encoded_size = item.encoded_size();
+        let item_size = item.size_in_segment();
         self.encoded_size = self
             .encoded_size
-            .checked_sub(item_encoded_size)
+            .checked_sub(item_size)
             .expect("Item size was added to the total when the item was inserted; qed");
         if self.num_mapped_items > 0 {
             self.num_mapped_items -= 1;
             self.mapped_encoded_size = self
                 .mapped_encoded_size
-                .checked_sub(item_encoded_size)
+                .checked_sub(item_size)
                 .expect("Mapped item size was added to the mapped total; qed");
         }
         Some(item)
@@ -463,11 +488,27 @@ impl Archiver {
             return None;
         }
 
+        let is_genesis_block = self.last_archived_block.is_none() && self.buffer.len() == 0;
+
         // Append new block to the buffer
         self.buffer.push_back(SegmentItem::Block {
             bytes: BlockBytes(bytes),
             block_objects,
         });
+
+        // The genesis block of the beacon chain that doesn't fill the first segment is followed by
+        // padding with the rest of the segment, such that the first segment is produced right away
+        // and there is something to plot when the chain starts
+        if self.shard_index.is_beacon_chain() && is_genesis_block {
+            let rest_of_segment =
+                RecordedHistorySegment::SIZE.saturating_sub(self.buffer.encoded_size);
+            // With less than `MIN_DATA_ITEM_SIZE` bytes left the segment is full already
+            if rest_of_segment >= MIN_DATA_ITEM_SIZE {
+                self.buffer.push_back(SegmentItem::Padding {
+                    size: rest_of_segment,
+                });
+            }
+        }
 
         let mut archived_segments = Vec::new();
         let mut object_mapping = Vec::new();
@@ -514,16 +555,13 @@ impl Archiver {
                 "Buffered items are large enough to fill a segment, which is checked above; qed",
             );
 
-            let segment_item_encoded_size = segment_item.encoded_size();
-            segment_size += segment_item_encoded_size;
+            segment_size += segment_item.size_in_segment();
 
             // Check if there is an excess of data that should be spilled over into the next segment
             let spill_over = segment_size.saturating_sub(RecordedHistorySegment::SIZE);
 
             let segment_item = match segment_item {
-                SegmentItem::Padding => {
-                    unreachable!("Buffer never contains SegmentItem::Padding; qed");
-                }
+                SegmentItem::Padding { size } => SegmentItem::Padding { size },
                 SegmentItem::Block {
                     mut bytes,
                     mut block_objects,
@@ -703,10 +741,8 @@ impl Archiver {
         let mut corrected_object_mapping = Vec::new();
         for segment_item in items {
             match segment_item {
-                SegmentItem::Padding => {
-                    unreachable!(
-                        "Segment during archiving never contains SegmentItem::Padding; qed"
-                    );
+                SegmentItem::Padding { size: _ } => {
+                    // Ignore, no object mappings here
                 }
                 SegmentItem::Block {
                     bytes: _,
@@ -743,7 +779,7 @@ impl Archiver {
                 }
             }
 
-            base_offset_in_segment += segment_item.encoded_size();
+            base_offset_in_segment += segment_item.size_in_segment();
         }
 
         corrected_object_mapping

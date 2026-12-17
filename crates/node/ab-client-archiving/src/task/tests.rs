@@ -63,24 +63,12 @@ fn synced_segment_headers(last_archived_block_number: BlockNumber) -> Vec<Segmen
 }
 
 #[test]
-#[cfg_attr(miri, ignore = "Encodes blocks of 128 MiB, too slow under Miri")]
-fn beacon_chain_genesis_block_is_padded_to_segment_size_only_when_smaller() {
-    for body_size in [0, RecordedHistorySegment::SIZE] {
-        let genesis_block = BeaconChainBlockBuilder::new(body_size).genesis();
-        let block_length = size_of::<u32>() * 2
-            + genesis_block.header.buffer().len() as usize
-            + genesis_block.body.buffer().len() as usize;
+fn encoded_block_decodes_back() {
+    let genesis_block = BeaconChainBlockBuilder::new(0).genesis();
 
-        let encoded_block = encode_block(&genesis_block);
-        assert_eq!(
-            encoded_block.len(),
-            block_length.max(RecordedHistorySegment::SIZE),
-            "{body_size}"
-        );
-
-        let decoded_block = decode_block::<OwnedBeaconChainBlock>(&encoded_block).unwrap();
-        assert!(encode_block(&decoded_block) == encoded_block, "{body_size}");
-    }
+    let encoded_block = encode_block(&genesis_block);
+    let decoded_block = decode_block::<OwnedBeaconChainBlock>(&encoded_block).unwrap();
+    assert!(encode_block(&decoded_block) == encoded_block);
 }
 
 #[test]
