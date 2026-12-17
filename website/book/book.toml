@@ -8,9 +8,8 @@ build-dir = "build"
 create-missing = false
 
 [preprocessor.d2]
-dark-theme-id = "201"
+fail-on-error = true
 layout = "tala"
-theme-id = "1"
 
 [rust]
 edition = "2024"

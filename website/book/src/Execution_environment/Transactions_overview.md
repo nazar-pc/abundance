@@ -182,8 +182,6 @@ Such a loop will be caught and the transaction will be aborted:
 ```d2
 ...@src/prelude
 
-direction: right
-
 Mutates: Mutates own state (Contract 1) {
     update: fn update(&mut self, ...)
 }
