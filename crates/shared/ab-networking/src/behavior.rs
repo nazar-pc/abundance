@@ -1,8 +1,3 @@
-#![expect(
-    unreachable_code,
-    reason = "Some kind of false-positive related to proc macro handling"
-)]
-
 pub(crate) mod persistent_parameters;
 #[cfg(all(test, not(miri)))]
 mod tests;
@@ -45,6 +40,9 @@ pub(crate) struct BehaviorConfig {
     pub(crate) request_response_max_concurrent_streams: usize,
     /// Connection limits for the swarm.
     pub(crate) connection_limits: ConnectionLimits,
+    /// Global limit of pending incoming connections, [`ConnectionLimits`] only limits them per
+    /// remote source.
+    pub(crate) max_pending_incoming_connections: usize,
     /// The configuration for the [`ReservedPeersBehaviour`].
     pub(crate) reserved_peers: ReservedPeersConfig,
     /// Autonat configuration.
@@ -71,7 +69,10 @@ impl Behavior {
         let kademlia = Kademlia::with_config(config.peer_id, DummyRecordStore, config.kademlia);
 
         Self {
-            connection_limits: ConnectionLimitsBehaviour::new(config.connection_limits),
+            connection_limits: ConnectionLimitsBehaviour::new(
+                config.connection_limits,
+                config.max_pending_incoming_connections,
+            ),
             identify: Identify::new(config.identify),
             kademlia,
             ping: Ping::default(),

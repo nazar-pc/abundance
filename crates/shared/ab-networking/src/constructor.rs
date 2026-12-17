@@ -53,6 +53,9 @@ const SWARM_MAX_ESTABLISHED_INCOMING_CONNECTIONS: u32 = 100;
 const SWARM_MAX_ESTABLISHED_OUTGOING_CONNECTIONS: u32 = 100;
 /// The default maximum pending incoming connection number for the swarm.
 const SWARM_MAX_PENDING_INCOMING_CONNECTIONS: u32 = 80;
+/// The maximum pending incoming connection number from a single remote source (IPv4 address or
+/// IPv6 /58 prefix), such that one source can't exhaust the global limit
+const SWARM_MAX_PENDING_INCOMING_CONNECTIONS_PER_SOURCE: u32 = 3;
 /// The default maximum pending incoming connection number for the swarm.
 const SWARM_MAX_PENDING_OUTGOING_CONNECTIONS: u32 = 80;
 const KADEMLIA_QUERY_TIMEOUT: Duration = Duration::from_secs(40);
@@ -371,12 +374,18 @@ pub fn construct(config: Config) -> Result<(Node, NodeRunner), CreationError> {
 
     let connection_limits = ConnectionLimits::default()
         .with_max_established_per_peer(Some(SWARM_MAX_ESTABLISHED_CONNECTIONS_PER_PEER))
-        .with_max_pending_incoming(Some(max_pending_incoming_connections))
+        .with_max_pending_incoming_per_source(Some(
+            SWARM_MAX_PENDING_INCOMING_CONNECTIONS_PER_SOURCE,
+        ))
         .with_max_pending_outgoing(Some(max_pending_outgoing_connections))
         .with_max_established_incoming(Some(max_established_incoming_connections))
         .with_max_established_outgoing(Some(max_established_outgoing_connections));
 
-    debug!(?connection_limits, "DSN connection limits set.");
+    debug!(
+        ?connection_limits,
+        %max_pending_incoming_connections,
+        "DSN connection limits set."
+    );
 
     let autonat_boot_delay = if kademlia_mode.is_static() || !external_addresses.is_empty() {
         AUTONAT_SERVER_PROBE_DELAY
@@ -402,6 +411,8 @@ pub fn construct(config: Config) -> Result<(Node, NodeRunner), CreationError> {
             max_num_connections * MAX_CONCURRENT_STREAMS_PER_CONNECTION
         },
         connection_limits,
+        max_pending_incoming_connections: usize::try_from(max_pending_incoming_connections)
+            .expect("Always fits into `usize` on supported platforms; qed"),
         reserved_peers: ReservedPeersConfig {
             reserved_peers: reserved_peers.clone(),
             dialing_interval: DIALING_INTERVAL_IN_SECS,

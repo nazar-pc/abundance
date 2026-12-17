@@ -1,3 +1,6 @@
+#[cfg(test)]
+mod tests;
+
 use libp2p::connection_limits::{Behaviour as ConnectionLimitsBehaviour, ConnectionLimits};
 use libp2p::core::Endpoint;
 use libp2p::core::transport::PortUse;
@@ -12,9 +15,21 @@ use std::collections::{HashMap, HashSet};
 use std::net::IpAddr;
 use std::task::{Context, Poll};
 
+/// Global limit of pending incoming connections was exceeded
+#[derive(Debug, thiserror::Error)]
+#[error("Global limit of {limit} pending incoming connections exceeded")]
+struct PendingIncomingLimitExceeded {
+    limit: usize,
+}
+
 // TODO: Upstream these capabilities
 pub(crate) struct Behaviour {
     inner: ConnectionLimitsBehaviour,
+    /// Global limit of pending incoming connections, the inner behaviour only limits them per
+    /// remote source
+    max_pending_incoming: usize,
+    /// Pending incoming connections counted towards the global limit
+    pending_incoming_connections: HashSet<ConnectionId>,
     /// For every peer ID store both their expected IP addresses as well as number of incoming
     /// connection attempts allowed before this allow list entry no longer has an effect
     incoming_allow_list: HashMap<PeerId, (HashSet<IpAddr>, usize)>,
@@ -24,9 +39,11 @@ pub(crate) struct Behaviour {
 }
 
 impl Behaviour {
-    pub(crate) fn new(limits: ConnectionLimits) -> Self {
+    pub(crate) fn new(limits: ConnectionLimits, max_pending_incoming: usize) -> Self {
         Self {
             inner: ConnectionLimitsBehaviour::new(limits),
+            max_pending_incoming,
+            pending_incoming_connections: HashSet::default(),
             incoming_allow_list: HashMap::default(),
             outgoing_allow_list: HashMap::default(),
         }
@@ -85,20 +102,35 @@ impl NetworkBehaviour for Behaviour {
         remote_addr: &Multiaddr,
     ) -> Result<(), ConnectionDenied> {
         // PeerId is not yet known at this point, so we check against IP address instead
-        if let Some(ip_address) = remote_addr.iter().find_map(|protocol| match protocol {
-            Protocol::Ip4(ip) => Some(IpAddr::V4(ip)),
-            Protocol::Ip6(ip) => Some(IpAddr::V6(ip)),
-            _ => None,
-        }) && self
-            .incoming_allow_list
-            .values()
-            .any(|(ip_addresses, _attempts)| ip_addresses.contains(&ip_address))
-        {
-            return Ok(());
+        let allow_listed = remote_addr
+            .iter()
+            .find_map(|protocol| match protocol {
+                Protocol::Ip4(ip) => Some(IpAddr::V4(ip)),
+                Protocol::Ip6(ip) => Some(IpAddr::V6(ip)),
+                _ => None,
+            })
+            .is_some_and(|ip_address| {
+                self.incoming_allow_list
+                    .values()
+                    .any(|(ip_addresses, _attempts)| ip_addresses.contains(&ip_address))
+            });
+
+        // Allow list only bypasses the global limit, the per-source limit of the inner behaviour
+        // applies to everyone
+        if !allow_listed && self.pending_incoming_connections.len() >= self.max_pending_incoming {
+            return Err(ConnectionDenied::new(PendingIncomingLimitExceeded {
+                limit: self.max_pending_incoming,
+            }));
         }
 
         self.inner
-            .handle_pending_inbound_connection(connection_id, local_addr, remote_addr)
+            .handle_pending_inbound_connection(connection_id, local_addr, remote_addr)?;
+
+        if !allow_listed {
+            self.pending_incoming_connections.insert(connection_id);
+        }
+
+        Ok(())
     }
 
     fn handle_established_inbound_connection(
@@ -108,6 +140,18 @@ impl NetworkBehaviour for Behaviour {
         local_addr: &Multiaddr,
         remote_addr: &Multiaddr,
     ) -> Result<THandler<Self>, ConnectionDenied> {
+        self.pending_incoming_connections.remove(&connection_id);
+
+        // The inner behaviour releases the slot of a pending connection before checking established
+        // connection limits, so it must see every connection, even though the result is ignored
+        // for allow-listed peers below
+        let result = self.inner.handle_established_inbound_connection(
+            connection_id,
+            peer,
+            local_addr,
+            remote_addr,
+        );
+
         if let Some((_ip_addresses, attempts)) = self.incoming_allow_list.get_mut(&peer) {
             *attempts -= 1;
 
@@ -118,12 +162,7 @@ impl NetworkBehaviour for Behaviour {
             return Ok(Self::ConnectionHandler {});
         }
 
-        self.inner.handle_established_inbound_connection(
-            connection_id,
-            peer,
-            local_addr,
-            remote_addr,
-        )
+        result
     }
 
     fn handle_pending_outbound_connection(
@@ -175,6 +214,11 @@ impl NetworkBehaviour for Behaviour {
     }
 
     fn on_swarm_event(&mut self, event: FromSwarm<'_>) {
+        if let FromSwarm::ListenFailure(listen_failure) = event {
+            self.pending_incoming_connections
+                .remove(&listen_failure.connection_id);
+        }
+
         self.inner.on_swarm_event(event);
     }
 
