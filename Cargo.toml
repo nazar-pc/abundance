@@ -98,8 +98,8 @@ heck = { version = "0.5.0" }
 hex = { version = "0.4.3", default-features = false }
 jsonrpsee = "0.26.2"
 libc = "0.2.191"
-libp2p = { version = "0.57.0", git = "https://github.com/autonomys/rust-libp2p", rev = "5914c8763c6073b31208ca343a4da779c90e481f", default-features = false }
-libp2p-swarm-test = { version = "0.7.0", git = "https://github.com/autonomys/rust-libp2p", rev = "5914c8763c6073b31208ca343a4da779c90e481f" }
+libp2p = { version = "0.58.0", git = "https://github.com/libp2p/rust-libp2p", rev = "7105dc9163976f9e748880f6b31a1c8e0bd3fa95", default-features = false }
+libp2p-swarm-test = { version = "0.8.0", git = "https://github.com/libp2p/rust-libp2p", rev = "7105dc9163976f9e748880f6b31a1c8e0bd3fa95" }
 memmap2 = "0.9.12"
 mimalloc = "0.1.52"
 multihash = "0.19.5"
@@ -115,7 +115,7 @@ parking_lot = "0.13.0"
 pin-project = "1.2.0"
 prettyplease = "0.3.0"
 proc-macro2 = "1.0.107"
-prometheus-client = "0.25.2"
+prometheus-client = "0.26.0"
 quote = "1.0.47"
 rand = { version = "0.10.5", default-features = false }
 rayon = "1.12.0"
