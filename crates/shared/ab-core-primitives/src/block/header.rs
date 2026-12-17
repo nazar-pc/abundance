@@ -11,7 +11,6 @@ use crate::block::header::owned::{
     OwnedIntermediateShardHeader, OwnedLeafShardHeader,
 };
 use crate::block::{BlockNumber, BlockRoot, BlockTimestamp};
-use crate::ed25519::{Ed25519PublicKey, Ed25519Signature};
 use crate::farm_commitments::FarmCommitmentsHashingKeys;
 use crate::hashes::Blake3Hash;
 use crate::pot::{PotOutput, PotParametersChange, SlotNumber};
@@ -508,34 +507,9 @@ impl BlockHeaderResult {
 #[repr(u8)]
 #[non_exhaustive]
 pub enum BlockHeaderSealType {
-    /// Ed25519 signature
+    /// WOTS+C seal, see [`BlockHeaderWotsPlusCSeal`]
     #[cfg_attr(feature = "scale-codec", codec(index = 0))]
-    Ed25519 = 0,
-}
-
-impl BlockHeaderSealType {
-    /// Create an instance from bytes if valid
-    #[inline(always)]
-    pub const fn try_from_byte(byte: u8) -> Option<Self> {
-        if byte == Self::Ed25519 as u8 {
-            Some(Self::Ed25519)
-        } else {
-            None
-        }
-    }
-}
-
-/// Ed25519 seal
-#[derive(Debug, Copy, Clone, Eq, PartialEq, TrivialType)]
-#[cfg_attr(feature = "scale-codec", derive(Encode, Decode, MaxEncodedLen))]
-#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
-#[cfg_attr(feature = "serde", serde(rename_all = "camelCase"))]
-#[repr(C)]
-pub struct BlockHeaderEd25519Seal {
-    /// Ed25519 public key
-    pub public_key: Ed25519PublicKey,
-    /// Ed25519 signature
-    pub signature: Ed25519Signature,
+    WotsPlusC = 0,
 }
 
 /// Path of the public key of a seal key in the seal key commitments tree, see
@@ -703,8 +677,8 @@ impl BlockHeaderWotsPlusCSeal {
 #[cfg_attr(feature = "serde", serde(rename_all = "camelCase"))]
 #[non_exhaustive]
 pub enum OwnedBlockHeaderSeal {
-    /// Ed25519 seal
-    Ed25519(BlockHeaderEd25519Seal),
+    /// WOTS+C seal
+    WotsPlusC(BlockHeaderWotsPlusCSeal),
 }
 
 impl OwnedBlockHeaderSeal {
@@ -712,7 +686,7 @@ impl OwnedBlockHeaderSeal {
     #[inline(always)]
     pub fn as_ref(&self) -> BlockHeaderSeal<'_> {
         match self {
-            Self::Ed25519(seal) => BlockHeaderSeal::Ed25519(seal),
+            Self::WotsPlusC(seal) => BlockHeaderSeal::WotsPlusC(seal),
         }
     }
 }
@@ -721,53 +695,57 @@ impl OwnedBlockHeaderSeal {
 #[derive(Debug, Copy, Clone)]
 #[non_exhaustive]
 pub enum BlockHeaderSeal<'a> {
-    /// Ed25519 seal
-    Ed25519(&'a BlockHeaderEd25519Seal),
+    /// WOTS+C seal
+    WotsPlusC(&'a BlockHeaderWotsPlusCSeal),
 }
 
 impl<'a> BlockHeaderSeal<'a> {
     /// Size of the smallest encoded seal
-    pub const MIN_SIZE: u32 = 1 + BlockHeaderEd25519Seal::SIZE;
+    pub const MIN_SIZE: u32 = 1 + BlockHeaderWotsPlusCSeal::SIZE;
     /// Max size of the allocation necessary for this data structure
-    pub const MAX_SIZE: u32 = 1 + BlockHeaderEd25519Seal::SIZE;
+    pub const MAX_SIZE: u32 = 1 + BlockHeaderWotsPlusCSeal::SIZE;
     /// Create an instance from provided bytes.
     ///
     /// `bytes` do not need to be aligned.
     ///
     /// The layout is as follows:
-    /// * seal type: u8
-    /// * seal (depends on a seal type): BlockHeaderEd25519Seal
+    /// * seal type: BlockHeaderSealType
+    /// * seal (depends on a seal type): BlockHeaderWotsPlusCSeal
     ///
     /// Returns an instance and remaining bytes on success.
     #[inline]
-    pub fn try_from_bytes(mut bytes: &'a [u8]) -> Option<(Self, &'a [u8])> {
-        let seal_type = BlockHeaderSealType::try_from_byte(*bytes.split_off_first()?)?;
+    pub fn try_from_bytes(bytes: &'a [u8]) -> Option<(Self, &'a [u8])> {
+        let (seal_type, bytes) = BlockHeaderSealType::try_from_bytes(bytes)?;
 
         match seal_type {
-            BlockHeaderSealType::Ed25519 => {
-                let (seal, bytes) = BlockHeaderEd25519Seal::from_bytes(bytes)?;
-                Some((Self::Ed25519(seal), bytes))
+            BlockHeaderSealType::WotsPlusC => {
+                let (seal, bytes) = BlockHeaderWotsPlusCSeal::try_from_bytes(bytes)?;
+                Some((Self::WotsPlusC(seal), bytes))
             }
         }
     }
 
-    /// Verify seal against [`BlockHeader::pre_seal_hash()`]
-    #[cfg(feature = "ed25519")]
-    #[inline]
-    pub fn is_seal_valid(&self, pre_seal_hash: &Blake3Hash) -> bool {
+    /// Type of the seal
+    #[inline(always)]
+    pub const fn seal_type(&self) -> BlockHeaderSealType {
         match self {
-            BlockHeaderSeal::Ed25519(seal) => seal
-                .public_key
-                .verify(&seal.signature, pre_seal_hash.as_bytes())
-                .is_ok(),
+            Self::WotsPlusC(_seal) => BlockHeaderSealType::WotsPlusC,
         }
     }
 
-    /// Derive public key hash from this seal
+    /// Root of the seal key commitments tree that this seal of `pre_seal_hash` opens.
+    ///
+    /// The seal type determines how seal key commitments are recovered from the seal, see
+    /// [`BlockHeaderWotsPlusCSeal::seal_key_commitments_root()`]. Returns `None` if the seal
+    /// doesn't recover any root.
     #[inline]
-    pub fn public_key_hash(&self) -> Blake3Hash {
+    pub fn seal_key_commitments_root(
+        &self,
+        hashing_keys: &FarmCommitmentsHashingKeys,
+        pre_seal_hash: &Blake3Hash,
+    ) -> Option<[u8; WotsPlusCSealPublicKey::SIZE]> {
         match self {
-            BlockHeaderSeal::Ed25519(seal) => seal.public_key.hash(),
+            Self::WotsPlusC(seal) => seal.seal_key_commitments_root(hashing_keys, pre_seal_hash),
         }
     }
 
@@ -775,9 +753,9 @@ impl<'a> BlockHeaderSeal<'a> {
     #[inline]
     pub fn hash(&self) -> Blake3Hash {
         match self {
-            BlockHeaderSeal::Ed25519(seal) => {
+            Self::WotsPlusC(seal) => {
                 let mut hasher = blake3::Hasher::new();
-                hasher.update(&[BlockHeaderSealType::Ed25519 as u8]);
+                hasher.update(BlockHeaderSealType::WotsPlusC.as_bytes());
                 hasher.update(seal.as_bytes());
 
                 Blake3Hash::from(hasher.finalize())
@@ -974,15 +952,6 @@ impl<'a> BeaconChainHeader<'a> {
     #[inline]
     pub fn pre_seal_hash(&self) -> Blake3Hash {
         Blake3Hash::from(blake3::hash(self.pre_seal_bytes))
-    }
-
-    /// Verify seal against [`BeaconChainHeader::pre_seal_hash()`] and check that its public key
-    /// hash is the identity hash of the solution
-    #[cfg(feature = "ed25519")]
-    #[inline]
-    pub fn is_sealed_correctly(&self) -> bool {
-        self.consensus_info.solution.identity_hash == self.seal.public_key_hash()
-            && self.seal.is_seal_valid(&self.pre_seal_hash())
     }
 
     /// Compute block root out of this header.
@@ -1218,15 +1187,6 @@ impl<'a> IntermediateShardHeader<'a> {
         Blake3Hash::from(blake3::hash(self.pre_seal_bytes))
     }
 
-    /// Verify seal against [`IntermediateShardHeader::pre_seal_hash()`] and check that its public
-    /// key hash is the identity hash of the solution
-    #[cfg(feature = "ed25519")]
-    #[inline]
-    pub fn is_sealed_correctly(&self) -> bool {
-        self.consensus_info.solution.identity_hash == self.seal.public_key_hash()
-            && self.seal.is_seal_valid(&self.pre_seal_hash())
-    }
-
     /// Compute block root out of this header.
     ///
     /// Block root is a Merkle Tree Root. The leaves are derived from individual fields in
@@ -1442,15 +1402,6 @@ impl<'a> LeafShardHeader<'a> {
         Blake3Hash::from(blake3::hash(self.pre_seal_bytes))
     }
 
-    /// Verify seal against [`LeafShardHeader::pre_seal_hash()`] and check that its public key hash
-    /// is the identity hash of the solution
-    #[cfg(feature = "ed25519")]
-    #[inline]
-    pub fn is_sealed_correctly(&self) -> bool {
-        self.consensus_info.solution.identity_hash == self.seal.public_key_hash()
-            && self.seal.is_seal_valid(&self.pre_seal_hash())
-    }
-
     /// Compute block root out of this header.
     ///
     /// Block root is a Merkle Tree Root. The leaves are derived from individual fields in
@@ -1647,18 +1598,6 @@ impl<'a> BlockHeader<'a> {
             Self::BeaconChain(header) => header.pre_seal_hash(),
             Self::IntermediateShard(header) => header.pre_seal_hash(),
             Self::LeafShard(header) => header.pre_seal_hash(),
-        }
-    }
-
-    /// Verify seal against [`BlockHeader::pre_seal_hash()`] and check that its public key hash
-    /// is the identity hash of the solution
-    #[cfg(feature = "ed25519")]
-    #[inline]
-    pub fn is_sealed_correctly(&self) -> bool {
-        match self {
-            Self::BeaconChain(header) => header.is_sealed_correctly(),
-            Self::IntermediateShard(header) => header.is_sealed_correctly(),
-            Self::LeafShard(header) => header.is_sealed_correctly(),
         }
     }
 

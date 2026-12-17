@@ -11,8 +11,9 @@
 //! Every farm also has [`WotsPlusCSealKeyIndex::NUM_KEYS`] WOTS+C seal keys, their public keys are
 //! the leaves of the seal key commitments tree, see [`SealKeyCommitmentsMerkleTree`].
 //!
-//! The root of the shard membership commitments tree is in turn committed to by the farm
-//! commitments root, see [`FarmCommitmentsHashingKeys::farm_commitments_root()`]. All sectors of
+//! The roots of the shard membership commitments tree and the seal key commitments tree are in turn
+//! committed to by the farm commitments root, together with the seal type, see
+//! [`FarmCommitmentsHashingKeys::farm_commitments_root()`]. All sectors of
 //! the farm, whatever history size they are plotted at, are bound to the farm commitments root
 //! through [`SectorId`], and it keys the derivation of the shard the farm is assigned to in every
 //! shard rotation, see [`NumShards::derive_shard_index()`].
@@ -28,10 +29,12 @@
 #[cfg(test)]
 mod tests;
 
+use crate::block::header::BlockHeaderSealType;
 use crate::hashes::Blake3Hash;
 use crate::solutions::{FarmCommitmentsRoot, ShardMembershipCommitment, ShardRotationIndex};
-use crate::wots_plus_c_seal::WotsPlusCSealPublicSeed;
+use crate::wots_plus_c_seal::{WotsPlusCSealPublicKey, WotsPlusCSealPublicSeed};
 use ab_blake3::{KEY_LEN, OUT_LEN, single_block_derive_key, single_block_keyed_hash};
+use ab_io_type::trivial_type::TrivialType;
 use core::fmt;
 use core::iter::{FusedIterator, TrustedLen};
 #[cfg(feature = "scale-codec")]
@@ -206,22 +209,33 @@ impl FarmCommitmentsHashingKeys {
         }
     }
 
-    /// Farm commitments root from the root of the shard membership commitments tree.
+    /// Farm commitments root from the roots of the shard membership commitments tree and the seal
+    /// key commitments tree of seal keys of `seal_type`.
     ///
     /// The farm commitments root commits to the shard membership commitments and seal key
-    /// commitments of the farm.
+    /// commitments of the farm. The seal type is committed to as well, so a farm commitments root
+    /// can't be opened with seals of two different types.
     #[inline]
     pub fn farm_commitments_root(
         &self,
         shard_membership_commitments_root: &[u8; ShardMembershipCommitment::SIZE],
+        seal_key_commitments_root: &[u8; WotsPlusCSealPublicKey::SIZE],
+        seal_type: BlockHeaderSealType,
     ) -> FarmCommitmentsRoot {
-        // TODO: Commit to seal key commitments of WOTS+C block sealing as well
+        let mut input = [0; ShardMembershipCommitment::SIZE
+            + WotsPlusCSealPublicKey::SIZE
+            + size_of::<BlockHeaderSealType>()];
+        let (shard_membership_commitments_root_bytes, input_rest) =
+            input.split_at_mut(ShardMembershipCommitment::SIZE);
+        let (seal_key_commitments_root_bytes, seal_type_bytes) =
+            input_rest.split_at_mut(WotsPlusCSealPublicKey::SIZE);
+        shard_membership_commitments_root_bytes.copy_from_slice(shard_membership_commitments_root);
+        seal_key_commitments_root_bytes.copy_from_slice(seal_key_commitments_root);
+        seal_type_bytes.copy_from_slice(seal_type.as_bytes());
+
         FarmCommitmentsRoot::new(
-            single_block_keyed_hash(
-                &self.farm_commitments_root_key,
-                shard_membership_commitments_root,
-            )
-            .expect("Less than a single block worth of bytes; qed"),
+            single_block_keyed_hash(&self.farm_commitments_root_key, &input)
+                .expect("Less than a single block worth of bytes; qed"),
         )
     }
 }

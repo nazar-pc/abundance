@@ -22,7 +22,7 @@ pub mod identity_secret;
 pub mod plotting;
 pub mod proving;
 pub mod reading;
-pub mod seal_key_commitments;
+pub mod seal_keys;
 pub mod sector;
 mod segment_reconstruction;
 

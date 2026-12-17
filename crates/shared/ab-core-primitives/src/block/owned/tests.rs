@@ -11,9 +11,10 @@ use crate::block::header::owned::{
 };
 use crate::block::header::{
     BeaconChainHeader, BlockHeader, BlockHeaderBeaconChainInfo, BlockHeaderConsensusInfo,
-    BlockHeaderConsistencyError, BlockHeaderEd25519Seal, BlockHeaderFixedConsensusParameters,
-    BlockHeaderPotParametersChange, BlockHeaderPrefix, BlockHeaderSeal, GenericBlockHeader,
-    IntermediateShardHeader, LeafShardHeader, OwnedBlockHeaderConsensusParameters,
+    BlockHeaderConsistencyError, BlockHeaderFixedConsensusParameters,
+    BlockHeaderPotParametersChange, BlockHeaderPrefix, BlockHeaderSeal, BlockHeaderWotsPlusCSeal,
+    GenericBlockHeader, IntermediateShardHeader, LeafShardHeader,
+    OwnedBlockHeaderConsensusParameters,
 };
 use crate::block::owned::{
     GenericOwnedBlock, OwnedBeaconChainBlock, OwnedBlock, OwnedIntermediateShardBlock,
@@ -23,7 +24,6 @@ use crate::block::{
     BeaconChainBlock, Block, BlockNumber, BlockRoot, BlockTimestamp, GenericBlock,
     IntermediateShardBlock, LeafShardBlock,
 };
-use crate::ed25519::{Ed25519PublicKey, Ed25519Signature};
 use crate::hashes::Blake3Hash;
 use crate::pot::{PotCheckpoints, PotOutput, PotParametersChange, SlotNumber};
 use crate::segments::{LocalSegmentIndex, SegmentRoot, SuperSegmentRoot};
@@ -58,11 +58,8 @@ fn consensus_info() -> BlockHeaderConsensusInfo {
     }
 }
 
-fn seal() -> BlockHeaderEd25519Seal {
-    BlockHeaderEd25519Seal {
-        public_key: Ed25519PublicKey::default(),
-        signature: Ed25519Signature::default(),
-    }
+fn seal() -> BlockHeaderWotsPlusCSeal {
+    BlockHeaderWotsPlusCSeal::default()
 }
 
 fn beacon_chain_info() -> BlockHeaderBeaconChainInfo {
@@ -107,7 +104,7 @@ fn beacon_chain_block_with(
         consensus_parameters,
     )
     .unwrap()
-    .with_seal(BlockHeaderSeal::Ed25519(&seal()))
+    .with_seal(BlockHeaderSeal::WotsPlusC(&seal()))
 }
 
 fn intermediate_shard_block<'a, LeafShardBlocks>(
@@ -125,7 +122,7 @@ where
             &beacon_chain_info(),
         )
         .unwrap()
-        .with_seal(BlockHeaderSeal::Ed25519(&seal()))
+        .with_seal(BlockHeaderSeal::WotsPlusC(&seal()))
 }
 
 fn transaction() -> OwnedTransaction {
@@ -167,7 +164,7 @@ fn leaf_shard_block_with(number: BlockNumber, state_root: Blake3Hash) -> OwnedLe
             &beacon_chain_info(),
         )
         .unwrap()
-        .with_seal(BlockHeaderSeal::Ed25519(&seal()))
+        .with_seal(BlockHeaderSeal::WotsPlusC(&seal()))
 }
 
 /// Bytes of a block that starts `offset` bytes after a 16-byte boundary in the returned buffer.
@@ -252,7 +249,7 @@ fn leaf_shard_block_bytes_must_be_16_bytes_aligned() {
 #[test]
 fn block_builders_reject_inconsistent_header_parts() {
     let seal = seal();
-    let seal = BlockHeaderSeal::Ed25519(&seal);
+    let seal = BlockHeaderSeal::WotsPlusC(&seal);
     let consensus_info = consensus_info();
     let inconsistent_prefix = |shard_index| BlockHeaderPrefix {
         padding_0: [1, 0, 0, 0],
@@ -342,7 +339,7 @@ fn intermediate_shard_block_builder_rejects_leaf_shard_blocks_of_other_shards() 
 
     let block = with_header(1)
         .unwrap()
-        .with_seal(BlockHeaderSeal::Ed25519(&seal()));
+        .with_seal(BlockHeaderSeal::WotsPlusC(&seal()));
     assert_eq!(
         with_header(2).err(),
         Some(
@@ -363,7 +360,7 @@ fn intermediate_shard_block_builder_rejects_leaf_shard_blocks_of_other_shards() 
         header.leaf_shard_blocks_root(),
     )
     .unwrap()
-    .with_seal(BlockHeaderSeal::Ed25519(&seal()));
+    .with_seal(BlockHeaderSeal::WotsPlusC(&seal()));
     let bytes = parts_bytes(header.buffer(), block.body.buffer(), 0);
     assert!(IntermediateShardBlock::try_from_bytes(bytes.as_slice()).is_none());
     OwnedIntermediateShardBlock::from_buffers(header.buffer().clone(), block.body.buffer().clone())
@@ -711,7 +708,7 @@ fn block_encodings_are_canonical() {
                 &beacon_chain_info(),
             )
             .unwrap()
-            .with_seal(BlockHeaderSeal::Ed25519(&seal()))
+            .with_seal(BlockHeaderSeal::WotsPlusC(&seal()))
     });
     let leaf_shard_block_infos = leaf_shard_blocks
         .each_ref()
@@ -731,7 +728,7 @@ fn block_encodings_are_canonical() {
         &beacon_chain_info(),
     )
     .unwrap()
-    .with_seal(BlockHeaderSeal::Ed25519(&seal()));
+    .with_seal(BlockHeaderSeal::WotsPlusC(&seal()));
     let intermediate_shard_block_info =
         OwnedIntermediateShardBlockInfo::from_block(&intermediate_shard_block.block());
 
@@ -764,7 +761,7 @@ fn block_encodings_are_canonical() {
         },
     )
     .unwrap()
-    .with_seal(BlockHeaderSeal::Ed25519(&seal()));
+    .with_seal(BlockHeaderSeal::WotsPlusC(&seal()));
 
     for leaf_shard_block in &leaf_shard_blocks {
         check_encoding_is_canonical(leaf_shard_block);
@@ -792,10 +789,10 @@ where
 #[test]
 fn smallest_blocks_are_of_min_size() {
     check_smallest_block(&beacon_chain_block());
-    assert_eq!(BeaconChainBlock::MIN_SIZE, 2202 + 8);
+    assert_eq!(BeaconChainBlock::MIN_SIZE, 2694 + 8);
 
     check_smallest_block(&intermediate_shard_block(iter::empty()));
-    assert_eq!(IntermediateShardBlock::MIN_SIZE, 2225 + 8);
+    assert_eq!(IntermediateShardBlock::MIN_SIZE, 2717 + 8);
 
     let leaf_shard_block = OwnedLeafShardBlock::init(iter::empty())
         .unwrap()
@@ -806,9 +803,9 @@ fn smallest_blocks_are_of_min_size() {
             &beacon_chain_info(),
         )
         .unwrap()
-        .with_seal(BlockHeaderSeal::Ed25519(&seal()));
+        .with_seal(BlockHeaderSeal::WotsPlusC(&seal()));
     check_smallest_block(&leaf_shard_block);
-    assert_eq!(LeafShardBlock::MIN_SIZE, 2193 + 16);
+    assert_eq!(LeafShardBlock::MIN_SIZE, 2685 + 16);
 }
 
 #[test]
@@ -855,19 +852,19 @@ fn optional_header_fields_make_blocks_larger() {
 #[test]
 fn max_sizes_fit_into_u32() {
     // Beacon chain bodies leave room for the largest header with all optional fields
-    assert_eq!(BeaconChainHeader::MAX_SIZE, 2286);
-    assert_eq!(BeaconChainBody::MAX_SIZE, 4_294_965_009);
+    assert_eq!(BeaconChainHeader::MAX_SIZE, 2778);
+    assert_eq!(BeaconChainBody::MAX_SIZE, 4_294_964_517);
     assert_eq!(BeaconChainBlock::MAX_SIZE, u32::MAX);
 
-    // Counts, 255 own segment roots and padding, then 65535 leaf shard blocks of 10400 bytes each
-    assert_eq!(IntermediateShardHeader::MAX_SIZE, 2225);
-    assert_eq!(IntermediateShardBody::MAX_SIZE, 73712 + 65535 * 10400);
+    // Counts, 255 own segment roots and padding, then 65535 leaf shard blocks of 10888 bytes each
+    assert_eq!(IntermediateShardHeader::MAX_SIZE, 2717);
+    assert_eq!(IntermediateShardBody::MAX_SIZE, 73712 + 65535 * 10888);
     // The exact maximum, smaller than `u32::MAX` bytes
-    assert_eq!(IntermediateShardBlock::MAX_SIZE, 681_639_937);
+    assert_eq!(IntermediateShardBlock::MAX_SIZE, 713_621_509);
 
     // Leaf shard bodies leave room for the largest header
-    assert_eq!(LeafShardHeader::MAX_SIZE, 2193);
-    assert_eq!(LeafShardBody::MAX_SIZE, 4_294_965_102);
+    assert_eq!(LeafShardHeader::MAX_SIZE, 2685);
+    assert_eq!(LeafShardBody::MAX_SIZE, 4_294_964_610);
     assert_eq!(LeafShardBlock::MAX_SIZE, u32::MAX);
 
     // Intermediate and leaf shard headers have no optional fields

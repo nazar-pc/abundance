@@ -14,7 +14,11 @@ fn identity_secret_debug() {
 #[test]
 fn identity_secret_derivations() {
     let identity_secret = IdentitySecret::new(IDENTITY_SECRET);
-    assert_eq!(identity_secret.as_bytes(), &IDENTITY_SECRET);
+
+    assert_eq!(
+        identity_secret.identity_hash().as_bytes(),
+        &blake3::derive_key("abundance 2026-12-13 identity hash", &IDENTITY_SECRET)
+    );
 
     assert_eq!(
         identity_secret
@@ -28,5 +32,9 @@ fn identity_secret_derivations() {
     assert_eq!(
         identity_secret.wots_secret_seed().as_bytes(),
         &blake3::derive_key("abundance 2026-12-13 WOTS+C secret seed", &IDENTITY_SECRET)
+    );
+    assert_eq!(
+        *identity_secret.libp2p_secret_key(),
+        blake3::derive_key("abundance 2026-12-13 libp2p key", &IDENTITY_SECRET)
     );
 }

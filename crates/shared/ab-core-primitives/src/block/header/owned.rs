@@ -6,18 +6,8 @@
     test,
     any(
         not(miri),
-        not(any(
-            feature = "ed25519",
-            feature = "parallel",
-            feature = "scale-codec",
-            feature = "serde"
-        )),
-        all(
-            feature = "ed25519",
-            feature = "parallel",
-            feature = "scale-codec",
-            feature = "serde"
-        ),
+        not(any(feature = "parallel", feature = "scale-codec", feature = "serde")),
+        all(feature = "parallel", feature = "scale-codec", feature = "serde"),
     ),
 ))]
 mod tests;
@@ -71,9 +61,9 @@ pub trait GenericOwnedBlockHeader:
 
 fn append_seal(buffer: &mut OwnedAlignedBuffer, seal: BlockHeaderSeal<'_>) {
     match seal {
-        BlockHeaderSeal::Ed25519(seal) => {
+        BlockHeaderSeal::WotsPlusC(seal) => {
             buffer
-                .append(&[BlockHeaderSealType::Ed25519 as u8])
+                .append(BlockHeaderSealType::WotsPlusC.as_bytes())
                 .expect("Unsealed headers are only created when the largest seal fits; qed");
             buffer
                 .append(seal.as_bytes())

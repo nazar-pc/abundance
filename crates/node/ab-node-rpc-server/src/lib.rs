@@ -176,8 +176,8 @@ impl BlockSignatureSenders {
     ///
     /// Seals for other pre-seal hashes are ignored with a warning. The seal itself is not checked,
     /// block import verifies it.
-    fn submit_seal(&mut self, block_seal: BlockSealResponse) {
-        let BlockSealResponse {
+    fn submit_seal(&mut self, block_seal: &BlockSealResponse) {
+        let &BlockSealResponse {
             pre_seal_hash,
             seal,
         } = block_seal;
@@ -705,7 +705,7 @@ where
     }
 
     fn submit_block_seal(&self, block_seal: BlockSealResponse) -> Result<(), FarmerRpcApiError> {
-        self.block_sealing_senders.lock().submit_seal(block_seal);
+        self.block_sealing_senders.lock().submit_seal(&block_seal);
 
         Ok(())
     }

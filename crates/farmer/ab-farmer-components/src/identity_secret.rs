@@ -4,9 +4,10 @@
 mod tests;
 
 use ab_core_primitives::farm_commitments::ShardMembershipCommitmentsSeed;
+use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::wots_plus_c_seal::WotsPlusCSealSecretSeed;
 use std::fmt;
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 /// Secret of a farm identity, which all secrets of the farm are derived from.
 ///
@@ -32,11 +33,15 @@ impl Drop for IdentitySecret {
 impl IdentitySecret {
     /// Size in bytes
     pub const SIZE: usize = 32;
+    /// Context of [`Self::identity_hash()`]
+    const IDENTITY_HASH_CONTEXT: &'static str = "abundance 2026-12-13 identity hash";
     /// Context of [`Self::shard_membership_commitments_seed()`]
     const SHARD_MEMBERSHIP_COMMITMENTS_SEED_CONTEXT: &'static str =
         "abundance 2026-12-13 shard membership commitments seed";
     /// Context of [`Self::wots_secret_seed()`]
     const WOTS_SECRET_SEED_CONTEXT: &'static str = "abundance 2026-12-13 WOTS+C secret seed";
+    /// Context of [`Self::libp2p_secret_key()`]
+    const LIBP2P_SECRET_KEY_CONTEXT: &'static str = "abundance 2026-12-13 libp2p key";
 
     /// Create a new instance
     #[inline(always)]
@@ -44,13 +49,10 @@ impl IdentitySecret {
         Self(bytes)
     }
 
-    /// Get internal representation.
-    ///
-    /// Until blocks are sealed with WOTS+C, the identity secret is also the ed25519 secret key of
-    /// the farm.
-    #[inline(always)]
-    pub const fn as_bytes(&self) -> &[u8; Self::SIZE] {
-        &self.0
+    /// Identity hash of the farm, which identifies it without revealing the identity secret
+    #[inline]
+    pub fn identity_hash(&self) -> Blake3Hash {
+        Blake3Hash::new(blake3::derive_key(Self::IDENTITY_HASH_CONTEXT, &self.0))
     }
 
     /// Secret seed of shard membership commitment chains of the farm
@@ -67,13 +69,24 @@ impl IdentitySecret {
     pub fn wots_secret_seed(&self) -> WotsPlusCSealSecretSeed {
         WotsPlusCSealSecretSeed::new(blake3::derive_key(Self::WOTS_SECRET_SEED_CONTEXT, &self.0))
     }
+
+    /// Ed25519 secret key of the libp2p identity of the farmer.
+    ///
+    /// Derived like other secrets, so the peer ID of the farmer reveals nothing about the identity
+    /// secret or the identity hash.
+    #[inline]
+    pub fn libp2p_secret_key(&self) -> Zeroizing<[u8; 32]> {
+        Zeroizing::new(blake3::derive_key(Self::LIBP2P_SECRET_KEY_CONTEXT, &self.0))
+    }
 }
 
 // Secrets derived from the same identity secret are distinct only if their contexts are
 const {
     let contexts = [
+        IdentitySecret::IDENTITY_HASH_CONTEXT.as_bytes(),
         IdentitySecret::SHARD_MEMBERSHIP_COMMITMENTS_SEED_CONTEXT.as_bytes(),
         IdentitySecret::WOTS_SECRET_SEED_CONTEXT.as_bytes(),
+        IdentitySecret::LIBP2P_SECRET_KEY_CONTEXT.as_bytes(),
     ];
 
     let mut i = 0;

@@ -4,10 +4,10 @@ use ab_blake3::OUT_LEN;
 use ab_contract_file::ContractFile;
 use ab_contract_file::instruction::{ContractInstruction, ContractRegisters};
 use ab_contracts_common::{ContractError, ExitCode};
-use ab_core_primitives::ed25519::{Ed25519PublicKey, Ed25519Signature};
 use ab_io_type::trivial_type::TrivialType;
 use ab_io_type::unaligned::Unaligned;
 use ab_riscv_benchmarks::Benchmarks;
+use ab_riscv_benchmarks::ed25519::{Ed25519PublicKey, Ed25519Signature};
 use ab_riscv_benchmarks::host_utils::{
     Blake3HashChunkInternalArgs, Ed25519VerifyInternalArgs, RISCV_CONTRACT_BYTES,
     UNDECODABLE_INSTRUCTION,

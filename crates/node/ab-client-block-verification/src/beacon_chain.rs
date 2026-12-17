@@ -612,10 +612,6 @@ where
             beacon_chain_info,
         )?;
 
-        if !header.is_sealed_correctly() {
-            return Err(BlockVerificationError::InvalidSeal);
-        }
-
         // Find shard membership entropy for the slot
         let shard_rotation_index = ShardRotationIndex::from_block_number(
             block_number,
@@ -635,6 +631,8 @@ where
             .verify_stateless::<PosTable>(
                 slot,
                 shard_rotation_index,
+                header.seal,
+                &header.pre_seal_hash(),
                 &SolutionVerifyStatelessParams {
                     shard_index: ShardIndex::BEACON_CHAIN,
                     proof_of_time: consensus_info.proof_of_time,
@@ -736,11 +734,15 @@ where
                 self.consensus_constants.shard_rotation_interval,
                 self.consensus_constants.shard_rotation_delay,
             );
+            let pre_seal_hash = header.pre_seal_hash();
             // Only used to look up the inputs of piece verification, which recomputes the root
-            // from the solution itself
+            // from the solution and the seal itself
             let farm_commitments_root = consensus_info
                 .solution
-                .farm_commitments_root(shard_rotation_index);
+                .farm_commitments_root(shard_rotation_index, header.seal, &pre_seal_hash)
+                .ok_or(BeaconChainBlockVerificationError::from(
+                    SolutionVerifyError::InvalidSeal,
+                ))?;
 
             let replot_schedule = &self.consensus_constants.replot_schedule;
             let solution = &consensus_info.solution;
@@ -874,6 +876,8 @@ where
             solution
                 .verify_piece(
                     shard_rotation_index,
+                    header.seal,
+                    &pre_seal_hash,
                     &SolutionVerifyPieceParams {
                         max_pieces_in_sector,
                         super_segment_root: solution_super_segment_header.root,

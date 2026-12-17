@@ -1,4 +1,4 @@
-use crate::block::header::{BlockHeaderWotsPlusCSeal, SealKeyCommitmentProof};
+use crate::block::header::{BlockHeaderSeal, BlockHeaderWotsPlusCSeal, SealKeyCommitmentProof};
 use crate::farm_commitments::FarmCommitmentsHashingKeys;
 use crate::hashes::Blake3Hash;
 use crate::trees::SealKeyCommitmentsMerkleTree;
@@ -28,6 +28,29 @@ fn wots_plus_c_seal_size() {
         20 * WotsPlusCSealPublicKey::SIZE
     );
     assert_eq!(BlockHeaderWotsPlusCSeal::SIZE, 588);
+}
+
+/// An encoded seal is the seal type followed by the seal, parsing rejects other seal types
+#[test]
+fn seal_parsing() {
+    // WOTS+C is the only seal type
+    assert_eq!(BlockHeaderSeal::MIN_SIZE, 589);
+    assert_eq!(BlockHeaderSeal::MAX_SIZE, 589);
+
+    let wots_plus_c_seal = BlockHeaderWotsPlusCSeal {
+        key_index: WotsPlusCSealKeyIndex::new(1).unwrap(),
+        ..BlockHeaderWotsPlusCSeal::default()
+    };
+    // Seal type, seal and one more byte
+    let mut bytes = [0; 590];
+    bytes[1..589].copy_from_slice(wots_plus_c_seal.as_bytes());
+    bytes[589] = 3;
+    let (seal, remainder) = BlockHeaderSeal::try_from_bytes(&bytes).unwrap();
+    assert!(matches!(seal, BlockHeaderSeal::WotsPlusC(seal) if *seal == wots_plus_c_seal));
+    assert_eq!(remainder, [3]);
+
+    bytes[0] = 1;
+    assert!(BlockHeaderSeal::try_from_bytes(&bytes).is_none());
 }
 
 /// Parsing rejects seals with key indices that are out of range

@@ -6,9 +6,11 @@ use ab_direct_io_file::DirectIoFile;
 use ab_erasure_coding::ErasureCoding;
 use ab_farmer::single_disk_farm::farming::rayon_files::RayonFiles;
 use ab_farmer::single_disk_farm::farming::{PlotAudit, PlotAuditOptions};
+use ab_farmer::single_disk_farm::identity::Identity;
 use ab_farmer::single_disk_farm::{SingleDiskFarm, SingleDiskFarmInfo, SingleDiskFarmSummary};
 use ab_farmer::utils::{recommended_number_of_farming_threads, tokio_rayon_spawn_handler};
 use ab_farmer_components::farm_commitments::FarmCommitments;
+use ab_farmer_components::seal_keys::{RealSealKeySubtrees, SealKeys};
 use ab_farmer_components::sector::sector_size;
 use ab_farmer_rpc_primitives::SlotInfo;
 use ab_proof_of_space::Table;
@@ -19,7 +21,7 @@ use rayon::{ThreadPool, ThreadPoolBuildError, ThreadPoolBuilder};
 use std::fs::OpenOptions;
 use std::hint::black_box;
 use std::num::NonZeroUsize;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Parser)]
 pub(crate) struct AuditOptions {
@@ -137,6 +139,36 @@ fn audit(audit_options: AuditOptions) -> anyhow::Result<()> {
     }
 }
 
+/// Farm commitments of the farm in `disk_farm`, which include the root of its seal key commitments
+fn farm_commitments(
+    disk_farm: &Path,
+    single_disk_farm_info: &SingleDiskFarmInfo,
+) -> anyhow::Result<FarmCommitments> {
+    let identity = Identity::open(disk_farm)
+        .map_err(|error| anyhow!("Failed to open identity of the farm: {error}"))?
+        .ok_or_else(|| anyhow!("Identity of the farm doesn't exist"))?;
+    let identity_hash = single_disk_farm_info.identity_hash();
+    let seal_keys_file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(disk_farm.join(SingleDiskFarm::SEAL_KEYS_FILE))
+        .map_err(|error| anyhow!("Failed to open seal keys file of the farm: {error}"))?;
+    // Nothing is sealed, so the worker doesn't run
+    let (seal_keys, _seal_keys_worker) = SealKeys::new(
+        seal_keys_file,
+        &identity.identity_secret().wots_secret_seed(),
+        identity_hash,
+        RealSealKeySubtrees::ALL,
+    )
+    .map_err(|error| anyhow!("Failed to open seal keys of the farm: {error}"))?;
+
+    Ok(FarmCommitments::new(
+        single_disk_farm_info.shard_membership_commitments_seed(),
+        identity_hash,
+        &seal_keys.seal_key_commitments_root(),
+    ))
+}
+
 fn audit_inner<PosTable>(
     audit_options: AuditOptions,
     single_disk_farm_info: SingleDiskFarmInfo,
@@ -152,11 +184,8 @@ where
         filter,
     } = audit_options;
 
-    let identity_hash = &single_disk_farm_info.public_key().hash();
-    let farm_commitments = &FarmCommitments::new(
-        single_disk_farm_info.shard_membership_commitments_seed(),
-        identity_hash,
-    );
+    let identity_hash = single_disk_farm_info.identity_hash();
+    let farm_commitments = &farm_commitments(&disk_farm, &single_disk_farm_info)?;
     let pieces_in_sector = single_disk_farm_info.pieces_in_sector();
     let sector_size = sector_size(pieces_in_sector);
     let erasure_coding = ErasureCoding::new();
@@ -331,11 +360,8 @@ where
         limit_sector_count,
     } = prove_options;
 
-    let identity_hash = &single_disk_farm_info.public_key().hash();
-    let farm_commitments = &FarmCommitments::new(
-        single_disk_farm_info.shard_membership_commitments_seed(),
-        identity_hash,
-    );
+    let identity_hash = single_disk_farm_info.identity_hash();
+    let farm_commitments = &farm_commitments(&disk_farm, &single_disk_farm_info)?;
     let pieces_in_sector = single_disk_farm_info.pieces_in_sector();
     let erasure_coding = ErasureCoding::new();
     let table_generator = PosTable::generator();

@@ -337,7 +337,6 @@ dependencies = [
  "const-fn-specialization",
  "criterion",
  "derive_more",
- "ed25519-dalek",
  "hex",
  "num-bigint",
  "once_cell",
@@ -496,7 +495,6 @@ dependencies = [
  "clap",
  "criterion",
  "derive_more",
- "ed25519-dalek",
  "event-listener",
  "event-listener-primitives",
  "fs4",
@@ -788,11 +786,11 @@ dependencies = [
  "ab-contracts-common",
  "ab-contracts-macros",
  "ab-contracts-tooling",
- "ab-core-primitives",
  "ab-io-type",
  "ab-riscv-interpreter",
  "ab-riscv-primitives",
  "criterion",
+ "derive_more",
  "ed25519-dalek",
 ]
 

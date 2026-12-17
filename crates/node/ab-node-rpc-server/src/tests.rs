@@ -1,7 +1,6 @@
 use crate::{BlockSignatureSenders, CachedSuperSegments};
 use ab_core_primitives::block::BlockNumber;
-use ab_core_primitives::block::header::{BlockHeaderEd25519Seal, OwnedBlockHeaderSeal};
-use ab_core_primitives::ed25519::{Ed25519PublicKey, Ed25519Signature};
+use ab_core_primitives::block::header::{BlockHeaderWotsPlusCSeal, OwnedBlockHeaderSeal};
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::segments::{
     LocalSegmentIndex, SegmentIndex, SegmentPosition, SegmentRoot, ShardSegmentRootWithPosition,
@@ -15,10 +14,7 @@ use std::num::NonZeroU64;
 use std::ops::RangeInclusive;
 
 fn seal() -> OwnedBlockHeaderSeal {
-    OwnedBlockHeaderSeal::Ed25519(BlockHeaderEd25519Seal {
-        public_key: Ed25519PublicKey::from([1; Ed25519PublicKey::SIZE]),
-        signature: Ed25519Signature::default(),
-    })
+    OwnedBlockHeaderSeal::WotsPlusC(BlockHeaderWotsPlusCSeal::default())
 }
 
 /// Senders waiting for a seal for `pre_seal_hash`
@@ -43,7 +39,7 @@ fn seal_is_delivered() {
     let (mut senders, mut seal_receiver) = waiting_senders(pre_seal_hash);
     let seal = seal();
 
-    senders.submit_seal(BlockSealResponse {
+    senders.submit_seal(&BlockSealResponse {
         pre_seal_hash,
         seal,
     });
@@ -58,7 +54,7 @@ fn seal_for_another_pre_seal_hash_is_ignored() {
     let pre_seal_hash = Blake3Hash::new([2; _]);
     let (mut senders, mut seal_receiver) = waiting_senders(pre_seal_hash);
 
-    senders.submit_seal(BlockSealResponse {
+    senders.submit_seal(&BlockSealResponse {
         pre_seal_hash: Blake3Hash::new([3; _]),
         seal: seal(),
     });

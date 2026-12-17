@@ -26,8 +26,9 @@ harness = false
 [dependencies]
 ab-blake3 = { workspace = true }
 ab-contracts-macros = { workspace = true }
-ab-core-primitives = { workspace = true, features = ["ed25519"] }
 ab-io-type = { workspace = true }
+derive_more = { workspace = true, features = ["deref", "from", "into"] }
+ed25519-dalek = { workspace = true }
 
 [target.'cfg(not(target_env = "abundance"))'.dependencies]
 ab-contract-file = { workspace = true }
@@ -36,7 +37,6 @@ ab-contract-file = { workspace = true }
 ab-contracts-common = { workspace = true }
 ab-riscv-interpreter = { workspace = true, features = ["alloc"] }
 ab-riscv-primitives = { workspace = true }
-ed25519-dalek = { workspace = true }
 criterion = { workspace = true }
 
 [build-dependencies]

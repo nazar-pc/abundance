@@ -1,6 +1,8 @@
 use crate::node_client::NodeClient;
-use crate::single_disk_farm::identity::Identity;
-use ab_core_primitives::block::header::{BlockHeaderEd25519Seal, OwnedBlockHeaderSeal};
+use ab_core_primitives::block::header::OwnedBlockHeaderSeal;
+use ab_core_primitives::hashes::Blake3Hash;
+use ab_core_primitives::wots_plus_c_seal::WotsPlusCSealKeyIndex;
+use ab_farmer_components::seal_keys::SealKeys;
 use ab_farmer_rpc_primitives::{BlockSealInfo, BlockSealResponse};
 use futures::StreamExt;
 use std::future::Future;
@@ -8,7 +10,8 @@ use tracing::{info, warn};
 
 pub(super) async fn block_sealing<NC>(
     node_client: NC,
-    identity: Identity,
+    own_identity_hash: Blake3Hash,
+    mut seal_keys: SealKeys,
 ) -> anyhow::Result<impl Future<Output = ()>>
 where
     NC: NodeClient,
@@ -16,7 +19,6 @@ where
     info!("Subscribing to block sealing notifications");
 
     let mut block_sealing_info_notifications = node_client.subscribe_block_sealing().await?;
-    let own_identity_hash = identity.public_key().hash();
 
     let block_sealing_fut = async move {
         while let Some(BlockSealInfo {
@@ -29,13 +31,34 @@ where
                 continue;
             }
 
+            let seal = match seal_keys.seal(&pre_seal_hash).await {
+                Ok(seal) => seal,
+                Err(error) => {
+                    warn!(
+                        %error,
+                        "Failed to seal block pre-seal hash {}",
+                        hex::encode(pre_seal_hash),
+                    );
+                    continue;
+                }
+            };
+
+            let remaining_keys = WotsPlusCSealKeyIndex::NUM_KEYS
+                .checked_sub(u32::from(seal.key_index))
+                .and_then(|unused_keys| unused_keys.checked_sub(1))
+                .expect("Key index is below the number of seal keys; qed");
+            if remaining_keys < WotsPlusCSealKeyIndex::NUM_KEYS / 10 {
+                warn!(
+                    remaining_keys,
+                    "Fewer than 10% of seal keys of the farm remain, once they are used up blocks \
+                    can't be sealed anymore and the farm needs to be wiped"
+                );
+            }
+
             match node_client
                 .submit_block_seal(BlockSealResponse {
                     pre_seal_hash,
-                    seal: OwnedBlockHeaderSeal::Ed25519(BlockHeaderEd25519Seal {
-                        public_key: identity.public_key(),
-                        signature: identity.sign_pre_seal_hash(&pre_seal_hash),
-                    }),
+                    seal: OwnedBlockHeaderSeal::WotsPlusC(seal),
                 })
                 .await
             {

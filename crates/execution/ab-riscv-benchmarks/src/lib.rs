@@ -1,11 +1,12 @@
 #![cfg_attr(target_env = "abundance", no_std)]
 
+pub mod ed25519;
 #[cfg(not(target_env = "abundance"))]
 pub mod host_utils;
 
+use crate::ed25519::{Ed25519PublicKey, Ed25519Signature};
 use ab_blake3::{CHUNK_LEN, OUT_LEN, single_chunk_hash};
 use ab_contracts_macros::contract;
-use ab_core_primitives::ed25519::{Ed25519PublicKey, Ed25519Signature};
 use ab_io_type::trivial_type::TrivialType;
 
 #[derive(Debug, Copy, Clone, TrivialType)]

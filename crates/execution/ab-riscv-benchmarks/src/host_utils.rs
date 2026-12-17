@@ -1,6 +1,6 @@
+use crate::ed25519::{Ed25519PublicKey, Ed25519Signature};
 use ab_blake3::{CHUNK_LEN, OUT_LEN};
 use ab_contract_file::instruction::{ContractInstruction, ContractRegister};
-use ab_core_primitives::ed25519::{Ed25519PublicKey, Ed25519Signature};
 use ab_io_type::trivial_type::TrivialType;
 use core::mem::offset_of;
 

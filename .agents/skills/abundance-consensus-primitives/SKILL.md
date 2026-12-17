@@ -146,15 +146,18 @@ details, this is the intent behind them:
   segment header with a binary search by segment index is cheap enough, don't add the super segment index back to
   save it.
 - A solution reveals the shard membership commitment of its farm for the shard rotation of the block, with a proof of
-  its chain end in the shard membership commitments tree. Verifiers hash it forward to the chain end, recompute the farm
-  commitments root with `Solution::farm_commitments_root()` and derive `SectorId`, the shard and replot points from
-  that root. Solution verification takes the rotation index rather than a root and recomputes the root itself, so a
-  verifier can't pass a root that doesn't come from the solution. The roots are not in the solution and there is no
-  separate check of the shard membership commitment or its proof: a wrong one results in a different root, which shows
-  up as a wrong shard or an invalid proof of space. The rotation index follows from the beacon chain block number, like
-  the shard membership entropy, so it isn't in the solution either. Which shard membership commitment a farm reveals
-  depends only on the rotation index, so farmers receive it in `SlotInfo` and don't need to know anything else about
-  shards.
+  its chain end in the shard membership commitments tree. Verifiers hash it forward to the chain end, recover the seal
+  key commitments root from the seal of the block and its pre-seal hash, recompute the farm commitments root with
+  `Solution::farm_commitments_root()` and derive `SectorId`, the shard and replot points from that root. Solution
+  verification takes the rotation index, the seal and the pre-seal hash rather than a root and recomputes the root
+  itself, so a verifier can't pass a root that doesn't come from the solution and the block. The roots are not in the
+  solution or the header and there is no separate check of the shard membership commitment, its proof or the seal: a
+  wrong one results in a different root, which shows up as a wrong shard or an invalid proof of space. The only
+  standalone failure is a seal that recovers no root at all (`SolutionVerifyError::InvalidSeal`). The seal type is an
+  input of the farm commitments root, so one root can't be opened with seals of two types. The rotation index follows
+  from the beacon chain block number, like the shard membership entropy, so it isn't in the solution either. Which
+  shard membership commitment a farm reveals depends only on the rotation index, so farmers receive it in `SlotInfo`
+  and don't need to know anything else about shards.
 - `ab_core_primitives::wots_plus_c_seal` provides WOTS+C one-time signatures for block seals. Its parameters and BLAKE3
   hasher are fixed and private, so callers only see seal-specific types. A seal key must never sign two different
   pre-seal hashes: two signatures make forging with that key practical. The key index has one canonical 3-byte encoding,

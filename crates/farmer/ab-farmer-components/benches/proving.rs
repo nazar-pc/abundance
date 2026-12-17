@@ -9,6 +9,7 @@ use ab_core_primitives::sectors::{SectorId, SectorIndex};
 use ab_core_primitives::segments::{HistorySize, RecordedHistorySegment};
 use ab_core_primitives::shard::ShardIndex;
 use ab_core_primitives::solutions::{ShardRotationIndex, SolutionRange};
+use ab_core_primitives::wots_plus_c_seal::WotsPlusCSealPublicKey;
 use ab_erasure_coding::ErasureCoding;
 use ab_farmer_components::FarmerProtocolInfo;
 use ab_farmer_components::auditing::audit_plot_sync;
@@ -84,7 +85,12 @@ pub fn criterion_benchmark(c: &mut Criterion) {
         .unwrap(),
     };
     let solution_range = SolutionRange::MAX;
-    let farm_commitments = &FarmCommitments::new(shard_membership_commitments_seed, identity_hash);
+    // Proving doesn't seal, so the seal key commitments root is arbitrary
+    let farm_commitments = &FarmCommitments::new(
+        shard_membership_commitments_seed,
+        identity_hash,
+        &[0; WotsPlusCSealPublicKey::SIZE],
+    );
     let farm_commitments_root = &farm_commitments.farm_commitments_root();
 
     let sector_size = sector_size(pieces_in_sector);

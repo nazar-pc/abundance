@@ -103,7 +103,10 @@ pub(super) struct FarmerArgs {
     /// sectors being stuck in-flight if writes to farm disk are too slow.
     #[arg(long, default_value = "2")]
     max_plotting_sectors_per_farm: NonZeroUsize,
-    /// Disable farm locking, for example if file system doesn't support it
+    /// Disable farm locking, for example if file system doesn't support it.
+    ///
+    /// A farm must then never be used by more than one farmer at a time, otherwise seal keys of
+    /// its identity can be used more than once.
     #[arg(long)]
     disable_farm_locking: bool,
     /// Whether to create missing farms during start.
@@ -304,7 +307,7 @@ where
                         info!("Farm {farm_index}:");
                         info!("  ID: {}", info.id());
                         info!("  Genesis hash: {}", hex::encode(info.genesis_root()));
-                        info!("  Public key: {}", hex::encode(info.public_key()));
+                        info!("  Identity hash: {}", info.identity_hash());
                         info!(
                             "  Allocated space: {} ({})",
                             ByteSize::b(info.allocated_space()).display().iec(),

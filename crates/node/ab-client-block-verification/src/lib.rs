@@ -52,9 +52,6 @@ pub enum BlockVerificationError {
         /// Parent block's slot
         parent_slot: SlotNumber,
     },
-    /// Invalid seal
-    #[error("Invalid seal")]
-    InvalidSeal,
     /// Invalid own segments
     #[error("Invalid own segments")]
     InvalidOwnSegments {

@@ -39,7 +39,7 @@ name = "farm_commitments"
 harness = false
 
 [[bench]]
-name = "seal_key_commitments"
+name = "seal_keys"
 harness = false
 
 [dependencies]
