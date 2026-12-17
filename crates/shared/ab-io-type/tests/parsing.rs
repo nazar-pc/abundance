@@ -775,6 +775,19 @@ fn slice_as_bytes() {
     assert_eq!(u16::slice_as_bytes(&[]), &[]);
 }
 
+#[test]
+fn slice_as_bytes_mut() {
+    let mut values = [0x0102_u16, 0x0304];
+    let bytes = u16::slice_as_bytes_mut(&mut values);
+    assert_eq!(
+        bytes,
+        [0x0102_u16.to_ne_bytes(), 0x0304_u16.to_ne_bytes()].as_flattened()
+    );
+    bytes.copy_from_slice([7_u16.to_ne_bytes(), 8_u16.to_ne_bytes()].as_flattened());
+    assert_eq!(values, [7, 8]);
+    assert_eq!(u16::slice_as_bytes_mut(&mut []), &mut []);
+}
+
 /// Every parsing method rejects bytes that are not a valid value
 #[test]
 fn invalid_values_are_rejected() {
