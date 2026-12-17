@@ -86,9 +86,15 @@ fn owned_transaction_payload_and_seal() {
 ///
 /// Payloads and seals are views of the same zeroed allocation that is never written to, so none of
 /// it is backed by memory, which makes the test cheap enough to run everywhere, including under
-/// Miri. The cases share one allocation instead of each test making its own, which matters where
-/// allocated memory is committed upfront, like on Windows.
+/// Miri where `usize` is 64-bit. The cases share one allocation instead of each test making its
+/// own, which matters where allocated memory is committed upfront, like on Windows.
 #[test]
+#[cfg_attr(
+    all(miri, target_pointer_width = "32"),
+    ignore = "Needs a contiguous address range of a quarter of the address space, which Miri \
+    doesn't guarantee after earlier tests in the same process, since it doesn't always reuse \
+    addresses of freed allocations"
+)]
 fn owned_transaction_larger_than_max_capacity_is_rejected() {
     let max_capacity = usize::try_from(OwnedAlignedBuffer::<Align16>::MAX_CAPACITY).unwrap();
     #[cfg(target_pointer_width = "64")]
