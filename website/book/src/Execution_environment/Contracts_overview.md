@@ -115,17 +115,7 @@ contract's state and code are managed by corresponding system contracts.
 Visually, it looks something like this:
 
 ```d2
-vars: {
-    d2-config: {
-        pad: 0
-        theme-overrides: {
-            N7: transparent
-        }
-        dark-theme-overrides: {
-            N7: transparent
-        }
-    }
-}
+...@src/prelude
 
 direction: right
 
