@@ -17,12 +17,13 @@ dependencies = [
 name = "ab-archiving"
 version = "0.1.0"
 dependencies = [
+ "ab-aligned-buffer",
  "ab-core-primitives",
  "ab-erasure-coding",
+ "ab-io-type",
  "ab-merkle-tree",
  "chacha20",
  "criterion",
- "parity-scale-codec",
  "rayon",
  "serde",
  "thiserror 2.0.21",
@@ -69,7 +70,6 @@ dependencies = [
 name = "ab-client-archiving"
 version = "0.0.1"
 dependencies = [
- "ab-aligned-buffer",
  "ab-archiving",
  "ab-client-api",
  "ab-client-consensus-common",
@@ -357,11 +357,9 @@ version = "0.1.0"
 dependencies = [
  "ab-archiving",
  "ab-core-primitives",
- "ab-erasure-coding",
  "anyhow",
  "async-trait",
  "futures",
- "parity-scale-codec",
  "thiserror 2.0.21",
  "tokio",
  "tracing",

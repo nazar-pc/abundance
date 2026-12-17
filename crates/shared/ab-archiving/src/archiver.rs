@@ -1,8 +1,10 @@
 use crate::objects::{BlockObject, GlobalObject};
+use crate::{BLOCK_ITEM_OVERHEAD, BlockSizes, MIN_DATA_ITEM_SIZE, SegmentItemKind};
+use ab_aligned_buffer::SharedAlignedBuffer;
 use ab_core_primitives::block::BlockNumber;
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pieces::{
-    InnerPiece, PieceHeader, PiecePosition, Record, RecordChunksRoot, RecordProof,
+    InnerPiece, PieceHeader, PiecePosition, Record, RecordChunksRoot, RecordProof, SegmentProof,
 };
 use ab_core_primitives::segments::{
     ArchivedBlockProgress, ArchivedHistorySegment, LastArchivedBlock, LocalSegmentIndex,
@@ -10,252 +12,27 @@ use ab_core_primitives::segments::{
 };
 use ab_core_primitives::shard::ShardIndex;
 use ab_erasure_coding::ErasureCoding;
+use ab_io_type::trivial_type::TrivialType;
+use ab_io_type::unaligned::Unaligned;
 use ab_merkle_tree::blake3::BalancedMerkleTree;
-use alloc::collections::VecDeque;
-use alloc::vec;
 use alloc::vec::Vec;
 use core::cmp::Ordering;
+use core::mem;
 use core::num::NonZeroU32;
-use core::ops::Deref;
-use parity_scale_codec::{Decode, Encode, Input, Output};
 #[cfg(feature = "parallel")]
 use rayon::prelude::*;
 
-struct ArchivedHistorySegmentOutput<'a> {
-    segment: &'a mut ArchivedHistorySegment,
-    offset: usize,
-}
-
-impl Output for ArchivedHistorySegmentOutput<'_> {
-    #[inline]
-    fn write(&mut self, mut bytes: &[u8]) {
-        while !bytes.is_empty() {
-            let piece = self
-                .segment
-                .get_mut(self.offset / Record::SIZE)
-                .expect("Encoding never exceeds the segment size; qed");
-            let output = &mut piece.record.as_flattened_mut()[self.offset % Record::SIZE..];
-            let bytes_to_write = output.len().min(bytes.len());
-            output[..bytes_to_write].copy_from_slice(&bytes[..bytes_to_write]);
-            self.offset += bytes_to_write;
-            bytes = &bytes[bytes_to_write..];
-        }
-    }
-}
-
-/// The segment represents a collection of items stored in archival history
-#[derive(Debug, Default, Clone, Eq, PartialEq)]
-pub struct Segment {
-    /// Segment items
-    pub items: Vec<SegmentItem>,
-}
-
-impl Encode for Segment {
-    #[inline(always)]
-    fn size_hint(&self) -> usize {
-        RecordedHistorySegment::SIZE
-    }
-
-    #[inline]
-    fn encode_to<O>(&self, dest: &mut O)
-    where
-        O: Output + ?Sized,
-    {
-        for item in &self.items {
-            item.encode_to(dest);
-        }
-    }
-}
-
-impl Decode for Segment {
-    #[inline]
-    fn decode<I>(input: &mut I) -> Result<Self, parity_scale_codec::Error>
-    where
-        I: Input,
-    {
-        let mut items = Vec::new();
-        loop {
-            match input.remaining_len()? {
-                Some(0) => {
-                    break;
-                }
-                Some(_) => {
-                    // Processing continues below
-                }
-                None => {
-                    return Err(
-                        "Source doesn't report remaining length, decoding not possible".into(),
-                    );
-                }
-            }
-
-            match SegmentItem::decode(input) {
-                Ok(SegmentItem::Padding { size: _ }) => {
-                    // Padding fills the rest of the segment
-                    while input.remaining_len()? != Some(0) {
-                        if input.read_byte()? != 0 {
-                            return Err("Non-zero byte in segment padding".into());
-                        }
-                    }
-                    break;
-                }
-                Ok(item) => {
-                    items.push(item);
-                }
-                Err(error) => {
-                    return Err(error.chain("Could not decode `Segment::items`"));
-                }
-            }
-        }
-
-        Ok(Self { items })
-    }
-}
-
-/// Similar to `Vec<u8>`, but when encoded with SCALE codec uses fixed size length encoding (as
-/// little-endian `u32`)
-#[derive(Debug, Clone, Eq, PartialEq)]
-pub struct BlockBytes(Vec<u8>);
-
-impl Deref for BlockBytes {
-    type Target = [u8];
-
-    #[inline(always)]
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-impl From<BlockBytes> for Vec<u8> {
-    #[inline(always)]
-    fn from(value: BlockBytes) -> Self {
-        value.0
-    }
-}
-
-impl Encode for BlockBytes {
-    #[inline(always)]
-    fn size_hint(&self) -> usize {
-        size_of::<u32>() + self.0.len()
-    }
-
-    #[inline]
-    fn encode_to<O>(&self, dest: &mut O)
-    where
-        O: Output + ?Sized,
-    {
-        let length = u32::try_from(self.0.len())
-            .expect("All constructors guarantee the size doesn't exceed `u32`; qed");
-
-        length.encode_to(dest);
-        dest.write(&self.0);
-    }
-}
-
-impl Decode for BlockBytes {
-    #[inline]
-    fn decode<I>(input: &mut I) -> Result<Self, parity_scale_codec::Error>
-    where
-        I: Input,
-    {
-        let length = u32::decode(input)?;
-        if length as usize > (RecordedHistorySegment::SIZE - size_of::<u32>()) {
-            return Err("Segment item size is impossibly large".into());
-        }
-        // TODO: It is inefficient to zero it, but there is no API for it right now and actually
-        //  implementation in `parity-scale-codec` itself is unsound:
-        //  https://github.com/paritytech/parity-scale-codec/pull/605#discussion_r2076151291
-        let mut bytes = vec![0; length as usize];
-        input.read(&mut bytes)?;
-        Ok(Self(bytes))
-    }
-}
-
-impl BlockBytes {
-    #[inline(always)]
-    fn truncate(&mut self, size: usize) {
-        self.0.truncate(size);
-    }
-}
-
-/// Kinds of items that are contained within a segment
-#[derive(Debug, Clone, Eq, PartialEq, Encode, Decode)]
-pub enum SegmentItem {
-    /// Padding with zero bytes until the end of the segment, never present in decoded segments
-    #[codec(index = 0)]
-    Padding {
-        /// Number of bytes, this is a convenience implementation detail and is not encoded
-        #[doc(hidden)]
-        #[codec(skip)]
-        size: usize,
-    },
-    /// Contains a full block inside
-    #[codec(index = 1)]
-    Block {
-        /// Block bytes
-        bytes: BlockBytes,
-        /// This is a convenience implementation detail and will not be available on decoding
-        #[doc(hidden)]
-        #[codec(skip)]
-        block_objects: Vec<BlockObject>,
-    },
-    /// Contains the beginning of the block inside, the remainder will be found in the following
-    /// segments
-    #[codec(index = 2)]
-    BlockStart {
-        /// Block bytes
-        bytes: BlockBytes,
-        /// This is a convenience implementation detail and will not be available on decoding
-        #[doc(hidden)]
-        #[codec(skip)]
-        block_objects: Vec<BlockObject>,
-    },
-    /// Continuation of the partial block spilled over into the next segment
-    #[codec(index = 3)]
-    BlockContinuation {
-        /// Block bytes
-        bytes: BlockBytes,
-        /// This is a convenience implementation detail and will not be available on decoding
-        #[doc(hidden)]
-        #[codec(skip)]
-        block_objects: Vec<BlockObject>,
-    },
-    /// Segment header of the parent
-    #[codec(index = 4)]
-    ParentSegmentHeader(SegmentHeader),
-}
-
-impl SegmentItem {
-    /// Number of bytes the item occupies in a segment
-    fn size_in_segment(&self) -> usize {
-        if let Self::Padding { size } = self {
-            *size
-        } else {
-            self.encoded_size()
-        }
-    }
-}
-
-/// Newly archived segment as a combination of a segment header and corresponding archived history
-/// segment containing pieces
-#[derive(Debug, Clone, Eq, PartialEq)]
-pub struct NewArchivedSegment {
-    /// Segment header
-    pub segment_header: SegmentHeader,
-    /// Segment of archived history containing pieces
-    pub pieces: ArchivedHistorySegment,
-}
-
 /// The outcome of adding a block to the archiver.
-#[derive(Debug, Clone, Eq, PartialEq)]
+#[derive(Debug, Default, Clone, Eq, PartialEq)]
 pub struct ArchiveBlockOutcome {
-    /// The new segments archived after adding the block.
+    /// Headers of new segments archived after adding the block.
     /// There can be zero or more segments created after each block.
-    pub archived_segments: Vec<NewArchivedSegment>,
+    pub segment_headers: Vec<SegmentHeader>,
 
     // TODO: The API for global objects needs to change and be associated with segments rather than
     //  blocks
-    /// The new object mappings for those segments.
+    /// Object mappings of block objects in bytes written into segments, including the segment that
+    /// is not complete yet.
     /// There can be zero or more mappings created after each block.
     pub global_objects: Vec<GlobalObject>,
 }
@@ -263,9 +40,9 @@ pub struct ArchiveBlockOutcome {
 /// Archiver instantiation error
 #[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, thiserror::Error)]
 pub enum ArchiverInstantiationError {
-    /// Invalid last archived block, its size is the same as the encoded block
+    /// Invalid last archived block, its size is the same as the block
     /// (so it should have been completely archived, not partially archived)
-    #[error("Invalid last archived block, its size {0} bytes is the same as the encoded block")]
+    #[error("Invalid last archived block, its size {0} bytes is the same as the block")]
     InvalidLastArchivedBlock(u32),
     /// Invalid block, its size is smaller than the already archived number of bytes
     #[error(
@@ -282,95 +59,239 @@ pub enum ArchiverInstantiationError {
     #[error("Invalid block, its size {block_bytes} bytes is larger than `u32::MAX`")]
     InvalidBlockLargeSize {
         /// Full block size
-        block_bytes: usize,
+        block_bytes: u64,
     },
 }
 
-/// Size of the smallest segment item with data: 1 byte for enum variant, 4 bytes for length and 1
-/// for the actual data.
-///
-/// A segment is complete when less than this is left in it. Segment header item is never the last
-/// one, so a block that is split always has some of its data before the split point.
-const MIN_DATA_ITEM_SIZE: usize = 6;
-
-/// Buffer of segment items that keeps track of their total encoded size and which items had their
-/// object mappings produced already
-#[derive(Debug, Default, Clone)]
-struct SegmentItemsBuffer {
-    items: VecDeque<SegmentItem>,
-    /// Total encoded size of all items
-    encoded_size: usize,
-    /// Number of items at the beginning of the buffer that had their object mappings produced
-    num_mapped_items: usize,
-    /// Total encoded size of items that had their object mappings produced
-    mapped_encoded_size: usize,
+/// Error for [`Archiver::add_block()`]
+#[derive(Debug, Copy, Clone, Eq, PartialEq, thiserror::Error)]
+pub enum ArchiveBlockError {
+    /// Block is larger than [`u32::MAX`] bytes
+    #[error("Block is too large: {size} bytes")]
+    BlockTooLarge {
+        /// Size of the header and body together
+        size: u64,
+    },
 }
 
-impl SegmentItemsBuffer {
-    fn len(&self) -> usize {
-        self.items.len()
-    }
+/// Outcome of [`SegmentWriter::write_block()`]
+#[derive(Debug)]
+struct BlockWriteOutcome<'a> {
+    /// Offset in the segment of the first written byte of the block
+    offset_in_segment: usize,
+    /// Number of written bytes of the header followed by the body
+    written_bytes: u32,
+    /// The rest of the header and body that didn't fit, the segment is full in this case
+    remainder: Option<(&'a [u8], &'a [u8])>,
+    /// Whether there is no space left for another item
+    segment_full: bool,
+}
 
-    fn push_back(&mut self, item: SegmentItem) {
-        self.encoded_size += item.size_in_segment();
-        self.items.push_back(item);
-    }
+/// Segment that is being filled.
+///
+/// Source data is written as contiguous bytes into the beginning of the archived history segment
+/// and is moved into records of source pieces once the segment is complete.
+#[derive(Debug, Default)]
+struct SegmentWriter {
+    pieces: ArchivedHistorySegment,
+    /// Offset in the source data, bytes after it are not part of the segment yet
+    offset: usize,
+}
 
-    fn push_front(&mut self, item: SegmentItem) {
-        self.encoded_size += item.size_in_segment();
-        self.items.push_front(item);
-        // New item may have object mappings and shifts offsets of all other items, so all items are
-        // considered unmapped (items that were mapped before have no block objects left anyway)
-        self.num_mapped_items = 0;
-        self.mapped_encoded_size = 0;
-    }
+impl Clone for SegmentWriter {
+    #[inline]
+    fn clone(&self) -> Self {
+        let mut pieces = ArchivedHistorySegment::default();
 
-    fn pop_front(&mut self) -> Option<SegmentItem> {
-        let item = self.items.pop_front()?;
-        let item_size = item.size_in_segment();
-        self.encoded_size = self
-            .encoded_size
-            .checked_sub(item_size)
-            .expect("Item size was added to the total when the item was inserted; qed");
-        if self.num_mapped_items > 0 {
-            self.num_mapped_items -= 1;
-            self.mapped_encoded_size = self
-                .mapped_encoded_size
-                .checked_sub(item_size)
-                .expect("Mapped item size was added to the mapped total; qed");
+        // Only source data before the offset is part of the segment
+        let mut source = InnerPiece::slice_as_bytes(self.pieces.as_slice());
+        let written = source
+            .split_off(..self.offset)
+            .expect("Offset never exceeds the segment size; qed");
+        let mut target = InnerPiece::slice_as_bytes_mut(pieces.as_mut_slice());
+        target
+            .split_off_mut(..self.offset)
+            .expect("Offset never exceeds the segment size; qed")
+            .copy_from_slice(written);
+
+        Self {
+            pieces,
+            offset: self.offset,
         }
-        Some(item)
+    }
+}
+
+impl SegmentWriter {
+    /// Number of bytes that can still be written
+    #[inline(always)]
+    fn remaining(&self) -> usize {
+        RecordedHistorySegment::SIZE
+            .checked_sub(self.offset)
+            .expect("Offset never exceeds the segment size; qed")
     }
 
-    /// Returns items that didn't have their object mappings produced yet along with the offset of
-    /// the first of them from the beginning of the buffer.
+    /// Source data, which is the beginning of the archived history segment
+    #[inline(always)]
+    fn source_data(&mut self) -> &mut [u8] {
+        let mut bytes = InnerPiece::slice_as_bytes_mut(self.pieces.as_mut_slice());
+        bytes
+            .split_off_mut(..RecordedHistorySegment::SIZE)
+            .expect("Source records are half of the archived history segment; qed")
+    }
+
+    /// Pad the segment with zeros until the end
+    #[inline]
+    fn pad_to_end(&mut self) {
+        let offset = self.offset;
+        let mut source_data = self.source_data();
+        let padding = source_data
+            .split_off_mut(offset..)
+            .expect("Offset never exceeds the segment size; qed");
+        // Filling chunks rather than individual bytes is much faster, especially under Miri
+        let (chunks, remainder) = padding.as_chunks_mut::<256>();
+        chunks.fill([0; _]);
+        remainder.fill(0);
+        self.offset = RecordedHistorySegment::SIZE;
+    }
+
+    /// Move source data of the complete segment into records of source pieces
+    #[inline]
+    fn move_source_data_into_records(&mut self) {
+        let bytes = InnerPiece::slice_as_bytes_mut(self.pieces.as_mut_slice());
+        // Records move to higher offsets, moving the last record first never overwrites source
+        // data that was not moved yet
+        for record_index in (0..RecordedHistorySegment::NUM_RAW_RECORDS).rev() {
+            let source_data_offset = record_index * Record::SIZE;
+            let record_offset =
+                record_index * size_of::<InnerPiece>() + mem::offset_of!(InnerPiece, record);
+            bytes.copy_within(
+                source_data_offset..source_data_offset + Record::SIZE,
+                record_offset,
+            );
+        }
+    }
+
+    /// Write a block item with as many bytes of `header` followed by `body` as fit into the
+    /// segment.
     ///
-    /// Returned items are considered mapped afterwards, so object mappings must be produced for
-    /// them. Only fields that are not encoded (like block objects) may be modified, otherwise the
-    /// total encoded size will be wrong.
-    fn take_unmapped_items(&mut self) -> (usize, impl Iterator<Item = &mut SegmentItem>) {
-        let offset = self.mapped_encoded_size;
-        let first_unmapped_item = self.num_mapped_items;
+    /// The item is a block continuation if `continuation` is `true`, otherwise it is a whole block
+    /// or a block start, depending on whether all bytes fit.
+    #[inline]
+    fn write_block<'a>(
+        &mut self,
+        header: &'a [u8],
+        body: &'a [u8],
+        continuation: bool,
+    ) -> BlockWriteOutcome<'a> {
+        let item_overhead = if continuation {
+            // Kind and the number of block bytes
+            size_of::<SegmentItemKind>() + size_of::<u32>()
+        } else {
+            BLOCK_ITEM_OVERHEAD
+        };
+        let available = self.remaining().checked_sub(item_overhead).expect(
+            "Segment always has space for an item with at least one byte of a block, see \
+            `MIN_DATA_ITEM_SIZE`; qed",
+        );
+        let (header_now, header_later) =
+            header.split_at_checked(available).unwrap_or((header, &[]));
+        let available = available
+            .checked_sub(header_now.len())
+            .expect("Not larger than the number of available bytes; qed");
+        let (body_now, body_later) = body.split_at_checked(available).unwrap_or((body, &[]));
+        let complete = header_later.is_empty() && body_later.is_empty();
+        let written_bytes = u32::try_from(header_now.len() + body_now.len())
+            .expect("Smaller than the segment; qed");
 
-        self.num_mapped_items = self.items.len();
-        self.mapped_encoded_size = self.encoded_size;
+        if continuation {
+            self.write_bytes(SegmentItemKind::BlockContinuation.as_bytes());
+            self.write_bytes(written_bytes.as_bytes());
+        } else {
+            let kind = if complete {
+                SegmentItemKind::Block
+            } else {
+                SegmentItemKind::BlockStart
+            };
+            let sizes = BlockSizes {
+                header_size: u32::try_from(header.len())
+                    .expect("Block header is a buffer whose size fits into `u32`; qed"),
+                body_size: u32::try_from(body.len())
+                    .expect("Block body is a buffer whose size fits into `u32`; qed"),
+            };
+            self.write_bytes(kind.as_bytes());
+            self.write_bytes(sizes.as_bytes());
+        }
 
-        (offset, self.items.range_mut(first_unmapped_item..))
+        let offset_in_segment = self.offset;
+        self.write_bytes(header_now);
+        self.write_bytes(body_now);
+
+        BlockWriteOutcome {
+            offset_in_segment,
+            written_bytes,
+            remainder: (!complete).then_some((header_later, body_later)),
+            segment_full: self.remaining() < MIN_DATA_ITEM_SIZE,
+        }
     }
+
+    /// Start the next segment in the same allocation, it starts with the header of the parent
+    /// segment
+    #[inline]
+    fn start_next(&mut self, parent_segment_header: &SegmentHeader) {
+        self.offset = 0;
+        self.write_parent_segment_header(parent_segment_header);
+    }
+
+    /// Write the parent segment header item, which is the first item of every segment except the
+    /// first one
+    #[inline]
+    fn write_parent_segment_header(&mut self, segment_header: &SegmentHeader) {
+        self.write_bytes(SegmentItemKind::ParentSegmentHeader.as_bytes());
+        self.write_bytes(segment_header.as_bytes());
+    }
+
+    #[inline]
+    fn write_bytes(&mut self, bytes: &[u8]) {
+        let offset = self.offset;
+        let mut free_bytes = self
+            .source_data()
+            .split_off_mut(offset..)
+            .expect("Offset never exceeds the segment size; qed");
+        free_bytes
+            .split_off_mut(..bytes.len())
+            .expect("Writes never exceed the segment size; qed")
+            .copy_from_slice(bytes);
+        self.offset = offset
+            .checked_add(bytes.len())
+            .expect("Writes never exceed the segment size; qed");
+    }
+}
+
+/// Part of a partially archived block that was not archived yet
+#[derive(Debug)]
+struct PartiallyArchivedBlock<'a> {
+    header: &'a [u8],
+    body: &'a [u8],
+    /// Number of bytes of the header followed by the body that were archived before
+    archived_bytes: u32,
 }
 
 /// Block archiver.
 ///
-/// It takes new confirmed (at `K` depth) blocks and concatenates them into a buffer, buffer is
-/// sliced into segments of [`RecordedHistorySegment::SIZE`] size, segments are sliced into source
-/// records of [`Record::SIZE`], records are erasure coded, committed to, then roots with proofs are
-/// appended and records become pieces that are returned alongside the corresponding segment header.
+/// It takes new confirmed (at `K` depth) blocks and writes them into segments of
+/// [`RecordedHistorySegment::SIZE`] size, which consist of source records of [`Record::SIZE`].
+/// Records of a complete segment are erasure coded and committed to, the commitment is the root in
+/// the segment header that is returned.
+///
+/// Pieces of segments are not returned, they are not complete until the segment proof is known and
+/// [`SegmentDeriver`] derives them when needed. The same allocation is reused for all segments,
+/// block headers and bodies are copied into it. The contents of segments are described in the
+/// [crate documentation](crate).
 #[derive(Debug, Clone)]
 pub struct Archiver {
     shard_index: ShardIndex,
-    /// Buffer containing blocks and other buffered items that are pending to be included into the
-    /// next segment
-    buffer: SegmentItemsBuffer,
+    /// Segment that is being filled
+    segment: SegmentWriter,
     /// Erasure coding data structure
     erasure_coding: ErasureCoding,
     /// An index of the current segment
@@ -386,7 +307,7 @@ impl Archiver {
     pub fn new(shard_index: ShardIndex, erasure_coding: ErasureCoding) -> Self {
         Self {
             shard_index,
-            buffer: SegmentItemsBuffer::default(),
+            segment: SegmentWriter::default(),
             erasure_coding,
             segment_index: LocalSegmentIndex::ZERO,
             prev_segment_header_hash: Blake3Hash::default(),
@@ -396,71 +317,38 @@ impl Archiver {
 
     /// Create a new instance of the archiver with the initial state in case of restart.
     ///
-    /// `block` corresponds to `last_archived_block` and will be processed according to its state.
+    /// `header` and `body` are of the last archived block of `segment_header` and will be
+    /// processed according to its state. Block objects are the same as in [`Self::add_block()`].
+    ///
+    /// The rest of a partially archived block may complete segments, which are returned alongside
+    /// the archiver.
     pub fn with_initial_state(
         shard_index: ShardIndex,
         erasure_coding: ErasureCoding,
         segment_header: SegmentHeader,
-        encoded_block: &[u8],
+        header: SharedAlignedBuffer,
+        body: SharedAlignedBuffer,
         mut block_objects: Vec<BlockObject>,
-    ) -> Result<Self, ArchiverInstantiationError> {
-        let mut archiver = Self::new(shard_index, erasure_coding);
+    ) -> Result<(Self, ArchiveBlockOutcome), ArchiverInstantiationError> {
+        let mut archiver = Self::with_parent(shard_index, erasure_coding, segment_header);
 
-        archiver.segment_index = segment_header.index.as_inner() + LocalSegmentIndex::ONE;
-        archiver.prev_segment_header_hash = segment_header.hash();
-        archiver.last_archived_block = Some(segment_header.last_archived_block);
-
-        // The first thing in the buffer should be segment header
-        archiver
-            .buffer
-            .push_back(SegmentItem::ParentSegmentHeader(segment_header));
-
-        if let Some(archived_block_bytes) = archiver
-            .last_archived_block
-            .expect("Just inserted; qed")
-            .partial_archived()
-        {
-            let archived_block_bytes = archived_block_bytes.get();
-            let encoded_block_bytes = u32::try_from(encoded_block.len()).map_err(|_error| {
-                ArchiverInstantiationError::InvalidBlockLargeSize {
-                    block_bytes: encoded_block.len(),
-                }
-            })?;
-
-            match encoded_block_bytes.cmp(&archived_block_bytes) {
-                Ordering::Less => {
-                    return Err(ArchiverInstantiationError::InvalidBlockSmallSize {
-                        block_bytes: encoded_block_bytes,
-                        archived_block_bytes,
-                    });
-                }
-                Ordering::Equal => {
-                    return Err(ArchiverInstantiationError::InvalidLastArchivedBlock(
-                        encoded_block_bytes,
-                    ));
-                }
-                Ordering::Greater => {
-                    // Take part of the encoded block that wasn't archived yet and push to the
-                    // buffer as a block continuation
-                    block_objects.retain_mut(|block_object: &mut BlockObject| {
-                        if block_object.offset >= archived_block_bytes {
-                            block_object.offset -= archived_block_bytes;
-                            true
-                        } else {
-                            false
-                        }
-                    });
-                    archiver.buffer.push_back(SegmentItem::BlockContinuation {
-                        bytes: BlockBytes(
-                            encoded_block[(archived_block_bytes as usize)..].to_vec(),
-                        ),
-                        block_objects,
-                    });
-                }
+        let outcome = match Self::partially_archived_block(
+            segment_header.last_archived_block,
+            &header,
+            &body,
+        )? {
+            Some(PartiallyArchivedBlock {
+                header,
+                body,
+                archived_bytes,
+            }) => {
+                block_objects.retain(|block_object| block_object.offset >= archived_bytes);
+                archiver.archive_block(header, body, archived_bytes, block_objects)
             }
-        }
+            None => ArchiveBlockOutcome::default(),
+        };
 
-        Ok(archiver)
+        Ok((archiver, outcome))
     }
 
     /// Get the last archived block if there was any
@@ -469,334 +357,236 @@ impl Archiver {
             .map(|last_archived_block| last_archived_block.number())
     }
 
-    /// Adds a new block to the internal buffer, potentially producing pieces, segment headers, and
-    /// object mappings.
+    /// Adds a new block, potentially producing segment headers and object mappings.
     ///
-    /// NOTE:
-    /// * pieces inside [`NewArchivedSegment`] are shared initially for efficient memory reuse when
-    ///   working with pieces
-    /// * pieces do not have a segment proof filled in because the super segment is not yet known at
-    ///   the time of local segment creation
-    ///
-    /// Returns `None` if the block is larger than [`u32::MAX`] bytes.
+    /// Offsets of block objects are offsets in the block header followed by the block body, objects
+    /// outside the block are ignored.
     pub fn add_block(
         &mut self,
-        bytes: Vec<u8>,
+        header: SharedAlignedBuffer,
+        body: SharedAlignedBuffer,
         block_objects: Vec<BlockObject>,
-    ) -> Option<ArchiveBlockOutcome> {
-        if u32::try_from(bytes.len()).is_err() {
-            return None;
-        }
+    ) -> Result<ArchiveBlockOutcome, ArchiveBlockError> {
+        self.start_new_block(&header, &body)?;
 
-        let is_genesis_block = self.last_archived_block.is_none() && self.buffer.len() == 0;
+        Ok(self.archive_block(&header, &body, 0, block_objects))
+    }
 
-        // Append new block to the buffer
-        self.buffer.push_back(SegmentItem::Block {
-            bytes: BlockBytes(bytes),
-            block_objects,
-        });
+    /// Instance for the segment that follows `parent_segment_header`, which the segment starts with
+    fn with_parent(
+        shard_index: ShardIndex,
+        erasure_coding: ErasureCoding,
+        parent_segment_header: SegmentHeader,
+    ) -> Self {
+        let mut archiver = Self::new(shard_index, erasure_coding);
 
-        // The genesis block of the beacon chain that doesn't fill the first segment is followed by
-        // padding with the rest of the segment, such that the first segment is produced right away
-        // and there is something to plot when the chain starts
-        if self.shard_index.is_beacon_chain() && is_genesis_block {
-            let rest_of_segment =
-                RecordedHistorySegment::SIZE.saturating_sub(self.buffer.encoded_size);
-            // With less than `MIN_DATA_ITEM_SIZE` bytes left the segment is full already
-            if rest_of_segment >= MIN_DATA_ITEM_SIZE {
-                self.buffer.push_back(SegmentItem::Padding {
-                    size: rest_of_segment,
+        archiver.segment_index = parent_segment_header.index.as_inner() + LocalSegmentIndex::ONE;
+        archiver.prev_segment_header_hash = parent_segment_header.hash();
+        archiver.last_archived_block = Some(parent_segment_header.last_archived_block);
+        archiver
+            .segment
+            .write_parent_segment_header(&parent_segment_header);
+
+        archiver
+    }
+
+    /// Part of `header` followed by `body` of `last_archived_block` that was not archived yet.
+    ///
+    /// Returns `None` if the block was archived completely.
+    fn partially_archived_block<'a>(
+        last_archived_block: LastArchivedBlock,
+        mut header: &'a [u8],
+        mut body: &'a [u8],
+    ) -> Result<Option<PartiallyArchivedBlock<'a>>, ArchiverInstantiationError> {
+        let Some(archived_bytes) = last_archived_block.partial_archived() else {
+            return Ok(None);
+        };
+        let archived_bytes = archived_bytes.get();
+
+        let block_bytes = block_size(header, body);
+        let block_size = u32::try_from(block_bytes)
+            .map_err(|_error| ArchiverInstantiationError::InvalidBlockLargeSize { block_bytes })?;
+        match block_size.cmp(&archived_bytes) {
+            Ordering::Less => {
+                return Err(ArchiverInstantiationError::InvalidBlockSmallSize {
+                    block_bytes: block_size,
+                    archived_block_bytes: archived_bytes,
                 });
             }
+            Ordering::Equal => {
+                return Err(ArchiverInstantiationError::InvalidLastArchivedBlock(
+                    block_size,
+                ));
+            }
+            Ordering::Greater => {}
         }
 
-        let mut archived_segments = Vec::new();
-        let mut object_mapping = Vec::new();
+        let archived_bytes_usize = usize::try_from(archived_bytes)
+            .expect("`u32` always fits into `usize` on supported platforms; qed");
+        // Archived bytes are at the beginning of the header followed by the body
+        let archived_header = header
+            .split_off(..archived_bytes_usize.min(header.len()))
+            .expect("Not larger than the header; qed");
+        let archived_body_bytes = archived_bytes_usize
+            .checked_sub(archived_header.len())
+            .expect("Not larger than archived bytes; qed");
+        body.split_off(..archived_body_bytes)
+            .expect("Archived bytes are less than the block size, checked above; qed");
 
-        // Add completed segments and their mappings for this block
-        while let Some(mut segment) = self.produce_segment() {
-            // Produce any segment mappings that haven't already been produced.
-            object_mapping.extend(Self::produce_object_mappings(
-                Segment::default().encoded_size(),
-                segment.items.iter_mut(),
-            ));
-            archived_segments.push(self.produce_archived_segment(segment));
-        }
-
-        // Produce any next segment buffer mappings that haven't already been produced.
-        object_mapping.extend(self.produce_next_segment_mappings());
-
-        Some(ArchiveBlockOutcome {
-            archived_segments,
-            global_objects: object_mapping,
-        })
+        Ok(Some(PartiallyArchivedBlock {
+            header,
+            body,
+            archived_bytes,
+        }))
     }
 
-    /// Try to slice buffer contents into segments if there is enough data, producing one segment at
-    /// a time
-    fn produce_segment(&mut self) -> Option<Segment> {
-        let mut segment_size = Segment::default().encoded_size();
-
-        // Not enough data for a segment yet
-        if RecordedHistorySegment::SIZE.saturating_sub(segment_size + self.buffer.encoded_size)
-            >= MIN_DATA_ITEM_SIZE
-        {
-            return None;
+    /// Make the block with `header` and `body` the last archived block
+    fn start_new_block(&mut self, header: &[u8], body: &[u8]) -> Result<(), ArchiveBlockError> {
+        let size = block_size(header, body);
+        if u32::try_from(size).is_err() {
+            return Err(ArchiveBlockError::BlockTooLarge { size });
         }
 
-        let mut segment = Segment {
-            items: Vec::with_capacity(self.buffer.len()),
-        };
+        let number = self
+            .last_archived_block
+            .map_or(BlockNumber::ZERO, |last_archived_block| {
+                last_archived_block.number() + BlockNumber::ONE
+            });
+        self.last_archived_block = Some(LastArchivedBlock {
+            number: Unaligned::new(number),
+            archived_progress: ArchivedBlockProgress::new_complete(),
+        });
 
-        let mut last_archived_block = self.last_archived_block;
+        Ok(())
+    }
 
-        while RecordedHistorySegment::SIZE.saturating_sub(segment_size) >= MIN_DATA_ITEM_SIZE {
-            let segment_item = self.buffer.pop_front().expect(
-                "Buffered items are large enough to fill a segment, which is checked above; qed",
+    /// Write `header` followed by `body` of the last archived block into segments, producing
+    /// segments as they are filled and global objects for block objects. `archived_bytes` of the
+    /// block were archived before.
+    fn archive_block<'a>(
+        &mut self,
+        mut header: &'a [u8],
+        mut body: &'a [u8],
+        mut archived_bytes: u32,
+        mut block_objects: Vec<BlockObject>,
+    ) -> ArchiveBlockOutcome {
+        let mut outcome = ArchiveBlockOutcome::default();
+
+        loop {
+            let archived_bytes_before = archived_bytes;
+            let write_outcome = self.write_block(header, body, &mut archived_bytes);
+
+            outcome.global_objects.extend(
+                block_objects
+                    .extract_if(.., |block_object| block_object.offset < archived_bytes)
+                    .map(|block_object| {
+                        let offset_in_written_bytes = block_object
+                            .offset
+                            .checked_sub(archived_bytes_before)
+                            .expect("Objects before archived bytes were removed already; qed");
+                        let offset_in_segment = write_outcome.offset_in_segment
+                            + usize::try_from(offset_in_written_bytes)
+                                .expect("`u32` always fits into `usize` on supported platforms; qed");
+                        let piece_position = u8::try_from(offset_in_segment / Record::SIZE).expect(
+                            "Objects are inside block bytes that are in the segment, whose number of \
+                            records fits into `u8`; qed",
+                        );
+                        let offset = u32::try_from(offset_in_segment % Record::SIZE)
+                            .expect("Offset within a record always fits into `u32`; qed");
+
+                        GlobalObject {
+                            hash: block_object.hash,
+                            piece_position: PiecePosition::from(piece_position),
+                            offset,
+                        }
+                    }),
             );
 
-            segment_size += segment_item.size_in_segment();
-
-            // Check if there is an excess of data that should be spilled over into the next segment
-            let spill_over = segment_size.saturating_sub(RecordedHistorySegment::SIZE);
-
-            let segment_item = match segment_item {
-                SegmentItem::Padding { size } => SegmentItem::Padding { size },
-                SegmentItem::Block {
-                    mut bytes,
-                    mut block_objects,
-                } => {
-                    let last_archived_block =
-                        if let Some(last_archived_block) = &mut last_archived_block {
-                            // Increase the archived block number and assume the whole block was
-                            // archived (spill over checked below)
-                            last_archived_block
-                                .number
-                                .replace(last_archived_block.number() + BlockNumber::ONE);
-                            last_archived_block.set_complete();
-                            last_archived_block
-                        } else {
-                            // Genesis block
-                            last_archived_block.insert(LastArchivedBlock {
-                                number: BlockNumber::ZERO.into(),
-                                archived_progress: ArchivedBlockProgress::new_complete(),
-                            })
-                        };
-
-                    if spill_over == 0 {
-                        SegmentItem::Block {
-                            bytes,
-                            block_objects,
-                        }
-                    } else {
-                        let split_point = bytes.len() - spill_over;
-
-                        {
-                            let continuation_bytes = bytes[split_point..].to_vec();
-                            let continuation_block_objects = block_objects
-                                .extract_if(.., |block_object: &mut BlockObject| {
-                                    if block_object.offset >= split_point as u32 {
-                                        block_object.offset -= split_point as u32;
-                                        true
-                                    } else {
-                                        false
-                                    }
-                                })
-                                .collect();
-
-                            // Push a continuation element back into the buffer where the removed
-                            // segment item was
-                            self.buffer.push_front(SegmentItem::BlockContinuation {
-                                bytes: BlockBytes(continuation_bytes),
-                                block_objects: continuation_block_objects,
-                            });
-                        }
-
-                        bytes.truncate(split_point);
-                        // Update last archived block to include partial archiving info
-                        let archived_bytes = u32::try_from(split_point)
-                            .ok()
-                            .and_then(NonZeroU32::new)
-                            .expect(
-                                "The loop condition leaves space for at least one byte of the \
-                                block before the split point, which is below the block size \
-                                that `::add_block()` ensures fits into `u32`; qed",
-                            );
-                        last_archived_block.set_partial_archived(archived_bytes);
-
-                        SegmentItem::BlockStart {
-                            bytes,
-                            block_objects,
-                        }
-                    }
-                }
-                #[expect(
-                    clippy::rest_pattern_accessible_field,
-                    reason = "Do not care about fields"
-                )]
-                SegmentItem::BlockStart { .. } => {
-                    unreachable!("Buffer never contains SegmentItem::BlockStart; qed");
-                }
-                SegmentItem::BlockContinuation {
-                    mut bytes,
-                    mut block_objects,
-                } => {
-                    let last_archived_block = last_archived_block.as_mut().expect(
-                        "Block continuation implies that there are some bytes archived \
-                        already; qed",
-                    );
-
-                    let previously_archived_bytes = last_archived_block.partial_archived().expect(
-                        "Block continuation implies that there are some bytes archived \
-                        already; qed",
-                    );
-
-                    if spill_over == 0 {
-                        last_archived_block.set_complete();
-
-                        SegmentItem::BlockContinuation {
-                            bytes,
-                            block_objects,
-                        }
-                    } else {
-                        let split_point = bytes.len() - spill_over;
-
-                        {
-                            let continuation_bytes = bytes[split_point..].to_vec();
-                            let continuation_block_objects = block_objects
-                                .extract_if(.., |block_object: &mut BlockObject| {
-                                    if block_object.offset >= split_point as u32 {
-                                        block_object.offset -= split_point as u32;
-                                        true
-                                    } else {
-                                        false
-                                    }
-                                })
-                                .collect();
-                            // Push a continuation element back into the buffer where the removed
-                            // segment item was
-                            self.buffer.push_front(SegmentItem::BlockContinuation {
-                                bytes: BlockBytes(continuation_bytes),
-                                block_objects: continuation_block_objects,
-                            });
-                        }
-
-                        bytes.truncate(split_point);
-                        // Update last archived block to include partial archiving info
-                        let archived_bytes = previously_archived_bytes.get()
-                            + u32::try_from(split_point).expect(
-                                "The split point is below the size of the block, which \
-                                `::add_block()` and `::with_initial_state()` ensure fits into \
-                                `u32`; qed",
-                            );
-                        let archived_bytes = NonZeroU32::new(archived_bytes).expect(
-                            "Spillover means non-zero length of the block was archived; qed",
-                        );
-                        last_archived_block.set_partial_archived(archived_bytes);
-
-                        SegmentItem::BlockContinuation {
-                            bytes,
-                            block_objects,
-                        }
-                    }
-                }
-                SegmentItem::ParentSegmentHeader(parent_segment_header) => {
-                    // We are not interested in segment header here
-                    SegmentItem::ParentSegmentHeader(parent_segment_header)
-                }
-            };
-
-            segment.items.push(segment_item);
-        }
-
-        self.last_archived_block = last_archived_block;
-
-        Some(segment)
-    }
-
-    /// Produce object mappings for the buffered items for the next segment. Then remove the
-    /// mappings in those items.
-    ///
-    /// Must only be called after all complete segments for a block have been produced. Before
-    /// that, the buffer can contain a `BlockContinuation` which spans multiple segments.
-    fn produce_next_segment_mappings(&mut self) -> Vec<GlobalObject> {
-        // Usually this is just the block that was just added, avoiding iteration over the whole
-        // buffer is important for performance when there are many small blocks
-        let (offset, unmapped_items) = self.buffer.take_unmapped_items();
-
-        Self::produce_object_mappings(Segment::default().encoded_size() + offset, unmapped_items)
-    }
-
-    /// Produce object mappings for `items` in `segment_index`, where the first item starts at
-    /// `base_offset_in_segment`. Then remove the mappings from those items.
-    ///
-    /// This method can be called on a `Segment`’s items, or on the `Archiver`'s internal buffer.
-    fn produce_object_mappings<'a, Items>(
-        mut base_offset_in_segment: usize,
-        items: Items,
-    ) -> Vec<GlobalObject>
-    where
-        Items: Iterator<Item = &'a mut SegmentItem>,
-    {
-        let mut corrected_object_mapping = Vec::new();
-        for segment_item in items {
-            match segment_item {
-                SegmentItem::Padding { size: _ } => {
-                    // Ignore, no object mappings here
-                }
-                SegmentItem::Block {
-                    bytes: _,
-                    block_objects,
-                }
-                | SegmentItem::BlockStart {
-                    bytes: _,
-                    block_objects,
-                }
-                | SegmentItem::BlockContinuation {
-                    bytes: _,
-                    block_objects,
-                } => {
-                    for block_object in block_objects.drain(..) {
-                        // `+1` corresponds to `SegmentItem::X {}` enum variant encoding
-                        let offset_in_segment = base_offset_in_segment
-                            + 1
-                            + u32::encoded_fixed_size().expect("Fixed size; qed")
-                            + block_object.offset as usize;
-                        let raw_piece_offset = (offset_in_segment % Record::SIZE)
-                            .try_into()
-                            .expect("Offset within piece should always fit in 32-bit integer; qed");
-                        corrected_object_mapping.push(GlobalObject {
-                            hash: block_object.hash,
-                            piece_position: PiecePosition::from(
-                                (offset_in_segment / Record::SIZE) as u8,
-                            ),
-                            offset: raw_piece_offset,
-                        });
-                    }
-                }
-                SegmentItem::ParentSegmentHeader(_) => {
-                    // Ignore, no object mappings here
-                }
+            if write_outcome.segment_full {
+                outcome.segment_headers.push(self.produce_segment());
             }
 
-            base_offset_in_segment += segment_item.size_in_segment();
+            let Some(remainder) = write_outcome.remainder else {
+                return outcome;
+            };
+            (header, body) = remainder;
         }
-
-        corrected_object_mapping
     }
 
-    /// Take a segment as an input, apply necessary transformations, and produce an archived segment
-    fn produce_archived_segment(&mut self, segment: Segment) -> NewArchivedSegment {
-        let mut pieces = {
-            let mut pieces = ArchivedHistorySegment::default();
+    /// Write as many bytes of `header` followed by `body` of the last archived block as fit into
+    /// the segment.
+    ///
+    /// `archived_bytes` of the block were archived before, it is updated along with the progress of
+    /// the last archived block.
+    ///
+    /// The first segment of the beacon chain is full after the genesis block, which is followed by
+    /// padding until the end of the segment if it doesn't fill the segment, such that there is
+    /// something to plot when the chain starts.
+    fn write_block<'a>(
+        &mut self,
+        header: &'a [u8],
+        body: &'a [u8],
+        archived_bytes: &mut u32,
+    ) -> BlockWriteOutcome<'a> {
+        let mut write_outcome = self.segment.write_block(header, body, *archived_bytes != 0);
 
-            segment.encode_to(&mut ArchivedHistorySegmentOutput {
-                segment: &mut pieces,
-                offset: 0,
-            });
-            // Segment is quite big and no longer necessary
-            drop(segment);
+        *archived_bytes = archived_bytes
+            .checked_add(write_outcome.written_bytes)
+            .expect("Not larger than the block size; qed");
 
+        let last_archived_block = self
+            .last_archived_block
+            .as_mut()
+            .expect("Block is the last archived block when it is written; qed");
+        if write_outcome.remainder.is_some() {
+            last_archived_block.set_partial_archived(
+                NonZeroU32::new(*archived_bytes)
+                    .expect("Segment always has space for at least one byte of a block; qed"),
+            );
+        } else {
+            last_archived_block.set_complete();
+        }
+
+        write_outcome.segment_full |= self.is_beacon_chain_genesis_segment();
+
+        write_outcome
+    }
+
+    /// Whether the segment is the first segment of the beacon chain and the genesis block is the
+    /// last archived block
+    fn is_beacon_chain_genesis_segment(&self) -> bool {
+        self.shard_index.is_beacon_chain()
+            && self.segment_index == LocalSegmentIndex::ZERO
+            && self.last_archived_block.is_some_and(|last_archived_block| {
+                last_archived_block.number() == BlockNumber::ZERO
+            })
+    }
+
+    /// Complete the segment and start the next segment in the same allocation, returns the header
+    /// of the complete segment
+    fn produce_segment(&mut self) -> SegmentHeader {
+        let (segment_header, _record_roots) = self.complete_segment();
+        self.segment.start_next(&segment_header);
+
+        segment_header
+    }
+
+    /// Pad the complete segment, erasure code it and produce its header, returns it along with
+    /// roots of all records.
+    ///
+    /// Pieces of the segment have records and parity chunks roots, the rest of piece headers
+    /// contains arbitrary bytes.
+    fn complete_segment(
+        &mut self,
+    ) -> (
+        SegmentHeader,
+        [[u8; Blake3Hash::SIZE]; ArchivedHistorySegment::NUM_PIECES],
+    ) {
+        self.segment.pad_to_end();
+        self.segment.move_source_data_into_records();
+        let pieces = &mut self.segment.pieces;
+
+        {
             let (source_records, parity_records) = pieces.split_records_mut();
 
             #[cfg(not(feature = "parallel"))]
@@ -810,9 +600,7 @@ impl Archiver {
                 parity_records,
             )
             .expect("Statically correct parameters; qed");
-
-            pieces
-        };
+        }
 
         // Collect hashes to roots from all records
         let mut record_roots = [[0; _]; ArchivedHistorySegment::NUM_PIECES];
@@ -865,46 +653,166 @@ impl Archiver {
                 });
         }
 
-        let segment_merkle_tree = BalancedMerkleTree::new_boxed((), &record_roots);
-
-        let segment_root = SegmentRoot::from(segment_merkle_tree.root());
-
-        // Now produce segment header
         let segment_header = SegmentHeader {
-            index: self.segment_index.into(),
-            root: segment_root,
+            index: Unaligned::new(self.segment_index),
+            root: SegmentRoot::from(BalancedMerkleTree::compute_root_only((), &record_roots)),
             prev_segment_header_hash: self.prev_segment_header_hash,
             last_archived_block: self
                 .last_archived_block
-                .expect("Never empty by the time segment is produced; qed"),
+                .expect("Never empty by the time segment is complete; qed"),
         };
 
-        // Create proof for every record and write it to corresponding piece.
+        self.segment_index += LocalSegmentIndex::ONE;
+        self.prev_segment_header_hash = segment_header.hash();
+
+        (segment_header, record_roots)
+    }
+}
+
+/// Error for [`SegmentDeriver::add_block()`]
+#[derive(Debug, Clone, Eq, PartialEq, thiserror::Error)]
+pub enum DeriveBlockError {
+    /// Failed to archive a new block
+    #[error("Failed to archive a new block: {0}")]
+    ArchiveBlock(#[from] ArchiveBlockError),
+    /// Invalid rest of the partially archived last block of the parent segment
+    #[error("Invalid rest of the partially archived last block of the parent segment: {0}")]
+    PartiallyArchivedBlock(#[from] ArchiverInstantiationError),
+}
+
+/// Segment derived by [`SegmentDeriver`]
+#[derive(Debug, Clone, Eq, PartialEq)]
+pub struct DerivedSegment {
+    /// Segment header
+    pub segment_header: SegmentHeader,
+    /// Complete pieces of the segment
+    pub pieces: ArchivedHistorySegment,
+}
+
+/// Progress of [`SegmentDeriver`]
+#[derive(Debug)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "Moving the deriver is negligible compared to writing a block, it is not worth an \
+    allocation"
+)]
+pub enum DeriveProgress {
+    /// The segment is not complete yet, more blocks need to be added
+    NeedMoreBlocks(SegmentDeriver),
+    /// The segment is complete
+    Complete(DerivedSegment),
+}
+
+/// Derives complete pieces of a single segment from blocks.
+///
+/// Blocks are written into the segment the same way as in [`Archiver`], once the segment is
+/// complete its pieces are returned with all fields of piece headers filled in. Block objects are
+/// not supported, object mappings are produced by [`Archiver`].
+#[derive(Debug)]
+pub struct SegmentDeriver {
+    archiver: Archiver,
+    /// Proof of the segment in its super segment
+    segment_proof: SegmentProof,
+}
+
+impl SegmentDeriver {
+    /// Derive the first segment of a shard, which starts with its genesis block
+    pub fn new(
+        shard_index: ShardIndex,
+        erasure_coding: ErasureCoding,
+        segment_proof: SegmentProof,
+    ) -> Self {
+        Self {
+            archiver: Archiver::new(shard_index, erasure_coding),
+            segment_proof,
+        }
+    }
+
+    /// Derive the segment that follows `parent_segment_header`.
+    ///
+    /// If the last archived block of the parent segment was partially archived, the segment starts
+    /// with the rest of it, so that block must be the first block added with [`Self::add_block()`].
+    pub fn with_parent(
+        shard_index: ShardIndex,
+        erasure_coding: ErasureCoding,
+        parent_segment_header: SegmentHeader,
+        segment_proof: SegmentProof,
+    ) -> Self {
+        Self {
+            archiver: Archiver::with_parent(shard_index, erasure_coding, parent_segment_header),
+            segment_proof,
+        }
+    }
+
+    /// Add the next block of the segment
+    pub fn add_block(
+        mut self,
+        header: SharedAlignedBuffer,
+        body: SharedAlignedBuffer,
+    ) -> Result<DeriveProgress, DeriveBlockError> {
+        let maybe_partially_archived_block = match self.archiver.last_archived_block {
+            Some(last_archived_block) => {
+                Archiver::partially_archived_block(last_archived_block, &header, &body)?
+            }
+            None => None,
+        };
+
+        if let Some(PartiallyArchivedBlock {
+            header,
+            body,
+            archived_bytes,
+        }) = maybe_partially_archived_block
+        {
+            return Ok(self.derive(header, body, archived_bytes));
+        }
+
+        self.archiver.start_new_block(&header, &body)?;
+        Ok(self.derive(&header, &body, 0))
+    }
+
+    /// Write `header` followed by `body` of the last archived block into the segment, deriving the
+    /// segment once it is complete. `archived_bytes` of the block were archived before.
+    fn derive(mut self, header: &[u8], body: &[u8], mut archived_bytes: u32) -> DeriveProgress {
+        // Bytes of the block that don't fit belong to the next segment
+        let write_outcome = self.archiver.write_block(header, body, &mut archived_bytes);
+
+        if !write_outcome.segment_full {
+            return DeriveProgress::NeedMoreBlocks(self);
+        }
+
+        let (segment_header, record_roots) = self.archiver.complete_segment();
+        let mut pieces = self.archiver.segment.pieces;
+
+        let segment_merkle_tree = BalancedMerkleTree::new_boxed((), &record_roots);
         pieces
             .iter_mut()
             .zip(segment_merkle_tree.all_proofs())
             .for_each(|(piece, record_proof)| {
                 piece.header = PieceHeader {
-                    shard_index: self.shard_index.into(),
+                    shard_index: Unaligned::new(self.archiver.shard_index),
                     local_segment_index: segment_header.index,
                     segment_root: segment_header.root,
+                    segment_proof: self.segment_proof,
+                    parity_chunks_root: piece.header.parity_chunks_root,
                     record_proof: RecordProof::from(record_proof),
-                    ..piece.header
                 };
             });
 
-        // Update state
-        self.segment_index += LocalSegmentIndex::ONE;
-        self.prev_segment_header_hash = segment_header.hash();
-
-        // Add segment header to the beginning of the buffer to be the first thing included in the
-        // next segment
-        self.buffer
-            .push_front(SegmentItem::ParentSegmentHeader(segment_header));
-
-        NewArchivedSegment {
+        DeriveProgress::Complete(DerivedSegment {
             segment_header,
             pieces: pieces.to_shared(),
-        }
+        })
     }
+}
+
+/// Size of a block with `header` and `body`
+#[inline(always)]
+fn block_size(header: &[u8], body: &[u8]) -> u64 {
+    let header_size = u64::try_from(header.len())
+        .expect("`usize` always fits into `u64` on supported platforms; qed");
+    let body_size = u64::try_from(body.len())
+        .expect("`usize` always fits into `u64` on supported platforms; qed");
+    header_size
+        .checked_add(body_size)
+        .expect("Slices are smaller than `isize::MAX` bytes; qed")
 }

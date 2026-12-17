@@ -14,7 +14,6 @@ include = [
 all-features = true
 
 [dependencies]
-ab-aligned-buffer = { workspace = true }
 ab-archiving = { workspace = true, features = ["parallel"] }
 ab-client-api = { workspace = true }
 ab-client-consensus-common = { workspace = true }
@@ -25,6 +24,8 @@ futures = { workspace = true, features = ["alloc"] }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["rt", "time"] }
 tracing = { workspace = true }
+
+[dev-dependencies]
 triomphe = { workspace = true, features = ["std"] }
 
 [lints]

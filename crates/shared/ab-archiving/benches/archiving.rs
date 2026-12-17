@@ -1,3 +1,4 @@
+use ab_aligned_buffer::SharedAlignedBuffer;
 use ab_archiving::archiver::Archiver;
 use ab_core_primitives::segments::RecordedHistorySegment;
 use ab_core_primitives::shard::ShardIndex;
@@ -14,6 +15,11 @@ fn criterion_benchmark(c: &mut Criterion) {
     let mut rng = ChaCha8Rng::from_seed(Default::default());
     let mut input = vec![0u8; AMOUNT_OF_DATA];
     rng.fill_bytes(input.as_mut_slice());
+    let small_blocks = input
+        .chunks(SMALL_BLOCK_SIZE)
+        .map(SharedAlignedBuffer::from_bytes)
+        .collect::<Vec<_>>();
+    let input = SharedAlignedBuffer::from_bytes(&input);
     let erasure_coding = ErasureCoding::new();
     // Not the beacon chain, whose genesis block is followed by padding
     let shard_index = ShardIndex::new(ShardIndex::MAX_SHARD_INDEX).unwrap();
@@ -23,15 +29,26 @@ fn criterion_benchmark(c: &mut Criterion) {
         b.iter(|| {
             archiver
                 .clone()
-                .add_block(black_box(input.clone()), black_box(Vec::new()));
+                .add_block(
+                    black_box(SharedAlignedBuffer::default()),
+                    black_box(input.clone()),
+                    black_box(Vec::new()),
+                )
+                .unwrap();
         });
     });
 
     c.bench_function("segment-archiving-small-blocks", |b| {
         b.iter(|| {
             let mut archiver = archiver.clone();
-            for chunk in input.chunks(SMALL_BLOCK_SIZE) {
-                archiver.add_block(black_box(chunk.to_vec()), black_box(Vec::new()));
+            for body in &small_blocks {
+                archiver
+                    .add_block(
+                        black_box(SharedAlignedBuffer::default()),
+                        black_box(body.clone()),
+                        black_box(Vec::new()),
+                    )
+                    .unwrap();
             }
         });
     });

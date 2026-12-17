@@ -1,4 +1,4 @@
-use ab_archiving::archiver::Archiver;
+use crate::test_utils::TestArchiver;
 use ab_archiving::piece_reconstructor::{PiecesReconstructor, ReconstructorError};
 use ab_core_primitives::pieces::{Piece, PiecePosition};
 use ab_core_primitives::segments::{ArchivedHistorySegment, RecordedHistorySegment};
@@ -27,14 +27,11 @@ fn get_random_block(rng: &mut ChaCha8Rng) -> Vec<u8> {
 fn segment_reconstruction_works() {
     let mut rng = ChaCha8Rng::from_seed(Default::default());
     let erasure_coding = ErasureCoding::new();
-    let mut archiver = Archiver::new(TEST_SHARD_INDEX, erasure_coding.clone());
+    let mut archiver = TestArchiver::new(TEST_SHARD_INDEX, erasure_coding.clone());
     // Block that fits into the segment fully
     let block = get_random_block(&mut rng);
 
-    let archived_segments = archiver
-        .add_block(block, Vec::new())
-        .unwrap()
-        .archived_segments;
+    let archived_segments = archiver.add_block(&block, Vec::new()).archived_segments;
 
     assert_eq!(archived_segments.len(), 1);
 
@@ -76,14 +73,11 @@ fn segment_reconstruction_works() {
 fn piece_reconstruction_works() {
     let mut rng = ChaCha8Rng::from_seed(Default::default());
     let erasure_coding = ErasureCoding::new();
-    let mut archiver = Archiver::new(TEST_SHARD_INDEX, erasure_coding.clone());
+    let mut archiver = TestArchiver::new(TEST_SHARD_INDEX, erasure_coding.clone());
     // Block that fits into the segment fully
     let block = get_random_block(&mut rng);
 
-    let archived_segments = archiver
-        .add_block(block, Vec::new())
-        .unwrap()
-        .archived_segments;
+    let archived_segments = archiver.add_block(&block, Vec::new()).archived_segments;
 
     assert_eq!(archived_segments.len(), 1);
 
@@ -128,13 +122,10 @@ fn piece_reconstruction_works() {
 fn segment_reconstruction_from_parity_pieces_works() {
     let mut rng = ChaCha8Rng::from_seed(Default::default());
     let erasure_coding = ErasureCoding::new();
-    let mut archiver = Archiver::new(TEST_SHARD_INDEX, erasure_coding.clone());
+    let mut archiver = TestArchiver::new(TEST_SHARD_INDEX, erasure_coding.clone());
     let block = get_random_block(&mut rng);
 
-    let archived_segments = archiver
-        .add_block(block, Vec::new())
-        .unwrap()
-        .archived_segments;
+    let archived_segments = archiver.add_block(&block, Vec::new()).archived_segments;
 
     assert_eq!(archived_segments.len(), 1);
 
@@ -172,13 +163,10 @@ fn segment_reconstruction_from_parity_pieces_works() {
 fn piece_reconstruction_from_parity_pieces_works() {
     let mut rng = ChaCha8Rng::from_seed(Default::default());
     let erasure_coding = ErasureCoding::new();
-    let mut archiver = Archiver::new(TEST_SHARD_INDEX, erasure_coding.clone());
+    let mut archiver = TestArchiver::new(TEST_SHARD_INDEX, erasure_coding.clone());
     let block = get_random_block(&mut rng);
 
-    let archived_segments = archiver
-        .add_block(block, Vec::new())
-        .unwrap()
-        .archived_segments;
+    let archived_segments = archiver.add_block(&block, Vec::new()).archived_segments;
 
     assert_eq!(archived_segments.len(), 1);
 

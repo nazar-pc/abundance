@@ -7,3 +7,5 @@ mod archiver;
 mod piece_reconstruction;
 #[cfg(not(miri))]
 mod reconstructor;
+#[cfg(not(miri))]
+mod test_utils;

@@ -1,12 +1,11 @@
 //! Segment re-creation
 
-use crate::task::encode_block;
-use ab_archiving::archiver::{Archiver, ArchiverInstantiationError, NewArchivedSegment};
-use ab_archiving::objects::BlockObject;
+use ab_archiving::archiver::{DeriveBlockError, DeriveProgress, DerivedSegment, SegmentDeriver};
 use ab_client_api::{ChainInfo, ReadBlockError};
-use ab_core_primitives::block::BlockNumber;
+use ab_core_primitives::block::body::owned::GenericOwnedBlockBody;
 use ab_core_primitives::block::header::owned::GenericOwnedBlockHeader;
 use ab_core_primitives::block::owned::{GenericOwnedBlock, OwnedBeaconChainBlock};
+use ab_core_primitives::block::{BlockNumber, BlockRoot};
 use ab_core_primitives::pieces::SegmentProof;
 use ab_core_primitives::segments::SegmentHeader;
 use ab_core_primitives::shard::ShardIndex;
@@ -21,19 +20,24 @@ use tokio::task::{JoinError, spawn_blocking};
 pub fn recreate_genesis_segment(
     owned_genesis_block: &OwnedBeaconChainBlock,
     erasure_coding: ErasureCoding,
-) -> NewArchivedSegment {
-    let encoded_block = encode_block(owned_genesis_block);
+) -> DerivedSegment {
+    // Since there is a single segment in the genesis super segment, the segment proof is empty
+    let progress = SegmentDeriver::new(
+        ShardIndex::BEACON_CHAIN,
+        erasure_coding,
+        SegmentProof::default(),
+    )
+    .add_block(
+        owned_genesis_block.header.buffer().clone(),
+        owned_genesis_block.body.buffer().clone(),
+    )
+    .expect("Genesis block is smaller than `u32::MAX` bytes; qed");
 
-    let block_outcome = Archiver::new(ShardIndex::BEACON_CHAIN, erasure_coding)
-        .add_block(encoded_block, Vec::new())
-        .expect("Genesis block is much smaller than `u32::MAX` bytes; qed");
-    // Since there is a single segment in the genesis super segment, the segment proof is empty and
-    // pieces are complete as they are
-    block_outcome
-        .archived_segments
-        .into_iter()
-        .next()
-        .expect("Beacon chain genesis block is padded to produce at least one segment; qed")
+    let DeriveProgress::Complete(derived_segment) = progress else {
+        unreachable!("Beacon chain genesis block is padded to complete the first segment; qed");
+    };
+
+    derived_segment
 }
 
 /// Error for [`recreate_segment()`]
@@ -42,16 +46,13 @@ pub enum RecreateSegmentError {
     /// Read block error
     #[error("Read block error: {0}")]
     ReadBlockError(#[from] ReadBlockError),
-    /// Archiver instantiation error
-    #[error("Archiver instantiation error: {0}")]
-    ArchiverInstantiationError(#[from] ArchiverInstantiationError),
-    /// Encoded block is too large to archive
-    #[error("Encoded block {block_number} is too large to archive: {size} bytes")]
-    BlockTooLarge {
+    /// Failed to derive a segment from a block
+    #[error("Failed to derive a segment from block {block_number}: {error}")]
+    DeriveBlock {
         /// Block number
         block_number: BlockNumber,
-        /// Encoded block size in bytes
-        size: usize,
+        /// Low-level error
+        error: DeriveBlockError,
     },
     /// Blocking task join error
     #[error("Blocking task join error: {0}")]
@@ -64,101 +65,93 @@ pub enum RecreateSegmentError {
 /// indicates where segment archiving should start. `segment_proof` is the proof of the segment in
 /// its super segment, which is written into all pieces.
 ///
-/// `extract_block_objects` allows extracting objects stored in blocks to translate them into global
-/// objects.
-///
 /// Returns `Ok(None)` if one of the segment blocks is already pruned.
-pub async fn recreate_segment<Block, CI, EBO>(
+pub async fn recreate_segment<Block, CI>(
     last_segment_header: Option<SegmentHeader>,
     chain_info: &CI,
     erasure_coding: ErasureCoding,
-    segment_proof: &SegmentProof,
-    mut extract_block_objects: EBO,
-) -> Result<Option<NewArchivedSegment>, RecreateSegmentError>
+    segment_proof: SegmentProof,
+) -> Result<Option<DerivedSegment>, RecreateSegmentError>
 where
     Block: GenericOwnedBlock,
     CI: ChainInfo<Block>,
-    EBO: FnMut(&Block) -> Vec<BlockObject>,
 {
-    let best_block_root = chain_info.best_root();
+    let best_header = chain_info.best_header();
+    let best_block_root = *best_header.root();
+    let shard_index = best_header.header().prefix.shard_index;
 
-    let (start_block_number, mut archiver) = if let Some(last_segment_header) = last_segment_header
-    {
-        let first_block_number = last_segment_header.last_archived_block.number.as_inner();
-
-        let archiver = {
-            let Some(first_block_root) = chain_info
-                .ancestor_header(first_block_number, &best_block_root)
-                .map(|header| *header.root())
-            else {
-                return Ok(None);
-            };
-            let block = chain_info.block(&first_block_root).await?;
-            let shard_index = block.header().header().prefix.shard_index;
-            let encoded_block = encode_block(&block);
-
-            Archiver::with_initial_state(
+    let (mut segment_deriver, start_block_number) = match last_segment_header {
+        Some(last_segment_header) => {
+            let last_archived_block = last_segment_header.last_archived_block;
+            let segment_deriver = SegmentDeriver::with_parent(
                 shard_index,
                 erasure_coding,
                 last_segment_header,
-                &encoded_block,
-                extract_block_objects(&block),
-            )?
-        };
+                segment_proof,
+            );
+            // The segment starts with the rest of the last archived block of the parent segment if
+            // it was partially archived
+            let start_block_number = if last_archived_block.partial_archived().is_some() {
+                last_archived_block.number()
+            } else {
+                last_archived_block
+                    .number()
+                    .saturating_add(BlockNumber::ONE)
+            };
 
-        (
-            first_block_number.saturating_add(BlockNumber::ONE),
-            archiver,
-        )
-    } else {
-        let best_header = chain_info.best_header();
-        let archiver = Archiver::new(best_header.header().prefix.shard_index, erasure_coding);
-
-        (BlockNumber::ZERO, archiver)
+            (segment_deriver, start_block_number)
+        }
+        None => (
+            SegmentDeriver::new(shard_index, erasure_coding, segment_proof),
+            BlockNumber::ZERO,
+        ),
     };
 
     for block_number in start_block_number.. {
-        let (encoded_block, block_objects) = {
-            let Some(block_root) = chain_info
-                .ancestor_header(block_number, &best_block_root)
-                .map(|header| *header.root())
-            else {
-                return Ok(None);
-            };
-            let block = chain_info.block(&block_root).await?;
-
-            (encode_block(&block), extract_block_objects(&block))
+        let Some(block) = read_block(chain_info, block_number, &best_block_root).await? else {
+            return Ok(None);
         };
+        let header = block.header().buffer().clone();
+        let body = block.body().buffer().clone();
 
-        let task_fut = spawn_blocking(move || {
-            let encoded_block_size = encoded_block.len();
-            let maybe_outcome = archiver.add_block(encoded_block, block_objects).ok_or(
-                RecreateSegmentError::BlockTooLarge {
+        let progress = spawn_blocking(move || {
+            segment_deriver.add_block(header, body).map_err(|error| {
+                RecreateSegmentError::DeriveBlock {
                     block_number,
-                    size: encoded_block_size,
-                },
-            );
+                    error,
+                }
+            })
+        })
+        .await??;
 
-            (archiver, maybe_outcome)
-        });
-        let outcome;
-        (archiver, outcome) = task_fut.await?;
-        let outcome = outcome?;
-
-        // TODO: Return global objects once archiver API improves
-        if let Some(mut archived_segment) = outcome.archived_segments.into_iter().next() {
-            for piece in archived_segment.pieces.iter_mut() {
-                piece
-                    .header
-                    .segment_proof
-                    .copy_from_slice(segment_proof.as_slice());
+        segment_deriver = match progress {
+            DeriveProgress::NeedMoreBlocks(segment_deriver) => segment_deriver,
+            DeriveProgress::Complete(derived_segment) => {
+                return Ok(Some(derived_segment));
             }
-
-            archived_segment.pieces = archived_segment.pieces.to_shared();
-
-            return Ok(Some(archived_segment));
-        }
+        };
     }
 
     Ok(None)
+}
+
+/// Read the block with `block_number` that is an ancestor of the best block, returns `Ok(None)` if
+/// there is no such block
+async fn read_block<Block, CI>(
+    chain_info: &CI,
+    block_number: BlockNumber,
+    best_block_root: &BlockRoot,
+) -> Result<Option<Block>, ReadBlockError>
+where
+    Block: GenericOwnedBlock,
+    CI: ChainInfo<Block>,
+{
+    let Some(block_root) = chain_info
+        .ancestor_header(block_number, best_block_root)
+        .map(|header| *header.root())
+    else {
+        return Ok(None);
+    };
+
+    chain_info.block(&block_root).await.map(Some)
 }

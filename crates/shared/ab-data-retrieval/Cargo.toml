@@ -17,23 +17,15 @@ include = [
 all-features = true
 
 [dependencies]
-ab-archiving = { workspace = true, features = ["parallel"] }
+ab-archiving = { workspace = true }
 ab-core-primitives = { workspace = true, features = ["alloc"] }
-ab-erasure-coding = { workspace = true }
 anyhow = { workspace = true }
 async-trait = { workspace = true }
 futures = { workspace = true }
-# TODO: Remove `std` feature, only needed due to https://github.com/paritytech/parity-scale-codec/issues/745
-parity-scale-codec = { workspace = true, features = ["std"] }
 thiserror = { workspace = true }
-tokio = { workspace = true, features = ["rt", "time"] }
+tokio = { workspace = true, features = ["time"] }
 tracing = { workspace = true }
 triomphe = { workspace = true, features = ["std"] }
-
-[features]
-parallel = [
-    "ab-archiving/parallel",
-]
 
 [lints]
 workspace = true

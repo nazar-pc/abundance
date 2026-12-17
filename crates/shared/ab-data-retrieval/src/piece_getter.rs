@@ -1,6 +1,6 @@
 //! Getting object pieces from the network or various caches
 
-use ab_archiving::archiver::NewArchivedSegment;
+use ab_archiving::archiver::DerivedSegment;
 use ab_core_primitives::pieces::{Piece, PieceIndex};
 use async_trait::async_trait;
 use futures::{Stream, StreamExt, stream};
@@ -52,7 +52,7 @@ where
 
 // Convenience methods, mainly used in testing
 #[async_trait]
-impl PieceGetter for NewArchivedSegment {
+impl PieceGetter for DerivedSegment {
     async fn get_piece(&self, piece_index: PieceIndex) -> anyhow::Result<Option<Piece>> {
         if u64::from(piece_index.segment_index()) == u64::from(self.segment_header.index.as_inner())
         {

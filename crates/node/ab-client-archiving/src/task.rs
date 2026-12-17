@@ -1,7 +1,8 @@
 //! Segment archiving task.
 //!
 //! Implements archiving process in that converts blockchain history (blocks) into archived history
-//! (segments and pieces).
+//! (segments). Only segment headers are produced here, pieces of segments are derived separately
+//! once segments are confirmed, see [`recreate_segment()`](crate::recreate::recreate_segment).
 //!
 //! The main entry point here is [`create_segment_archiver_task`] that will create a task, which
 //! while driven will perform the archiving itself.
@@ -14,15 +15,13 @@
 //! [`ChainInfo`]. For example, it is used during node sync and farmer plotting to verify pieces of
 //! archival history received from other network participants. Future segment header might also be
 //! already known in the case of Snap sync.
-//!
-//! [`encode_block`] and [`decode_block`] are symmetric encoding/decoding functions turning
-//! Blocks into bytes and back.
 
 #[cfg(test)]
 mod tests;
 
-use ab_aligned_buffer::SharedAlignedBuffer;
-use ab_archiving::archiver::{Archiver, ArchiverInstantiationError, NewArchivedSegment};
+use ab_archiving::archiver::{
+    ArchiveBlockError, ArchiveBlockOutcome, Archiver, ArchiverInstantiationError,
+};
 use ab_client_api::{ChainInfo, ChainInfoWrite, PersistSegmentHeadersError, ReadBlockError};
 use ab_client_consensus_common::{BlockImportingNotification, ConsensusConstants};
 use ab_core_primitives::block::body::owned::GenericOwnedBlockBody;
@@ -37,16 +36,18 @@ use futures::channel::mpsc;
 use futures::prelude::*;
 use std::time::Duration;
 use tracing::{debug, info, trace, warn};
-use triomphe::Arc;
 
 /// Do not wait for acknowledgements beyond this time limit
 const ACKNOWLEDGEMENT_TIMEOUT: Duration = Duration::from_mins(2);
 
-/// Notification with a new archived segment that was just archived
+/// Notification with a new archived segment that was just archived.
+///
+/// Pieces of the segment are not complete until it is confirmed by the beacon chain, they are
+/// derived later when needed.
 #[derive(Debug)]
 pub struct ArchivedSegmentNotification {
-    /// Archived segment.
-    pub archived_segment: Arc<NewArchivedSegment>,
+    /// Header of the archived segment
+    pub segment_header: SegmentHeader,
     /// Sender that signified the fact of receiving an archived segment by farmer.
     ///
     /// This must be used to send a message, or else the block import pipeline will get stuck.
@@ -98,48 +99,6 @@ where
     None
 }
 
-/// Encode block for archiving purposes
-pub fn encode_block<Block>(block: &Block) -> Vec<u8>
-where
-    Block: GenericOwnedBlock,
-{
-    let header_buffer = block.header().buffer();
-    let body_buffer = block.body().buffer();
-
-    // TODO: Extra allocation here is unfortunate, would be nice to avoid it
-    let mut encoded_block = Vec::with_capacity(
-        size_of::<u32>() * 2 + header_buffer.len() as usize + body_buffer.len() as usize,
-    );
-
-    encoded_block.extend_from_slice(&header_buffer.len().to_le_bytes());
-    encoded_block.extend_from_slice(&body_buffer.len().to_le_bytes());
-    encoded_block.extend_from_slice(header_buffer);
-    encoded_block.extend_from_slice(body_buffer);
-
-    encoded_block
-}
-
-/// Symmetrical to [`encode_block()`], used to decode previously encoded blocks
-pub fn decode_block<Block>(mut encoded_block: &[u8]) -> Option<Block>
-where
-    Block: GenericOwnedBlock,
-{
-    let header_length;
-    (header_length, encoded_block) = encoded_block.split_first_chunk::<{ size_of::<u32>() }>()?;
-    let header_length = u32::from_le_bytes(*header_length);
-    let body_length;
-    (body_length, encoded_block) = encoded_block.split_first_chunk::<{ size_of::<u32>() }>()?;
-    let body_length = u32::from_le_bytes(*body_length);
-
-    let header_buffer = encoded_block.split_off(..header_length as usize)?;
-    let body_buffer = encoded_block.split_off(..body_length as usize)?;
-
-    let header_buffer = SharedAlignedBuffer::from_bytes(header_buffer);
-    let body_buffer = SharedAlignedBuffer::from_bytes(body_buffer);
-
-    Block::from_buffers(header_buffer, body_buffer).ok()
-}
-
 /// Segment archiver task error
 #[derive(Debug, thiserror::Error)]
 pub enum SegmentArchiverTaskError {
@@ -171,13 +130,13 @@ pub enum SegmentArchiverTaskError {
         /// Low-level error
         error: ReadBlockError,
     },
-    /// Encoded block is too large to archive
-    #[error("Encoded block {block_number} is too large to archive: {size} bytes")]
-    BlockTooLarge {
+    /// Failed to archive a block
+    #[error("Failed to archive block {block_number}: {error}")]
+    ArchiveBlock {
         /// Block number
         block_number: BlockNumber,
-        /// Encoded block size in bytes
-        size: usize,
+        /// Low-level error
+        error: ArchiveBlockError,
     },
     /// Attempt to switch to a different fork beyond archiving depth
     #[error(
@@ -204,6 +163,31 @@ pub enum SegmentArchiverTaskError {
         /// Importing block number
         importing_block_number: BlockNumber,
     },
+}
+
+/// Add `block` with `block_number` to `archiver`
+fn add_block<Block>(
+    archiver: &mut Archiver,
+    block: &Block,
+    block_number: BlockNumber,
+) -> Result<ArchiveBlockOutcome, SegmentArchiverTaskError>
+where
+    Block: GenericOwnedBlock,
+{
+    let header = block.header().buffer().clone();
+    let body = block.body().buffer().clone();
+    debug!(
+        %block_number,
+        size = %ByteSize::b(u64::from(header.len()) + u64::from(body.len())).display().iec(),
+        "Adding block to archiver"
+    );
+
+    archiver
+        .add_block(header, body, Vec::new())
+        .map_err(|error| SegmentArchiverTaskError::ArchiveBlock {
+            block_number,
+            error,
+        })
 }
 
 struct InitializedArchiver {
@@ -260,15 +244,24 @@ where
                 last_archived_block_header.prefix.number,
             ));
 
-            let last_archived_block_encoded = encode_block(&last_archived_block);
-
-            Archiver::with_initial_state(
+            let (archiver, outcome) = Archiver::with_initial_state(
                 best_block_header.header().prefix.shard_index,
                 erasure_coding,
                 last_segment_header,
-                &last_archived_block_encoded,
+                last_archived_block.header().buffer().clone(),
+                last_archived_block.body().buffer().clone(),
                 Vec::new(),
-            )?
+            )?;
+
+            // The rest of the last archived block completes segments if the node stopped before
+            // persisting all segments of that block
+            if !outcome.segment_headers.is_empty() {
+                chain_info
+                    .persist_segment_headers(outcome.segment_headers)
+                    .await?;
+            }
+
+            archiver
         } else {
             info!("Starting archiving from genesis");
 
@@ -318,30 +311,10 @@ where
                     }
                 })?;
 
-                let encoded_block = encode_block(&block);
-
-                debug!(
-                    "Encoded block {} has size of {}",
-                    block_number_to_archive,
-                    ByteSize::b(encoded_block.len() as u64).display().iec(),
-                );
-
-                let encoded_block_size = encoded_block.len();
-                let block_outcome = archiver.add_block(encoded_block, Vec::new()).ok_or(
-                    SegmentArchiverTaskError::BlockTooLarge {
-                        block_number: block_number_to_archive,
-                        size: encoded_block_size,
-                    },
-                )?;
-                let new_segment_headers: Vec<SegmentHeader> = block_outcome
-                    .archived_segments
-                    .iter()
-                    .map(|archived_segment| archived_segment.segment_header)
-                    .collect();
-
-                if !new_segment_headers.is_empty() {
+                let block_outcome = add_block(&mut archiver, &block, block_number_to_archive)?;
+                if !block_outcome.segment_headers.is_empty() {
                     chain_info
-                        .persist_segment_headers(new_segment_headers)
+                        .persist_segment_headers(block_outcome.segment_headers)
                         .await?;
                 }
 
@@ -362,9 +335,9 @@ where
 // TODO: Public API for re-archiving of blocks with ability to produce object mappings
 /// Create a segment archiver task.
 ///
-/// Archiver task will listen for importing blocks and archive confirmed blocks, producing pieces
-/// and segment headers. It produces local segments initially, which after confirmation by the
-/// beacon chain will be updated with the necessary proof and given a global segment index.
+/// Archiver task will listen for importing blocks and archive confirmed blocks, producing segment
+/// headers. It produces local segments initially, which after confirmation by the beacon chain are
+/// given a global segment index and a segment proof that pieces derived from them include.
 ///
 /// NOTE: Archiver is doing blocking operations and must run in a dedicated task.
 ///
@@ -564,27 +537,13 @@ where
 
     debug!("Archiving block {block_number_to_archive} ({block_root_to_archive})");
 
-    let encoded_block = encode_block(&block);
-    debug!(
-        "Encoded block {block_number_to_archive} has size of {}",
-        ByteSize::b(encoded_block.len() as u64).display().iec(),
-    );
-
-    let encoded_block_size = encoded_block.len();
-    let block_outcome = archiver.add_block(encoded_block, Vec::new()).ok_or(
-        SegmentArchiverTaskError::BlockTooLarge {
-            block_number: block_number_to_archive,
-            size: encoded_block_size,
-        },
-    )?;
-    for archived_segment in block_outcome.archived_segments {
-        let segment_header = archived_segment.segment_header;
-
+    let block_outcome = add_block(archiver, &block, block_number_to_archive)?;
+    for segment_header in block_outcome.segment_headers {
         chain_info
             .persist_segment_headers(vec![segment_header])
             .await?;
 
-        send_archived_segment_notification(archived_segment_notification_sender, archived_segment)
+        send_archived_segment_notification(archived_segment_notification_sender, segment_header)
             .await;
     }
 
@@ -593,15 +552,12 @@ where
 
 async fn send_archived_segment_notification(
     archived_segment_notification_sender: &mut mpsc::Sender<ArchivedSegmentNotification>,
-    archived_segment: NewArchivedSegment,
+    segment_header: SegmentHeader,
 ) {
-    let segment_index = archived_segment.segment_header.index;
+    let segment_index = segment_header.index;
     let (acknowledgement_sender, mut acknowledgement_receiver) = mpsc::channel(1);
-    // Keep `archived_segment` around until all acknowledgements are received since some receivers
-    // might use weak references
-    let archived_segment = Arc::new(archived_segment);
     let archived_segment_notification = ArchivedSegmentNotification {
-        archived_segment: Arc::clone(&archived_segment),
+        segment_header,
         acknowledgement_sender,
     };
 

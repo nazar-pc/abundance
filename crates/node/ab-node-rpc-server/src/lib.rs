@@ -3,7 +3,7 @@
 #[cfg(test)]
 mod tests;
 
-use ab_archiving::archiver::NewArchivedSegment;
+use ab_archiving::archiver::DerivedSegment;
 use ab_client_api::{BeaconChainInfo, ChainSyncStatus, ReadBlockError};
 use ab_client_archiving::recreate::{
     RecreateSegmentError, recreate_genesis_segment, recreate_segment,
@@ -265,7 +265,7 @@ impl CachedSuperSegments {
 #[derive(Debug)]
 struct CachedArchivedSegment {
     segment_index: SegmentIndex,
-    segment: NewArchivedSegment,
+    segment: DerivedSegment,
     last_used_at: Instant,
 }
 
@@ -918,14 +918,25 @@ where
             last_archived_segment,
             &self.beacon_chain_info,
             self.erasure_coding.clone(),
-            &segment_proof,
-            |_| Vec::new(),
+            segment_proof,
         )
         .await?;
 
         let Some(segment) = maybe_segment else {
             return Ok(None);
         };
+
+        if segment.segment_header.root != shard_segment_root_with_position.segment_root {
+            error!(
+                %piece_index,
+                %segment_index,
+                recreated_segment_root = ?segment.segment_header.root,
+                expected_segment_root = ?shard_segment_root_with_position.segment_root,
+                "Recreated segment doesn't match the super segment, this should never happen"
+            );
+
+            return Ok(None);
+        }
 
         let cached_archived_segment = cached_archived_segment.insert(CachedArchivedSegment {
             segment_index,

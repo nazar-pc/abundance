@@ -1,8 +1,9 @@
-use ab_aligned_buffer::OwnedAlignedBuffer;
-use ab_archiving::archiver::Archiver;
+use ab_aligned_buffer::{OwnedAlignedBuffer, SharedAlignedBuffer};
+use ab_archiving::archiver::{DeriveProgress, SegmentDeriver};
 use ab_core_primitives::block::BlockNumber;
 use ab_core_primitives::farm_commitments::ShardMembershipCommitmentsSeed;
 use ab_core_primitives::hashes::Blake3Hash;
+use ab_core_primitives::pieces::SegmentProof;
 use ab_core_primitives::replot_schedule::ReplotSchedule;
 use ab_core_primitives::sectors::SectorIndex;
 use ab_core_primitives::segments::{HistorySize, RecordedHistorySegment};
@@ -41,15 +42,19 @@ fn criterion_benchmark(c: &mut Criterion) {
     let mut input = RecordedHistorySegment::new_boxed();
     rng.fill_bytes(input.as_mut().as_mut());
     let erasure_coding = ErasureCoding::new();
-    let mut archiver = Archiver::new(ShardIndex::BEACON_CHAIN, erasure_coding.clone());
     let table_generators = array::repeat::<_, 8>(PosTable::generator());
-    let archived_history_segment = archiver
-        .add_block(AsRef::<[u8]>::as_ref(input.as_ref()).to_vec(), Vec::new())
-        .unwrap()
-        .archived_segments
-        .into_iter()
-        .next()
-        .unwrap();
+    let DeriveProgress::Complete(archived_history_segment) = SegmentDeriver::new(
+        ShardIndex::BEACON_CHAIN,
+        erasure_coding.clone(),
+        SegmentProof::default(),
+    )
+    .add_block(
+        SharedAlignedBuffer::default(),
+        SharedAlignedBuffer::from_bytes(AsRef::<[u8]>::as_ref(input.as_ref())),
+    )
+    .unwrap() else {
+        unreachable!("Beacon chain genesis block completes the first segment");
+    };
 
     let farmer_protocol_info = FarmerProtocolInfo {
         history_size: HistorySize::new(NonZeroU64::new(1).unwrap()),

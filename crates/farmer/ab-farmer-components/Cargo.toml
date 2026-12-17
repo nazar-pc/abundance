@@ -58,7 +58,9 @@ backon = { workspace = true, features = ["tokio-sleep"] }
 blake3 = { workspace = true, features = ["rayon"] }
 fs4 = { workspace = true }
 futures = { workspace = true, features = ["std", "executor"] }
-parity-scale-codec = { workspace = true }
+# TODO: Remove `std` feature, only needed for `Output` implementation of `&mut [u8]` due to
+#  https://github.com/paritytech/parity-scale-codec/issues/745
+parity-scale-codec = { workspace = true, features = ["std"] }
 parking_lot = { workspace = true }
 rayon = { workspace = true }
 serde = { workspace = true, features = ["derive"] }

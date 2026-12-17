@@ -1,9 +1,8 @@
-use crate::task::{SegmentArchiverTaskError, decode_block, encode_block};
+use crate::task::SegmentArchiverTaskError;
 use crate::test_utils::{
     ArchiverTask, BeaconChainBlockBuilder, LeafShardBlockBuilder, MockChain, run,
 };
 use ab_client_api::{ChainInfo, ChainInfoWrite, ReadBlockError};
-use ab_core_primitives::block::owned::OwnedBeaconChainBlock;
 use ab_core_primitives::block::{BlockNumber, BlockRoot};
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::segments::{
@@ -60,15 +59,6 @@ fn synced_segment_headers(last_archived_block_number: BlockNumber) -> Vec<Segmen
     };
 
     vec![segment_header_0, segment_header_1]
-}
-
-#[test]
-fn encoded_block_decodes_back() {
-    let genesis_block = BeaconChainBlockBuilder::new(0).genesis();
-
-    let encoded_block = encode_block(&genesis_block);
-    let decoded_block = decode_block::<OwnedBeaconChainBlock>(&encoded_block).unwrap();
-    assert!(encode_block(&decoded_block) == encoded_block);
 }
 
 #[test]
@@ -656,5 +646,44 @@ fn restart_announces_recreated_segment_again() {
             [(0, 0), (1, 3), (2, 6)]
         );
         task.stop().await.unwrap();
+    });
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "Archives segments of 128 MiB, too slow under Miri")]
+fn restart_completes_segment_with_rest_of_last_archived_block() {
+    run(async {
+        let block_confirmation_depth = BlockNumber::from(3);
+        // Genesis block that ends in the third segment
+        let block_builder = BeaconChainBlockBuilder::new(RecordedHistorySegment::SIZE * 9 / 4);
+        let genesis_block = block_builder.genesis();
+
+        // Segments 0 and 1 both end in the genesis block
+        let reference_chain = MockChain::new(genesis_block.clone());
+        ArchiverTask::start(&reference_chain, block_confirmation_depth)
+            .await
+            .unwrap()
+            .stop()
+            .await
+            .unwrap();
+        assert_eq!(
+            segments(&reference_chain.segment_headers()),
+            [(0, 0), (1, 0)]
+        );
+
+        // The node stopped after segment 0 was stored, but before segment 1 was. Re-initialization
+        // resumes from segment 0, and the rest of the genesis block completes segment 1 again.
+        let chain = MockChain::new(genesis_block);
+        chain
+            .persist_segment_headers(vec![reference_chain.segment_headers()[0]])
+            .await
+            .unwrap();
+        ArchiverTask::start(&chain, block_confirmation_depth)
+            .await
+            .unwrap()
+            .stop()
+            .await
+            .unwrap();
+        assert_eq!(chain.segment_headers(), reference_chain.segment_headers());
     });
 }
