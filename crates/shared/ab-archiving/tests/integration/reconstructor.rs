@@ -19,6 +19,8 @@ use core::num::NonZeroU32;
 use core::{assert_matches, iter};
 
 const TEST_SHARD_INDEX: ShardIndex = ShardIndex::new(ShardIndex::MAX_SHARD_INDEX - 1).unwrap();
+/// Max block size in tests, which have blocks several segments large
+const MAX_BLOCK_SIZE: u32 = u32::MAX;
 
 fn pieces_to_option_of_pieces(pieces: &ArchivedHistorySegment) -> Vec<Option<Piece>> {
     pieces.pieces().map(Some).collect()
@@ -248,7 +250,7 @@ fn basic() {
 
     assert_eq!(archived_segments.len(), 5);
 
-    let mut reconstructor = Reconstructor::new(erasure_coding.clone());
+    let mut reconstructor = Reconstructor::new(erasure_coding.clone(), MAX_BLOCK_SIZE);
 
     {
         let contents;
@@ -284,7 +286,7 @@ fn basic() {
             }
         );
 
-        let (_, contents) = Reconstructor::new(erasure_coding.clone())
+        let (_, contents) = Reconstructor::new(erasure_coding.clone(), MAX_BLOCK_SIZE)
             .add_segment(&pieces_to_option_of_pieces(&archived_segments[1].pieces))
             .unwrap();
 
@@ -329,7 +331,7 @@ fn basic() {
             }
         );
 
-        let (_, contents) = Reconstructor::new(erasure_coding.clone())
+        let (_, contents) = Reconstructor::new(erasure_coding.clone(), MAX_BLOCK_SIZE)
             .add_segment(&pieces_to_option_of_pieces(&archived_segments[2].pieces))
             .unwrap();
 
@@ -376,7 +378,7 @@ fn basic() {
     }
 
     {
-        let (_, contents) = Reconstructor::new(erasure_coding.clone())
+        let (_, contents) = Reconstructor::new(erasure_coding.clone(), MAX_BLOCK_SIZE)
             .add_segment(&pieces_to_option_of_pieces(&archived_segments[3].pieces))
             .unwrap();
 
@@ -422,7 +424,7 @@ fn basic() {
     }
 
     {
-        let (_, contents) = Reconstructor::new(erasure_coding)
+        let (_, contents) = Reconstructor::new(erasure_coding, MAX_BLOCK_SIZE)
             .add_segment(&pieces_to_option_of_pieces(&archived_segments[4].pieces))
             .unwrap();
 
@@ -475,7 +477,7 @@ fn partial_data() {
 
     {
         // Take just source shards
-        let (_, contents) = Reconstructor::new(erasure_coding.clone())
+        let (_, contents) = Reconstructor::new(erasure_coding.clone(), MAX_BLOCK_SIZE)
             .add_segment(
                 &pieces
                     .source_pieces()
@@ -493,7 +495,7 @@ fn partial_data() {
 
     {
         // Take just parity shards
-        let (_, contents) = Reconstructor::new(erasure_coding.clone())
+        let (_, contents) = Reconstructor::new(erasure_coding.clone(), MAX_BLOCK_SIZE)
             .add_segment(
                 &iter::repeat_n(None, RecordedHistorySegment::NUM_RAW_RECORDS)
                     .chain(pieces.parity_pieces().map(Some))
@@ -513,7 +515,7 @@ fn partial_data() {
             .for_each(|piece| {
                 piece.take();
             });
-        let (_, contents) = Reconstructor::new(erasure_coding)
+        let (_, contents) = Reconstructor::new(erasure_coding, MAX_BLOCK_SIZE)
             .add_segment(&pieces)
             .unwrap();
 
@@ -539,7 +541,7 @@ fn invalid_usage() {
 
     {
         // Not enough shards with contents
-        let result = Reconstructor::new(erasure_coding.clone()).add_segment(
+        let result = Reconstructor::new(erasure_coding.clone(), MAX_BLOCK_SIZE).add_segment(
             &archived_segments[0]
                 .pieces
                 .pieces()
@@ -558,7 +560,7 @@ fn invalid_usage() {
 
     {
         // Garbage data
-        let result = Reconstructor::new(erasure_coding.clone()).add_segment(
+        let result = Reconstructor::new(erasure_coding.clone(), MAX_BLOCK_SIZE).add_segment(
             &iter::repeat_with(|| {
                 let mut piece = Piece::default();
                 rng.fill_bytes(piece.as_mut());
@@ -583,7 +585,7 @@ fn invalid_usage() {
     }
 
     {
-        let (reconstructor, _) = Reconstructor::new(erasure_coding.clone())
+        let (reconstructor, _) = Reconstructor::new(erasure_coding.clone(), MAX_BLOCK_SIZE)
             .add_segment(&pieces_to_option_of_pieces(&archived_segments[0].pieces))
             .unwrap();
 
@@ -632,7 +634,7 @@ fn invalid_usage() {
     }
 
     {
-        let (reconstructor, _) = Reconstructor::new(erasure_coding.clone())
+        let (reconstructor, _) = Reconstructor::new(erasure_coding.clone(), MAX_BLOCK_SIZE)
             .add_segment(&pieces_to_option_of_pieces(&archived_segments[0].pieces))
             .unwrap();
 
@@ -651,7 +653,7 @@ fn invalid_usage() {
     }
 
     {
-        let (reconstructor, _) = Reconstructor::new(erasure_coding)
+        let (reconstructor, _) = Reconstructor::new(erasure_coding, MAX_BLOCK_SIZE)
             .add_segment(&pieces_to_option_of_pieces(&archived_segments[1].pieces))
             .unwrap();
 
@@ -754,7 +756,7 @@ fn blocks_completed_at_segment_end() {
         ]
     );
 
-    let mut reconstructor = Reconstructor::new(erasure_coding.clone());
+    let mut reconstructor = Reconstructor::new(erasure_coding.clone(), MAX_BLOCK_SIZE);
 
     {
         let contents;
@@ -775,7 +777,7 @@ fn blocks_completed_at_segment_end() {
         // Second block continues here
         assert_blocks(&contents.blocks, &[]);
 
-        let (_, contents) = Reconstructor::new(erasure_coding.clone())
+        let (_, contents) = Reconstructor::new(erasure_coding.clone(), MAX_BLOCK_SIZE)
             .add_segment(&pieces_to_option_of_pieces(&archived_segments[1].pieces))
             .unwrap();
 
@@ -792,7 +794,7 @@ fn blocks_completed_at_segment_end() {
         // Second block ends exactly with the third segment
         assert_blocks(&contents.blocks, &[(1, &block_1)]);
 
-        let (_, contents) = Reconstructor::new(erasure_coding.clone())
+        let (_, contents) = Reconstructor::new(erasure_coding.clone(), MAX_BLOCK_SIZE)
             .add_segment(&pieces_to_option_of_pieces(&archived_segments[2].pieces))
             .unwrap();
 
@@ -809,7 +811,7 @@ fn blocks_completed_at_segment_end() {
         // Third block is fully contained
         assert_blocks(&contents.blocks, &[(2, &block_2)]);
 
-        let (_, contents) = Reconstructor::new(erasure_coding.clone())
+        let (_, contents) = Reconstructor::new(erasure_coding.clone(), MAX_BLOCK_SIZE)
             .add_segment(&pieces_to_option_of_pieces(&archived_segments[3].pieces))
             .unwrap();
 
@@ -824,7 +826,7 @@ fn blocks_completed_at_segment_end() {
         // Previous segment ended with a whole block, only fourth block is fully contained
         assert_blocks(&contents.blocks, &[(3, &block_3)]);
 
-        let (_, contents) = Reconstructor::new(erasure_coding)
+        let (_, contents) = Reconstructor::new(erasure_coding, MAX_BLOCK_SIZE)
             .add_segment(&pieces_to_option_of_pieces(&archived_segments[4].pieces))
             .unwrap();
 
@@ -858,7 +860,7 @@ fn beacon_chain_genesis_segment_is_padded() {
 
         assert_eq!(archived_segments.len(), 1, "{genesis_block_size}");
 
-        let (_, contents) = Reconstructor::new(erasure_coding.clone())
+        let (_, contents) = Reconstructor::new(erasure_coding.clone(), MAX_BLOCK_SIZE)
             .add_segment(&pieces_to_option_of_pieces(&archived_segments[0].pieces))
             .unwrap();
 
@@ -885,7 +887,7 @@ fn cloned_reconstructor() {
     let (blocks, archived_segments) = archive_blocks_for_forging(&erasure_coding);
 
     // The first segment ends with the beginning of the first block
-    let (reconstructor, _) = Reconstructor::new(erasure_coding)
+    let (reconstructor, _) = Reconstructor::new(erasure_coding, MAX_BLOCK_SIZE)
         .add_segment(&pieces_to_option_of_pieces(&archived_segments[0].pieces))
         .unwrap();
     let cloned_reconstructor = reconstructor.clone();
@@ -925,7 +927,7 @@ fn misplaced_parent_segment_header() {
         items.swap(0, 1);
 
         // Parent segment header after another item
-        let result = Reconstructor::new(erasure_coding.clone())
+        let result = Reconstructor::new(erasure_coding.clone(), MAX_BLOCK_SIZE)
             .add_segment(&segment_to_pieces(&encode_items(&items)))
             .err();
 
@@ -942,7 +944,7 @@ fn misplaced_parent_segment_header() {
         encoded_items.extend(encode_items(&items_1[3..]));
 
         // Padding extends to the end of the segment, so the third block after it is invalid
-        let result = Reconstructor::new(erasure_coding.clone())
+        let result = Reconstructor::new(erasure_coding.clone(), MAX_BLOCK_SIZE)
             .add_segment(&segment_to_pieces(&encoded_items))
             .err();
 
@@ -955,7 +957,7 @@ fn misplaced_parent_segment_header() {
         // block
         items[2] = parent_segment_header;
 
-        let (reconstructor, _) = Reconstructor::new(erasure_coding.clone())
+        let (reconstructor, _) = Reconstructor::new(erasure_coding.clone(), MAX_BLOCK_SIZE)
             .add_segment(&pieces_to_option_of_pieces(&archived_segments[0].pieces))
             .unwrap();
 
@@ -986,7 +988,7 @@ fn invalid_segment_items() {
     // After another segment, a segment that doesn't start with a parent segment header is out of
     // order, even if its first item can't be decoded
     {
-        let (reconstructor, _) = Reconstructor::new(erasure_coding.clone())
+        let (reconstructor, _) = Reconstructor::new(erasure_coding.clone(), MAX_BLOCK_SIZE)
             .add_segment(&pieces_to_option_of_pieces(&archived_segments[0].pieces))
             .unwrap();
 
@@ -1039,7 +1041,7 @@ fn invalid_segment_items() {
             },
         ),
     ] {
-        let result = Reconstructor::new(erasure_coding.clone())
+        let result = Reconstructor::new(erasure_coding.clone(), MAX_BLOCK_SIZE)
             .add_segment(&segment_to_pieces(&encoded_items))
             .err();
 
@@ -1066,7 +1068,7 @@ fn invalid_segment_items() {
             },
         ),
     ] {
-        let (reconstructor, _) = Reconstructor::new(erasure_coding.clone())
+        let (reconstructor, _) = Reconstructor::new(erasure_coding.clone(), MAX_BLOCK_SIZE)
             .add_segment(&pieces_to_option_of_pieces(&archived_segments[0].pieces))
             .unwrap();
 
@@ -1098,7 +1100,7 @@ fn segment_index_overflow() {
     };
 
     {
-        let (reconstructor, _) = Reconstructor::new(erasure_coding.clone())
+        let (reconstructor, _) = Reconstructor::new(erasure_coding.clone(), MAX_BLOCK_SIZE)
             .add_segment(&pieces_to_option_of_pieces(&archived_segments[0].pieces))
             .unwrap();
 
@@ -1126,14 +1128,14 @@ fn segment_index_overflow() {
 
     {
         // Segment after the segment with the maximum index
-        let result = Reconstructor::new(erasure_coding.clone())
+        let result = Reconstructor::new(erasure_coding.clone(), MAX_BLOCK_SIZE)
             .add_segment(&with_parent_segment_index(u64::MAX))
             .err();
 
         assert_eq!(result, Some(ReconstructorError::SegmentIndexOverflow));
 
         // Segment with the maximum index is fine on its own
-        let (reconstructor, contents) = Reconstructor::new(erasure_coding)
+        let (reconstructor, contents) = Reconstructor::new(erasure_coding, MAX_BLOCK_SIZE)
             .add_segment(&with_parent_segment_index(u64::MAX - 1))
             .unwrap();
 
@@ -1193,7 +1195,7 @@ fn block_number_overflow() {
         // The second block is numbered right after the last archived block, and neither it nor
         // the number after it may be larger than the maximum
         for last_archived_block_number in [u64::MAX, u64::MAX - 1] {
-            let result = Reconstructor::new(erasure_coding.clone())
+            let result = Reconstructor::new(erasure_coding.clone(), MAX_BLOCK_SIZE)
                 .add_segment(&with_last_archived_block(
                     &segment_1,
                     last_archived_block_number,
@@ -1205,7 +1207,7 @@ fn block_number_overflow() {
         }
 
         // The number after the second block is the maximum
-        let (_, contents) = Reconstructor::new(erasure_coding.clone())
+        let (_, contents) = Reconstructor::new(erasure_coding.clone(), MAX_BLOCK_SIZE)
             .add_segment(&with_last_archived_block(
                 &segment_1,
                 u64::MAX - 2,
@@ -1217,7 +1219,7 @@ fn block_number_overflow() {
 
         // Without the second block, the third block that starts in this segment is numbered right
         // after the last archived block, and that number may be the maximum
-        let result = Reconstructor::new(erasure_coding.clone())
+        let result = Reconstructor::new(erasure_coding.clone(), MAX_BLOCK_SIZE)
             .add_segment(&with_last_archived_block(
                 &segment_1_without_block_1,
                 u64::MAX,
@@ -1227,7 +1229,7 @@ fn block_number_overflow() {
 
         assert_eq!(result, Some(ReconstructorError::BlockNumberOverflow));
 
-        let (_, contents) = Reconstructor::new(erasure_coding.clone())
+        let (_, contents) = Reconstructor::new(erasure_coding.clone(), MAX_BLOCK_SIZE)
             .add_segment(&with_last_archived_block(
                 &segment_1_without_block_1,
                 u64::MAX - 1,
@@ -1241,7 +1243,7 @@ fn block_number_overflow() {
     // The first block is completed in this segment with the number of the last archived block,
     // followed by the second block
     for last_archived_block_number in [u64::MAX, u64::MAX - 1] {
-        let (reconstructor, _) = Reconstructor::new(erasure_coding.clone())
+        let (reconstructor, _) = Reconstructor::new(erasure_coding.clone(), MAX_BLOCK_SIZE)
             .add_segment(&pieces_to_option_of_pieces(&archived_segments[0].pieces))
             .unwrap();
 
@@ -1257,7 +1259,7 @@ fn block_number_overflow() {
     }
 
     {
-        let (reconstructor, _) = Reconstructor::new(erasure_coding.clone())
+        let (reconstructor, _) = Reconstructor::new(erasure_coding.clone(), MAX_BLOCK_SIZE)
             .add_segment(&pieces_to_option_of_pieces(&archived_segments[0].pieces))
             .unwrap();
 
@@ -1277,7 +1279,7 @@ fn block_number_overflow() {
     }
 
     {
-        let (reconstructor, _) = Reconstructor::new(erasure_coding.clone())
+        let (reconstructor, _) = Reconstructor::new(erasure_coding.clone(), MAX_BLOCK_SIZE)
             .add_segment(&pieces_to_option_of_pieces(&archived_segments[0].pieces))
             .unwrap();
 
@@ -1295,7 +1297,7 @@ fn block_number_overflow() {
     }
 
     {
-        let (reconstructor, _) = Reconstructor::new(erasure_coding)
+        let (reconstructor, _) = Reconstructor::new(erasure_coding, MAX_BLOCK_SIZE)
             .add_segment(&pieces_to_option_of_pieces(&archived_segments[0].pieces))
             .unwrap();
 
@@ -1310,4 +1312,45 @@ fn block_number_overflow() {
 
         assert_blocks(&contents.blocks, &[(u64::MAX - 1, block_0)]);
     }
+}
+
+#[test]
+fn block_too_large() {
+    let erasure_coding = ErasureCoding::new();
+    let (blocks, archived_segments) = archive_blocks_for_forging(&erasure_coding);
+    let items_1 = segment_1_items(&blocks, &archived_segments);
+    // Blocks of the second segment, with the size of the third block that starts there as the limit
+    let [_, _, block_2, _] = &blocks;
+    let max_block_size = u32::try_from(block_2.len()).unwrap();
+    let pieces_without_parent_segment_header = segment_to_pieces(&encode_items(&items_1[2..]));
+
+    let (_, contents) = Reconstructor::new(erasure_coding.clone(), max_block_size)
+        .add_segment(&pieces_without_parent_segment_header)
+        .unwrap();
+    assert_blocks(&contents.blocks, &[(0, &blocks[1])]);
+
+    // The beginning of the third block is rejected before memory is allocated for the whole block
+    let result = Reconstructor::new(erasure_coding.clone(), max_block_size - 1)
+        .add_segment(&pieces_without_parent_segment_header)
+        .err();
+    assert_eq!(
+        result,
+        Some(ReconstructorError::BlockTooLarge {
+            block_size: u64::from(max_block_size),
+            max_block_size: max_block_size - 1,
+        })
+    );
+
+    // Whole blocks are rejected too
+    let max_block_size = u32::try_from(blocks[1].len()).unwrap() - 1;
+    let result = Reconstructor::new(erasure_coding, max_block_size)
+        .add_segment(&pieces_without_parent_segment_header)
+        .err();
+    assert_eq!(
+        result,
+        Some(ReconstructorError::BlockTooLarge {
+            block_size: u64::from(max_block_size) + 1,
+            max_block_size,
+        })
+    );
 }

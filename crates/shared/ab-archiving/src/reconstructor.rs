@@ -83,6 +83,14 @@ pub enum ReconstructorError {
     /// Block number overflow
     #[error("Block number overflow")]
     BlockNumberOverflow,
+    /// Block is larger than the max block size
+    #[error("Block is too large: {block_size} bytes, max block size is {max_block_size} bytes")]
+    BlockTooLarge {
+        /// Size of the block header and body together
+        block_size: u64,
+        /// Max block size
+        max_block_size: u32,
+    },
 }
 
 /// Block reconstructed from segments
@@ -196,6 +204,8 @@ impl PartialBlock {
 pub struct Reconstructor {
     /// Erasure coding data structure
     erasure_coding: ErasureCoding,
+    /// Blocks larger than this are rejected
+    max_block_size: u32,
     /// Index of the last segment added to reconstructor
     last_segment_index: Option<LocalSegmentIndex>,
     /// Partially reconstructed block waiting for more data
@@ -203,10 +213,14 @@ pub struct Reconstructor {
 }
 
 impl Reconstructor {
-    /// Create a new instance
-    pub fn new(erasure_coding: ErasureCoding) -> Self {
+    /// Create a new instance.
+    ///
+    /// Segments with blocks larger than `max_block_size` are rejected, which also limits the memory
+    /// allocated for a block that spans segments.
+    pub fn new(erasure_coding: ErasureCoding, max_block_size: u32) -> Self {
         Self {
             erasure_coding,
+            max_block_size,
             last_segment_index: None,
             partial_block: None,
         }
@@ -413,6 +427,15 @@ impl Reconstructor {
                     };
                     bytes = remaining_bytes;
 
+                    let block_size = u64::try_from(header.len() + body.len())
+                        .expect("`usize` always fits into `u64` on supported platforms; qed");
+                    if block_size > u64::from(self.max_block_size) {
+                        return Err(ReconstructorError::BlockTooLarge {
+                            block_size,
+                            max_block_size: self.max_block_size,
+                        });
+                    }
+
                     if self.partial_block.is_some() {
                         return Err(ReconstructorError::MissingBlockContinuation);
                     }
@@ -439,8 +462,15 @@ impl Reconstructor {
                         body_size,
                     } = sizes.as_inner();
 
-                    // Block start contains some, but not all bytes of the block
                     let block_size = u64::from(header_size) + u64::from(body_size);
+                    if block_size > u64::from(self.max_block_size) {
+                        return Err(ReconstructorError::BlockTooLarge {
+                            block_size,
+                            max_block_size: self.max_block_size,
+                        });
+                    }
+
+                    // Block start contains some, but not all bytes of the block
                     let contains_all_bytes = usize::try_from(block_size)
                         .is_ok_and(|block_size| block_bytes.len() >= block_size);
                     if block_bytes.is_empty() || contains_all_bytes {
