@@ -88,7 +88,6 @@ to be upgraded with support for various blockchain needs that were previously pr
 will have to be reimplemented differently.
 
 [Subspace reference implementation]: https://github.com/autonomys/subspace
-
 [Substrate]: https://github.com/paritytech/polkadot-sdk/tree/master/substrate
 
 ## Funding model for core contributors
@@ -118,6 +117,5 @@ Metal on macOS). It works and has decent performance, but there must still be si
 left to explore, some of which might require improving rust-gpu itself first.
 
 [re-written in Rust]: https://github.com/nazar-pc/abundance/tree/2862d4ae59b60000e020bcbf38c4dcbd9a74f10e/crates/farmer/ab-proof-of-space-gpu
-
 [rust-gpu]: https://github.com/Rust-GPU/rust-gpu
 

@@ -18,11 +18,7 @@ high-level summary, but it is by no means exhaustive and will be expanded in the
   quality. This is a modern-day miracle that we have so much code sharing.
 
 [Subspace Labs (now Autonomys Labs)]: https://www.linkedin.com/company/autonomys/
-
 [Subspace Foundation]: https://subspace.foundation/
-
 [Zulip]: https://zulip.com/
-
 [Graphite]: https://graphite.com/
-
 [Alfonso de la Rocha]: https://www.adlrocha.com/

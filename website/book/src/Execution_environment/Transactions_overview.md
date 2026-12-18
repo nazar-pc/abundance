@@ -9,9 +9,8 @@ Since as mentioned in [Contract overview] "[Everything is a contract]," then the
 be done by a contract too. To do this, the contract must implement the following "transaction handler" interface that
 looks like this (simplified for readability):
 
-[Contract overview]: Contracts_overview
-
-[Everything is a contract]: Contracts_overview#everything-is-a-contract
+[Contract overview]: Contracts_overview.md
+[Everything is a contract]: Contracts_overview.md#everything-is-a-contract
 
 ```rust
 pub struct TransactionHeader {
@@ -90,7 +89,7 @@ concurrent execution of non-conflicting transactions, leveraging the fact that m
 primarily enabled by the storage model that makes the storage used by contracts well suited for concurrent execution by
 avoiding data structures like global hashmaps that are likely to be updated by multiple transactions in a block.
 
-[Storage model]: Contracts_overview#storage-model
+[Storage model]: Contracts_overview.md#storage-model
 
 # Transaction processing
 
@@ -105,7 +104,7 @@ Each method call of the contract has [metadata] associated with it about what sl
 any inputs or outputs it expects and their type information. With this information and `read_slots`/`write_slots`
 included in the transaction, execution engine can run non-conflicting transactions in parallel.
 
-[metadata]: Contracts_overview#metadata
+[metadata]: Contracts_overview.md#metadata
 
 For example, balance transfer between two accounts doesn't change the total issuance of the token. So there is no need
 to change the global state of the token contract and no reason why such transfers affecting a disjoint set of accounts
