@@ -4,7 +4,6 @@ While [Proof-of-Work] and [Proof-of-Stake] have solidified as primary ways to ac
 both inevitably lead to centralization and potentially to reduction of security.
 
 [Proof-of-Work]: https://wikipedia.org/wiki/Proof_of_work
-
 [Proof-of-Stake]: https://wikipedia.org/wiki/Proof_of_stake
 
 With Proof-of-Work, this is primarily driven by the need to access to exotic hardware and cheap electricity, which
@@ -51,7 +50,6 @@ incentive compatibility a challenge.
 While this is an improvement over Proof-of-Work, it turns out it could be even better.
 
 [Chia]: https://www.chia.net/
-
 [Farmer's dilemma]: https://academy.autonomys.xyz/subspace-protocol/advancing-blockchain
 
 ## Proof-of-Archival-Storage
@@ -79,3 +77,31 @@ rewards for even relatively small farmers.
 > [!IMPORTANT]
 > As a result, Proof-of-Archival-Storage seems to be the closest ideal consensus mechanism that is both permissionless,
 > distributed and secure.
+
+## What Abundance adds
+
+Abundance builds on Subspace consensus, which [Autonomys Network] uses. Farmers store the archived history of the
+blockchain and prove that they store it to win the right to produce blocks. Proof-of-Time paces the protocol. On top of
+that Abundance adds three things.
+
+The first is [Sharding]. The beacon chain is on top, intermediate shards are under it, and leaf shards are under those.
+Farms are assigned to leaf shards at random, and the assignment rotates over time. Assignment is permissionless: a farm
+doesn't register anywhere, and anyone can verify which shard it belongs to. The goal is throughput that grows with the
+number of participants.
+
+The second is that all consensus primitives are post-quantum. They are built from hash functions and symmetric ciphers
+only, with nothing that relies on elliptic curves. Blocks are sealed with [WOTS+C one-time signatures] built on BLAKE3.
+History is committed to with BLAKE3 Merkle trees, and shard assignment uses BLAKE3 hash chains. Proof-of-Space is
+derived from Chia's, and Proof-of-Time is based on AES.
+
+The third is the [replot schedule]. A farm is plotted in sectors, and sectors are replotted on a deterministic schedule
+instead of expiring at random. The schedule spreads replotting evenly over history and keeps the number of valid
+sectors of a farm bounded. A farm is assigned to a shard as a whole, so this limits how much space can move between
+shards at once.
+
+The [Consensus overview] describes the whole protocol in detail.
+
+[Sharding]: Sharding.md
+[WOTS+C one-time signatures]: ../Consensus/Primitives/One_time_signatures.md
+[replot schedule]: ../Consensus/Farming/Replot_schedule.md
+[Consensus overview]: ../Consensus/Overview.md
