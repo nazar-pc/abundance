@@ -89,8 +89,6 @@ to read.
 
 [PR 185]: https://github.com/nazar-pc/abundance/pull/185
 
-[PR 187]: https://github.com/nazar-pc/abundance/pull/187
-
 ## The results and lessons learned
 
 So what are the results? Multithreaded archiving time decreased from ~4.5 seconds per segment to just 0.24 seconds.
