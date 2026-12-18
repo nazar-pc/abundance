@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["SolutionVerifyError"],"struct":["ChunkProof","FarmCommitmentsRoot","ShardMembershipCommitment","ShardMembershipCommitmentProof","ShardMembershipEntropy","ShardRotationIndex","Solution","SolutionDistance","SolutionRange","SolutionVerifyFullParams","SolutionVerifyPieceParams","SolutionVerifyStatelessParams"],"trait":["SolutionPotVerifier"]};
