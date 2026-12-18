@@ -43,7 +43,7 @@ Luckily, to participate in the consensus, farmers have to do plotting, which is 
 plot just needs to be assigned to a shard unpredictably, in a way that forces them to replot from scratch when a
 specific shard destination is desired.
 
-While at it, the solution also considers a few hardening factors: post-quantum security (so not VRFs with elite-curve
+While at it, the solution also considers a few hardening factors: post-quantum security (so not VRFs with elliptic-curve
 cryptography) and some DoS protection (so it is not possible to guess which farmer is assigned to which shard
 externally).
 
