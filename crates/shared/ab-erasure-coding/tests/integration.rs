@@ -1,3 +1,5 @@
+use ab_core_primitives::pieces::{Record, RecordChunk};
+use ab_core_primitives::segments::RecordedHistorySegment;
 use ab_erasure_coding::{ErasureCoding, ErasureCodingError, ShardsBitmap, ShardsPresent};
 use chacha20::ChaCha8Rng;
 use chacha20::rand_core::{Rng, SeedableRng};
@@ -401,4 +403,50 @@ fn large_shards() {
         assert_eq!(recovered_source_shards, source_shards);
         assert_eq!(recovered_parity_shards, parity_shards);
     }
+}
+
+/// Fills `bytes` with deterministic pseudorandom data derived from `context`
+fn fill_deterministic(context: &[u8], bytes: &mut [u8]) {
+    blake3::Hasher::new()
+        .update(context)
+        .finalize_xof()
+        .fill(bytes);
+}
+
+/// Extends deterministic source shards and returns the hash of resulting parity shards
+fn parity_hash<const NUM_SHARDS: usize, const SHARD_BYTES: usize>(context: &[u8]) -> String {
+    let mut source_bytes = vec![0u8; NUM_SHARDS * SHARD_BYTES];
+    fill_deterministic(context, &mut source_bytes);
+    let mut parity_bytes = vec![0u8; NUM_SHARDS * SHARD_BYTES];
+
+    let source = <&[[u8; SHARD_BYTES]; NUM_SHARDS]>::try_from(source_bytes.as_chunks().0).unwrap();
+    let parity =
+        <&mut [[u8; SHARD_BYTES]; NUM_SHARDS]>::try_from(parity_bytes.as_chunks_mut().0).unwrap();
+    ErasureCoding::new().extend(source, parity).unwrap();
+
+    blake3::hash(&parity_bytes).to_hex().to_string()
+}
+
+/// Erasure coding of record chunks is a part of consensus: record roots commit to parity chunks,
+/// so the parity must never change
+#[test]
+#[cfg_attr(miri, ignore)]
+fn golden_record_chunks() {
+    assert_eq!(
+        parity_hash::<{ Record::NUM_CHUNKS }, { RecordChunk::SIZE }>(b"record chunks"),
+        "bf4ada128506379ee8fe919e4bc21efe943c37facdbf62f2925962519c70efb3"
+    );
+}
+
+/// Erasure coding of records of a segment is a part of consensus: segment roots commit to parity
+/// records, so the parity must never change
+#[test]
+#[cfg_attr(miri, ignore)]
+fn golden_segment_records() {
+    assert_eq!(
+        parity_hash::<{ RecordedHistorySegment::NUM_RAW_RECORDS }, { Record::SIZE }>(
+            b"segment records"
+        ),
+        "6d7d4c7dca6ed7adb84bde106b5995ee695d8527b26aef50772efb15da6762cc"
+    );
 }

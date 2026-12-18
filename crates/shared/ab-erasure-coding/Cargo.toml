@@ -30,6 +30,7 @@ thiserror = { workspace = true, default-features = false }
 
 [dev-dependencies]
 ab-core-primitives = { workspace = true }
+blake3 = { workspace = true }
 chacha20 = { workspace = true, features = ["rng"] }
 criterion = { workspace = true }
 
