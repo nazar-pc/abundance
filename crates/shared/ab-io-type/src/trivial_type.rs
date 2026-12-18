@@ -340,6 +340,28 @@ where
         // bytes of a valid value are written (function contract)
         unsafe { ptr::from_mut(self).cast::<[u8; _]>().as_mut_unchecked() }
     }
+
+    /// Access the underlying mutable byte representation of a slice of values
+    #[inline(always)]
+    final fn slice_as_bytes_mut(values: &mut [Self]) -> &mut [u8]
+    where
+        Self: AnyBitPattern,
+    {
+        // SAFETY: Any bytes written are valid values of `Self` (`AnyBitPatternMarker`)
+        unsafe { Self::slice_as_bytes_mut_unchecked(values) }
+    }
+
+    /// Similar to [`Self::slice_as_bytes_mut()`], but for any type.
+    ///
+    /// # Safety
+    /// Once the returned slice is no longer used, every element of `values` must be a valid value
+    /// of `Self`.
+    #[inline(always)]
+    final unsafe fn slice_as_bytes_mut_unchecked(values: &mut [Self]) -> &mut [u8] {
+        // SAFETY: All bits are valid for reading as bytes, see `TrivialType` description, elements
+        // are valid values once the slice is no longer used (function contract)
+        unsafe { slice::from_raw_parts_mut(values.as_mut_ptr().cast::<u8>(), size_of_val(values)) }
+    }
 }
 
 // TODO: This trait only exists because `try_as_dyn()`, the only way to detect it in generic code,

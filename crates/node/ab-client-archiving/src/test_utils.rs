@@ -508,13 +508,10 @@ where
 
             async move {
                 while let Some(notification) = archived_segment_notification_receiver.next().await {
-                    archived_segment_indices.lock().unwrap().push(
-                        notification
-                            .archived_segment
-                            .segment_header
-                            .index
-                            .as_inner(),
-                    );
+                    archived_segment_indices
+                        .lock()
+                        .unwrap()
+                        .push(notification.segment_header.index.as_inner());
                 }
             }
         });

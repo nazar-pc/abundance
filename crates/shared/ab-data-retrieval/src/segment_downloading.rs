@@ -1,14 +1,10 @@
 //! Fetching segments of the archived history of Subspace Network.
 
 use crate::piece_getter::PieceGetter;
-use ab_archiving::archiver::Segment;
-use ab_archiving::reconstructor::{Reconstructor, ReconstructorError};
 use ab_core_primitives::pieces::Piece;
 use ab_core_primitives::segments::{ArchivedHistorySegment, RecordedHistorySegment, SegmentIndex};
-use ab_erasure_coding::ErasureCoding;
 use futures::StreamExt;
 use std::time::Duration;
-use tokio::task::spawn_blocking;
 use tokio::time::sleep;
 use tracing::debug;
 
@@ -41,44 +37,6 @@ pub enum SegmentDownloadingError {
         #[from]
         source: anyhow::Error,
     },
-
-    /// Segment reconstruction error
-    #[error("Segment reconstruction error: {source}")]
-    SegmentReconstruction {
-        #[from]
-        source: ReconstructorError,
-    },
-
-    /// Segment decoding error
-    #[error("Segment data decoding error: {source}")]
-    SegmentDecoding {
-        #[from]
-        source: parity_scale_codec::Error,
-    },
-}
-
-/// Concurrently downloads the pieces for `segment_index`, and reconstructs the segment.
-pub async fn download_segment<PG>(
-    segment_index: SegmentIndex,
-    piece_getter: &PG,
-    erasure_coding: ErasureCoding,
-    retries: usize,
-    retry_delay: Option<Duration>,
-) -> Result<Segment, SegmentDownloadingError>
-where
-    PG: PieceGetter,
-{
-    let reconstructor = Reconstructor::new(erasure_coding);
-
-    let segment_pieces =
-        download_segment_pieces(segment_index, piece_getter, retries, retry_delay).await?;
-
-    let segment =
-        spawn_blocking(move || reconstructor.reconstruct_segment(segment_pieces.as_slice()))
-            .await
-            .expect("Panic if blocking task panicked")?;
-
-    Ok(segment)
 }
 
 /// Downloads pieces of a segment so that segment can be reconstructed afterward.

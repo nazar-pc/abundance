@@ -1,4 +1,8 @@
-use ab_archiving::archiver::{Archiver, ArchiverInstantiationError, SegmentItem};
+use crate::test_utils::{
+    BLOCK_CONTINUATION_ITEM_OVERHEAD, BLOCK_ITEM_OVERHEAD, PARENT_SEGMENT_HEADER_ITEM_SIZE,
+    TestArchiver, TestOutcome, header_and_body,
+};
+use ab_archiving::archiver::ArchiverInstantiationError;
 use ab_archiving::objects::{BlockObject, GlobalObject};
 use ab_core_primitives::block::BlockNumber;
 use ab_core_primitives::hashes::Blake3Hash;
@@ -13,7 +17,6 @@ use ab_core_primitives::shard::ShardIndex;
 use ab_erasure_coding::ErasureCoding;
 use chacha20::ChaCha8Rng;
 use chacha20::rand_core::{Rng, SeedableRng};
-use parity_scale_codec::{Decode, Encode};
 #[cfg(feature = "parallel")]
 use rayon::prelude::*;
 use std::io::Write;
@@ -31,22 +34,21 @@ const PLACEHOLDER_SUPER_SEGMENT_HEADER: SuperSegmentHeader = SuperSegmentHeader 
     num_segments: 0,
 };
 
+/// Data prefixed with little-endian `u32` length at `offset` in `data`
 fn extract_data<O>(data: &[u8], offset: O) -> &[u8]
 where
     O: Into<u32>,
 {
     let offset: u32 = offset.into();
-    let size = u32::decode(&mut &data[offset as usize..]).unwrap();
-    &data[offset as usize + u32::encoded_fixed_size().unwrap()..][..size as usize]
+    let (size, data) = data[offset as usize..].split_first_chunk().unwrap();
+    &data[..u32::from_le_bytes(*size) as usize]
 }
 
 fn extract_data_from_source_record<O>(record: &Record, offset: O) -> &[u8]
 where
     O: Into<u32>,
 {
-    let offset: u32 = offset.into();
-    let size = u32::decode(&mut &record.as_flattened()[offset as usize..]).unwrap();
-    &record.as_flattened()[offset as usize + u32::encoded_fixed_size().unwrap()..][..size as usize]
+    extract_data(record.as_flattened(), offset)
 }
 
 #[track_caller]
@@ -68,16 +70,19 @@ fn compare_block_objects_to_global_objects<'a>(
 fn archiver() {
     let mut rng = ChaCha8Rng::from_seed(Default::default());
     let erasure_coding = ErasureCoding::new();
-    let mut archiver = Archiver::new(TEST_SHARD_INDEX, erasure_coding.clone());
+    let mut archiver = TestArchiver::new(TEST_SHARD_INDEX, erasure_coding.clone());
 
     let (block_0, block_0_block_objects) = {
         let mut block = vec![0u8; RecordedHistorySegment::SIZE / 2];
         rng.fill_bytes(block.as_mut_slice());
 
-        block[0..].as_mut().write_all(&100_u32.encode()).unwrap();
+        block[0..]
+            .as_mut()
+            .write_all(&100_u32.to_le_bytes())
+            .unwrap();
         block[RecordedHistorySegment::SIZE / 3..]
             .as_mut()
-            .write_all(&128_u32.encode())
+            .write_all(&128_u32.to_le_bytes())
             .unwrap();
         let block_objects = vec![
             BlockObject {
@@ -92,9 +97,7 @@ fn archiver() {
 
         (block, block_objects)
     };
-    let block_0_outcome = archiver
-        .add_block(block_0.clone(), block_0_block_objects.clone())
-        .unwrap();
+    let block_0_outcome = archiver.add_block(&block_0, block_0_block_objects.clone());
     let archived_segments = block_0_outcome.archived_segments;
     let object_mapping = block_0_outcome.global_objects.clone();
     // There is not enough data to produce archived segment yet
@@ -108,15 +111,15 @@ fn archiver() {
 
         block[RecordedHistorySegment::SIZE / 6..]
             .as_mut()
-            .write_all(&100_u32.encode())
+            .write_all(&100_u32.to_le_bytes())
             .unwrap();
         block[RecordedHistorySegment::SIZE / 5..]
             .as_mut()
-            .write_all(&2048_u32.encode())
+            .write_all(&2048_u32.to_le_bytes())
             .unwrap();
         block[RecordedHistorySegment::SIZE / 3 * 2 - 200..]
             .as_mut()
-            .write_all(&100_u32.encode())
+            .write_all(&100_u32.to_le_bytes())
             .unwrap();
         let block_objects = vec![
             BlockObject {
@@ -135,9 +138,7 @@ fn archiver() {
         (block, block_objects)
     };
     // This should produce 1 archived segment
-    let block_1_outcome = archiver
-        .add_block(block_1.clone(), block_1_block_objects.clone())
-        .unwrap();
+    let block_1_outcome = archiver.add_block(&block_1, block_1_block_objects.clone());
     let archived_segments = block_1_outcome.archived_segments;
     let object_mapping = block_1_outcome.global_objects.clone();
     assert_eq!(archived_segments.len(), 1);
@@ -162,7 +163,7 @@ fn archiver() {
         assert_eq!(last_archived_block.number(), BlockNumber::ONE);
         assert_eq!(
             last_archived_block.partial_archived(),
-            Some(NonZeroU32::new(67_108_854).unwrap())
+            Some(NonZeroU32::new(67_108_846).unwrap())
         );
     }
     assert!(
@@ -248,7 +249,7 @@ fn archiver() {
         block
     };
     // This should be big enough to produce two archived segments in one go
-    let block_2_outcome = archiver.add_block(block_2.clone(), Vec::new()).unwrap();
+    let block_2_outcome = archiver.add_block(&block_2, Vec::new());
     let mut archived_segments = block_2_outcome.archived_segments.clone();
     let object_mapping = block_2_outcome.global_objects.clone();
     assert_eq!(archived_segments.len(), 2);
@@ -256,32 +257,28 @@ fn archiver() {
     // Check that initializing archiver with initial state before last block results in the same
     // archived segments once last block is added.
     {
-        let mut archiver_with_initial_state = Archiver::with_initial_state(
+        let (mut archiver_with_initial_state, initial_outcome) = TestArchiver::with_initial_state(
             TEST_SHARD_INDEX,
             erasure_coding.clone(),
             first_archived_segment.segment_header,
-            &block_1,
+            header_and_body(&block_1).0,
+            header_and_body(&block_1).1,
             block_1_block_objects.clone(),
         )
         .unwrap();
 
-        let initial_block_2_outcome = archiver_with_initial_state
-            .add_block(block_2.clone(), Vec::new())
-            .unwrap();
-
-        // The rest of block 1 doesn't create any segments by itself
-        assert_eq!(
-            initial_block_2_outcome.archived_segments,
-            block_2_outcome.archived_segments
-        );
-
         // The rest of block 1 doesn't create any segments, but it does have the final block 1
-        // object mapping. And there are no mappings in block 2.
-        assert_eq!(initial_block_2_outcome.global_objects.len(), 1);
+        // object mapping
+        assert_eq!(initial_outcome.archived_segments, []);
         assert_eq!(
-            initial_block_2_outcome.global_objects[0],
-            block_1_outcome.global_objects[2]
+            initial_outcome.global_objects,
+            [block_1_outcome.global_objects[2]]
         );
+
+        let initial_block_2_outcome = archiver_with_initial_state.add_block(&block_2, Vec::new());
+
+        // There are no mappings in block 2
+        assert_eq!(initial_block_2_outcome, block_2_outcome);
     }
 
     // No block mappings should appear in the global object mapping
@@ -294,7 +291,7 @@ fn archiver() {
         assert_eq!(last_archived_block.number(), BlockNumber::from(2));
         assert_eq!(
             last_archived_block.partial_archived(),
-            Some(NonZeroU32::new(111_848_003).unwrap())
+            Some(NonZeroU32::new(111_847_991).unwrap())
         );
         assert!(
             archived_segment
@@ -316,7 +313,7 @@ fn archiver() {
         assert_eq!(last_archived_block.number(), BlockNumber::from(2));
         assert_eq!(
             last_archived_block.partial_archived(),
-            Some(NonZeroU32::new(246_065_641).unwrap())
+            Some(NonZeroU32::new(246_065_629).unwrap())
         );
         assert!(
             archived_segment
@@ -409,11 +406,11 @@ fn archiver() {
 
     // Add a block such that it fits in the next segment exactly
     let block_3 = {
-        let mut block = vec![0u8; RecordedHistorySegment::SIZE - 22_369_914];
+        let mut block = vec![0u8; RecordedHistorySegment::SIZE - 22_369_926];
         rng.fill_bytes(block.as_mut_slice());
         block
     };
-    let block_3_outcome = archiver.add_block(block_3.clone(), Vec::new()).unwrap();
+    let block_3_outcome = archiver.add_block(&block_3, Vec::new());
     let mut archived_segments = block_3_outcome.archived_segments.clone();
     let object_mapping = block_3_outcome.global_objects.clone();
     assert_eq!(archived_segments.len(), 1);
@@ -424,30 +421,22 @@ fn archiver() {
     // Check that initializing archiver with initial state before last block results in the same
     // archived segments and mappings once last block is added
     {
-        let mut archiver_with_initial_state = Archiver::with_initial_state(
+        let (mut archiver_with_initial_state, initial_outcome) = TestArchiver::with_initial_state(
             TEST_SHARD_INDEX,
             erasure_coding,
             last_segment_header,
-            &block_2,
+            header_and_body(&block_2).0,
+            header_and_body(&block_2).1,
             Vec::new(),
         )
         .unwrap();
 
-        let initial_block_3_outcome = archiver_with_initial_state
-            .add_block(block_3, Vec::new())
-            .unwrap();
+        // The rest of block 2 doesn't create any segments by itself and doesn't have any mappings
+        assert_eq!(initial_outcome, TestOutcome::default());
 
-        // The rest of block 2 doesn't create any segments by itself
-        assert_eq!(
-            initial_block_3_outcome.archived_segments,
-            block_3_outcome.archived_segments,
-        );
+        let initial_block_3_outcome = archiver_with_initial_state.add_block(&block_3, Vec::new());
 
-        // The rest of block 2 doesn't have any mappings
-        assert_eq!(
-            initial_block_3_outcome.global_objects,
-            block_3_outcome.global_objects
-        );
+        assert_eq!(initial_block_3_outcome, block_3_outcome);
     }
 
     // Block should fit exactly into the last archived segment (rare case)
@@ -504,7 +493,7 @@ fn archiver() {
 fn invalid_usage() {
     let erasure_coding = ErasureCoding::new();
     {
-        let result = Archiver::with_initial_state(
+        let result = TestArchiver::with_initial_state(
             TEST_SHARD_INDEX,
             erasure_coding.clone(),
             SegmentHeader {
@@ -518,7 +507,8 @@ fn invalid_usage() {
                     ),
                 },
             },
-            &[0u8; 10],
+            header_and_body(&[0u8; 10]).0,
+            header_and_body(&[0u8; 10]).1,
             Vec::new(),
         );
 
@@ -533,7 +523,7 @@ fn invalid_usage() {
     }
 
     {
-        let result = Archiver::with_initial_state(
+        let result = TestArchiver::with_initial_state(
             TEST_SHARD_INDEX,
             erasure_coding.clone(),
             SegmentHeader {
@@ -547,7 +537,8 @@ fn invalid_usage() {
                     ),
                 },
             },
-            &[0u8; 6],
+            header_and_body(&[0u8; 6]).0,
+            header_and_body(&[0u8; 6]).1,
             Vec::new(),
         );
 
@@ -565,31 +556,23 @@ fn invalid_usage() {
 fn early_segment_creation() {
     let erasure_coding = ErasureCoding::new();
 
-    // Carefully compute the block size such that there is just 5 bytes left to fill the segment,
-    // but this should already produce an archived segment because just enum variant and the
-    // smallest segment item encoding will take 6 bytes to encode
-    let block_size = RecordedHistorySegment::SIZE
-        - 2 * (
-            // Enum variant
-            1
-            // Byte length encoding
-            + u32::encoded_fixed_size().unwrap()
-        );
+    // Carefully compute the block size such that there is just 9 bytes left to fill the segment,
+    // but this should already produce an archived segment because the smallest segment item with
+    // block bytes is a block start with one byte, which takes 10 bytes to encode
+    let block_size = RecordedHistorySegment::SIZE - BLOCK_ITEM_OVERHEAD * 2;
     assert_eq!(
-        Archiver::new(TEST_SHARD_INDEX, erasure_coding.clone())
-            .add_block(vec![0u8; block_size], Vec::new())
-            .unwrap()
+        TestArchiver::new(TEST_SHARD_INDEX, erasure_coding.clone())
+            .add_block(&vec![0u8; block_size], Vec::new())
             .archived_segments
             .len(),
         1
     );
 
     // Cutting just one byte and block length is no longer large enough to produce a segment because
-    // 6 bytes is enough for one more segment item
+    // 10 bytes is enough for one more segment item
     assert!(
-        Archiver::new(TEST_SHARD_INDEX, erasure_coding)
-            .add_block(vec![0u8; block_size - 1], Vec::new())
-            .unwrap()
+        TestArchiver::new(TEST_SHARD_INDEX, erasure_coding)
+            .add_block(&vec![0u8; block_size - 1], Vec::new())
             .archived_segments
             .is_empty()
     );
@@ -599,9 +582,9 @@ fn early_segment_creation() {
 fn object_on_the_edge_of_segment() {
     let mut rng = ChaCha8Rng::from_seed(Default::default());
     let erasure_coding = ErasureCoding::new();
-    let mut archiver = Archiver::new(TEST_SHARD_INDEX, erasure_coding);
+    let mut archiver = TestArchiver::new(TEST_SHARD_INDEX, erasure_coding);
     let first_block = vec![0u8; RecordedHistorySegment::SIZE];
-    let block_1_outcome = archiver.add_block(first_block.clone(), Vec::new()).unwrap();
+    let block_1_outcome = archiver.add_block(&first_block, Vec::new());
     let archived_segments = block_1_outcome.archived_segments;
     let object_mapping = block_1_outcome.global_objects;
     assert_eq!(archived_segments.len(), 1);
@@ -621,32 +604,15 @@ fn object_on_the_edge_of_segment() {
     let object_mapping = BlockObject {
         hash: Blake3Hash::default(),
         // Offset is designed to fall exactly on the edge of the segment
-        offset: RecordedHistorySegment::SIZE as u32
-            // Segment header segment item
-            - SegmentItem::ParentSegmentHeader(SegmentHeader {
-                index: LocalSegmentIndex::ZERO.into(),
-                root: SegmentRoot::default(),
-                prev_segment_header_hash: Blake3Hash::default(),
-                last_archived_block: LastArchivedBlock {
-                    number: BlockNumber::ZERO.into(),
-                    archived_progress: ArchivedBlockProgress::new_complete(),
-                },
-            })
-                .encoded_size() as u32
-            // Block continuation segment item enum variant
-            - 1
-            // Block continuation segment item bytes length
-            - u32::encoded_fixed_size().unwrap() as u32
+        offset: (RecordedHistorySegment::SIZE
+            - PARENT_SEGMENT_HEADER_ITEM_SIZE
+            - BLOCK_CONTINUATION_ITEM_OVERHEAD
             // Block continuation segment item bytes (that didn't fit into the very first segment)
-            - left_unarchived_from_first_block
-            // One byte for block start segment item enum variant
-            - 1
-            // Bytes length
-            - u32::encoded_fixed_size().unwrap() as u32,
+            - left_unarchived_from_first_block as usize
+            - BLOCK_ITEM_OVERHEAD) as u32,
     };
     let mut mapped_bytes = [0u8; 32];
     rng.fill_bytes(&mut mapped_bytes);
-    let mapped_bytes = mapped_bytes.to_vec().encode();
     // Write mapped bytes at expected offset in source data
     second_block[object_mapping.offset as usize..][..mapped_bytes.len()]
         .copy_from_slice(&mapped_bytes);
@@ -654,16 +620,13 @@ fn object_on_the_edge_of_segment() {
     // First, ensure that any smaller offset will get translated into the first archived segment;
     // this is protection against code regressions
     {
-        let block_2_outcome = archiver
-            .clone()
-            .add_block(
-                second_block.clone(),
-                vec![BlockObject {
-                    hash: object_mapping.hash,
-                    offset: object_mapping.offset - 1,
-                }],
-            )
-            .unwrap();
+        let block_2_outcome = archiver.clone().add_block(
+            &second_block,
+            vec![BlockObject {
+                hash: object_mapping.hash,
+                offset: object_mapping.offset - 1,
+            }],
+        );
         let archived_segments = block_2_outcome.archived_segments;
         let object_mapping = block_2_outcome.global_objects;
 
@@ -671,9 +634,7 @@ fn object_on_the_edge_of_segment() {
         assert_eq!(object_mapping.len(), 1);
     }
 
-    let block_2_outcome = archiver
-        .add_block(second_block, vec![object_mapping])
-        .unwrap();
+    let block_2_outcome = archiver.add_block(&second_block, vec![object_mapping]);
     let archived_segments = block_2_outcome.archived_segments;
     let object_mapping = block_2_outcome.global_objects;
 
@@ -694,16 +655,15 @@ fn object_on_the_edge_of_segment() {
 #[test]
 #[cfg_attr(miri, ignore)]
 fn many_small_blocks() {
-    // Each block is encoded into exactly 64 KiB segment item (1 byte for enum variant and 4 bytes
-    // for length), such that the first segment is filled with blocks exactly and objects at the
-    // beginning of blocks do not cross record boundaries
-    const BLOCK_SIZE: usize = 64 * 1024 - 1 - size_of::<u32>();
+    // Each block is encoded into exactly 64 KiB segment item, such that the first segment is filled
+    // with blocks exactly and objects at the beginning of blocks do not cross record boundaries
+    const BLOCK_SIZE: usize = 64 * 1024 - BLOCK_ITEM_OVERHEAD;
     const BLOCKS_PER_SEGMENT: usize = RecordedHistorySegment::SIZE / (64 * 1024);
     const OBJECT_SIZE: u32 = 16;
 
     let mut rng = ChaCha8Rng::from_seed(Default::default());
     let erasure_coding = ErasureCoding::new();
-    let mut archiver = Archiver::new(TEST_SHARD_INDEX, erasure_coding);
+    let mut archiver = TestArchiver::new(TEST_SHARD_INDEX, erasure_coding);
 
     let mut archived_segments = Vec::new();
     // Blocks along with object mappings produced for them
@@ -715,14 +675,14 @@ fn many_small_blocks() {
         rng.fill_bytes(&mut block);
         block
             .as_mut_slice()
-            .write_all(&OBJECT_SIZE.encode())
+            .write_all(&OBJECT_SIZE.to_le_bytes())
             .unwrap();
         let block_objects = vec![BlockObject {
             hash: Blake3Hash::default(),
             offset: 0,
         }];
 
-        let outcome = archiver.add_block(block.clone(), block_objects).unwrap();
+        let outcome = archiver.add_block(&block, block_objects);
         archived_segments.extend(outcome.archived_segments);
         // Each block has one object and all of them are at the beginning of the block, so every
         // block must have exactly one object mapping produced right away
@@ -755,4 +715,67 @@ fn many_small_blocks() {
             "Block {block_index}"
         );
     }
+}
+
+#[test]
+fn initial_state_completes_segments() {
+    let erasure_coding = ErasureCoding::new();
+    let mut rng = ChaCha8Rng::from_seed(Default::default());
+    // Block that ends in the third segment
+    let mut block = vec![0u8; RecordedHistorySegment::SIZE * 5 / 2];
+    rng.fill_bytes(&mut block);
+
+    let mut archiver = TestArchiver::new(TEST_SHARD_INDEX, erasure_coding.clone());
+    let outcome = archiver.add_block(&block, Vec::new());
+    assert_eq!(outcome.archived_segments.len(), 2);
+
+    // Restart after only the first segment was persisted, the second segment is produced by the
+    // rest of the block
+    let (mut archiver_with_initial_state, initial_outcome) = TestArchiver::with_initial_state(
+        TEST_SHARD_INDEX,
+        erasure_coding,
+        outcome.archived_segments[0].segment_header,
+        header_and_body(&block).0,
+        header_and_body(&block).1,
+        Vec::new(),
+    )
+    .unwrap();
+    assert_eq!(
+        initial_outcome.archived_segments,
+        outcome.archived_segments[1..]
+    );
+
+    // Both continue with the same state
+    let next_block = vec![1u8; RecordedHistorySegment::SIZE];
+    assert_eq!(
+        archiver_with_initial_state.add_block(&next_block, Vec::new()),
+        archiver.add_block(&next_block, Vec::new())
+    );
+}
+
+#[test]
+fn cloned_archiver() {
+    let erasure_coding = ErasureCoding::new();
+    let mut rng = ChaCha8Rng::from_seed(Default::default());
+    let mut archiver = TestArchiver::new(TEST_SHARD_INDEX, erasure_coding);
+
+    // One complete segment, followed by a partially filled segment that spans several records, such
+    // that the reused allocation contains bytes of the previous segment after the offset
+    let mut block = vec![0u8; RecordedHistorySegment::SIZE + Record::SIZE * 5 / 2];
+    rng.fill_bytes(&mut block);
+    assert_eq!(
+        archiver
+            .add_block(&block, Vec::new())
+            .archived_segments
+            .len(),
+        1
+    );
+
+    let mut cloned_archiver = archiver.clone();
+
+    // Both produce the same segment
+    let next_block = vec![1u8; RecordedHistorySegment::SIZE];
+    let outcome = archiver.add_block(&next_block, Vec::new());
+    assert_eq!(outcome.archived_segments.len(), 1);
+    assert_eq!(cloned_archiver.add_block(&next_block, Vec::new()), outcome);
 }

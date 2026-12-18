@@ -4,6 +4,12 @@ Breaking changes:
 
 * Newer nightly Rust is required, `nightly-2026-12-16` is guaranteed to work, later versions will likely work too
 
+Improvements:
+
+* `TrivialType::slice_as_bytes_mut()` and `TrivialType::slice_as_bytes_mut_unchecked()` give mutable access to the bytes
+  of a slice of values, like `TrivialType::as_bytes_mut()` and `TrivialType::as_bytes_mut_unchecked()` do for a single
+  value
+
 # 0.3.0
 
 Bytes can be parsed safely: `TrivialType::try_from_bytes*()` and `IoType::try_from_ptr()` validate enum

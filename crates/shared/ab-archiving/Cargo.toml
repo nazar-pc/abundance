@@ -23,10 +23,11 @@ name = "archiving"
 harness = false
 
 [dependencies]
-ab-core-primitives = { workspace = true, features = ["alloc", "scale-codec"] }
+ab-aligned-buffer = { workspace = true }
+ab-core-primitives = { workspace = true, features = ["alloc"] }
 ab-erasure-coding = { workspace = true }
+ab-io-type = { workspace = true }
 ab-merkle-tree = { workspace = true, features = ["alloc", "blake3"] }
-parity-scale-codec = { workspace = true, features = ["derive"] }
 rayon = { workspace = true, optional = true }
 serde = { workspace = true, features = ["derive"], optional = true }
 thiserror = { workspace = true }
