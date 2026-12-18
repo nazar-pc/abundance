@@ -1,8 +1,10 @@
 //! Merkle Trees used by the protocol.
 //!
 //! Every tree hashes its inner nodes with its own key, so a node of one tree can't be interpreted
-//! as a node of another tree. Trees with a number of leaves that isn't known at compile time also
-//! commit to it.
+//! as a node of another tree. The exception is the trees of archived history (chunks of a record
+//! and records of a segment), which share the default key of [`ab_merkle_tree::blake3`] at all
+//! levels, so that together they form a single tree over all chunks of a segment. Trees with a
+//! number of leaves that isn't known at compile time also commit to it.
 
 mod hashers;
 #[cfg(test)]
