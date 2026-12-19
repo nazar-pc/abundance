@@ -14,7 +14,7 @@ use rayon::prelude::*;
 /// Reconstructor-related instantiation error
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum ReconstructorError {
-    /// Segment size is not bigger than record size
+    /// Error during data shards reconstruction
     #[error("Error during data shards reconstruction: {0}")]
     DataShardsReconstruction(#[from] ErasureCodingError),
     /// Not enough shards

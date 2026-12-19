@@ -17,8 +17,7 @@ function provided by the node. `code` contract will store the code in the corres
 contract (see [Storage model] below for more details), which can be read by execution environment (which knows about
 system contracts).
 
-[transaction]: Transactions_overview#transactions-abstraction
-
+[transaction]: Transactions_overview.md#transactions-abstraction
 [Storage model]: #storage-model
 
 A few examples of contracts:
@@ -41,7 +40,7 @@ transactions (see [Transaction processing]). Having a per-contract tree with sto
 not be required to store the state of all contracts, just their storage roots. This is unlike many other blockchains
 where contract may have access to a form of key-value database.
 
-[Transaction processing]: Transactions_overview#transaction-processing
+[Transaction processing]: Transactions_overview.md#transaction-processing
 
 Each slot is managed by exactly one of the existing contracts and can only be read or modified by that contract.
 Contract's code and state are also slots managed by contracts (system contracts), even though developer-facing API might

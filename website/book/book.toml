@@ -9,7 +9,6 @@ create-missing = false
 
 [preprocessor.d2]
 fail-on-error = true
-layout = "tala"
 
 [rust]
 edition = "2024"

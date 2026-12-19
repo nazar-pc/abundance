@@ -383,6 +383,7 @@ name = "ab-erasure-coding"
 version = "0.1.0"
 dependencies = [
  "ab-core-primitives",
+ "blake3",
  "chacha20",
  "criterion",
  "rayon",

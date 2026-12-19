@@ -87,9 +87,10 @@ impl<const K: u8> Proofs<K> {
     /// Proof for s-buckets that are marked as having a proof without actually having one.
     ///
     /// There are always exactly [`Record::NUM_CHUNKS`] proofs, but very rarely fewer s-buckets have
-    /// a proof (roughly once in `2^40` seeds for `K = 20`). Then the first s-buckets without a
-    /// proof are marked as having this all-zero one instead. It can be used for encoding like any
-    /// other proof, but it is not a valid proof.
+    /// a proof (roughly once in `2^37` to `2^44` seeds for `K = 20`, see
+    /// `test_proofs_lower_bound`). Then the first s-buckets without a proof are marked as having
+    /// this all-zero one instead. It can be used for encoding like any other proof, but it is not a
+    /// valid proof.
     pub const PLACEHOLDER_PROOF: [u8; PROOF_SIZE::<K>] = [0; PROOF_SIZE::<K>];
 
     /// Get proof for specified s-bucket (if exists).

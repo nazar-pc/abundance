@@ -1,4 +1,4 @@
-//! Slot worker drives block and vote production based on slots produced in
+//! Slot worker drives block production based on slots produced in
 //! [`ab_client_proof_of_time`].
 
 use crate::{BlockProducer, ClaimedSlot};

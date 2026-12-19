@@ -21,7 +21,7 @@ include = [
 
 [package.metadata.docs.rs]
 all-features = false
-feature = ["sha2", "shake"]
+features = ["sha2", "shake"]
 
 [lib]
 # Necessary for CLI options to work on benches
