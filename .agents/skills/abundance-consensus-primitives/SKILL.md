@@ -5,9 +5,10 @@ description: Design intent behind the blockchain structure of the `abundance` re
 
 # Consensus primitives: design intent
 
-Read `CONTRIBUTING.md` first, this only adds what is specific to blocks, archiving and Merkle trees. Rustdoc on the
-items themselves is up to date and authoritative, so check it before assuming something is undocumented. Background on
-why things look the way they do is in blog posts under `website/main/content/blog/` (for example
+Read `CONTRIBUTING.md` first, this only adds what is specific to blocks, archiving and Merkle trees. The consensus part
+of the book in `website/book/src/Consensus/` explains the protocol, read the chapters covering the area first. Rustdoc
+on the items themselves is up to date and authoritative, so check it before assuming something is undocumented. Older
+background on why things look the way they do is in blog posts under `website/main/content/blog/` (for example
 `2025/2025-03-31-hierarchical-subspace-protocol.md`, `2025/2025-05-19-what-does-a-block-look-like.md`,
 `2025/2025-04-28-proving-blocks-and-segments.md` and the two super segments posts from 2026), and
 `specs/00-subspace-diff.md` lists differences from Subspace. The posts are historical, the code wins where they
@@ -15,10 +16,7 @@ disagree.
 
 ## The system is mostly not built yet
 
-The design is a hierarchy: the beacon chain at the top, intermediate shards below it, leaf shards below those. Every
-chain archives its own history into local segments (`LocalSegmentIndex`). Segment roots propagate up to the beacon
-chain, which orders them globally and, once confirmed, combines them into super segments.
-
+The design is a hierarchy of the beacon chain, intermediate shards and leaf shards, see the book's consensus overview.
 Only the beacon chain is implemented, and only partially. Intermediate and leaf shard blocks have formats, parsers and
 builders, but nothing produces or imports them yet. So "nothing uses this field", "this check can't fail today" or "this
 layout is overkill for current usage" is not an argument for removing or simplifying something. Judge a design by what
@@ -71,31 +69,20 @@ chain. This drives several choices that look odd in isolation:
 
 ## Merkle trees
 
-`ab-merkle-tree` is a generic, domain-free crate: no protocol-specific keys, tree aliases or size policies in it. Those
-live in `ab_core_primitives::trees`, where every tree has its own BLAKE3 key. Rules behind the current API:
+The book's `Consensus/Primitives/Hashing_and_Merkle_trees.md` explains tree keys, composability, when the number of
+leaves is committed to and 16-byte nodes. Rules behind the current API on top of that:
 
-- Composability matters: with a hasher that doesn't depend on tree size, a tree of trees is the same as one larger tree,
-  and segments, MMRs and farmer commitments rely on that.
-- The shard membership commitments and seal key commitments trees are hashed with `Blake3ContextKeyMerkleHasher`, whose
-  key is its context, derived at runtime per farm. Static keys of trees are checked for uniqueness at compile time in
-  `trees.rs`. The keys of both trees come from `FarmCommitmentsHashingKeys`, whose derivation contexts are checked to be
-  pairwise distinct at compile time in `farm_commitments.rs`, and BLAKE3 separates its `derive_key` mode from regular
-  and keyed hashing, so derived keys don't collide with static ones. The context of the seal key commitments tree key
-  names the seal type, WOTS+C. Nodes of these trees are truncated to 16 bytes and a pair of them is padded to a full
-  block, which costs the same single compression as two 32-byte nodes. The seal key commitments tree has a leaf per
-  seal key, too many to keep. Consensus only has the whole tree (`SealKeyCommitmentsMerkleTree`), whose roots verifiers
-  recover from paths, and its hasher (`SealKeyCommitmentsMerkleHasher`) for computing parts of it, relying on
-  composability. Partial trees are a farmer implementation detail: `ab-farmer-components` keeps the roots of subtrees
-  and computes the rest on the fly.
-- Commit to the number of leaves only when it isn't known at compile time. Fixed-size trees use a static key,
-  runtime-sized ones derive the key from the size. Proposals to commit to the size everywhere were rejected. The MMR
-  appends, so it can't depend on the size at all.
+- `ab-merkle-tree` is a generic, domain-free crate: no protocol-specific keys, tree aliases or size policies in it.
+  Those live in `ab_core_primitives::trees` and `ab_core_primitives::farm_commitments`.
+- Proposals to commit to the number of leaves in every tree were rejected, it breaks composability.
+- Anything that pre-hashes, prefixes a size or otherwise adds bytes to a node pair costs an extra compression per node,
+  so it needs a very good reason. Batch APIs in `ab-blake3` (`single_block_keyed_hash_many_exact()`, `const` variants)
+  already exist, check before adding new ones.
+- Consensus only has the whole seal key commitments tree (`SealKeyCommitmentsMerkleTree`), whose roots verifiers
+  recover from paths, and its hasher (`SealKeyCommitmentsMerkleHasher`) for computing parts of it. Partial trees are a
+  farmer implementation detail: `ab-farmer-components` keeps the roots of subtrees and computes the rest on the fly.
 - Trees that need the number of leaves upfront take `TrustedLen` iterators. Prefer the bound style
   `Iter: IntoIterator<Item = ..., IntoIter: TrustedLen>`.
-- BLAKE3 economics: two 32-byte nodes fill exactly one 64-byte BLAKE3 block, and keyed hashing makes domain separation
-  free. Anything that pre-hashes, prefixes a size or otherwise adds bytes to a node pair costs an extra compression per
-  node, so it needs a very good reason. Batch APIs in `ab-blake3` (`single_block_keyed_hash_many_exact()`, `const`
-  variants) already exist, check before adding new ones.
 
 ## Merkle tree performance
 
@@ -164,11 +151,10 @@ details, this is the intent behind them:
   binding `SectorId` or the proof of space seed to the chain directly was rejected as more invasive. The point is a
   common starting line and a known, zero amount of space at launch that the initial solution range is chosen for, not
   stopping farmers who plot fast.
-- `ab_core_primitives::wots_plus_c_seal` provides WOTS+C one-time signatures for block seals. Its parameters and BLAKE3
-  hasher are fixed and private, so callers only see seal-specific types. A seal key must never sign two different
-  pre-seal hashes: two signatures make forging with that key practical. The key index has one canonical 3-byte encoding,
-  hashed into every hash of the key, and randomizers are derived from the secret seed because attackers influence what
-  pre-seal hashes commit to. Hash layouts are consensus, pinned by known-answer tests.
+- `ab_core_primitives::wots_plus_c_seal` provides WOTS+C one-time signatures for block seals, the book's
+  `Consensus/Primitives/One_time_signatures.md` explains the scheme and why it is used the way it is. Its parameters and
+  BLAKE3 hasher are fixed and private, so callers only see seal-specific types. Hash layouts are consensus, pinned by
+  known-answer tests.
 - Block production doesn't verify solutions again, block import does that, and so does every other node. The slot
   worker in `ab-client-block-authoring` uses the first solution for a slot, more than one per slot is assumed too rare
   to be worth handling.
@@ -187,10 +173,9 @@ details, this is the intent behind them:
 
 ## Terminology and constants
 
-- Blocks are "confirmed" at `block_confirmation_depth`, never "final" or "finalized" (code under `subspace/` and blog
-  posts are left as is).
-- "Block number" is the height in the chain and nothing else. A position relative to the best block is a "block offset",
-  a position among forks at the same height is a "fork offset". "Next best block", not "next block".
+- Definitions and terminology of the book's consensus overview apply to code too: "confirmed", never "final" or
+  "finalized" (code under `subspace/` and blog posts are left as is), "block number" for height only, `block_offset`
+  and `fork_offset`, "next best block", not "next block".
 - Confirmation-related constants are `*_confirmation_depth` (`block_confirmation_depth`, `shard_confirmation_depth`, and
   `soft_confirmation_depth` on the database side, which only controls when blocks are written to disk). The database and
   other client crates take the individual values they need instead of the whole `ConsensusConstants`, to make mocking
