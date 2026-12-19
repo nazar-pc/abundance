@@ -126,12 +126,9 @@ details, this is the intent behind them:
 
 ## Solutions and pieces
 
-- Solutions and pieces don't carry the super segment index or the position of the segment in it: both follow from the
-  segment index of the piece index (`PieceIndex::segment_index()`, `SuperSegmentHeader::segment_position()`). A field
-  that can be derived and would have to be checked against the derivation anyway is removed rather than validated,
-  since a value chosen by the farmer or a peer is one more check every verifier has to remember. Finding the super
-  segment header with a binary search by segment index is cheap enough, don't add the super segment index back to
-  save it.
+- Solutions and pieces don't carry indices that can be derived, see "Indices that are not carried" in the book's
+  `Consensus/Archival_history/Pieces.md`. Finding the super segment header with a binary search by segment index is cheap
+  enough, don't add the super segment index back to save it.
 - A solution reveals the shard membership commitment of its farm for the shard rotation of the block, with a proof of
   its chain end in the shard membership commitments tree. Verifiers hash it forward to the chain end, recover the seal
   key commitments root from the seal of the block and its pre-seal hash, recompute the farm commitments root with
