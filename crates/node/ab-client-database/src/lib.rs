@@ -1294,8 +1294,14 @@ where
             ];
         }
 
-        if last_local_segment_index == LocalSegmentIndex::ZERO {
-            // Genesis segment already included in block #1
+        // Genesis segment of the beacon chain is included in block #1 above, other shards include
+        // their first segment like any other segment
+        let first_local_segment_index = if Block::Block::SHARD_KIND == RealShardKind::BeaconChain {
+            LocalSegmentIndex::ONE
+        } else {
+            LocalSegmentIndex::ZERO
+        };
+        if last_local_segment_index < first_local_segment_index {
             return Vec::new();
         }
 
@@ -1317,18 +1323,17 @@ where
 
                 // Check block spanning multiple segments
                 let last_archived_block_number = current_segment_header.last_archived_block.number;
-                let mut local_segment_index = current_local_segment_index - LocalSegmentIndex::ONE;
+                let mut local_segment_index = current_local_segment_index;
 
-                while let Some(segment_header) = state
-                    .segment_headers_cache
-                    .get_segment_header(local_segment_index)
+                while let Some(previous_local_segment_index) =
+                    local_segment_index.checked_sub(LocalSegmentIndex::ONE)
+                    && let Some(segment_header) = state
+                        .segment_headers_cache
+                        .get_segment_header(previous_local_segment_index)
+                    && segment_header.last_archived_block.number == last_archived_block_number
                 {
-                    if segment_header.last_archived_block.number == last_archived_block_number {
-                        headers_for_block.insert(0, segment_header);
-                        local_segment_index -= LocalSegmentIndex::ONE;
-                    } else {
-                        break;
-                    }
+                    headers_for_block.insert(0, segment_header);
+                    local_segment_index = previous_local_segment_index;
                 }
 
                 return headers_for_block;
@@ -1336,8 +1341,7 @@ where
 
             // iterate segments further
             if target_block_number > block_number {
-                // no need to check the initial segment
-                if current_local_segment_index > LocalSegmentIndex::ONE {
+                if current_local_segment_index > first_local_segment_index {
                     current_local_segment_index -= LocalSegmentIndex::ONE;
                 } else {
                     break;
