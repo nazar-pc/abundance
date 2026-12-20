@@ -25,10 +25,10 @@ use crate::test_utils::{
     PAGE_GROUP_SIZE, SEGMENT_SIZE, UPPER_BOUND_GLOBAL_HISTORY_SIZE, UPPER_BOUND_HISTORY_SIZE,
     beacon_chain_block, beacon_chain_block_with_shard_segments, block_confirmation_depth, block_on,
     database_options, database_parameters, genesis_block_builder, highest_persisted_number,
-    min_num_pages, open_database, open_database_with_options, open_storage_backend_adapter,
-    persist_block, persist_chain, persist_owned_block, reopen, run_workers, segment_header,
-    super_segment, super_segment_header, take_worker_error, temporary_segment_headers,
-    write_permanent_storage_item, write_temporary_storage_item,
+    min_num_pages, open_database, open_database_with_options, open_intermediate_shard,
+    open_storage_backend_adapter, persist_block, persist_chain, persist_owned_block, reopen,
+    run_workers, segment_header, super_segment, super_segment_header, take_worker_error,
+    temporary_segment_headers, write_permanent_storage_item, write_temporary_storage_item,
 };
 use crate::worker::{ClientDatabaseWorkerError, NewBase};
 use crate::{
@@ -5027,6 +5027,62 @@ fn segment_headers_are_included_block_confirmation_depth_plus_one_after_last_arc
         (21 + block_confirmation_depth, &[2, 3]),
         (31 + block_confirmation_depth, &[4]),
         (32 + block_confirmation_depth, &[]),
+    ]);
+}
+
+#[test]
+fn first_segment_header_of_a_shard_is_included_like_any_other() {
+    // Segment `0` of intermediate shard 1 ends in the middle of block 5, which segment `1`
+    // completes
+    let storage_backend = MemoryStorageBackend::new();
+    let database = open_database(&storage_backend);
+    let block_confirmation_depth = block_confirmation_depth(&database);
+    let intermediate_shard =
+        open_intermediate_shard(&database, ShardIndex::new(1).unwrap()).unwrap();
+    let segment_headers = [5, 5, 10]
+        .into_iter()
+        .zip(0..)
+        .map(
+            |(last_archived_block_number, local_segment_index)| SegmentHeader {
+                last_archived_block: LastArchivedBlock {
+                    number: BlockNumber::from(last_archived_block_number).into(),
+                    archived_progress: if local_segment_index == 0 {
+                        ArchivedBlockProgress::new_partial(NonZeroU32::MIN)
+                    } else {
+                        ArchivedBlockProgress::new_complete()
+                    },
+                },
+                ..segment_header(local_segment_index)
+            },
+        )
+        .collect::<Vec<_>>();
+    let assert_segment_headers_for_block = |cases: &[(u64, &[usize])]| {
+        for &(block_number, local_segment_indices) in cases {
+            let expected = local_segment_indices
+                .iter()
+                .map(|&local_segment_index| segment_headers[local_segment_index])
+                .collect::<Vec<_>>();
+            assert_eq!(
+                intermediate_shard.segment_headers_for_block(BlockNumber::from(block_number)),
+                expected,
+                "{block_number}"
+            );
+        }
+    };
+
+    block_on(intermediate_shard.persist_segment_headers(segment_headers[..1].to_vec())).unwrap();
+    assert_segment_headers_for_block(&[
+        (1, &[]),
+        (5 + block_confirmation_depth, &[]),
+        (6 + block_confirmation_depth, &[0]),
+        (7 + block_confirmation_depth, &[]),
+    ]);
+
+    block_on(intermediate_shard.persist_segment_headers(segment_headers[1..].to_vec())).unwrap();
+    assert_segment_headers_for_block(&[
+        (1, &[]),
+        (6 + block_confirmation_depth, &[0, 1]),
+        (11 + block_confirmation_depth, &[2]),
     ]);
 }
 
