@@ -136,7 +136,11 @@ impl ChainSpec {
                 },
                 &OwnedBlockHeaderConsensusParameters {
                     fixed_parameters: BlockHeaderFixedConsensusParameters {
-                        // TODO: Genesis solution range should come from the chain spec
+                        // TODO: Genesis solution range should come from the chain spec. Nothing is
+                        //  plotted before launch, so the production value is about 1 TiB worth of
+                        //  pieces rather than 1000: large enough for blocks to be produced at a
+                        //  sane rate while farmers start plotting, small enough for solution
+                        //  range adjustment to catch up with the actual space quickly.
                         solution_range: SolutionRange::from_pieces(
                             1000,
                             CONSENSUS_CONSTANTS.slot_probability,
