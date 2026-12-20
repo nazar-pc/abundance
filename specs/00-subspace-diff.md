@@ -42,6 +42,13 @@ each shard rotation. Shard membership commitments are values of hash chains that
 commitments root, which `SectorId` of every sector of the farm is derived from, so a farm can't choose its shard after
 plotting, and nobody else can predict its shard before it reveals the shard membership commitment of the rotation.
 
+Farm commitments are bound to the chain: keys they are built with are derived from the identity hash of the farm and the
+genesis root of the chain, while `SectorId` in Subspace was derived from the farm's data alone. So sector IDs, proofs of
+space, replot points, shard assignment and seal keys of a farm are all specific to one chain. With a genesis block that
+commits to external entropy only known at launch, nobody can plot before the chain starts, so every farm starts plotting
+at the same time and the space pledged at launch is zero rather than unknown, which the initial solution range can be
+chosen for.
+
 ## Block seal
 
 Blocks are sealed with WOTS+C one-time signatures instead of Ed25519 signatures. A farm has a fixed set of seal keys,
@@ -96,8 +103,10 @@ predictable and deterministic, allowing for efficient piece retrieval, the imple
 edge-cases around variable length encoding.
 
 The genesis block of the beacon chain that is smaller than a segment is followed by zero padding until the end of the
-segment rather than being extended with pseudorandom bytes, record contents don't affect plotting since they are masked
-with proof of space hashes.
+segment rather than being extended with pseudorandom bytes. Padding contents don't matter: segment contents are masked
+with proof of space hashes, which don't depend on them, so pseudorandom padding doesn't prevent plotting ahead of the
+launch of the chain. Binding farm commitments to a genesis root that commits to entropy only known at launch does, see
+[Solution](#solution).
 
 ## Erasure coding
 

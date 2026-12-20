@@ -333,6 +333,7 @@ fn check_proof_of_time(
 #[derive(Debug)]
 pub struct BeaconChainBlockVerification<PosTable, CI, CSS> {
     consensus_constants: ConsensusConstants,
+    genesis_root: BlockRoot,
     pot_verifier: PotVerifier,
     chain_info: CI,
     chain_sync_status: CSS,
@@ -388,12 +389,14 @@ where
     #[inline(always)]
     pub fn new(
         consensus_constants: ConsensusConstants,
+        genesis_root: BlockRoot,
         pot_verifier: PotVerifier,
         chain_info: CI,
         chain_sync_status: CSS,
     ) -> Self {
         Self {
             consensus_constants,
+            genesis_root,
             pot_verifier,
             chain_info,
             chain_sync_status,
@@ -630,6 +633,7 @@ where
             .solution
             .verify_stateless::<PosTable>(
                 slot,
+                &self.genesis_root,
                 shard_rotation_index,
                 header.seal,
                 &header.pre_seal_hash(),
@@ -739,7 +743,12 @@ where
             // from the solution and the seal itself
             let farm_commitments_root = consensus_info
                 .solution
-                .farm_commitments_root(shard_rotation_index, header.seal, &pre_seal_hash)
+                .farm_commitments_root(
+                    &self.genesis_root,
+                    shard_rotation_index,
+                    header.seal,
+                    &pre_seal_hash,
+                )
                 .ok_or(BeaconChainBlockVerificationError::from(
                     SolutionVerifyError::InvalidSeal,
                 ))?;
@@ -875,6 +884,7 @@ where
 
             solution
                 .verify_piece(
+                    &self.genesis_root,
                     shard_rotation_index,
                     header.seal,
                     &pre_seal_hash,

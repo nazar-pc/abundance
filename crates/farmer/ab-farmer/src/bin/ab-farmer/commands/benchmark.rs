@@ -158,6 +158,7 @@ fn farm_commitments(
         seal_keys_file,
         &identity.identity_secret().wots_secret_seed(),
         identity_hash,
+        single_disk_farm_info.genesis_root(),
         RealSealKeySubtrees::ALL,
     )
     .map_err(|error| anyhow!("Failed to open seal keys of the farm: {error}"))?;
@@ -165,6 +166,7 @@ fn farm_commitments(
     Ok(FarmCommitments::new(
         single_disk_farm_info.shard_membership_commitments_seed(),
         identity_hash,
+        single_disk_farm_info.genesis_root(),
         &seal_keys.seal_key_commitments_root(),
     ))
 }

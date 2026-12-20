@@ -753,6 +753,7 @@ impl Run {
 
         let block_verification = BeaconChainBlockVerification::<PosTable, _, _>::new(
             consensus_constants,
+            genesis_root,
             pot_verifier.clone(),
             client_database.clone(),
             chain_sync_status.clone(),

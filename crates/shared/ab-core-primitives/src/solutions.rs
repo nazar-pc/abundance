@@ -3,8 +3,8 @@
 #[cfg(all(test, feature = "alloc"))]
 mod tests;
 
-use crate::block::BlockNumber;
 use crate::block::header::BlockHeaderSeal;
+use crate::block::{BlockNumber, BlockRoot};
 use crate::farm_commitments::{FarmCommitmentsHashingKeys, ShardMembershipCommitmentChain};
 use crate::hashes::Blake3Hash;
 use crate::pieces::{PieceOffset, Record, RecordChunk, RecordProof, RecordRoot, SegmentProof};
@@ -1148,8 +1148,8 @@ impl Solution {
         }
     }
 
-    /// Farm commitments root the solution commits to in `shard_rotation_index` with the block
-    /// sealed with `seal` of `pre_seal_hash`.
+    /// Farm commitments root the solution commits to on the chain with `genesis_root` in
+    /// `shard_rotation_index` with the block sealed with `seal` of `pre_seal_hash`.
     ///
     /// Recomputed from the shard membership commitment and its proof, and from the seal key
     /// commitments root that the seal recovers. The solution is only valid if this root is what its
@@ -1159,11 +1159,12 @@ impl Solution {
     #[inline]
     pub fn farm_commitments_root(
         &self,
+        genesis_root: &BlockRoot,
         shard_rotation_index: ShardRotationIndex,
         seal: BlockHeaderSeal<'_>,
         pre_seal_hash: &Blake3Hash,
     ) -> Option<FarmCommitmentsRoot> {
-        let hashing_keys = FarmCommitmentsHashingKeys::derive(&self.identity_hash);
+        let hashing_keys = FarmCommitmentsHashingKeys::derive(&self.identity_hash, genesis_root);
         let chain_end = ShardMembershipCommitmentChain::from_revealed(
             &hashing_keys,
             self.shard_membership_commitment,
@@ -1207,6 +1208,7 @@ impl Solution {
     pub fn verify_full<PotVerifier>(
         &self,
         slot: SlotNumber,
+        genesis_root: &BlockRoot,
         shard_rotation_index: ShardRotationIndex,
         seal: BlockHeaderSeal<'_>,
         pre_seal_hash: &Blake3Hash,
@@ -1216,7 +1218,7 @@ impl Solution {
         PotVerifier: SolutionPotVerifier,
     {
         let farm_commitments_root = self
-            .farm_commitments_root(shard_rotation_index, seal, pre_seal_hash)
+            .farm_commitments_root(genesis_root, shard_rotation_index, seal, pre_seal_hash)
             .ok_or(SolutionVerifyError::InvalidSeal)?;
         let sector_id = self.sector_id(&farm_commitments_root);
 
@@ -1235,12 +1237,13 @@ impl Solution {
     /// Checks most things, except checking that the piece belongs to the global history, for that
     /// use [`Self::verify_piece()`] or call [`Self::verify_full()`] to verify both at once.
     ///
-    /// `shard_rotation_index` is that of the block, `seal` is the seal of the block and
-    /// `pre_seal_hash` is its pre-seal hash, the farm commitments root of the solution is
-    /// recomputed from them, see [`Self::farm_commitments_root()`].
+    /// `genesis_root` is that of the chain, `shard_rotation_index` is that of the block, `seal` is
+    /// the seal of the block and `pre_seal_hash` is its pre-seal hash, the farm commitments root of
+    /// the solution is recomputed from them, see [`Self::farm_commitments_root()`].
     pub fn verify_stateless<PotVerifier>(
         &self,
         slot: SlotNumber,
+        genesis_root: &BlockRoot,
         shard_rotation_index: ShardRotationIndex,
         seal: BlockHeaderSeal<'_>,
         pre_seal_hash: &Blake3Hash,
@@ -1250,7 +1253,7 @@ impl Solution {
         PotVerifier: SolutionPotVerifier,
     {
         let farm_commitments_root = self
-            .farm_commitments_root(shard_rotation_index, seal, pre_seal_hash)
+            .farm_commitments_root(genesis_root, shard_rotation_index, seal, pre_seal_hash)
             .ok_or(SolutionVerifyError::InvalidSeal)?;
         let sector_id = self.sector_id(&farm_commitments_root);
 
@@ -1361,19 +1364,20 @@ impl Solution {
     /// Verify the piece details of the solution and validity of its sector under the replot
     /// schedule.
     ///
-    /// `shard_rotation_index` is that of the block, `seal` is the seal of the block and
-    /// `pre_seal_hash` is its pre-seal hash, the farm commitments root of the solution is
-    /// recomputed from them, see [`Self::farm_commitments_root()`]. Replot points of the sector are
-    /// derived from the same root as its sector ID.
+    /// `genesis_root` is that of the chain, `shard_rotation_index` is that of the block, `seal` is
+    /// the seal of the block and `pre_seal_hash` is its pre-seal hash, the farm commitments root of
+    /// the solution is recomputed from them, see [`Self::farm_commitments_root()`]. Replot points
+    /// of the sector are derived from the same root as its sector ID.
     pub fn verify_piece(
         &self,
+        genesis_root: &BlockRoot,
         shard_rotation_index: ShardRotationIndex,
         seal: BlockHeaderSeal<'_>,
         pre_seal_hash: &Blake3Hash,
         piece_check_params: &SolutionVerifyPieceParams,
     ) -> Result<(), SolutionVerifyError> {
         let farm_commitments_root = self
-            .farm_commitments_root(shard_rotation_index, seal, pre_seal_hash)
+            .farm_commitments_root(genesis_root, shard_rotation_index, seal, pre_seal_hash)
             .ok_or(SolutionVerifyError::InvalidSeal)?;
         let sector_id = self.sector_id(&farm_commitments_root);
 

@@ -1,3 +1,4 @@
+use crate::block::BlockRoot;
 use crate::block::header::{BlockHeaderSeal, BlockHeaderWotsPlusCSeal, SealKeyCommitmentProof};
 use crate::farm_commitments::FarmCommitmentsHashingKeys;
 use crate::hashes::Blake3Hash;
@@ -14,7 +15,7 @@ const SECRET_SEED: WotsPlusCSealSecretSeed = WotsPlusCSealSecretSeed::new([1; _]
 const PRE_SEAL_HASH: Blake3Hash = Blake3Hash::new([2; _]);
 
 fn derive_hashing_keys(identity_hash: u8) -> FarmCommitmentsHashingKeys {
-    FarmCommitmentsHashingKeys::derive(&Blake3Hash::new([identity_hash; _]))
+    FarmCommitmentsHashingKeys::derive(&Blake3Hash::new([identity_hash; _]), &BlockRoot::default())
 }
 
 #[test]

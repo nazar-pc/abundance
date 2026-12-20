@@ -1,7 +1,7 @@
-use crate::block::BlockNumber;
 use crate::block::header::{
     BlockHeaderSeal, BlockHeaderSealType, BlockHeaderWotsPlusCSeal, SealKeyCommitmentProof,
 };
+use crate::block::{BlockNumber, BlockRoot};
 use crate::farm_commitments::{
     FarmCommitmentsHashingKeys, ShardMembershipCommitmentChain, ShardMembershipCommitmentsSeed,
 };
@@ -30,6 +30,7 @@ use blake3::OUT_LEN;
 use core::array;
 use core::num::NonZeroU64;
 
+const GENESIS_ROOT: BlockRoot = BlockRoot::new(Blake3Hash::new([6; _]));
 const MAX_PIECES_IN_SECTOR: u16 = 1000;
 const RECENT_SEGMENTS: HistorySize = HistorySize::new(NonZeroU64::new(5).unwrap());
 const RECENT_HISTORY_FRACTION: (HistorySize, HistorySize) = (
@@ -117,7 +118,7 @@ fn seal(
     identity_hash: &Blake3Hash,
     pre_seal_hash: &Blake3Hash,
 ) -> (BlockHeaderWotsPlusCSeal, [u8; WotsPlusCSealPublicKey::SIZE]) {
-    let hashing_keys = FarmCommitmentsHashingKeys::derive(identity_hash);
+    let hashing_keys = FarmCommitmentsHashingKeys::derive(identity_hash, &GENESIS_ROOT);
     let secret_seed = WotsPlusCSealSecretSeed::new([3; _]);
     let key_index = WotsPlusCSealKeyIndex::new(5).unwrap();
     let seal = BlockHeaderWotsPlusCSeal {
@@ -270,6 +271,7 @@ fn verify_piece() {
     // The farm commitments root is recomputed with the seal first, which this one doesn't recover
     assert_eq!(
         solution.verify_piece(
+            &GENESIS_ROOT,
             ShardRotationIndex::ZERO,
             BlockHeaderSeal::WotsPlusC(&BlockHeaderWotsPlusCSeal::default()),
             &Blake3Hash::default(),
@@ -374,7 +376,7 @@ fn verify_piece_replot_schedule() {
         seal(&Solution::genesis_solution().identity_hash, &pre_seal_hash);
     let seal = BlockHeaderSeal::WotsPlusC(&seal);
     let farm_commitments_root = Solution::genesis_solution()
-        .farm_commitments_root(shard_rotation_index, seal, &pre_seal_hash)
+        .farm_commitments_root(&GENESIS_ROOT, shard_rotation_index, seal, &pre_seal_hash)
         .unwrap();
     let solution = Solution {
         history_size: HISTORY_SIZE,
@@ -396,7 +398,13 @@ fn verify_piece_replot_schedule() {
     );
 
     assert_eq!(
-        solution.verify_piece(shard_rotation_index, seal, &pre_seal_hash, &params),
+        solution.verify_piece(
+            &GENESIS_ROOT,
+            shard_rotation_index,
+            seal,
+            &pre_seal_hash,
+            &params
+        ),
         Ok(())
     );
 
@@ -406,7 +414,13 @@ fn verify_piece_replot_schedule() {
             history_size: future_history_size,
             ..solution
         }
-        .verify_piece(shard_rotation_index, seal, &pre_seal_hash, &params),
+        .verify_piece(
+            &GENESIS_ROOT,
+            shard_rotation_index,
+            seal,
+            &pre_seal_hash,
+            &params
+        ),
         Err(SolutionVerifyError::FutureHistorySize {
             current: HISTORY_SIZE,
             solution: future_history_size,
@@ -416,11 +430,22 @@ fn verify_piece_replot_schedule() {
     // Replot points are derived from the same farm commitments root as the sector, with the root of
     // another shard rotation the sector index has another replot point
     assert_ne!(
-        solution.farm_commitments_root(ShardRotationIndex::from(8), seal, &pre_seal_hash),
+        solution.farm_commitments_root(
+            &GENESIS_ROOT,
+            ShardRotationIndex::from(8),
+            seal,
+            &pre_seal_hash
+        ),
         Some(farm_commitments_root)
     );
     assert_eq!(
-        solution.verify_piece(ShardRotationIndex::from(8), seal, &pre_seal_hash, &params),
+        solution.verify_piece(
+            &GENESIS_ROOT,
+            ShardRotationIndex::from(8),
+            seal,
+            &pre_seal_hash,
+            &params
+        ),
         Err(SolutionVerifyError::InvalidSector {
             error: SectorValidityError::NotAtReplotPoint {
                 history_size: HISTORY_SIZE,
@@ -521,7 +546,7 @@ fn farm_commitments_root() {
         history_size: HISTORY_SIZE,
         ..Solution::genesis_solution()
     };
-    let hashing_keys = FarmCommitmentsHashingKeys::derive(&solution.identity_hash);
+    let hashing_keys = FarmCommitmentsHashingKeys::derive(&solution.identity_hash, &GENESIS_ROOT);
     let chain_index = 3;
     let rotation_in_chain = 5;
     let shard_rotation_index = ShardRotationIndex::from(
@@ -568,7 +593,18 @@ fn farm_commitments_root() {
         ..solution
     };
     assert_eq!(
-        solution.farm_commitments_root(shard_rotation_index, seal, &pre_seal_hash),
+        solution.farm_commitments_root(&GENESIS_ROOT, shard_rotation_index, seal, &pre_seal_hash),
+        expected_farm_commitments_root
+    );
+
+    // The root is bound to the chain, another genesis root results in a different root
+    assert_ne!(
+        solution.farm_commitments_root(
+            &BlockRoot::new(Blake3Hash::new([7; _])),
+            shard_rotation_index,
+            seal,
+            &pre_seal_hash
+        ),
         expected_farm_commitments_root
     );
 
@@ -580,6 +616,7 @@ fn farm_commitments_root() {
     ] {
         assert_ne!(
             solution.farm_commitments_root(
+                &GENESIS_ROOT,
                 ShardRotationIndex::from(other_shard_rotation_index),
                 seal,
                 &pre_seal_hash
@@ -591,25 +628,41 @@ fn farm_commitments_root() {
     let mut other_solution = solution;
     other_solution.shard_membership_commitment[0] ^= 1;
     assert_ne!(
-        other_solution.farm_commitments_root(shard_rotation_index, seal, &pre_seal_hash),
+        other_solution.farm_commitments_root(
+            &GENESIS_ROOT,
+            shard_rotation_index,
+            seal,
+            &pre_seal_hash
+        ),
         expected_farm_commitments_root
     );
     let mut other_solution = solution;
     other_solution.shard_membership_commitment_proof[7][0] ^= 1;
     assert_ne!(
-        other_solution.farm_commitments_root(shard_rotation_index, seal, &pre_seal_hash),
+        other_solution.farm_commitments_root(
+            &GENESIS_ROOT,
+            shard_rotation_index,
+            seal,
+            &pre_seal_hash
+        ),
         expected_farm_commitments_root
     );
 
     // A seal of another pre-seal hash doesn't recover the root
     assert_ne!(
-        solution.farm_commitments_root(shard_rotation_index, seal, &Blake3Hash::new([5; _])),
+        solution.farm_commitments_root(
+            &GENESIS_ROOT,
+            shard_rotation_index,
+            seal,
+            &Blake3Hash::new([5; _])
+        ),
         expected_farm_commitments_root
     );
     // A seal with another path recovers another root
     let mut other_seal = wots_plus_c_seal;
     other_seal.path[0][0] ^= 1;
     let other_farm_commitments_root = solution.farm_commitments_root(
+        &GENESIS_ROOT,
         shard_rotation_index,
         BlockHeaderSeal::WotsPlusC(&other_seal),
         &pre_seal_hash,
@@ -619,6 +672,7 @@ fn farm_commitments_root() {
     // A seal with an invalid message digest doesn't recover any root
     assert_eq!(
         solution.farm_commitments_root(
+            &GENESIS_ROOT,
             shard_rotation_index,
             BlockHeaderSeal::WotsPlusC(&BlockHeaderWotsPlusCSeal::default()),
             &pre_seal_hash

@@ -216,8 +216,8 @@ for compressing the 16 chain ends and 20 for the proof.
 All hashes of a seal key are keyed BLAKE3 hashes truncated to their output size. Two seeds serve as keys:
 
 - The **public seed** keys the chain steps, the compression of chain ends into the public key and the message digest.
-  Verifiers compute all of these. The public seed is derived from the farm's identity hash (see
-  [`FarmCommitmentsHashingKeys`]), so every farm has a different one.
+  Verifiers compute all of these. The public seed is derived from the farm's identity hash and the genesis root of the
+  chain (see [`FarmCommitmentsHashingKeys`]), so every farm has a different one on every chain.
 - The **secret seed** keys the derivation of chain secrets and of randomizers. Only the signer computes these. In the
   reference farmer, the secret seed is derived from the farm's identity secret. Verifiers never see it.
 

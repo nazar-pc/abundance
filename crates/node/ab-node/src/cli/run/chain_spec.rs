@@ -111,7 +111,10 @@ impl ChainSpec {
 
     pub(super) fn genesis_block(&self) -> OwnedBeaconChainBlock {
         // TODO: Constants need to be mixed into the genesis block somehow, such that they impact
-        //  genesis hash
+        //  the genesis root. The genesis block also needs to commit to external entropy only
+        //  known at launch, including `--pot-external-entropy`, which is only mixed into the PoT
+        //  seed right now. Farm commitments are bound to the genesis root, so that nothing can be
+        //  plotted before launch.
         OwnedBeaconChainBlock::init([].into_iter(), [].into_iter(), &[])
             .expect("Values of the genesis block are valid; qed")
             .with_header(

@@ -3,8 +3,8 @@
 
 use ab_aligned_buffer::OwnedAlignedBuffer;
 use ab_aligned_buffer::alignment::Align4096;
-use ab_core_primitives::block::BlockNumber;
 use ab_core_primitives::block::header::{BlockHeaderSeal, BlockHeaderWotsPlusCSeal};
+use ab_core_primitives::block::{BlockNumber, BlockRoot};
 use ab_core_primitives::farm_commitments::ShardMembershipCommitmentsSeed;
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pieces::{
@@ -50,6 +50,7 @@ use std::sync::atomic::AtomicBool;
 
 const PIECES_IN_SECTOR: u16 = 1;
 const IDENTITY_HASH: Blake3Hash = Blake3Hash::new([0; _]);
+const GENESIS_ROOT: BlockRoot = BlockRoot::new(Blake3Hash::new([6; _]));
 const SECTOR_INDEX: SectorIndex = SectorIndex::ZERO;
 const PRE_SEAL_HASH: Blake3Hash = Blake3Hash::new([1; _]);
 const SECRET_SEED: WotsPlusCSealSecretSeed = WotsPlusCSealSecretSeed::new([0; _]);
@@ -65,12 +66,14 @@ fn seal_and_farm_commitments(
         storage,
         secret_seed,
         &IDENTITY_HASH,
+        &GENESIS_ROOT,
         RealSealKeySubtrees::new(1).unwrap(),
     )
     .unwrap();
     let farm_commitments = FarmCommitments::new(
         &ShardMembershipCommitmentsSeed::new([0; _]),
         &IDENTITY_HASH,
+        &GENESIS_ROOT,
         &seal_keys.seal_key_commitments_root(),
     );
 
@@ -405,6 +408,7 @@ fn proven_solution_passes_full_verification() {
                   params: &SolutionVerifyFullParams| {
         solution.verify_full::<ShimTable>(
             slot,
+            &GENESIS_ROOT,
             shard_rotation_index,
             BlockHeaderSeal::WotsPlusC(seal),
             pre_seal_hash,
@@ -424,6 +428,20 @@ fn proven_solution_passes_full_verification() {
             seal,
             &Blake3Hash::new([2; _]),
             &params
+        ),
+        Err(SolutionVerifyError::InvalidSeal)
+    );
+
+    // The WOTS+C public seed is bound to the chain, the seal doesn't recover a root on another
+    // chain
+    assert_eq!(
+        solution.verify_full::<ShimTable>(
+            slot,
+            &BlockRoot::new(Blake3Hash::new([7; _])),
+            shard_rotation_index,
+            BlockHeaderSeal::WotsPlusC(seal),
+            &PRE_SEAL_HASH,
+            &params,
         ),
         Err(SolutionVerifyError::InvalidSeal)
     );

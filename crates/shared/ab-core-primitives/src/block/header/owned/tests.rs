@@ -391,8 +391,10 @@ fn check_seal_covers_bytes_before_it<Header>(
 #[cfg_attr(miri, ignore = "Generates keys and signs, too slow under Miri")]
 fn seals_are_signatures_of_pre_seal_hashes() {
     let secret_seed = WotsPlusCSealSecretSeed::new([1; _]);
-    let hashing_keys =
-        FarmCommitmentsHashingKeys::derive(&Solution::genesis_solution().identity_hash);
+    let hashing_keys = FarmCommitmentsHashingKeys::derive(
+        &Solution::genesis_solution().identity_hash,
+        &BlockRoot::default(),
+    );
     let key_index = WotsPlusCSealKeyIndex::new(1).unwrap();
     // Siblings of the public key are arbitrary
     let path = SealKeyCommitmentProof::default();
