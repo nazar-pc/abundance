@@ -19,9 +19,9 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 ///
 /// This version is allocated on the heap, for stack-allocated piece see [`InnerPiece`].
 ///
-/// Internally piece contains a record and corresponding proof that together with segment
-/// root of the segment this piece belongs to can be used to verify that a piece belongs to
-/// the actual archival history of the blockchain.
+/// A piece contains a header followed by a record, the header carries proofs that can be used to
+/// verify that the record belongs to the actual archival history of the blockchain, see
+/// [`PieceHeader`].
 ///
 /// Piece is a shared buffer, which is cheap to clone. Mutable access to a piece whose allocation is
 /// still shared (with other pieces or with [`FlatPieces`] it was created from, for example) copies

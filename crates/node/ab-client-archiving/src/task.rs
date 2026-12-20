@@ -1,8 +1,8 @@
 //! Segment archiving task.
 //!
-//! Implements archiving process in that converts blockchain history (blocks) into archived history
+//! Implements the archiving process that converts blockchain history (blocks) into archived history
 //! (segments). Only segment headers are produced here, pieces of segments are derived separately
-//! once segments are confirmed, see [`recreate_segment()`](crate::recreate::recreate_segment).
+//! once a super segment includes them, see [`recreate_segment()`](crate::recreate::recreate_segment).
 //!
 //! The main entry point here is [`create_segment_archiver_task`] that will create a task, which
 //! while driven will perform the archiving itself.

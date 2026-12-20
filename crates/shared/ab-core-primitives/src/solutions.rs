@@ -1106,7 +1106,7 @@ pub struct Solution {
     pub segment_root: SegmentRoot,
     /// Segment proof
     pub segment_proof: SegmentProof,
-    /// Record root that can use used to verify that the piece was included in blockchain history
+    /// Record root that can be used to verify that the piece was included in blockchain history
     pub record_root: RecordRoot,
     /// Proof that the record (root) belongs to a segment
     pub record_proof: RecordProof,

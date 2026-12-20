@@ -317,7 +317,7 @@ impl SuperSegmentHeader {
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "camelCase"))]
 pub struct SuperSegment {
-    /// Super segment root
+    /// Super segment header
     pub header: SuperSegmentHeader,
     /// Segment roots that are included in the super segment
     pub segment_roots: StdArc<[ShardSegmentRootWithPosition]>,

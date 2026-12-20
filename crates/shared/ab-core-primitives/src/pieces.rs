@@ -1096,9 +1096,9 @@ const {
 /// This version is allocated on the stack, for a heap-allocated piece that can be moved around
 /// efficiently, see `Piece`.
 ///
-/// Internally, a piece contains a record, supplementary record chunk root, and a proof proving this
-/// piece belongs to can be used to verify that a piece belongs to the actual archival history of
-/// the blockchain.
+/// A piece contains a header followed by a record, the header carries proofs that can be used to
+/// verify that the record belongs to the actual archival history of the blockchain, see
+/// [`PieceHeader`].
 #[derive(Debug, Copy, Clone, Eq, PartialEq, TrivialType)]
 #[repr(C)]
 pub struct InnerPiece {

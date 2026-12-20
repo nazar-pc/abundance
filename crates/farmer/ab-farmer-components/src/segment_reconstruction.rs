@@ -25,6 +25,11 @@ pub(crate) enum SegmentReconstructionError {
     JoinError(#[from] JoinError),
 }
 
+/// Recovers a missing piece from other pieces of its segment.
+///
+/// Pieces are not checked here: `piece_getter` only returns pieces from trusted sources (the
+/// farmer's own cache and its node) or pieces it has checked against segment roots, so the
+/// recovered piece is not checked against the segment root either.
 pub(crate) async fn recover_missing_piece<PG>(
     piece_getter: &PG,
     erasure_coding: ErasureCoding,

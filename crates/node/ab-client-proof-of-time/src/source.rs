@@ -86,7 +86,7 @@ impl PotSlotInfoStream {
 /// Worker producing proofs of time.
 ///
 /// Depending on configuration may produce proofs of time locally, send/receive via gossip and keep
-/// up to day with blockchain reorgs.
+/// up to date with blockchain reorgs.
 #[derive(Debug)]
 #[must_use = "Proof of time source doesn't do anything unless run() method is called"]
 pub struct PotSourceWorker<CSS> {
