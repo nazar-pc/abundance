@@ -2,7 +2,7 @@
 #![cfg(not(miri))]
 
 use ab_aligned_buffer::OwnedAlignedBuffer;
-use ab_core_primitives::block::BlockNumber;
+use ab_core_primitives::block::{BlockNumber, BlockRoot};
 use ab_core_primitives::farm_commitments::ShardMembershipCommitmentsSeed;
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pieces::{Piece, PieceOffset, Record};
@@ -42,11 +42,13 @@ impl RecordsEncoder for MapRecordsEncoder {
 
 fn download_test_sector(erasure_coding: &ErasureCoding) -> DownloadedSector {
     let identity_hash = &Blake3Hash::default();
+    let genesis_root = &BlockRoot::default();
     let history_size = HistorySize::new(NonZeroU64::MIN);
     // Plotting doesn't seal, so the seal key commitments root is arbitrary
     let farm_commitments_root = &FarmCommitments::new(
         &ShardMembershipCommitmentsSeed::new([0; _]),
         identity_hash,
+        genesis_root,
         &[0; WotsPlusCSealPublicKey::SIZE],
     )
     .farm_commitments_root();

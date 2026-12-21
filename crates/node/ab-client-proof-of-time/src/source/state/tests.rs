@@ -1,14 +1,14 @@
 use crate::PotNextSlotInput;
 use crate::source::state::PotState;
-use crate::test_utils::{GENESIS_SEED, SLOT_ITERATIONS, first_slot_input, prove_slots};
+use crate::test_utils::{SLOT_ITERATIONS, first_slot_input, prove_slots};
 use crate::verifier::PotVerifier;
 use ab_core_primitives::hashes::Blake3Hash;
-use ab_core_primitives::pot::{PotParametersChange, PotSeed, SlotNumber};
+use ab_core_primitives::pot::{PotParametersChange, SlotNumber};
 
 #[test]
 fn is_on_current_chain() {
     // Slots 1..=3 of the chain and slots 2..=4 of the fork with entropy injected at slot 2
-    let verifier = PotVerifier::new(PotSeed::from(GENESIS_SEED), 100);
+    let verifier = PotVerifier::new(100);
     let chain = prove_slots(first_slot_input(), 3);
     let parameters_change = PotParametersChange {
         slot: SlotNumber::from(2),

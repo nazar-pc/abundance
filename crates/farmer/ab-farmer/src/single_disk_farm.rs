@@ -984,6 +984,7 @@ impl SingleDiskFarm {
         };
 
         let identity_hash = *single_disk_farm_info.identity_hash();
+        let genesis_root = *single_disk_farm_info.genesis_root();
 
         let metrics = registry.map(|registry| {
             let plotted_sectors_count = sectors_metadata.read_blocking().iter().flatten().count();
@@ -1041,11 +1042,13 @@ impl SingleDiskFarm {
                             seal_keys_file,
                             &wots_secret_seed,
                             &identity_hash,
+                            &genesis_root,
                             RealSealKeySubtrees::ALL,
                         )?;
                         let farm_commitments = FarmCommitments::new(
                             &shard_membership_commitments_seed,
                             &identity_hash,
+                            &genesis_root,
                             &seal_keys.seal_key_commitments_root(),
                         );
 

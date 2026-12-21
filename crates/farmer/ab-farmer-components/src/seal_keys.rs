@@ -10,8 +10,8 @@
 //! counter and seal key commitments are stored in [`SealKeysStorage`], a file of the farm or
 //! [`MemorySealKeysStorage`].
 //!
-//! Generating public keys of all seal keys is expensive, so it is done once per identity, and only
-//! the roots of the subtrees of the seal key commitments tree are stored, each subtree has
+//! Generating public keys of all seal keys is expensive, so it is done once per identity and chain,
+//! and only the roots of the subtrees of the seal key commitments tree are stored, each subtree has
 //! [`SEAL_KEY_COMMITMENTS_SUBTREE_LEAVES`] public keys of consecutive key indices. The seal key
 //! commitments tree is the same as a tree over the roots of its subtrees, so public keys of one
 //! subtree are generated again to compute paths of its seal keys.
@@ -31,6 +31,7 @@
 mod tests;
 
 use crate::file_ext::FileExt;
+use ab_core_primitives::block::BlockRoot;
 use ab_core_primitives::block::header::{BlockHeaderWotsPlusCSeal, SealKeyCommitmentProof};
 use ab_core_primitives::checksum::Blake3Checksummed;
 use ab_core_primitives::farm_commitments::FarmCommitmentsHashingKeys;
@@ -326,7 +327,8 @@ fn subtree_public_keys(
 /// Returns `None` if they are not valid for `hashing_keys` and `real_subtrees`: the checksum
 /// doesn't match after a torn write, roots of subtrees without real seal keys are not placeholders
 /// or roots of subtrees with real seal keys are, or the stored root is not the root of the stored
-/// roots of subtrees, which also happens for another identity, whose tree is keyed differently.
+/// roots of subtrees, which also happens for another identity or another chain, whose tree is keyed
+/// differently.
 #[expect(
     clippy::type_complexity,
     reason = "Roots of subtrees and the root are used together right away"
@@ -598,15 +600,15 @@ impl SealKeys {
         Ok(SealKeyCounter::default().write(storage)?)
     }
 
-    /// Open seal keys of the farm with `secret_seed` and `identity_hash` in `storage`, whose
-    /// counter was created with [`Self::create()`].
+    /// Open seal keys of the farm with `secret_seed` and `identity_hash` on the chain with
+    /// `genesis_root` in `storage`, whose counter was created with [`Self::create()`].
     ///
     /// Seal key commitments are generated and stored if they are not stored yet, or are stored for
-    /// another identity or another number of `real_subtrees`. That generates public keys of all
-    /// seal keys in real subtrees, which is very expensive, in parallel on the current rayon thread
-    /// pool, call this inside [`rayon::ThreadPool::install()`] to choose the thread pool. Stored
-    /// roots of subtrees that don't belong to `secret_seed` are detected by the worker, see
-    /// [`SealKeysError::SubtreeRootMismatch`].
+    /// another identity, another chain or another number of `real_subtrees`. That generates public
+    /// keys of all seal keys in real subtrees, which is very expensive, in parallel on the current
+    /// rayon thread pool, call this inside [`rayon::ThreadPool::install()`] to choose the thread
+    /// pool. Stored roots of subtrees that don't belong to `secret_seed` are detected by the
+    /// worker, see [`SealKeysError::SubtreeRootMismatch`].
     ///
     /// Returns seal keys and the worker that hands them out, which needs to be running for
     /// [`Self::seal()`] to work. Nothing is written to the counter until the worker runs, see
@@ -615,6 +617,7 @@ impl SealKeys {
         storage: Storage,
         secret_seed: &WotsPlusCSealSecretSeed,
         identity_hash: &Blake3Hash,
+        genesis_root: &BlockRoot,
         real_subtrees: RealSealKeySubtrees,
     ) -> Result<(Self, SealKeysWorker<Storage>), SealKeysError>
     where
@@ -622,7 +625,7 @@ impl SealKeys {
     {
         let counter =
             SealKeyCounter::read_latest(&storage)?.ok_or(SealKeysError::InvalidCounter)?;
-        let hashing_keys = FarmCommitmentsHashingKeys::derive(identity_hash);
+        let hashing_keys = FarmCommitmentsHashingKeys::derive(identity_hash, genesis_root);
 
         let (subtree_roots, seal_key_commitments_root) = if let Some(seal_key_commitments) =
             read_seal_key_commitments(&storage, &hashing_keys, real_subtrees)?

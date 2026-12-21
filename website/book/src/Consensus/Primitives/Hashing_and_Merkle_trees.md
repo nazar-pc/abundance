@@ -56,15 +56,15 @@ Keys come from two sources:
   `hash("beacon-chain-header-merkle-tree")`.
 - **Derived keys** come from `derive_key`. The context names the application, a date and the purpose. This is the
   format BLAKE3's documentation recommends for contexts that must be globally unique. For example, every farm derives
-  keys from its identity hash with contexts like `"abundance 2026-12-13 farm commitments root"` (see
-  [`FarmCommitmentsHashingKeys`]).
+  keys from its identity hash and the genesis root of the chain with contexts like
+  `"abundance 2026-12-13 farm commitments root"` (see [`FarmCommitmentsHashingKeys`]).
 
 [`ab_blake3::const_hash()`]: /rust-docs/ab_blake3/fn.const_hash.html
 [`FarmCommitmentsHashingKeys`]: /rust-docs/ab_core_primitives/farm_commitments/struct.FarmCommitmentsHashingKeys.html
 
-The fixed keys of trees, and the contexts of the keys a farm derives from its identity hash, are checked for uniqueness
-when the code compiles. BLAKE3 runs key derivation in its own mode, so a derived key is not the output of the function
-that makes fixed keys. The two kinds don't collide either.
+The fixed keys of trees, and the contexts of the keys a farm derives from its identity hash and the genesis root, are
+checked for uniqueness when the code compiles. BLAKE3 runs key derivation in its own mode, so a derived key is not the
+output of the function that makes fixed keys. The two kinds don't collide either.
 
 ### Keys as bindings
 
@@ -251,8 +251,9 @@ The trees of a farm's commitments are an example (see [Farm commitments]). A nod
 
 The pair is padded to a full block. That costs the same single compression as an unpadded 32-byte input. It also lets
 many pairs be hashed at once with the same SIMD interface as the other trees. For the trees of a farm's commitments the
-key is not fixed: each farm derives its own `tree_key` from its identity hash. Work an attacker puts into finding
-collisions in the trees of one identity can't be reused for another identity.
+key is not fixed: each farm derives its own `tree_key` from its identity hash and the genesis root of the chain. Work an
+attacker puts into finding collisions in the trees of one identity can't be reused for another identity or another
+chain.
 
 [Farm commitments]: ../Farming/Farm_commitments.md
 

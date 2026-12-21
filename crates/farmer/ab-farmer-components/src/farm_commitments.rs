@@ -3,6 +3,7 @@
 #[cfg(test)]
 mod tests;
 
+use ab_core_primitives::block::BlockRoot;
 use ab_core_primitives::block::header::BlockHeaderSealType;
 use ab_core_primitives::farm_commitments::{
     FarmCommitmentsHashingKeys, ShardMembershipCommitmentChain, ShardMembershipCommitmentsSeed,
@@ -32,15 +33,17 @@ pub struct FarmCommitments {
 
 impl FarmCommitments {
     /// Create farm commitments of the farm with `shard_membership_commitments_seed`,
-    /// `identity_hash` and WOTS+C seal keys with `seal_key_commitments_root`.
+    /// `identity_hash` and WOTS+C seal keys with `seal_key_commitments_root` on the chain with
+    /// `genesis_root`.
     ///
     /// Hashes all shard membership commitment chains, which is expensive.
     pub fn new(
         shard_membership_commitments_seed: &ShardMembershipCommitmentsSeed,
         identity_hash: &Blake3Hash,
+        genesis_root: &BlockRoot,
         seal_key_commitments_root: &[u8; WotsPlusCSealPublicKey::SIZE],
     ) -> Self {
-        let hashing_keys = FarmCommitmentsHashingKeys::derive(identity_hash);
+        let hashing_keys = FarmCommitmentsHashingKeys::derive(identity_hash, genesis_root);
 
         let mut chain_ends =
             [[0; ShardMembershipCommitment::SIZE]; ShardMembershipCommitment::NUM_CHAINS];

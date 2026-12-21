@@ -1,6 +1,6 @@
 use ab_aligned_buffer::{OwnedAlignedBuffer, SharedAlignedBuffer};
 use ab_archiving::archiver::{DeriveProgress, SegmentDeriver};
-use ab_core_primitives::block::BlockNumber;
+use ab_core_primitives::block::{BlockNumber, BlockRoot};
 use ab_core_primitives::farm_commitments::ShardMembershipCommitmentsSeed;
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pieces::SegmentProof;
@@ -54,6 +54,7 @@ pub fn criterion_benchmark(c: &mut Criterion) {
         env::var("SECTORS_COUNT").map_or(10, |sectors_count| sectors_count.parse().unwrap());
 
     let identity_hash = &Blake3Hash::new([1; _]);
+    let genesis_root = &BlockRoot::default();
     let shard_membership_commitments_seed = &ShardMembershipCommitmentsSeed::new([0; _]);
     let shard_rotation_index = ShardRotationIndex::ZERO;
     let sector_index = SectorIndex::ZERO;
@@ -94,6 +95,7 @@ pub fn criterion_benchmark(c: &mut Criterion) {
     let farm_commitments = &FarmCommitments::new(
         shard_membership_commitments_seed,
         identity_hash,
+        genesis_root,
         &[0; WotsPlusCSealPublicKey::SIZE],
     );
     let farm_commitments_root = &farm_commitments.farm_commitments_root();

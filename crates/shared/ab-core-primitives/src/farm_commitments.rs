@@ -18,6 +18,12 @@
 //! through [`SectorId`], and it keys the derivation of the shard the farm is assigned to in every
 //! shard rotation, see [`NumShards::derive_shard_index()`].
 //!
+//! All of it is bound to the chain through the genesis root, which every key here is derived
+//! from together with the identity hash of the farm, see [`FarmCommitmentsHashingKeys::derive()`].
+//! So are seal keys and everything derived from the farm commitments root: sector IDs and proofs of
+//! space, replot points and shard assignment. With a genesis block that commits to entropy only
+//! known at launch, nothing can be plotted before the chain starts.
+//!
 //! Everything here is computed either from public data, which is what verifiers do, or from the
 //! seed, which is private to the farm and the node it trusts.
 //!
@@ -29,6 +35,7 @@
 #[cfg(test)]
 mod tests;
 
+use crate::block::BlockRoot;
 use crate::block::header::BlockHeaderSealType;
 use crate::hashes::Blake3Hash;
 use crate::solutions::{FarmCommitmentsRoot, ShardMembershipCommitment, ShardRotationIndex};
@@ -134,7 +141,8 @@ impl ShardMembershipCommitmentsSeed {
 /// BLAKE3 keys used to build farm commitments of a farm, together with the identity hash of the
 /// farm.
 ///
-/// Derived from the identity hash of the farm, so everyone can compute them.
+/// Derived from the identity hash of the farm and the genesis root of the chain, so everyone can
+/// compute them, see [`Self::derive()`].
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
 pub struct FarmCommitmentsHashingKeys {
     /// Identity hash of the farm the keys are derived for
@@ -175,10 +183,15 @@ impl FarmCommitmentsHashingKeys {
     const SEAL_KEY_COMMITMENTS_TREE_KEY_CONTEXT: &'static str =
         "abundance 2026-12-13 WOTS+C seal key commitments tree";
 
-    /// Derive keys of the farm with `identity_hash`
+    /// Derive keys of the farm with `identity_hash` on the chain with `genesis_root`, which binds
+    /// farm commitments to the chain, see the [module documentation](self)
     #[inline]
-    pub fn derive(identity_hash: &Blake3Hash) -> Self {
-        let key_material = identity_hash.as_bytes();
+    pub fn derive(identity_hash: &Blake3Hash, genesis_root: &BlockRoot) -> Self {
+        let mut key_material = [0; Blake3Hash::SIZE + BlockRoot::SIZE];
+        let (identity_hash_bytes, genesis_root_bytes) = key_material.split_at_mut(Blake3Hash::SIZE);
+        identity_hash_bytes.copy_from_slice(identity_hash.as_bytes());
+        genesis_root_bytes.copy_from_slice(genesis_root.as_bytes());
+        let key_material = &key_material;
 
         Self {
             identity_hash: *identity_hash,
@@ -267,8 +280,10 @@ const {
 /// Shard membership commitment chain of a farm.
 ///
 /// A chain is a BLAKE3 hash chain of [`ShardMembershipCommitment::CHAIN_LENGTH`] values followed by
-/// its chain end. Value 0 is the keyed hash of the identity hash of the farm and the chain index
-/// with the [`ShardMembershipCommitmentsSeed`] of the farm. Every next value is the keyed hash of
+/// its chain end. Value 0 is the keyed hash of
+/// [`FarmCommitmentsHashingKeys::shard_membership_commitment_chain_key`] and the chain index with
+/// the [`ShardMembershipCommitmentsSeed`] of the farm, so it is bound to the identity of the farm
+/// and the chain like the rest of the chain. Every next value is the keyed hash of
 /// the chain index, the index of the step (the index of the previous value) and the previous value
 /// with [`FarmCommitmentsHashingKeys::shard_membership_commitment_chain_key`]. All of them are
 /// truncated to [`ShardMembershipCommitment::SIZE`] bytes. The value after the last one is the
@@ -352,9 +367,9 @@ impl<'a> ShardMembershipCommitmentChain<'a> {
         seed: &ShardMembershipCommitmentsSeed,
         chain_index: u8,
     ) -> Self {
-        let mut input = [0; Blake3Hash::SIZE + size_of::<u8>()];
-        input[..Blake3Hash::SIZE].copy_from_slice(hashing_keys.identity_hash.as_bytes());
-        input[Blake3Hash::SIZE] = chain_index;
+        let mut input = [0; KEY_LEN + size_of::<u8>()];
+        input[..KEY_LEN].copy_from_slice(&hashing_keys.shard_membership_commitment_chain_key);
+        input[KEY_LEN] = chain_index;
 
         let hash = single_block_keyed_hash(seed.as_bytes(), &input)
             .expect("Less than a single block worth of bytes; qed");

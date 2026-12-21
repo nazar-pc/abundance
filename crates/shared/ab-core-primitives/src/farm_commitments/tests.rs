@@ -1,3 +1,4 @@
+use crate::block::BlockRoot;
 use crate::block::header::BlockHeaderSealType;
 use crate::farm_commitments::{
     FarmCommitmentsHashingKeys, ShardMembershipCommitmentChain, ShardMembershipCommitmentsSeed,
@@ -9,6 +10,7 @@ use crate::wots_plus_c_seal::WotsPlusCSealPublicKey;
 const SHARD_MEMBERSHIP_COMMITMENTS_SEED: ShardMembershipCommitmentsSeed =
     ShardMembershipCommitmentsSeed::new([1; _]);
 const IDENTITY_HASH: Blake3Hash = Blake3Hash::new([2; _]);
+const GENESIS_ROOT: BlockRoot = BlockRoot::new(Blake3Hash::new([6; _]));
 const CHAIN_LENGTH: usize = usize::from(ShardMembershipCommitment::CHAIN_LENGTH);
 
 /// Rotation index that reveals value `value_index` of chain `chain_index`
@@ -21,11 +23,14 @@ fn shard_rotation_index(chain_index: u8, value_index: u16) -> ShardRotationIndex
 
 #[test]
 fn farm_commitments_hashing_keys() {
-    let hashing_keys = FarmCommitmentsHashingKeys::derive(&IDENTITY_HASH);
+    let hashing_keys = FarmCommitmentsHashingKeys::derive(&IDENTITY_HASH, &GENESIS_ROOT);
     assert_eq!(hashing_keys.identity_hash, IDENTITY_HASH);
 
-    // Independent derivation of all keys
-    let key_material = IDENTITY_HASH.as_bytes();
+    // Independent derivation of all keys from the identity hash followed by the genesis root
+    let mut key_material = [0; 64];
+    key_material[..32].copy_from_slice(IDENTITY_HASH.as_bytes());
+    key_material[32..].copy_from_slice(GENESIS_ROOT.as_bytes());
+    let key_material = &key_material;
     assert_eq!(
         hashing_keys.shard_membership_commitment_chain_key,
         ab_blake3::const_derive_key(
@@ -79,7 +84,17 @@ fn farm_commitments_hashing_keys() {
     }
 
     // And different for different identity hashes
-    let other_hashing_keys = FarmCommitmentsHashingKeys::derive(&Blake3Hash::new([3; _]));
+    let other_hashing_keys =
+        FarmCommitmentsHashingKeys::derive(&Blake3Hash::new([3; _]), &GENESIS_ROOT);
+    for (other_key, key) in keys(&other_hashing_keys).iter().zip(&all_keys) {
+        assert_ne!(other_key, key);
+    }
+
+    // And different for different genesis roots
+    let other_hashing_keys = FarmCommitmentsHashingKeys::derive(
+        &IDENTITY_HASH,
+        &BlockRoot::new(Blake3Hash::new([7; _])),
+    );
     for (other_key, key) in keys(&other_hashing_keys).iter().zip(&all_keys) {
         assert_ne!(other_key, key);
     }
@@ -106,7 +121,7 @@ fn farm_commitments_hashing_keys() {
 
 #[test]
 fn shard_membership_commitment_chain_steps() {
-    let hashing_keys = &FarmCommitmentsHashingKeys::derive(&IDENTITY_HASH);
+    let hashing_keys = &FarmCommitmentsHashingKeys::derive(&IDENTITY_HASH, &GENESIS_ROOT);
     let shard_membership_commitment_chain_key = &hashing_keys.shard_membership_commitment_chain_key;
     let chain_index = 5;
 
@@ -117,10 +132,11 @@ fn shard_membership_commitment_chain_steps() {
     );
     assert_eq!(chain.len(), CHAIN_LENGTH);
 
-    // Value 0 is derived from the seed, the identity hash and the chain index
+    // Value 0 is derived from the seed, the chain key (which depends on the identity hash and the
+    // genesis root) and the chain index
     let value_0 = chain.next().unwrap();
     let mut input = [chain_index; 33];
-    input[..32].copy_from_slice(IDENTITY_HASH.as_bytes());
+    input[..32].copy_from_slice(shard_membership_commitment_chain_key);
     assert_eq!(
         value_0.as_bytes(),
         &ab_blake3::const_keyed_hash(SHARD_MEMBERSHIP_COMMITMENTS_SEED.as_bytes(), &input)
@@ -137,11 +153,22 @@ fn shard_membership_commitment_chain_steps() {
         ),
         (
             ShardMembershipCommitmentChain::new(
-                &FarmCommitmentsHashingKeys::derive(&Blake3Hash::new([3; _])),
+                &FarmCommitmentsHashingKeys::derive(&Blake3Hash::new([3; _]), &GENESIS_ROOT),
                 &SHARD_MEMBERSHIP_COMMITMENTS_SEED,
                 chain_index,
             ),
             "Identity hash",
+        ),
+        (
+            ShardMembershipCommitmentChain::new(
+                &FarmCommitmentsHashingKeys::derive(
+                    &IDENTITY_HASH,
+                    &BlockRoot::new(Blake3Hash::new([7; _])),
+                ),
+                &SHARD_MEMBERSHIP_COMMITMENTS_SEED,
+                chain_index,
+            ),
+            "Genesis root",
         ),
         (
             ShardMembershipCommitmentChain::new(
@@ -188,7 +215,7 @@ fn shard_membership_commitment_chain_steps() {
 
 #[test]
 fn shard_membership_commitment_chain_end() {
-    let hashing_keys = &FarmCommitmentsHashingKeys::derive(&IDENTITY_HASH);
+    let hashing_keys = &FarmCommitmentsHashingKeys::derive(&IDENTITY_HASH, &GENESIS_ROOT);
     let chain_index = 7;
     let new_chain = || {
         ShardMembershipCommitmentChain::new(

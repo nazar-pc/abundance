@@ -1,6 +1,5 @@
 //! Proof of time-related data structures.
 
-use crate::block::BlockRoot;
 use crate::hashes::Blake3Hash;
 use crate::pieces::RecordChunk;
 use crate::solutions::ShardMembershipEntropy;
@@ -334,18 +333,6 @@ impl PotSeed {
     /// Size in bytes
     pub const SIZE: usize = 16;
 
-    /// Derive initial PoT seed from genesis block root
-    #[inline]
-    pub fn from_genesis(genesis_block_root: &BlockRoot, external_entropy: &[u8]) -> Self {
-        let mut hasher = blake3::Hasher::new();
-        hasher.update(genesis_block_root.as_ref());
-        hasher.update(external_entropy);
-        let hash = hasher.finalize();
-        let mut seed = Self::default();
-        seed.copy_from_slice(&hash.as_bytes()[..Self::SIZE]);
-        seed
-    }
-
     /// Derive key from proof of time seed
     #[inline]
     pub fn key(&self) -> PotKey {
@@ -440,6 +427,17 @@ impl fmt::Display for PotOutput {
 impl PotOutput {
     /// Size in bytes
     pub const SIZE: usize = 16;
+
+    /// Proof of time of the genesis block derived from external entropy.
+    ///
+    /// The proof of time chain starts from the genesis block like from any other block, and since
+    /// the output is in the genesis block header, the genesis root commits to the external entropy.
+    #[inline]
+    pub fn from_external_entropy(external_entropy: &[u8]) -> Self {
+        let mut output = Self::default();
+        output.copy_from_slice(&blake3::hash(external_entropy).as_bytes()[..Self::SIZE]);
+        output
+    }
 
     /// Derives the global challenge from the output and slot
     #[inline]

@@ -4,12 +4,12 @@ use crate::source::gossip::ToGossipMessage;
 use crate::source::state::PotState;
 use crate::source::timekeeper::TimekeeperProof;
 use crate::source::{PotSlotInfoStream, PotSourceWorker};
-use crate::test_utils::{GENESIS_SEED, SLOT_ITERATIONS, first_slot_input, prove_slots};
+use crate::test_utils::{SLOT_ITERATIONS, first_slot_input, prove_slots};
 use crate::verifier::PotVerifier;
 use ab_client_api::ChainSyncStatus;
 use ab_core_primitives::block::BlockNumber;
 use ab_core_primitives::hashes::Blake3Hash;
-use ab_core_primitives::pot::{PotCheckpoints, PotParametersChange, PotSeed, SlotNumber};
+use ab_core_primitives::pot::{PotCheckpoints, PotParametersChange, SlotNumber};
 use futures::channel::mpsc;
 use std::assert_matches;
 use tokio::sync::broadcast;
@@ -47,7 +47,7 @@ struct TestSetup {
 
 impl TestSetup {
     fn new() -> Self {
-        let verifier = PotVerifier::new(PotSeed::from(GENESIS_SEED), 100);
+        let verifier = PotVerifier::new(100);
         let pot_state = Arc::new(PotState::new(first_slot_input(), None, verifier.clone()));
         let (to_gossip_sender, to_gossip_receiver) = mpsc::channel(10);
         let (_from_gossip_sender, from_gossip_receiver) = mpsc::channel(10);

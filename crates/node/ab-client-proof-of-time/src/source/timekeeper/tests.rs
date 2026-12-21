@@ -1,14 +1,14 @@
 use crate::source::state::PotState;
 use crate::source::timekeeper::Timekeeper;
-use crate::test_utils::{GENESIS_SEED, first_slot_input};
+use crate::test_utils::first_slot_input;
 use crate::verifier::PotVerifier;
-use ab_core_primitives::pot::{PotSeed, SlotNumber};
+use ab_core_primitives::pot::SlotNumber;
 use futures::channel::mpsc;
 use std::assert_matches;
 
 #[test]
 fn proof_is_sent_only_if_chain_was_extended() {
-    let verifier = PotVerifier::new(PotSeed::from(GENESIS_SEED), 100);
+    let verifier = PotVerifier::new(100);
     let state = PotState::new(first_slot_input(), None, verifier.clone());
     let (mut proof_sender, mut proof_receiver) = mpsc::channel(1);
 

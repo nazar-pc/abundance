@@ -7,7 +7,7 @@ use ab_core_primitives::block::BlockNumber;
 use ab_core_primitives::block::header::{
     BlockHeaderFixedConsensusParameters, OwnedBlockHeaderConsensusParameters,
 };
-use ab_core_primitives::pot::{PotCheckpoints, PotOutput, PotSeed, SlotNumber};
+use ab_core_primitives::pot::{PotCheckpoints, PotOutput, SlotNumber};
 use ab_core_primitives::shard::NumShards;
 use ab_core_primitives::solutions::SolutionRange;
 #[cfg(not(miri))]
@@ -87,15 +87,16 @@ fn consensus_parameters() -> OwnedBlockHeaderConsensusParameters {
     }
 }
 
-/// Checkpoints of slots `1..=num_slots`, starting from the genesis seed
+/// Checkpoints of slots `1..=num_slots` after the genesis block with default proof of time
 #[cfg(not(miri))]
 fn checkpoints_chain(num_slots: usize) -> Vec<PotCheckpoints> {
-    let pot_verifier = PotVerifier::new(PotSeed::default(), 100);
-    let mut pot_input = PotNextSlotInput {
-        slot: SlotNumber::ONE,
-        slot_iterations: SLOT_ITERATIONS,
-        seed: pot_verifier.genesis_seed(),
-    };
+    let pot_verifier = PotVerifier::new(100);
+    let mut pot_input = PotNextSlotInput::derive(
+        SLOT_ITERATIONS,
+        SlotNumber::ZERO,
+        PotOutput::default(),
+        &None,
+    );
 
     iter::repeat_with(|| {
         let checkpoints = pot_verifier
@@ -123,7 +124,7 @@ fn check_with_bogus_checkpoints(
     let checkpoints = vec![PotCheckpoints::default(); num_checkpoints];
 
     check_proof_of_time(
-        &PotVerifier::new(PotSeed::default(), 100),
+        &PotVerifier::new(100),
         SlotNumber::from(BLOCK_AUTHORING_DELAY),
         SlotNumber::from(parent_slot),
         PotOutput::default(),
@@ -161,7 +162,7 @@ fn valid_after_genesis() {
 
     // Checkpoints from slot 1 up to the future slot 5
     let result = check_proof_of_time(
-        &PotVerifier::new(PotSeed::default(), 100),
+        &PotVerifier::new(100),
         SlotNumber::from(BLOCK_AUTHORING_DELAY),
         SlotNumber::ZERO,
         PotOutput::default(),
@@ -186,7 +187,7 @@ fn valid_after_non_genesis() {
 
     // Parent at slot 1 with future slot 5, block at slot 3 with future slot 7
     let result = check_proof_of_time(
-        &PotVerifier::new(PotSeed::default(), 100),
+        &PotVerifier::new(100),
         SlotNumber::from(BLOCK_AUTHORING_DELAY),
         SlotNumber::ONE,
         checkpoints[0].output(),
