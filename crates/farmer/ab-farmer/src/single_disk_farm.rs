@@ -1879,10 +1879,8 @@ impl SingleDiskFarm {
                 fs::remove_file(metadata)?;
             }
         }
-        // TODO: Identity should be able to wipe itself instead of assuming a specific file name
-        //  here
         {
-            let identity = directory.join("identity.bin");
+            let identity = directory.join(Identity::FILE_NAME);
             if identity.exists() {
                 info!("Deleting identity file at {}", identity.display());
                 fs::remove_file(identity)?;

@@ -10,7 +10,7 @@
 //! of the index, the sector stays valid for [`ReplotSchedule::grace_blocks`] beacon chain blocks,
 //! in which it has to be replotted.
 //!
-//! At genesis history size is 1, but replot points of period 0 are 1, 2 or 3, so most sector
+//! At genesis history size is 1, but replot points of period 0 are 1, 2 or 3, so half of sector
 //! indices would have nothing to plot. To allow plotting from genesis, a sector of any index can
 //! also be plotted at history size 1. It stays valid until history reaches the first replot point
 //! of its index above 1, plus the grace.

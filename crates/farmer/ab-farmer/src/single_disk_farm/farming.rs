@@ -246,7 +246,6 @@ where
         .await
         .map_err(|error| FarmingError::FailedToGetFarmerInfo { error })?;
 
-    // We assume that each slot is one second
     let farming_timeout = farmer_app_info.farming_timeout;
 
     // TODO: Reuse global table generator (this comment is in many files)

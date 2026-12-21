@@ -444,8 +444,9 @@ pub enum SolutionVerifyError {
 
 /// Parameters for stateless solution verification.
 ///
-/// These only include the information already contained in the block itself, meaning verification
-/// of different blocks can be done concurrently.
+/// These only include the information contained in the block itself and values derived from
+/// earlier blocks that don't require its parent to be imported, meaning verification of different
+/// blocks can be done concurrently.
 #[derive(Debug, Clone)]
 #[cfg_attr(feature = "scale-codec", derive(Encode, Decode, MaxEncodedLen))]
 pub struct SolutionVerifyStatelessParams {
@@ -507,8 +508,8 @@ pub struct SolutionVerifyFullParams {
     pub piece: SolutionVerifyPieceParams,
 }
 
-/// Proof-of-time verifier to be used in [`Solution::verify_full()`]
-pub trait SolutionPotVerifier {
+/// Proof-of-Space verifier to be used in [`Solution::verify_full()`]
+pub trait SolutionPosVerifier {
     /// Check whether proof created earlier is valid
     fn is_proof_valid(seed: &PosSeed, s_bucket: SBucket, proof: &PosProof) -> bool;
 }
@@ -1205,7 +1206,7 @@ impl Solution {
     ///
     /// Same as [`Self::verify_stateless()`] followed by [`Self::verify_piece()`], but recomputes
     /// the farm commitments root only once.
-    pub fn verify_full<PotVerifier>(
+    pub fn verify_full<PosVerifier>(
         &self,
         slot: SlotNumber,
         genesis_root: &BlockRoot,
@@ -1215,14 +1216,14 @@ impl Solution {
         params: &SolutionVerifyFullParams,
     ) -> Result<(), SolutionVerifyError>
     where
-        PotVerifier: SolutionPotVerifier,
+        PosVerifier: SolutionPosVerifier,
     {
         let farm_commitments_root = self
             .farm_commitments_root(genesis_root, shard_rotation_index, seal, pre_seal_hash)
             .ok_or(SolutionVerifyError::InvalidSeal)?;
         let sector_id = self.sector_id(&farm_commitments_root);
 
-        self.verify_stateless_inner::<PotVerifier>(
+        self.verify_stateless_inner::<PosVerifier>(
             &sector_id,
             &farm_commitments_root,
             slot,
@@ -1240,7 +1241,7 @@ impl Solution {
     /// `genesis_root` is that of the chain, `shard_rotation_index` is that of the block, `seal` is
     /// the seal of the block and `pre_seal_hash` is its pre-seal hash, the farm commitments root of
     /// the solution is recomputed from them, see [`Self::farm_commitments_root()`].
-    pub fn verify_stateless<PotVerifier>(
+    pub fn verify_stateless<PosVerifier>(
         &self,
         slot: SlotNumber,
         genesis_root: &BlockRoot,
@@ -1250,17 +1251,17 @@ impl Solution {
         params: &SolutionVerifyStatelessParams,
     ) -> Result<(), SolutionVerifyError>
     where
-        PotVerifier: SolutionPotVerifier,
+        PosVerifier: SolutionPosVerifier,
     {
         let farm_commitments_root = self
             .farm_commitments_root(genesis_root, shard_rotation_index, seal, pre_seal_hash)
             .ok_or(SolutionVerifyError::InvalidSeal)?;
         let sector_id = self.sector_id(&farm_commitments_root);
 
-        self.verify_stateless_inner::<PotVerifier>(&sector_id, &farm_commitments_root, slot, params)
+        self.verify_stateless_inner::<PosVerifier>(&sector_id, &farm_commitments_root, slot, params)
     }
 
-    fn verify_stateless_inner<PotVerifier>(
+    fn verify_stateless_inner<PosVerifier>(
         &self,
         sector_id: &SectorId,
         farm_commitments_root: &FarmCommitmentsRoot,
@@ -1268,7 +1269,7 @@ impl Solution {
         params: &SolutionVerifyStatelessParams,
     ) -> Result<(), SolutionVerifyError>
     where
-        PotVerifier: SolutionPotVerifier,
+        PosVerifier: SolutionPosVerifier,
     {
         let SolutionVerifyStatelessParams {
             shard_index,
@@ -1326,7 +1327,7 @@ impl Solution {
         let s_bucket_audit_index = sector_slot_challenge.s_bucket_audit_index();
 
         // Check that proof of space is valid
-        if !PotVerifier::is_proof_valid(
+        if !PosVerifier::is_proof_valid(
             &sector_id.derive_evaluation_seed(self.piece_offset),
             s_bucket_audit_index,
             &self.proof_of_space,

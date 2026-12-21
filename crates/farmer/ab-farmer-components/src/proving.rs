@@ -41,14 +41,6 @@ pub trait ProvableSolutions: Iterator {
 /// Errors that happen during proving
 #[derive(Debug, Error)]
 pub enum ProvingError {
-    /// Failed to create polynomial for record
-    #[error("Failed to create polynomial for record at offset {piece_offset}: {error}")]
-    FailedToCreatePolynomialForRecord {
-        /// Piece offset
-        piece_offset: PieceOffset,
-        /// Lower-level error
-        error: String,
-    },
     /// Failed to decode sector contents map
     #[error("Failed to decode sector contents map: {0}")]
     FailedToDecodeSectorContentsMap(#[from] SectorContentsMapFromBytesError),
@@ -88,7 +80,6 @@ impl ProvingError {
             reason = "Do not care about fields"
         )]
         match self {
-            ProvingError::FailedToCreatePolynomialForRecord { .. } => false,
             ProvingError::FailedToDecodeSectorContentsMap(_) => false,
             ProvingError::SBucketSizeMismatch { .. } => false,
             ProvingError::Io(_) => true,

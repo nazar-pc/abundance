@@ -68,8 +68,8 @@ type FarmIndex = u8;
 #[derive(Debug, Parser)]
 struct CpuPlottingOptions {
     /// How many sectors a farmer will download concurrently. Limits memory usage of
-    /// the plotting process. Defaults to `--cpu-sector-encoding-concurrency` + 1 to download
-    /// future sector ahead of time.
+    /// the plotting process. Defaults to 3 for every plotting thread pool to download future
+    /// sectors ahead of time.
     ///
     /// Increasing this value will cause higher memory usage.
     #[arg(long)]

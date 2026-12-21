@@ -31,7 +31,7 @@ extern crate alloc;
 use ab_core_primitives::pieces::Record;
 use ab_core_primitives::pos::{PosProof, PosSeed};
 use ab_core_primitives::sectors::SBucket;
-use ab_core_primitives::solutions::SolutionPotVerifier;
+use ab_core_primitives::solutions::SolutionPosVerifier;
 #[cfg(feature = "alloc")]
 use alloc::boxed::Box;
 #[cfg(feature = "alloc")]
@@ -146,7 +146,7 @@ pub trait TableGenerator<T: Table>:
 }
 
 /// Proof of space kind
-pub trait Table: SolutionPotVerifier + Sized + Send + Sync + 'static {
+pub trait Table: SolutionPosVerifier + Sized + Send + Sync + 'static {
     /// Proof of space table type
     const TABLE_TYPE: PosTableType;
     /// Instance that can be used to generate tables with better performance

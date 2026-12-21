@@ -112,14 +112,14 @@ pub struct SlotInfo {
     pub slot: SlotNumber,
     /// Global slot challenge
     pub global_challenge: Blake3Hash,
-    /// Acceptable solution range for farmer audits
+    /// Solution range of a leaf shard, the widest range a solution can qualify with, used for
+    /// farmer audits
     pub solution_range: SolutionRange,
     /// Shard rotation, which determines the shard membership commitment revealed in a solution
     pub shard_rotation_index: ShardRotationIndex,
 }
 
-/// Response of a slot challenge consisting of an optional solution and
-/// the submitter(farmer)'s secret key for block signing.
+/// Response to a slot challenge with a solution for that slot
 #[derive(Clone, Debug, Encode, Decode, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SolutionResponse {

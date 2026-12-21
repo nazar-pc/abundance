@@ -78,7 +78,7 @@ fn create_proofs_internal(seed: &PosSeed, proofs: &mut PosProofs) {
 #[derive(Debug)]
 pub struct ShimTable;
 
-impl ab_core_primitives::solutions::SolutionPotVerifier for ShimTable {
+impl ab_core_primitives::solutions::SolutionPosVerifier for ShimTable {
     #[cfg_attr(feature = "no-panic", no_panic::no_panic)]
     fn is_proof_valid(seed: &PosSeed, s_bucket: SBucket, proof: &PosProof) -> bool {
         let Some(correct_proof) = find_proof(seed, u32::from(s_bucket)) else {
@@ -96,7 +96,7 @@ impl Table for ShimTable {
 
     #[cfg_attr(feature = "no-panic", no_panic::no_panic)]
     fn is_proof_valid(seed: &PosSeed, s_bucket: SBucket, proof: &PosProof) -> bool {
-        <Self as ab_core_primitives::solutions::SolutionPotVerifier>::is_proof_valid(
+        <Self as ab_core_primitives::solutions::SolutionPosVerifier>::is_proof_valid(
             seed, s_bucket, proof,
         )
     }

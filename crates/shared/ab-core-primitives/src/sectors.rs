@@ -205,6 +205,7 @@ impl SectorId {
         let min_history_size_in_pieces = recent_segments_in_pieces
             * recent_history_fraction.1.in_pieces().get()
             / recent_history_fraction.0.in_pieces();
+        // The same hash is used as the evaluation seed, see `Self::derive_evaluation_seed()`
         let input_hash = {
             let mut bytes_to_hash = [0; Self::SIZE + PieceOffset::SIZE];
             bytes_to_hash[..Self::SIZE].copy_from_slice(self.as_ref());
@@ -245,7 +246,12 @@ impl SectorId {
         SectorSlotChallenge(sector_slot_challenge.to_array().into())
     }
 
-    /// Derive evaluation seed
+    /// Derive evaluation seed.
+    ///
+    /// This is intentionally the same hash that [`Self::derive_piece_index()`] reduces to a piece
+    /// index, without domain separation. Both only need to be pseudorandom and to be fixed by the
+    /// sector ID and piece offset. The seed is only used as a key for Proof-of-Space, so knowing
+    /// which piece it corresponds to gives no advantage in finding proofs.
     pub fn derive_evaluation_seed(&self, piece_offset: PieceOffset) -> PosSeed {
         let mut bytes_to_hash = [0; Self::SIZE + PieceOffset::SIZE];
         bytes_to_hash[..Self::SIZE].copy_from_slice(self.as_ref());

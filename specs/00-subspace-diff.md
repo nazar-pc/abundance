@@ -73,7 +73,7 @@ points in between were plotted, which an honest farmer doesn't do: in late histo
 one period and the very start of the next one, which is negligible, while in the earliest history periods are only a few
 to a few hundred segments long, so history can cross replot points of an index in several consecutive periods within one
 grace window, depending on how fast it grows, which consensus doesn't limit. So one farm commitments root can hold
-sectors of many history sizes without exceeding the size of one unit, and every farm replots about half of its plot per
+sectors of many history sizes without exceeding the size of one farm, and every farm replots about half of its plot per
 doubling of history, evenly over time.
 
 ## Chunks

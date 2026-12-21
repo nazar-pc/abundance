@@ -26,7 +26,7 @@ where
             identity_hash,
         }) = block_sealing_info_notifications.next().await
         {
-            // Multiple plots might have solved, only sign with the correct one
+            // Multiple farms might have solved, only seal with the one whose identity hash matches
             if identity_hash != own_identity_hash {
                 continue;
             }
