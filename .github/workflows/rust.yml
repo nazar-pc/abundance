@@ -62,7 +62,7 @@ jobs:
       #  are only built, see `command` in `cargo-test`
       - &install-nextest-step
         name: Install cargo-nextest
-        uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # 2.90.19
+        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # 2.91.3
         with:
           tool: cargo-nextest
         if: matrix.platform.miri != true && !contains(matrix.platform.target, '-none')
@@ -179,7 +179,7 @@ jobs:
       # either.
       - &install-kache-step
         name: Install kache
-        uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029
+        uses: kunobi-ninja/kache-action@66f8e9fa2c4dc1d4e3e1b2018a2cd8161ae41288
         with:
           version: v2.5.1
           cache-c-cpp: 'true'
@@ -191,7 +191,7 @@ jobs:
 
       - &install-wild-linker-step
         name: Install wild-linker
-        uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # 2.90.19
+        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # 2.91.3
         with:
           tool: wild-linker
         if: runner.os == 'Linux'
