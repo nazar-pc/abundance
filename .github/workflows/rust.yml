@@ -179,7 +179,7 @@ jobs:
       # either.
       - &install-kache-step
         name: Install kache
-        uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029
+        uses: kunobi-ninja/kache-action@66f8e9fa2c4dc1d4e3e1b2018a2cd8161ae41288
         with:
           version: v2.5.1
           cache-c-cpp: 'true'
