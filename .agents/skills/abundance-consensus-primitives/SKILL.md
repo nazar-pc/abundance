@@ -126,29 +126,23 @@ details, this is the intent behind them:
 
 ## Solutions and pieces
 
-- Solutions and pieces don't carry indices that can be derived, see "Indices that are not carried" in the book's
-  `Consensus/Archival_history/Pieces.md`. Finding the super segment header with a binary search by segment index is cheap
-  enough, don't add the super segment index back to save it.
-- A solution reveals the shard membership commitment of its farm for the shard rotation of the block, with a proof of
-  its chain end in the shard membership commitments tree. Verifiers hash it forward to the chain end, recover the seal
-  key commitments root from the seal of the block and its pre-seal hash, recompute the farm commitments root with
-  `Solution::farm_commitments_root()` and derive `SectorId`, the shard and replot points from that root. Solution
-  verification takes the genesis root, the rotation index, the seal and the pre-seal hash rather than a root and
-  recomputes the root itself, so a verifier can't pass a root that doesn't come from the solution and the block. The
-  roots are not in the solution or the header and there is no separate check of the shard membership commitment, its
-  proof or the seal: a wrong one results in a different root, which shows up as a wrong shard or an invalid proof of
-  space. The only standalone failure is a seal that recovers no root at all (`SolutionVerifyError::InvalidSeal`). The
-  seal type is an input of the farm commitments root, so one root can't be opened with seals of two types. The rotation
-  index follows from the beacon chain block number, like the shard membership entropy, so it isn't in the solution
-  either. Which shard membership commitment a farm reveals depends only on the rotation index, so farmers receive it in
-  `SlotInfo` and don't need to know anything else about shards.
-- Shard membership commitments and the farm commitments root use fixed keys, while `SealKeyHashingKeys` are derived from
-  the genesis root and the shard membership commitments root, which binds farms to the chain so that nothing can be
-  plotted before launch once the genesis block commits to launch entropy. Proofs of space don't depend on segment
-  contents, so the contents of the genesis segment (zero padding included) play no part in this, and binding `SectorId`
-  or the proof of space seed to the chain directly was rejected as more invasive. The point is a common starting line
-  and a known, zero amount of space at launch that the initial solution range is chosen for, not stopping farmers who
-  plot fast.
+- Solutions and pieces don't carry indices that can be derived, see "Piece indices that are not carried" in the book's
+  `Consensus/Archival_history/Pieces.md`. Finding the super segment header with a binary search by segment index is
+  cheap enough, don't add the super segment index back to save it.
+- The book's `Consensus/Farming/` pages explain farm identity, seal keys, farm commitments, the genesis binding, the
+  replot schedule and how verifiers recompute the farm commitments root from a solution and its seal. Rules for code
+  on top of that:
+  - Solution verification takes the genesis root, the rotation index, the seal and the pre-seal hash rather than a root
+    and recomputes the root itself, so a verifier can't pass a root that doesn't come from the solution and the block.
+    Don't add the roots to solutions or headers, and don't add separate checks of the shard membership commitment, its
+    proof or the seal: a wrong one already results in a different root.
+  - Binding `SectorId` or the Proof-of-Space seed to the chain directly was rejected as more invasive than deriving
+    `SealKeyHashingKeys` from the genesis root. The contents of the genesis segment (zero padding included) play
+    no part in preventing plotting before launch.
+  - Farmers receive the shard rotation index in `SlotInfo`, which determines the shard membership commitment to reveal,
+    and don't need to know anything else about shards.
+  - Don't add an identifier of the farm to solutions. The shard membership commitments root, which verifiers recompute
+    from the solution, identifies the farm, and the keys of its seal keys are derived from it.
 - `ab_core_primitives::wots_plus_c_seal` provides WOTS+C one-time signatures for block seals, the book's
   `Consensus/Primitives/One_time_signatures.md` explains the scheme and why it is used the way it is. Its parameters and
   BLAKE3 hasher are fixed and private, so callers only see seal-specific types. Hash layouts are consensus, pinned by
