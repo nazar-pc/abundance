@@ -27,7 +27,7 @@ use ab_client_proof_of_time::source::{PotSourceWorker, init_pot_state};
 use ab_client_proof_of_time::verifier::PotVerifier;
 use ab_core_primitives::block::BlockNumber;
 use ab_core_primitives::block::owned::{GenericOwnedBlock, OwnedBeaconChainBlock};
-use ab_core_primitives::pot::{PotParametersChange, PotSeed};
+use ab_core_primitives::pot::PotParametersChange;
 use ab_core_primitives::segments::{HistorySize, RecordedHistorySegment};
 use ab_direct_io_file::DirectIoFile;
 use ab_erasure_coding::ErasureCoding;
@@ -492,7 +492,8 @@ pub(crate) struct Run {
     #[arg(long)]
     force_authoring: bool,
     // TODO: A better type than a string here
-    /// External entropy, used initially when the PoT chain starts to derive the first seed
+    /// External entropy, which the proof of time of the genesis block is derived from, so it
+    /// determines the genesis root
     #[arg(long)]
     pot_external_entropy: Option<String>,
     /// Network options
@@ -558,7 +559,11 @@ impl Run {
             });
         };
         let chain_spec = chain.chain_spec();
-        let genesis_block = chain_spec.genesis_block();
+        let pot_external_entropy = derive_pot_external_entropy(
+            &chain_spec,
+            pot_external_entropy.as_deref().map(str::as_bytes),
+        );
+        let genesis_block = chain_spec.genesis_block(pot_external_entropy);
         let genesis_root = *genesis_block.header.root();
         let consensus_constants = *chain_spec.consensus_constants();
 
@@ -660,15 +665,7 @@ impl Run {
         info!("📋 Chain specification: {}", chain_spec.name(),);
         info!("💾 Database path: {}", db_path.display());
 
-        let pot_external_entropy = derive_pot_external_entropy(
-            &chain_spec,
-            pot_external_entropy.as_deref().map(str::as_bytes),
-        );
-
-        let pot_verifier = PotVerifier::new(
-            PotSeed::from_genesis(&genesis_root, pot_external_entropy),
-            POT_VERIFIER_CACHE_SIZE,
-        );
+        let pot_verifier = PotVerifier::new(POT_VERIFIER_CACHE_SIZE);
 
         // The header is not kept, the database doesn't drop blocks while they are referenced
         let pot_state = Arc::new(init_pot_state(

@@ -207,39 +207,31 @@ fn check_proof_of_time(
     }
 
     // The number of checkpoints must match the difference between parent's and this block's
-    // future slots.
-    //
-    // The first block after genesis is a special case and is handled separately here.
-    if !(u64::from(slots_between_blocks) == checkpoints.len() as u64
-        || (parent_slot == SlotNumber::ZERO && u64::from(future_slot) == checkpoints.len() as u64))
-    {
+    // future slots
+    let future_slots_between_blocks = future_slot.checked_sub(parent_future_slot).expect(
+        "The slot is after the parent slot, so the future slot is after the parent future slot; \
+        qed",
+    );
+    if u64::from(future_slots_between_blocks) != checkpoints.len() as u64 {
         return Err(BlockVerificationError::from(
             BeaconChainBlockVerificationError::InvalidPotCheckpoints,
         ));
     }
 
-    let mut pot_input = if parent_slot == SlotNumber::ZERO {
-        PotNextSlotInput {
-            slot: parent_slot + SlotNumber::ONE,
-            slot_iterations: parent_consensus_parameters.fixed_parameters.slot_iterations,
-            seed: pot_verifier.genesis_seed(),
-        }
-    } else {
-        // Calculate slot iterations as of parent future slot
-        let slot_iterations = parent_pot_parameters_change
-            .and_then(|parameters_change| {
-                (parameters_change.slot <= parent_future_slot)
-                    .then_some(parameters_change.slot_iterations)
-            })
-            .unwrap_or(parent_consensus_parameters.fixed_parameters.slot_iterations);
-        // Derive inputs to the slot, which follows the parent future slot
-        PotNextSlotInput::derive(
-            slot_iterations,
-            parent_future_slot,
-            parent_future_proof_of_time,
-            &parent_pot_parameters_change,
-        )
-    };
+    // Calculate slot iterations as of parent future slot
+    let slot_iterations = parent_pot_parameters_change
+        .and_then(|parameters_change| {
+            (parameters_change.slot <= parent_future_slot)
+                .then_some(parameters_change.slot_iterations)
+        })
+        .unwrap_or(parent_consensus_parameters.fixed_parameters.slot_iterations);
+    // Derive inputs to the slot, which follows the parent future slot
+    let mut pot_input = PotNextSlotInput::derive(
+        slot_iterations,
+        parent_future_slot,
+        parent_future_proof_of_time,
+        &parent_pot_parameters_change,
+    );
 
     // Collect all the data we will use for verification so we can process it in parallel
     let checkpoints_verification_input = iter::once((
@@ -292,28 +284,19 @@ fn check_proof_of_time(
 
     // Make sure proof of time of this block correctly extends proof of time of the parent block
     {
-        let pot_input = if parent_slot == SlotNumber::ZERO {
-            PotNextSlotInput {
-                slot: parent_slot + SlotNumber::ONE,
-                slot_iterations: parent_consensus_parameters.fixed_parameters.slot_iterations,
-                seed: pot_verifier.genesis_seed(),
-            }
-        } else {
-            // Calculate slot iterations as of the parent slot
-            let slot_iterations = parent_pot_parameters_change
-                .and_then(|parameters_change| {
-                    (parameters_change.slot <= parent_slot)
-                        .then_some(parameters_change.slot_iterations)
-                })
-                .unwrap_or(parent_consensus_parameters.fixed_parameters.slot_iterations);
-            // Derive inputs to the slot, which follows the parent slot
-            PotNextSlotInput::derive(
-                slot_iterations,
-                parent_slot,
-                parent_proof_of_time,
-                &parent_pot_parameters_change,
-            )
-        };
+        // Calculate slot iterations as of the parent slot
+        let slot_iterations = parent_pot_parameters_change
+            .and_then(|parameters_change| {
+                (parameters_change.slot <= parent_slot).then_some(parameters_change.slot_iterations)
+            })
+            .unwrap_or(parent_consensus_parameters.fixed_parameters.slot_iterations);
+        // Derive inputs to the slot, which follows the parent slot
+        let pot_input = PotNextSlotInput::derive(
+            slot_iterations,
+            parent_slot,
+            parent_proof_of_time,
+            &parent_pot_parameters_change,
+        );
 
         if !pot_verifier.is_output_valid(
             pot_input,

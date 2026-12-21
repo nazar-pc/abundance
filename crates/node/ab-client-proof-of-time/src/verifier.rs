@@ -26,14 +26,12 @@ struct CacheValue {
 /// Verifier data structure that verifies and caches results of PoT verification
 #[derive(Debug, Clone)]
 pub struct PotVerifier {
-    genesis_seed: PotSeed,
     cache: Arc<Mutex<LruMap<CacheKey, CacheValue>>>,
 }
 
 impl PotVerifier {
-    pub fn new(genesis_seed: PotSeed, cache_size: u32) -> Self {
+    pub fn new(cache_size: u32) -> Self {
         Self {
-            genesis_seed,
             cache: Arc::new(Mutex::new(LruMap::new(ByLength::new(cache_size)))),
         }
     }
@@ -54,11 +52,6 @@ impl PotVerifier {
                 checkpoints: Arc::new(Mutex::new(Some(checkpoints))),
             },
         );
-    }
-
-    /// Get genesis seed
-    pub fn genesis_seed(&self) -> PotSeed {
-        self.genesis_seed
     }
 
     /// Try to get checkpoints for provided seed and slot iterations, returns `None` if proving

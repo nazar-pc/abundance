@@ -109,12 +109,14 @@ impl ChainSpec {
         None
     }
 
-    pub(super) fn genesis_block(&self) -> OwnedBeaconChainBlock {
+    /// Genesis block with proof of time derived from `pot_external_entropy`.
+    ///
+    /// The genesis root commits to the external entropy, which farm commitments are bound to
+    /// through it, so with entropy only known at launch nothing can be plotted before launch.
+    pub(super) fn genesis_block(&self, pot_external_entropy: &[u8]) -> OwnedBeaconChainBlock {
         // TODO: Constants need to be mixed into the genesis block somehow, such that they impact
-        //  the genesis root. The genesis block also needs to commit to external entropy only
-        //  known at launch, including `--pot-external-entropy`, which is only mixed into the PoT
-        //  seed right now. Farm commitments are bound to the genesis root, so that nothing can be
-        //  plotted before launch.
+        //  genesis hash
+        let proof_of_time = PotOutput::from_external_entropy(pot_external_entropy);
         OwnedBeaconChainBlock::init([].into_iter(), [].into_iter(), &[])
             .expect("Values of the genesis block are valid; qed")
             .with_header(
@@ -130,8 +132,9 @@ impl ChainSpec {
                 Blake3Hash::default(),
                 &BlockHeaderConsensusInfo {
                     slot: SlotNumber::ZERO,
-                    proof_of_time: PotOutput::default(),
-                    future_proof_of_time: PotOutput::default(),
+                    proof_of_time,
+                    // The future slot of the genesis block is its slot
+                    future_proof_of_time: proof_of_time,
                     solution: Solution::genesis_solution(),
                 },
                 &OwnedBlockHeaderConsensusParameters {

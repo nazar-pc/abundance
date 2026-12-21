@@ -129,6 +129,12 @@ randomness abstraction.
 
 Solution range adjustment is more frequent, 300 blocks instead of 2016 (as in Bitcoin).
 
+## PoT external entropy
+
+External entropy of the proof of time chain is in the header of the genesis block as its proof of time, rather than
+hashed together with the genesis root into the initial seed. So the proof of time chain starts from the genesis block
+like from any other block, and the genesis root commits to the external entropy.
+
 ## PoT iterations adjustment
 
 Number of PoT iterations is adjusted automatically when it is detected that slots are created too frequently on long

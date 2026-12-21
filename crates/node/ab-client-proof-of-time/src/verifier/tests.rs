@@ -11,7 +11,7 @@ fn test_basic() {
     let slot_iterations = SLOT_ITERATIONS;
     let checkpoints_1 = ab_proof_of_time::prove(genesis_seed, slot_iterations).unwrap();
 
-    let verifier = PotVerifier::new(genesis_seed, 1000);
+    let verifier = PotVerifier::new(1000);
 
     // Expected to be valid
     assert!(verifier.is_output_valid(
@@ -139,7 +139,7 @@ fn parameters_change() {
     let checkpoints_3 =
         ab_proof_of_time::prove(checkpoints_2.output().seed(), slot_iterations_2).unwrap();
 
-    let verifier = PotVerifier::new(genesis_seed, 1000);
+    let verifier = PotVerifier::new(1000);
 
     // Changing parameters after first slot
     assert!(verifier.is_output_valid(

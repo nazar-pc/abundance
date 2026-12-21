@@ -47,20 +47,12 @@ pub fn init_pot_state(
         .copied()
         .map(PotParametersChange::from);
 
-    let pot_input = if block_number == BlockNumber::ZERO {
-        PotNextSlotInput {
-            slot: parent_slot + SlotNumber::ONE,
-            slot_iterations: consensus_parameters.fixed_parameters.slot_iterations,
-            seed: pot_verifier.genesis_seed(),
-        }
-    } else {
-        PotNextSlotInput::derive(
-            consensus_parameters.fixed_parameters.slot_iterations,
-            parent_slot,
-            consensus_info.future_proof_of_time,
-            &maybe_next_parameters_change,
-        )
-    };
+    let pot_input = PotNextSlotInput::derive(
+        consensus_parameters.fixed_parameters.slot_iterations,
+        parent_slot,
+        consensus_info.future_proof_of_time,
+        &maybe_next_parameters_change,
+    );
 
     PotState::new(pot_input, maybe_next_parameters_change, pot_verifier)
 }

@@ -381,20 +381,12 @@ where
             // Future slot for which proof must be available before authoring a block at this slot
             let future_slot = slot + self.consensus_constants.block_authoring_delay;
 
-            let pot_input = if parent_number == BlockNumber::ZERO {
-                PotNextSlotInput {
-                    slot: parent_slot + SlotNumber::ONE,
-                    slot_iterations: parent_consensus_parameters.fixed_parameters.slot_iterations,
-                    seed: self.pot_verifier.genesis_seed(),
-                }
-            } else {
-                PotNextSlotInput::derive(
-                    parent_consensus_parameters.fixed_parameters.slot_iterations,
-                    parent_slot,
-                    parent_beacon_chain_header.consensus_info.proof_of_time,
-                    &parent_pot_parameters_change,
-                )
-            };
+            let pot_input = PotNextSlotInput::derive(
+                parent_consensus_parameters.fixed_parameters.slot_iterations,
+                parent_slot,
+                parent_beacon_chain_header.consensus_info.proof_of_time,
+                &parent_pot_parameters_change,
+            );
 
             // Ensure proof of time is valid, according to parent block
             if !self.pot_verifier.is_output_valid(
@@ -412,22 +404,14 @@ where
                 return None;
             }
 
-            let mut checkpoints_pot_input = if parent_number == BlockNumber::ZERO {
-                PotNextSlotInput {
-                    slot: parent_slot + SlotNumber::ONE,
-                    slot_iterations: parent_consensus_parameters.fixed_parameters.slot_iterations,
-                    seed: self.pot_verifier.genesis_seed(),
-                }
-            } else {
-                PotNextSlotInput::derive(
-                    parent_consensus_parameters.fixed_parameters.slot_iterations,
-                    parent_future_slot,
-                    parent_beacon_chain_header
-                        .consensus_info
-                        .future_proof_of_time,
-                    &parent_pot_parameters_change,
-                )
-            };
+            let mut checkpoints_pot_input = PotNextSlotInput::derive(
+                parent_consensus_parameters.fixed_parameters.slot_iterations,
+                parent_future_slot,
+                parent_beacon_chain_header
+                    .consensus_info
+                    .future_proof_of_time,
+                &parent_pot_parameters_change,
+            );
 
             let mut checkpoints =
                 Vec::with_capacity(u64::from(future_slot - parent_future_slot) as usize);
