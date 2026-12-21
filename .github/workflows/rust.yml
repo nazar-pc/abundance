@@ -62,7 +62,7 @@ jobs:
       #  are only built, see `command` in `cargo-test`
       - &install-nextest-step
         name: Install cargo-nextest
-        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # 2.91.3
+        uses: &install-action taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # 2.91.6
         with:
           tool: cargo-nextest
         if: matrix.platform.miri != true && !contains(matrix.platform.target, '-none')
@@ -191,7 +191,7 @@ jobs:
 
       - &install-wild-linker-step
         name: Install wild-linker
-        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # 2.91.3
+        uses: *install-action
         with:
           tool: wild-linker
         if: runner.os == 'Linux'

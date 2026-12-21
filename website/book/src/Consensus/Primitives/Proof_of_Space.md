@@ -105,11 +105,7 @@ Each table after the first is built from pairs of matching entries of the previo
 vars: {d2-config: {layout-engine: elk}}
 direction: right
 
-(* -> *)[*].style.border-radius: 40
-*.width: 90
 b*.width: 120
-m*.width: 100
-e*.width: 100
 
 y16: "16"
 y42: "42"
@@ -222,12 +218,7 @@ entry in it is its `x`.
 vars: {d2-config: {layout-engine: elk}}
 direction: right
 
-(* -> *)[*].style.border-radius: 30
-**.style.font-size: 20
-g*.height: 65
-t*.height: 65
-
-g1: "table 1\n  x₁ … x₁₆  "
+g1: "table 1\n x₁ … x₁₆  "
 g2: "table 1\nx₁₇ … x₃₂"
 g3: "table 1\nx₃₃ … x₄₈"
 g4: "table 1\nx₄₉ … x₆₄"
@@ -293,16 +284,16 @@ each byte from its most significant bit.
    `PARAM_EXT` most significant bits of `x`. Store entries `(y, metadata = x)` and sort them by `y`.
 2. **Tables 2 to 7.** For table `n`, go through the buckets of table `n - 1` in order, with a window of two adjacent
    buckets `i` and `i + 1`:
-   1. For every entry of bucket `i`, compute its `PARAM_M` targets from its position within the bucket and the parity
-      of `i` (see [Buckets and matching](#buckets-and-matching)).
-   2. For every entry of bucket `i + 1` whose position within the bucket is one of those targets, compute a new entry:
-      - Concatenate the left entry's `y` (`K + PARAM_EXT` bits), the left entry's metadata and the right entry's
-        metadata. Pad with zero bits to whole bytes and hash with BLAKE3.
-      - The new `y` is the first `K + PARAM_EXT` bits of the hash.
-      - The new metadata is the concatenation of both metadata for tables 2 and 3. For tables 4 to 6, it is the next
-        bits of the hash after `y`, as many as the table's metadata size. Table 7 has no metadata.
-      - Store the new entry with the positions of the left and the right entry in table `n - 1`.
-   3. When all windows are done, sort table `n` by `y`.
+    1. For every entry of bucket `i`, compute its `PARAM_M` targets from its position within the bucket and the parity
+       of `i` (see [Buckets and matching](#buckets-and-matching)).
+    2. For every entry of bucket `i + 1` whose position within the bucket is one of those targets, compute a new entry:
+        - Concatenate the left entry's `y` (`K + PARAM_EXT` bits), the left entry's metadata and the right entry's
+          metadata. Pad with zero bits to whole bytes and hash with BLAKE3.
+        - The new `y` is the first `K + PARAM_EXT` bits of the hash.
+        - The new metadata is the concatenation of both metadata for tables 2 and 3. For tables 4 to 6, it is the next
+          bits of the hash after `y`, as many as the table's metadata size. Table 7 has no metadata.
+        - Store the new entry with the positions of the left and the right entry in table `n - 1`.
+    3. When all windows are done, sort table `n` by `y`.
 3. **A proof for an s-bucket.** Find an entry of table 7 whose `y`, shifted right by `PARAM_EXT` bits, equals the
    s-bucket index. Follow its two positions to table 6, the positions of those entries to table 5, and so on, always
    the left position before the right one. In table 1 this gives 64 `x` values. Write each with `K` bits, one after

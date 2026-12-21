@@ -23,9 +23,9 @@ jobs:
           submodules: 'true'
 
       - name: Install mdbook with extra preprocessors
-        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # 2.91.3
+        uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # 2.91.6
         with:
-          tool: d2@0.11.0,mdbook@0.5,mdbook-d2@0.3.11
+          tool: d2@0.12.0,mdbook@0.5,mdbook-d2@0.3.11
 
       - name: Create target dir
         run: mkdir gh-pages
