@@ -9,7 +9,7 @@ AES. [Slots] describes how the chain of outputs becomes slots and challenges. [P
 blocks carry Proof-of-Time.
 
 [Slots]: ../Slots.md
-[Proof-of-Time in blocks]: ../Blocks/Proof_of_time_in_blocks.md
+[Proof-of-Time in blocks]: ../Blocks/Proof_of_Time_in_blocks.md
 
 > [!TIP]
 > **From Subspace**
@@ -163,7 +163,10 @@ other primitives, it relies only on symmetric primitives: a block cipher and a h
 The remaining concern is hardware. Common x86-64 and ARM CPUs execute an AES round as a single instruction. These are
 AES-NI on x86-64 and the cryptography extension on ARMv8. Each step of ten rounds thus already runs on dedicated
 circuits in the CPU. The Supranational study mentioned above did not expect a custom chip to be significantly faster
-than the best CPU implementation. A faster processor still produces outputs somewhat earlier than others. [Security]
+than the best CPU implementation. To take even that margin away, the plan is to develop a Proof-of-Time ASIC and
+distribute it to the community. It doesn't have to reach the theoretical limit of AES latency. Every step closer to it,
+relative to what an adversary might have, narrows the advantage of a custom chip or of a low-latency implementation
+that someone keeps to themselves. A faster processor still produces outputs somewhat earlier than others. [Security]
 analyses how much of a head start that gives and how the protocol limits it.
 
 [Security]: ../Putting_it_together/Security.md

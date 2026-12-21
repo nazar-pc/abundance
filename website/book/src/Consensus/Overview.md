@@ -105,13 +105,13 @@ Step by step:
    Import also recomputes the state root and checks it. See [Block verification].
 7. **Confirmation.** When a block with block number `n` is added on top of the chain, block
    `n - block_confirmation_depth` is confirmed. That is currently 100 blocks below. See [Confirmation].
-8. **Archiving.** Confirmed blocks are appended to the archived history and cut into segments of 128 MiB. Each segment
-   is erasure coded into 256 pieces of a little over 1 MiB. The roots of new segments are listed in the body of a later
-   block. A segment whose last archived block is `L` appears in block `L + block_confirmation_depth + 1`. The genesis
-   segment appears in block 1. See [Segments] and [Pieces].
-9. **Super segments.** In the block that lists new segment roots, the beacon chain combines segment roots into a super
-   segment. The super segment root is in the header of that block. A super segment gives every segment in it a global
-   index. It also gives every piece a proof against the super segment root. See [Global history].
+8. **Archiving.** Confirmed blocks are appended to the archived history and cut into recorded history segments of 128
+   MiB. Each is erasure coded into an archived history segment of 256 pieces of a little over 1 MiB. The roots of new
+   segments are included in the body of a later block. A segment whose last archived block is `n` appears in block
+   `n + block_confirmation_depth + 1`. The genesis segment appears in block 1. See [Segments] and [Pieces].
+9. **Super segments.** In the block that includes new segment roots, the beacon chain combines segment roots into a
+   super segment. The super segment root is in the header of that block. A super segment gives every segment in it a
+   global index. It also gives every piece a proof against the super segment root. See [Global history].
 10. **Plotting, and back to the start.** Farmers plot pieces of the new history into their sectors on a deterministic
     [replot schedule]. Those sectors are audited in later slots. See [Plotting].
 
@@ -119,12 +119,12 @@ Step by step:
 [Proof-of-Time]: Primitives/Proof_of_Time.md
 [Auditing]: Farming/Auditing.md
 [Proving]: Farming/Proving.md
-[Block production and sealing]: Blocks/Block_production.md
+[Block production and sealing]: Blocks/Block_production_and_sealing.md
 [Block verification]: Blocks/Block_verification.md
 [Confirmation]: Blocks/Confirmation.md
-[Segments]: History/Segments.md
-[Pieces]: History/Pieces.md
-[Global history]: History/Global_history.md
+[Segments]: Archival_history/Segments.md
+[Pieces]: Archival_history/Pieces.md
+[Global history]: Archival_history/Global_history.md
 [replot schedule]: Farming/Replot_schedule.md
 [Plotting]: Farming/Plotting.md
 
@@ -138,7 +138,7 @@ from its best block. Every `entropy_injection_interval` blocks, entropy is injec
 derived from an earlier block's Proof-of-Time output and solution. This way the Proof-of-Time chain can't be computed
 far in advance. See [Proof-of-Time in blocks].
 
-[Proof-of-Time in blocks]: Blocks/Proof_of_time_in_blocks.md
+[Proof-of-Time in blocks]: Blocks/Proof_of_Time_in_blocks.md
 
 Each part of the loop prevents a different shortcut:
 
@@ -230,7 +230,7 @@ The header carries no public key. The seal is checked through the farm's commitm
 identity of the sector the solution came from. So a seal that doesn't belong to that farm makes the solution invalid
 (see [Farm identity and seal keys] and [Farm commitments]). [Blocks] describes the structure in detail.
 
-[Farm identity and seal keys]: Farming/Farm_identity.md
+[Farm identity and seal keys]: Farming/Farm_identity_and_seal_keys.md
 [Farm commitments]: Farming/Farm_commitments.md
 [Blocks]: Blocks.md
 
@@ -283,13 +283,13 @@ single-chain chapters and [How/Sharding].
 [Hashing and Merkle trees]: Primitives/Hashing_and_Merkle_trees.md
 [Erasure coding]: Primitives/Erasure_coding.md
 [One-time signatures]: Primitives/One_time_signatures.md
-[Archival history]: History.md
-[Retrieval and storage]: History/Retrieval_and_storage.md
+[Archival history]: Archival_history.md
+[Retrieval and storage]: Archival_history/Retrieval_and_storage.md
 [Replot schedule]: Farming/Replot_schedule.md
 [Putting it together]: Putting_it_together.md
-[Genesis and bootstrap]: Putting_it_together/Genesis.md
+[Genesis and bootstrap]: Putting_it_together/Genesis_and_bootstrap.md
 [Security]: Putting_it_together/Security.md
-[Shard hierarchy]: Sharding/Hierarchy.md
+[Shard hierarchy]: Sharding/Shard_hierarchy.md
 [Shard blocks]: Sharding/Shard_blocks.md
 [Shard assignment]: Sharding/Shard_assignment.md
 [Farming on many chains]: Sharding/Farming_on_many_chains.md

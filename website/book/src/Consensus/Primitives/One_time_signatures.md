@@ -9,9 +9,9 @@ changes compared to WOTS+, and the parameters used for seals. [Farm identity and
 describe which keys a farm has and how they are committed to. [Block production and sealing] describes the act of
 sealing a block.
 
-[Farm identity and seal keys]: ../Farming/Farm_identity.md
+[Farm identity and seal keys]: ../Farming/Farm_identity_and_seal_keys.md
 [Farm commitments]: ../Farming/Farm_commitments.md
-[Block production and sealing]: ../Blocks/Block_production.md
+[Block production and sealing]: ../Blocks/Block_production_and_sealing.md
 
 ## Why hash-based one-time signatures
 

@@ -166,11 +166,11 @@ is the proof of the leaf in the whole tree. For example:
 
 - **Archived history.** A record root is a tree of two nodes: the roots of the source chunks and of the parity chunks. A
   segment root is a tree of 256 record roots. All three levels use the same key. So a segment root is the root of one
-  tree over all \\( 2^{24} \\) chunks of the segment. A piece only carries the root of its parity chunks. The root of
+  tree over all \\(2^{24} \\) chunks of the segment. A piece only carries the root of its parity chunks. The root of
   the source chunks is recomputed from the record it contains.
 - **The tree of block roots.** The Merkle Mountain Range below gives the same root as an unbalanced tree with the same
   leaves.
-- **Seal key commitments.** That tree has a leaf for each of a farm's \\( 2^{20} \\) seal keys. Verifiers only recompute
+- **Seal key commitments.** That tree has a leaf for each of a farm's \\(2^{20} \\) seal keys. Verifiers only recompute
   its root from a proof. A farmer computes it in parts, from the roots of subtrees and the levels above them.
 
 ```d2
@@ -192,13 +192,13 @@ parity_root -> record_root
 record_root -> segment_root: "8 levels"
 ```
 
-The same key at every level makes this one tree of \\( 2^{24} \\) chunks. The proof of a chunk in its record has 16
+The same key at every level makes this one tree of \\(2^{24} \\) chunks. The proof of a chunk in its record has 16
 nodes. The proof of the record in its segment has 8 nodes. Together they prove the chunk against the segment root. The
 archiving pages describe how records and chunks are produced ([Erasure coding], [Segments], [Pieces]).
 
 [Erasure coding]: Erasure_coding.md
-[Segments]: ../History/Segments.md
-[Pieces]: ../History/Pieces.md
+[Segments]: ../Archival_history/Segments.md
+[Pieces]: ../Archival_history/Pieces.md
 
 ### Merkle Mountain Range
 

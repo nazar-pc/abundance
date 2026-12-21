@@ -124,38 +124,38 @@ impl FlatPieces {
         }
     }
 
-    /// Iterator over source pieces (even indices)
+    /// Iterator over source pieces (first half)
     #[inline]
     pub fn source_pieces(&self) -> impl ExactSizeIterator<Item = Piece> + '_ {
         self.pieces().take(RecordedHistorySegment::NUM_RAW_RECORDS)
     }
 
-    /// Iterator over source pieces (even indices)
+    /// Iterator over source pieces (first half)
     #[inline]
     pub fn source(&self) -> impl ExactSizeIterator<Item = &'_ InnerPiece> + '_ {
         self.iter().take(RecordedHistorySegment::NUM_RAW_RECORDS)
     }
 
-    /// Mutable iterator over source pieces (even indices)
+    /// Mutable iterator over source pieces (first half)
     #[inline]
     pub fn source_mut(&mut self) -> impl ExactSizeIterator<Item = &'_ mut InnerPiece> + '_ {
         self.iter_mut()
             .take(RecordedHistorySegment::NUM_RAW_RECORDS)
     }
 
-    /// Iterator over parity pieces (odd indices)
+    /// Iterator over parity pieces (second half)
     #[inline]
     pub fn parity_pieces(&self) -> impl ExactSizeIterator<Item = Piece> + '_ {
         self.pieces().skip(RecordedHistorySegment::NUM_RAW_RECORDS)
     }
 
-    /// Iterator over parity pieces (odd indices)
+    /// Iterator over parity pieces (second half)
     #[inline]
     pub fn parity(&self) -> impl ExactSizeIterator<Item = &'_ InnerPiece> + '_ {
         self.iter().skip(RecordedHistorySegment::NUM_RAW_RECORDS)
     }
 
-    /// Mutable iterator over parity pieces (odd indices)
+    /// Mutable iterator over parity pieces (second half)
     #[inline]
     pub fn parity_mut(&mut self) -> impl ExactSizeIterator<Item = &'_ mut InnerPiece> + '_ {
         self.iter_mut()
@@ -174,7 +174,7 @@ impl FlatPieces {
         })
     }
 
-    /// Parallel iterator over source pieces (even indices)
+    /// Parallel iterator over source pieces (first half)
     #[inline]
     #[cfg(feature = "parallel")]
     pub fn par_source(&self) -> impl IndexedParallelIterator<Item = &'_ InnerPiece> + '_ {
@@ -182,7 +182,7 @@ impl FlatPieces {
             .take(RecordedHistorySegment::NUM_RAW_RECORDS)
     }
 
-    /// Mutable parallel iterator over source pieces (even indices)
+    /// Mutable parallel iterator over source pieces (first half)
     #[inline]
     #[cfg(feature = "parallel")]
     pub fn par_source_mut(
@@ -192,7 +192,7 @@ impl FlatPieces {
             .take(RecordedHistorySegment::NUM_RAW_RECORDS)
     }
 
-    /// Parallel iterator over parity pieces (odd indices)
+    /// Parallel iterator over parity pieces (second half)
     #[inline]
     #[cfg(feature = "parallel")]
     pub fn par_parity(&self) -> impl IndexedParallelIterator<Item = &'_ InnerPiece> + '_ {
@@ -200,7 +200,7 @@ impl FlatPieces {
             .skip(RecordedHistorySegment::NUM_RAW_RECORDS)
     }
 
-    /// Mutable parallel iterator over parity pieces (odd indices)
+    /// Mutable parallel iterator over parity pieces (second half)
     #[inline]
     #[cfg(feature = "parallel")]
     pub fn par_parity_mut(

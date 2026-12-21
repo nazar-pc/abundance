@@ -107,7 +107,7 @@ pub struct ConsensusConstants {
 pub struct BlockImportingNotification {
     /// Block number
     pub block_number: BlockNumber,
-    /// Sender for pausing the block import for archiving purposes is not fast enough to process
-    /// the consensus block
+    /// Sender of acknowledgements, block import waits for them, so that archiving can pause it
+    /// when it is not fast enough to keep up
     pub acknowledgement_sender: mpsc::Sender<()>,
 }

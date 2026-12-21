@@ -187,6 +187,10 @@ enforces those instead.
   Documentation is updated in the same commit as the code it describes. Where the code doesn't do what is intended
   yet, documentation still describes the intent and a `TODO` marks the code that has to change. Write it as plain
   prose, the way you would explain it to a colleague.
+* The [book] describes the design of the protocol and of the execution environment, from its sources in
+  `website/book/src/`. A change to anything a page describes, such as a format, a rule, an algorithm, a parameter or a
+  name, updates that page in the same commit, or in a separate commit of the same pull request when the page needs more
+  than a small edit. Code that doesn't do what is intended yet doesn't change the book, a `TODO` in the code is enough.
 * Say what things are and do, directly and once ("Each page group at minimum has a header and a next page group
   entry"), rather than describing them through their consequences or how other code uses them ("Pages of every page
   group that storage items can't use: ..."). Add the reason only where it isn't obvious.
@@ -363,12 +367,18 @@ on anything it covers.
 
 [Agent Skills]: https://agentskills.io
 
-This document, skills and code documentation are where knowledge about the repository lives, not an agent's private
-notes. Keeping them current doesn't wait to be asked for: when something in them turns out to be outdated, wrong,
-redundant or missing, including after a maintainer's correction or decision that applies beyond the task at hand, fix
-it in the same commit as the change that makes it necessary, or in a separate commit when there is no such change, and
-say what changed. Rules for everyone go here, knowledge about one area into the documentation of its code, or into a
-skill when it doesn't fit there.
+The [book] explains the design of the protocol and of the execution environment, its sources are in
+`website/book/src/`. Read the chapters covering an area before working on it, skills only add what the book doesn't
+say.
+
+This document, the book, skills and code documentation are where knowledge about the repository lives, not an agent's
+private notes. Keeping them current doesn't wait to be asked for: when something in them turns out to be outdated,
+wrong, redundant or missing, including after a maintainer's correction or decision that applies beyond the task at
+hand, fix it in the same commit as the change that makes it necessary, or in a separate commit when there is no such
+change, and say what changed. Rules for everyone go here, design and how things work into the book, details of one
+area into the documentation of its code. Skills are for what only matters to agents, such as past proposals that were
+rejected or how to navigate and verify a part of the codebase. Knowledge that is in a skill but would help any
+contributor moves to the book over time, and is removed from the skill once it is there.
 
 When working with the maintainer, look for problems with real impact rather than esoteric ones, use names from the code
 instead of invented abbreviations, and group small related changes into one branch while keeping unrelated ones

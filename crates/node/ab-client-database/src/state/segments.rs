@@ -185,10 +185,10 @@ impl SuperSegmentHeadersCache {
     #[inline(always)]
     pub(crate) fn get_super_segment_header(
         &self,
-        local_segment_index: SuperSegmentIndex,
+        super_segment_index: SuperSegmentIndex,
     ) -> Option<SuperSegmentHeader> {
         self.super_segment_headers_cache
-            .get(u64::from(local_segment_index) as usize)
+            .get(u64::from(super_segment_index) as usize)
             .copied()
     }
 

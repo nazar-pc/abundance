@@ -278,10 +278,10 @@ struct PartiallyArchivedBlock<'a> {
 
 /// Block archiver.
 ///
-/// It takes new confirmed (at `K` depth) blocks and writes them into segments of
+/// It takes blocks confirmed at `block_confirmation_depth` and writes them into segments of
 /// [`RecordedHistorySegment::SIZE`] size, which consist of source records of [`Record::SIZE`].
-/// Records of a complete segment are erasure coded and committed to, the commitment is the root in
-/// the segment header that is returned.
+/// Records of a complete segment are erasure coded, and the root of the segment over them is in the
+/// segment header that is returned.
 ///
 /// Pieces of segments are not returned, they are not complete until the segment proof is known and
 /// [`SegmentDeriver`] derives them when needed. The same allocation is reused for all segments,
