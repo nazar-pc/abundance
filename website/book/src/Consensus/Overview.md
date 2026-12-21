@@ -39,22 +39,27 @@ The protocol is one loop that turns time and storage into blocks, and blocks bac
 ```d2
 ...@src/prelude
 
+direction: down
+
+*.*.width: 150
+*.*.height: 50
+
 farmer: Farmer {
   near: top-right
-  plot: "Plot pieces\ninto sectors" {top: 0; left: 20; width: 150; height: 50}
-  audit: "Audit sectors" {top: 0; left: 210; width: 150; height: 50}
-  prove: "Prove" {top: 0; left: 400; width: 150; height: 50}
-  seal: "Seal the\npre-seal hash" {top: 0; left: 590; width: 150; height: 50}
+  plot: "Plot pieces\ninto sectors" {top: 0; left: 20}
+  audit: "Audit sectors" {top: 0; left: 210}
+  prove: "Prove" {top: 0; left: 400}
+  seal: "Seal the\npre-seal hash" {top: 0; left: 590}
 }
 
 node: Node {
   near: center-right
-  super_segment: "Commit segments\nin a super segment" {top: 0; left: 20; width: 150; height: 50}
-  challenge: "Derive the\nglobal challenge" {top: 0; left: 210; width: 150; height: 50}
-  build: "Build a block\nfor slot S" {top: 0; left: 400; width: 150; height: 50}
-  import: "Verify and\nimport" {top: 0; left: 590; width: 150; height: 50}
-  archive: "Archive into\nsegments" {top: 80; left: 20; width: 150; height: 50}
-  confirm: "Confirm an\nearlier block" {top: 80; left: 590; width: 150; height: 50}
+  super_segment: "Commit segments\nin a super segment" {top: 0; left: 20}
+  challenge: "Derive the\nglobal challenge" {top: 0; left: 210}
+  build: "Build a block\nfor slot S" {top: 0; left: 400}
+  import: "Verify and\nimport" {top: 0; left: 590}
+  archive: "Archive into\nsegments" {top: 80; left: 20}
+  confirm: "Confirm an\nearlier block" {top: 80; left: 590}
 }
 
 timekeeper: Timekeeper {

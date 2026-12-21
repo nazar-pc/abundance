@@ -63,9 +63,6 @@ together ([`PotCheckpoints`], 128 bytes) are the proof. The last of them is the 
 
 grid-rows: 2
 grid-columns: 4
-horizontal-gap: 60
-vertical-gap: 60
-**.style.font-size: 20
 
 seed: "seed"
 c1: "checkpoint 1"
@@ -76,13 +73,7 @@ c7: "checkpoint 7"
 dots: "…" {style.stroke-width: 0; style.fill: transparent}
 c4: "checkpoint 4"
 
-seed -> c1
-c1 -> c2
-c2 -> c3
-c3 -> c4
-c4 -> dots
-dots -> c7
-c7 -> c8
+seed -> c1 -> c2 -> c3 -> c4 -> dots -> c7 -> c8
 ```
 
 Each arrow is `checkpoint_iterations` encryptions.
@@ -119,7 +110,6 @@ eight segments, and each needs an even number of steps.
 
 grid-columns: 3
 horizontal-gap: 80
-**.style.font-size: 20
 
 start: "start of segment\n(seed or previous\ncheckpoint)"
 meet: "same block?" {shape: diamond}
