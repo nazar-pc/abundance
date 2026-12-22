@@ -28,12 +28,12 @@
 //! depends on how fast it grows, which consensus doesn't limit.
 //!
 //! Positions are derived from the farm commitments root, the sector index, the period index and
-//! the entropy of the period, which is the root of the super segment that includes
-//! [`ReplotSchedule::entropy_segment_index()`], shortly before the period starts. They are keyed
-//! hashes with a [`ReplotPositionKey`], which is derived from the farm commitments root the same
-//! way as other keys derived from public values, so that the farmer hashes the remaining input of
-//! every sector index, a single block, with one compression. The period index is part of the input
-//! because several periods at the beginning of history share one entropy.
+//! the entropy of the period, which is the root of the super segment in which history reaches the
+//! period, see [`ReplotPeriodIndex::entropy_segment_index()`]. They are keyed hashes with a
+//! [`ReplotPositionKey`], which is derived from the farm commitments root the same way as other
+//! keys derived from public values, so that the farmer hashes the remaining input of every sector
+//! index, a single block, with one compression. The period index is part of the input because
+//! history can reach several periods in one super segment, which then share one entropy.
 //!
 //! A position is 32 bits, so a period has `2^32` possible replot points of each sector index. Once
 //! history is past about 3 billion segments, neighbouring possible points are more than one
@@ -115,6 +115,24 @@ impl ReplotPeriodIndex {
         self.0.checked_sub(1).map(Self)
     }
 
+    /// Index of the segment whose super segment root is the entropy of this period.
+    ///
+    /// It is the segment that brings history to `4^period_index`, the first history size of the
+    /// period. The entropy is therefore available exactly when the period starts, and all forks
+    /// agree on it because super segments only include confirmed segments.
+    #[inline]
+    pub fn entropy_segment_index(self) -> SegmentIndex {
+        let first_history_size = 4u64
+            .checked_pow(u32::from(self.0))
+            .expect("Period index is at most 31, so 4^period_index is at most 2^62; qed");
+
+        SegmentIndex::from(
+            first_history_size
+                .checked_sub(1)
+                .expect("4^period_index is at least 1; qed"),
+        )
+    }
+
     /// Whether this period has started at `history_size`, that is whether `history_size` is at
     /// least `4^period_index` for this `period_index`
     #[inline]
@@ -125,8 +143,8 @@ impl ReplotPeriodIndex {
 
 /// Entropy of a replot period.
 ///
-/// The root of the super segment that includes [`ReplotSchedule::entropy_segment_index()`] of the
-/// period.
+/// The root of the super segment that includes [`ReplotPeriodIndex::entropy_segment_index()`] of
+/// the period.
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
 #[cfg_attr(feature = "scale-codec", derive(Encode, Decode, MaxEncodedLen))]
 pub struct ReplotPeriodEntropy([u8; ReplotPeriodEntropy::SIZE]);
@@ -160,7 +178,6 @@ impl ReplotPeriodEntropy {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ReplotScheduleFields {
-    entropy_lookback: HistorySize,
     grace_blocks: BlockNumber,
 }
 
@@ -170,15 +187,6 @@ struct ReplotScheduleFields {
 /// holds a valid schedule.
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
 pub struct ReplotSchedule {
-    /// Number of archived segments before the start of a replot period from which its entropy is
-    /// taken.
-    ///
-    /// A replot period's entropy is the root of the super segment that includes the segment with
-    /// index `period_start - 1 - entropy_lookback`, where `period_start` is the first history size
-    /// of the period, so it is known at least `entropy_lookback` segments before the period
-    /// starts. Periods that start too early for that use segment 0 instead, see
-    /// [`ReplotSchedule::entropy_segment_index()`].
-    pub mut(self) entropy_lookback: HistorySize,
     /// Number of beacon chain blocks, starting when history reaches the new replot point of a
     /// sector index, during which the sector plotted at its previous replot point remains valid.
     ///
@@ -201,7 +209,7 @@ pub struct ReplotSchedule {
 impl Encode for ReplotSchedule {
     #[inline]
     fn size_hint(&self) -> usize {
-        self.entropy_lookback.size_hint() + self.grace_blocks.size_hint()
+        self.grace_blocks.size_hint()
     }
 
     #[inline]
@@ -209,7 +217,6 @@ impl Encode for ReplotSchedule {
     where
         O: Output + ?Sized,
     {
-        self.entropy_lookback.encode_to(dest);
         self.grace_blocks.encode_to(dest);
     }
 }
@@ -220,13 +227,10 @@ impl Decode for ReplotSchedule {
     where
         I: Input,
     {
-        let entropy_lookback = Decode::decode(input)
-            .map_err(|error| error.chain("Could not decode `ReplotSchedule::entropy_lookback`"))?;
         let grace_blocks = Decode::decode(input)
             .map_err(|error| error.chain("Could not decode `ReplotSchedule::grace_blocks`"))?;
 
-        Self::new(entropy_lookback, grace_blocks)
-            .map_err(|_error| "Invalid `ReplotSchedule`".into())
+        Self::new(grace_blocks).map_err(|_error| "Invalid `ReplotSchedule`".into())
     }
 }
 
@@ -234,7 +238,7 @@ impl Decode for ReplotSchedule {
 impl MaxEncodedLen for ReplotSchedule {
     #[inline]
     fn max_encoded_len() -> usize {
-        HistorySize::max_encoded_len() + BlockNumber::max_encoded_len()
+        BlockNumber::max_encoded_len()
     }
 }
 
@@ -246,7 +250,6 @@ impl Serialize for ReplotSchedule {
         S: Serializer,
     {
         ReplotScheduleFields {
-            entropy_lookback: self.entropy_lookback,
             grace_blocks: self.grace_blocks,
         }
         .serialize(serializer)
@@ -260,50 +263,22 @@ impl<'de> Deserialize<'de> for ReplotSchedule {
     where
         D: Deserializer<'de>,
     {
-        let ReplotScheduleFields {
-            entropy_lookback,
-            grace_blocks,
-        } = ReplotScheduleFields::deserialize(deserializer)?;
+        let ReplotScheduleFields { grace_blocks } =
+            ReplotScheduleFields::deserialize(deserializer)?;
 
-        Self::new(entropy_lookback, grace_blocks).map_err(serde::de::Error::custom)
+        Self::new(grace_blocks).map_err(serde::de::Error::custom)
     }
 }
 
 impl ReplotSchedule {
     /// Create a new instance, see the fields for the constraints
     #[inline]
-    pub const fn new(
-        entropy_lookback: HistorySize,
-        grace_blocks: BlockNumber,
-    ) -> Result<Self, ReplotScheduleError> {
+    pub const fn new(grace_blocks: BlockNumber) -> Result<Self, ReplotScheduleError> {
         if u64::from(grace_blocks) == 0 {
             return Err(ReplotScheduleError::ZeroGraceBlocks);
         }
 
-        Ok(Self {
-            entropy_lookback,
-            grace_blocks,
-        })
-    }
-
-    /// Index of the segment whose super segment root is the entropy of the period with
-    /// `period_index`.
-    ///
-    /// It is `period_start - 1 - entropy_lookback`, where `period_start` is `4^period_index`, the
-    /// first history size of the period, clamped to segment 0. Periods that start at history size
-    /// `entropy_lookback + 1` or earlier therefore all use the root of the super segment that
-    /// includes segment 0.
-    #[inline]
-    pub fn entropy_segment_index(&self, period_index: ReplotPeriodIndex) -> SegmentIndex {
-        let period_start = 4u64
-            .checked_pow(u32::from(u8::from(period_index)))
-            .expect("Period index is at most 31, so 4^period_index is at most 2^62; qed");
-        // Clamped to segment 0 for periods that start too early
-        let segment_index = period_start
-            .saturating_sub(self.entropy_lookback.as_non_zero_u64().get())
-            .saturating_sub(1);
-
-        SegmentIndex::from(segment_index)
+        Ok(Self { grace_blocks })
     }
 }
 
@@ -501,7 +476,7 @@ impl ReplotPositionKey {
     #[inline]
     pub fn check_sector(
         &self,
-        replot_schedule: &ReplotSchedule,
+        replot_schedule: ReplotSchedule,
         sector_index: SectorIndex,
         history_size: HistorySize,
         current_history_size: HistorySize,

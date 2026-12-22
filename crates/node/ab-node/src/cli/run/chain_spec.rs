@@ -33,7 +33,6 @@ const CONSENSUS_CONSTANTS: ConsensusConstants = ConsensusConstants {
         HistorySize::new(NonZeroU64::new(5).expect("Not zero; qed")),
     ),
     replot_schedule: match ReplotSchedule::new(
-        HistorySize::new(NonZeroU64::new(64).expect("Not zero; qed")),
         // TODO: Placeholder of about an hour with a block every 10 seconds on average, the real
         //  value depends on plotting speed: it has to cover the random delay of up to 10 minutes
         //  (about 60 blocks) before the farmer acts on a new super segment plus plotting of the

@@ -83,11 +83,7 @@ pub fn criterion_benchmark(c: &mut Criterion) {
             HistorySize::new(NonZeroU64::new(1).unwrap()),
             HistorySize::new(NonZeroU64::new(5).unwrap()),
         ),
-        replot_schedule: ReplotSchedule::new(
-            HistorySize::new(NonZeroU64::new(64).unwrap()),
-            BlockNumber::from(360),
-        )
-        .unwrap(),
+        replot_schedule: ReplotSchedule::new(BlockNumber::from(360)).unwrap(),
     };
     let global_challenge = &Blake3Hash::default();
     let solution_range = SolutionRange::MAX;

@@ -20,7 +20,7 @@ fn history_size(history_size: u64) -> HistorySize {
 }
 
 fn replot_schedule(grace_blocks: u64) -> ReplotSchedule {
-    ReplotSchedule::new(history_size(64), BlockNumber::from(grace_blocks)).unwrap()
+    ReplotSchedule::new(BlockNumber::from(grace_blocks)).unwrap()
 }
 
 /// Index of the period that starts at history size `4^index`
@@ -79,7 +79,7 @@ fn next_replot_point(
 /// [`ReplotPositionKey::check_sector()`] with the entropies of [`period_entropies()`]
 fn check(
     replot_position_key: &ReplotPositionKey,
-    replot_schedule: &ReplotSchedule,
+    replot_schedule: ReplotSchedule,
     sector_index: SectorIndex,
     history_size: HistorySize,
     current_history_size: HistorySize,
@@ -133,7 +133,6 @@ where
 fn replot_schedule_new() {
     for grace_blocks in [1, 360] {
         let replot_schedule = replot_schedule(grace_blocks);
-        assert_eq!(replot_schedule.entropy_lookback, history_size(64));
         assert_eq!(
             replot_schedule.grace_blocks,
             BlockNumber::from(grace_blocks)
@@ -141,7 +140,7 @@ fn replot_schedule_new() {
     }
 
     assert_eq!(
-        ReplotSchedule::new(history_size(64), BlockNumber::ZERO),
+        ReplotSchedule::new(BlockNumber::ZERO),
         Err(ReplotScheduleError::ZeroGraceBlocks)
     );
 }
@@ -160,7 +159,7 @@ fn replot_schedule_scale_codec() {
     );
 
     // Zero grace is rejected
-    let encoded = (history_size(64), BlockNumber::ZERO).encode();
+    let encoded = BlockNumber::ZERO.encode();
     ReplotSchedule::decode(&mut encoded.as_slice()).unwrap_err();
 }
 
@@ -174,16 +173,13 @@ fn replot_schedule_serde() {
         replot_schedule
     );
 
-    // History sizes are serialized as segment indices, so this is a lookback of 64
     assert_eq!(
-        serde_json::from_str::<ReplotSchedule>(r#"{"entropyLookback":63,"graceBlocks":10}"#)
-            .unwrap(),
+        serde_json::from_str::<ReplotSchedule>(r#"{"graceBlocks":10}"#).unwrap(),
         replot_schedule
     );
 
     // Zero grace is rejected
-    serde_json::from_str::<ReplotSchedule>(r#"{"entropyLookback":63,"graceBlocks":0}"#)
-        .unwrap_err();
+    serde_json::from_str::<ReplotSchedule>(r#"{"graceBlocks":0}"#).unwrap_err();
 }
 
 #[test]
@@ -221,32 +217,26 @@ fn period_indices() {
 
 #[test]
 fn entropy_segment_index() {
-    let replot_schedule = replot_schedule(10);
-
-    // Periods 0 to 3 start at history sizes 1 to 64, at most the lookback plus one
-    for (index, segment_index) in [
-        (0, 0),
-        (1, 0),
-        (2, 0),
-        (3, 0),
-        (4, 191),
-        (31, 4u64.pow(31) - 65),
-    ] {
+    for (index, segment_index) in [(0, 0), (1, 3), (2, 15), (3, 63), (31, 4u64.pow(31) - 1)] {
+        let period_index = period_index(index);
+        let entropy_segment_index = period_index.entropy_segment_index();
         assert_eq!(
-            replot_schedule.entropy_segment_index(period_index(index)),
+            entropy_segment_index,
             SegmentIndex::from(segment_index),
             "Period index {index}"
         );
-    }
 
-    // A smaller lookback
-    let replot_schedule = ReplotSchedule::new(history_size(4), BlockNumber::from(10)).unwrap();
-    for (index, segment_index) in [(1, 0), (2, 11), (3, 59)] {
-        assert_eq!(
-            replot_schedule.entropy_segment_index(period_index(index)),
-            SegmentIndex::from(segment_index),
+        // The period starts with this segment
+        assert!(
+            period_index.has_started(HistorySize::from(entropy_segment_index)),
             "Period index {index}"
         );
+        if let Some(previous_segment_index) = entropy_segment_index.checked_sub(SegmentIndex::ONE) {
+            assert!(
+                !period_index.has_started(HistorySize::from(previous_segment_index)),
+                "Period index {index}"
+            );
+        }
     }
 }
 
@@ -306,8 +296,8 @@ fn replot_position_key() {
     ] {
         assert_ne!(other_replot_point, replot_point, "{description}");
     }
-    // The period index changes the position, not only the period, since several periods at the
-    // beginning of history share one entropy
+    // The period index changes the position, not only the period, since periods that history
+    // reaches in one super segment share one entropy
     assert_ne!(
         replot_position_key.position(
             sector_index,
@@ -360,7 +350,7 @@ fn genesis_history_size() {
     );
     assert_eq!(
         replot_position_key.check_sector(
-            &replot_schedule,
+            replot_schedule,
             SectorIndex::ZERO,
             HistorySize::ONE,
             HistorySize::ONE,
@@ -393,7 +383,7 @@ fn genesis_history_size() {
     assert_eq!(
         check(
             &replot_position_key,
-            &replot_schedule,
+            replot_schedule,
             sector_index,
             HistorySize::ONE,
             history_size(2),
@@ -416,7 +406,7 @@ fn genesis_history_size() {
             assert_eq!(
                 check(
                     &replot_position_key,
-                    &replot_schedule,
+                    replot_schedule,
                     sector_index,
                     HistorySize::ONE,
                     history_size(current_history_size),
@@ -520,7 +510,7 @@ fn own_replot_point() {
         assert_eq!(
             check(
                 &replot_position_key,
-                &replot_schedule,
+                replot_schedule,
                 sector_index,
                 history_size(history_size_value),
                 current_history_size,
@@ -565,7 +555,7 @@ fn grace() {
         assert_eq!(
             check(
                 &replot_position_key,
-                &replot_schedule,
+                replot_schedule,
                 sector_index,
                 point,
                 before_next_point,
@@ -593,7 +583,7 @@ fn grace() {
                 assert_eq!(
                     check(
                         &replot_position_key,
-                        &replot_schedule,
+                        replot_schedule,
                         sector_index,
                         point,
                         current_history_size,
@@ -616,7 +606,7 @@ fn grace() {
     assert_eq!(
         check(
             &replot_position_key,
-            &replot_schedule,
+            replot_schedule,
             sector_index,
             point,
             next_point,
@@ -629,7 +619,7 @@ fn grace() {
     assert_eq!(
         check(
             &replot_position_key,
-            &replot_schedule,
+            replot_schedule,
             sector_index,
             point,
             next_point,
@@ -643,7 +633,7 @@ fn grace() {
     for maybe_next_period_entropy in [Some(&next_period_entropy), None] {
         assert_eq!(
             replot_position_key.check_sector(
-                &replot_schedule,
+                replot_schedule,
                 sector_index,
                 point,
                 history_size(255),
@@ -657,7 +647,7 @@ fn grace() {
     }
     assert_eq!(
         replot_position_key.check_sector(
-            &replot_schedule,
+            replot_schedule,
             sector_index,
             point,
             history_size(256),
@@ -672,7 +662,7 @@ fn grace() {
     );
     assert_eq!(
         replot_position_key.check_sector(
-            &replot_schedule,
+            replot_schedule,
             sector_index,
             point,
             next_point,
@@ -738,7 +728,7 @@ fn latest_replot_points() {
         assert_eq!(
             check(
                 &replot_position_key,
-                &replot_schedule,
+                replot_schedule,
                 sector_index,
                 point,
                 current_history_size,
@@ -909,7 +899,7 @@ fn sector_validity_over_time() {
                                 .and_then(reached_block);
                                 check(
                                     &replot_position_key,
-                                    &replot_schedule,
+                                    replot_schedule,
                                     sector_index,
                                     point,
                                     *current_history_size,

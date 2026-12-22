@@ -84,11 +84,7 @@ pub fn criterion_benchmark(c: &mut Criterion) {
             HistorySize::new(NonZeroU64::new(1).unwrap()),
             HistorySize::new(NonZeroU64::new(5).unwrap()),
         ),
-        replot_schedule: ReplotSchedule::new(
-            HistorySize::new(NonZeroU64::new(64).unwrap()),
-            BlockNumber::from(360),
-        )
-        .unwrap(),
+        replot_schedule: ReplotSchedule::new(BlockNumber::from(360)).unwrap(),
     };
     let solution_range = SolutionRange::MAX;
     // Proving doesn't seal, so the seal key commitments root is arbitrary

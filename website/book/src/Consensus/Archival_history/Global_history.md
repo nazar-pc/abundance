@@ -160,8 +160,7 @@ agree on. The [Replot schedule] describes how they are used.
 [Replot schedule]: ../Farming/Replot_schedule.md
 
 - **Entropy of replot periods.** The replot point of each sector index in a replot period depends on the root of the
-  super segment that contains the segment `entropy_lookback` segments before the period starts. Every node has that
-  root before the period starts.
+  super segment in which history reaches the period. So the entropy becomes known exactly when the period starts.
 - **The start of a grace period.** When history reaches a new replot point of a sector index, the sector plotted at
   the previous point stays valid for `grace_blocks` beacon chain blocks. They are counted from the
   `target_beacon_chain_block_number` of the super segment in which history reaches the new point. Every node has the

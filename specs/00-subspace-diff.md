@@ -63,8 +63,8 @@ Sectors don't expire at a random history size anymore, they follow a replot sche
 `ab_core_primitives::replot_schedule`). History is divided into global periods whose length grows by a factor of 4, and
 every sector index of a farm has one replot point per period, a history size at a pseudorandom position within the
 period, uniform on a logarithmic scale, derived from the farm commitments root, the sector index, the period and the
-entropy of the period (the root of a super segment shortly before the period starts). A sector is only valid if it was
-plotted at the replot point of its index, or at history size 1, which is valid for every sector index until history
+entropy of the period (the root of the super segment in which history reaches the period). A sector is only valid if it
+was plotted at the replot point of its index, or at history size 1, which is valid for every sector index until history
 reaches the first replot point of the index above 1, plus the grace. Once history reaches the next replot point of the
 index, the sector stays valid for a grace counted in beacon chain blocks, regardless of periods. Every index has a valid
 sector at its latest replot point and usually at most one more, the one at the replot point before within the grace.

@@ -736,7 +736,6 @@ where
                     SolutionVerifyError::InvalidSeal,
                 ))?;
 
-            let replot_schedule = &self.consensus_constants.replot_schedule;
             let solution = &consensus_info.solution;
 
             let (
@@ -803,7 +802,7 @@ where
                         return Ok(None);
                     }
 
-                    let segment_index = replot_schedule.entropy_segment_index(period_index);
+                    let segment_index = period_index.entropy_segment_index();
                     let super_segment_header = self
                         .chain_info
                         .get_super_segment_header_for_segment_index(segment_index)
@@ -880,7 +879,7 @@ where
                             .as_inner(),
                         recent_segments: self.consensus_constants.recent_segments,
                         recent_history_fraction: self.consensus_constants.recent_history_fraction,
-                        replot_schedule: *replot_schedule,
+                        replot_schedule: self.consensus_constants.replot_schedule,
                         current_history_size,
                         block_number,
                         period_entropy,

@@ -109,7 +109,7 @@ fn new_super_segment(
 }
 
 fn replot_schedule() -> ReplotSchedule {
-    ReplotSchedule::new(HistorySize::new(NonZeroU64::new(64).unwrap()), GRACE_BLOCKS).unwrap()
+    ReplotSchedule::new(GRACE_BLOCKS).unwrap()
 }
 
 /// Seal with a seal key of the farm with `identity_hash`, whose seal key commitments root is

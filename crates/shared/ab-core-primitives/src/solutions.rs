@@ -1422,7 +1422,7 @@ impl Solution {
 
         ReplotPositionKey::derive(farm_commitments_root)
             .check_sector(
-                replot_schedule,
+                *replot_schedule,
                 self.sector_index,
                 self.history_size,
                 *current_history_size,
