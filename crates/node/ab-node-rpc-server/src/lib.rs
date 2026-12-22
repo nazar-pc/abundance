@@ -466,6 +466,7 @@ where
             solution_range,
             shard_rotation_index,
             num_shards,
+            history_size,
         } = new_slot_info;
 
         // Store solution sender so that we can retrieve it when solution comes from
@@ -483,6 +484,7 @@ where
             global_challenge,
             solution_range: solution_range.to_leaf_shard(num_shards),
             shard_rotation_index,
+            history_size,
         };
         let slot_info = serde_json::value::to_raw_value(&slot_info)
             .expect("Serialization of slot info never fails; qed");
@@ -639,7 +641,6 @@ where
             max_pieces_in_sector: self.max_pieces_in_sector,
             recent_segments: consensus_constants.recent_segments,
             recent_history_fraction: consensus_constants.recent_history_fraction,
-            replot_schedule: consensus_constants.replot_schedule,
         };
 
         let farmer_app_info = FarmerAppInfo {

@@ -4,7 +4,6 @@ use crate::node_client::NodeClient;
 use ab_core_primitives::block::{BlockNumber, BlockRoot};
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pieces::{Piece, PieceIndex};
-use ab_core_primitives::replot_schedule::ReplotSchedule;
 use ab_core_primitives::segments::{
     HistorySize, SegmentIndex, SuperSegmentHeader, SuperSegmentIndex, SuperSegmentRoot,
 };
@@ -59,7 +58,6 @@ impl NodeClient for MockNodeClient {
                     HistorySize::new(NonZeroU64::new(1).unwrap()),
                     HistorySize::new(NonZeroU64::new(5).unwrap()),
                 ),
-                replot_schedule: ReplotSchedule::new(BlockNumber::from(360)).unwrap(),
             },
         })
     }

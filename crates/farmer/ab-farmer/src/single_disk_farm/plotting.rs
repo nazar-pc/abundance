@@ -9,9 +9,7 @@ use crate::single_disk_farm::plot_cache::DiskPlotCache;
 use crate::single_disk_farm::{BackgroundTaskError, Handlers, sector_metadata_offset};
 use ab_aligned_buffer::SharedAlignedBuffer;
 use ab_aligned_buffer::alignment::Align4096;
-use ab_core_primitives::replot_schedule::{
-    ReplotPeriodEntropy, ReplotPeriodIndex, ReplotPositionKey,
-};
+use ab_core_primitives::replot_schedule::ReplotPositionKey;
 use ab_core_primitives::sectors::SectorIndex;
 use ab_core_primitives::segments::{HistorySize, SegmentIndex};
 use ab_direct_io_file::{DirectIoFile, IoBufError};
@@ -43,12 +41,6 @@ const PLOTTING_RETRY_DELAY: Duration = Duration::from_secs(1);
 /// Errors that happen during plotting
 #[derive(Debug, Error)]
 pub enum PlottingError {
-    /// Failed to get super segment root
-    #[error("Failed to get super segment root: {error}")]
-    FailedToGetSuperSegmentRoot {
-        /// Lower-level error
-        error: anyhow::Error,
-    },
     /// Failed to subscribe to archived segments
     #[error("Failed to subscribe to archived segments: {error}")]
     FailedToSubscribeArchivedSegments {
@@ -85,8 +77,7 @@ pub(super) struct SectorPlottingOptions<'a> {
     pub(super) metrics: Option<Arc<SingleDiskFarmMetrics>>,
 }
 
-pub(super) struct PlottingOptions<'a, NC> {
-    pub(super) node_client: &'a NC,
+pub(super) struct PlottingOptions<'a> {
     pub(super) replot_position_key: ReplotPositionKey,
     /// Max segment index of the newest super segment, after the processing delay
     pub(super) new_segment_index_receiver: watch::Receiver<SegmentIndex>,
@@ -102,8 +93,6 @@ struct SectorToPlot {
     target: HistorySize,
     /// Whether a sector that is plotted is replotted rather than plotted for the first time
     replotting: bool,
-    /// Whether the plotted sector is invalidated
-    invalidated: bool,
     /// Progress so far in % (not including this sector)
     progress: f32,
     /// Whether this is the last sector queued so far
@@ -119,78 +108,15 @@ enum ReportedSectorState {
     NeedsReplotting,
 }
 
-/// Entropy of the period with `period_index`, `None` if it is not known yet
-async fn period_entropy<NC>(
-    node_client: &NC,
-    period_index: ReplotPeriodIndex,
-) -> Result<Option<ReplotPeriodEntropy>, PlottingError>
-where
-    NC: NodeClient,
-{
-    let maybe_super_segment_header = node_client
-        .super_segment_header_for_segment_index(period_index.entropy_segment_index())
-        .await
-        .map_err(|error| PlottingError::FailedToGetSuperSegmentRoot { error })?;
-
-    Ok(maybe_super_segment_header
-        .map(|super_segment_header| ReplotPeriodEntropy::from(super_segment_header.root)))
-}
-
-/// Entropies of the period of `current_history_size` and of the period before it, the ones
-/// [`ReplotPositionKey::latest_replot_point()`] needs, each `None` if it is not known yet or not
-/// needed
-async fn latest_point_entropies<NC>(
-    node_client: &NC,
-    current_history_size: HistorySize,
-) -> Result<(Option<ReplotPeriodEntropy>, Option<ReplotPeriodEntropy>), PlottingError>
-where
-    NC: NodeClient,
-{
-    // No entropy is needed at history size 1
-    if current_history_size == HistorySize::ONE {
-        return Ok((None, None));
-    }
-
-    let current_period_index = ReplotPeriodIndex::from_history_size(current_history_size);
-    let current_period_entropy = period_entropy(node_client, current_period_index).await?;
-    let previous_period_entropy =
-        if let Some(previous_period_index) = current_period_index.checked_previous() {
-            period_entropy(node_client, previous_period_index).await?
-        } else {
-            None
-        };
-
-    Ok((current_period_entropy, previous_period_entropy))
-}
-
-/// Everything a [scan](PlottingState::scan()) at a history size needs
-struct ScanInputs<'a> {
+/// Lock sectors metadata for reading for a [scan](PlottingState::scan()) at `history_size`
+async fn lock_for_scan(
     history_size: HistorySize,
-    current_period_entropy: Option<ReplotPeriodEntropy>,
-    previous_period_entropy: Option<ReplotPeriodEntropy>,
-    sectors_metadata: RwLockReadGuard<'a, Box<[Option<SectorMetadataChecksummed>]>>,
-}
-
-impl<'a> ScanInputs<'a> {
-    /// Fetch the period entropies needed at `history_size` and lock sectors metadata for reading
-    async fn fetch<NC>(
-        history_size: HistorySize,
-        node_client: &NC,
-        sectors_metadata: &'a AsyncRwLock<Box<[Option<SectorMetadataChecksummed>]>>,
-    ) -> Result<Self, PlottingError>
-    where
-        NC: NodeClient,
-    {
-        let (current_period_entropy, previous_period_entropy) =
-            latest_point_entropies(node_client, history_size).await?;
-
-        Ok(Self {
-            history_size,
-            current_period_entropy,
-            previous_period_entropy,
-            sectors_metadata: sectors_metadata.read().await,
-        })
-    }
+    sectors_metadata: &AsyncRwLock<Box<[Option<SectorMetadataChecksummed>]>>,
+) -> (
+    HistorySize,
+    RwLockReadGuard<'_, Box<[Option<SectorMetadataChecksummed>]>>,
+) {
+    (history_size, sectors_metadata.read().await)
 }
 
 /// Sectors to plot at the latest scanned history size and sectors being plotted
@@ -198,7 +124,7 @@ struct PlottingState<'a> {
     replot_position_key: ReplotPositionKey,
     /// Sectors that are not plotted yet, lowest sector index first
     sectors_to_plot: VecDeque<SectorToPlot>,
-    /// Sectors to replot, invalidated sectors first, then ordered by target and sector index
+    /// Sectors to replot, ordered by target and sector index
     sectors_to_replot: VecDeque<SectorToPlot>,
     /// Sectors being plotted and whether each of them is being replotted
     sectors_in_flight: HashMap<SectorIndex, bool>,
@@ -231,17 +157,12 @@ impl<'a> PlottingState<'a> {
     fn scan(
         &mut self,
         history_size: HistorySize,
-        current_period_entropy: Option<&ReplotPeriodEntropy>,
-        previous_period_entropy: Option<&ReplotPeriodEntropy>,
         sectors_metadata: &[Option<SectorMetadataChecksummed>],
     ) {
         trace!(%history_size, "Scanning sectors");
 
         let sector_count = u16::try_from(sectors_metadata.len())
             .expect("There is metadata of at most `u16::MAX` sectors; qed");
-        let current_period_index = ReplotPeriodIndex::from_history_size(history_size);
-        // Whether some sectors can't be checked until the node knows the period entropies
-        let mut period_entropy_missing = false;
 
         self.sectors_to_plot.clear();
         self.sectors_to_replot.clear();
@@ -264,22 +185,15 @@ impl<'a> PlottingState<'a> {
                 continue;
             }
 
-            let Some(target) = self.replot_position_key.latest_replot_point(
-                sector_index,
-                history_size,
-                current_period_entropy,
-                previous_period_entropy,
-            ) else {
-                period_entropy_missing = true;
-                continue;
-            };
+            let target = self
+                .replot_position_key
+                .latest_replot_point(sector_index, history_size);
 
             let Some(sector_metadata) = maybe_sector_metadata else {
                 self.sectors_to_plot.push_back(SectorToPlot {
                     sector_index,
                     target,
                     replotting: false,
-                    invalidated: false,
                     progress: f32::from(u16::from(sector_index)) / f32::from(sector_count) * 100.0,
                     last_queued: false,
                 });
@@ -289,21 +203,12 @@ impl<'a> PlottingState<'a> {
             let invalidated = sector_metadata.is_invalidated();
 
             let state = if sector_history_size == target && !invalidated {
-                // The next replot point is only known without fetching more entropy if it is in
-                // the current period
-                current_period_entropy
-                    .map(|current_period_entropy| {
-                        self.replot_position_key.replot_point(
-                            sector_index,
-                            current_period_index,
-                            current_period_entropy,
-                        )
-                    })
-                    .filter(|&next_point| next_point > history_size)
+                self.replot_position_key
+                    .next_replot_point(sector_index, history_size)
                     .map(|next_point| ReportedSectorState::Valid { next_point })
             } else {
-                // Whether the sector is due within its grace, missed it, isn't at a replot point or
-                // is invalidated, it is replotted at the latest replot point
+                // Whether the sector is due, isn't at a replot point or is invalidated, it is
+                // replotted at the latest replot point
                 debug!(
                     %sector_index,
                     %sector_history_size,
@@ -314,7 +219,6 @@ impl<'a> PlottingState<'a> {
                     sector_index,
                     target,
                     replotting: true,
-                    invalidated,
                     progress: 0.0,
                     last_queued: false,
                 });
@@ -324,28 +228,11 @@ impl<'a> PlottingState<'a> {
             self.report(sector_index, state);
         }
 
-        if period_entropy_missing {
-            // This is practically unreachable, history size comes from super segments that the
-            // node already has, while the entropies come from super segments before them
-            warn!(
-                %history_size,
-                "Replot period entropy is not known yet, checking sectors again with the next \
-                super segment"
-            );
-        }
-
-        // An invalidated sector earns nothing until it is replotted, while a sector that is due
-        // still farms within its grace, so invalidated sectors are replotted first. Otherwise, a
-        // sector whose latest replot point is older was due earlier, so its grace ends earlier.
+        // Sectors to replot earn nothing until they are replotted, those whose latest replot point
+        // is older have been waiting longer
         self.sectors_to_replot
             .make_contiguous()
-            .sort_by_key(|sector_to_plot| {
-                (
-                    !sector_to_plot.invalidated,
-                    sector_to_plot.target,
-                    sector_to_plot.sector_index,
-                )
-            });
+            .sort_by_key(|sector_to_plot| (sector_to_plot.target, sector_to_plot.sector_index));
         let sectors_to_replot_count = u16::try_from(self.sectors_to_replot.len())
             .expect("There are at most `u16::MAX` sectors; qed");
         for (sector_to_plot, position) in self.sectors_to_replot.iter_mut().zip(0_u16..) {
@@ -459,14 +346,8 @@ impl<'a> PlottingState<'a> {
 ///
 /// NOTE: Returned future is async, but does blocking operations and should be running in dedicated
 /// thread.
-pub(super) async fn plotting<NC>(
-    plotting_options: PlottingOptions<'_, NC>,
-) -> Result<(), PlottingError>
-where
-    NC: NodeClient,
-{
+pub(super) async fn plotting(plotting_options: PlottingOptions<'_>) -> Result<(), PlottingError> {
     let PlottingOptions {
-        node_client,
         replot_position_key,
         mut new_segment_index_receiver,
         sector_plotting_options,
@@ -484,8 +365,8 @@ where
     let mut sectors_being_plotted = FuturesUnordered::new();
 
     let history_size = HistorySize::from(*new_segment_index_receiver.borrow_and_update());
-    let scan_inputs_fut = ScanInputs::fetch(history_size, node_client, sectors_metadata).fuse();
-    let mut scan_inputs_fut = pin!(scan_inputs_fut);
+    let scan_fut = lock_for_scan(history_size, sectors_metadata).fuse();
+    let mut scan_fut = pin!(scan_fut);
     // Plotting of the next sector until the plotter accepts it (backpressure)
     let mut sector_plotting_init_fut = pin!(Fuse::terminated());
 
@@ -523,18 +404,10 @@ where
 
                 let history_size =
                     HistorySize::from(*new_segment_index_receiver.borrow_and_update());
-                scan_inputs_fut.set(
-                    ScanInputs::fetch(history_size, node_client, sectors_metadata).fuse(),
-                );
+                scan_fut.set(lock_for_scan(history_size, sectors_metadata).fuse());
             }
-            scan_inputs = scan_inputs_fut => {
-                let scan_inputs = scan_inputs?;
-                plotting_state.scan(
-                    scan_inputs.history_size,
-                    scan_inputs.current_period_entropy.as_ref(),
-                    scan_inputs.previous_period_entropy.as_ref(),
-                    &scan_inputs.sectors_metadata,
-                );
+            (history_size, sectors_metadata) = scan_fut => {
+                plotting_state.scan(history_size, &sectors_metadata);
             }
         }
     }
@@ -566,7 +439,6 @@ async fn plot_single_sector<'a>(
         sector_index,
         target,
         replotting,
-        invalidated: _,
         progress,
         last_queued,
     } = sector_to_plot;

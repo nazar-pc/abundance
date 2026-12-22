@@ -10,9 +10,7 @@ use crate::hashes::Blake3Hash;
 use crate::pieces::{PieceOffset, Record, RecordChunk, RecordProof, RecordRoot, SegmentProof};
 use crate::pos::{PosProof, PosSeed};
 use crate::pot::{PotOutput, SlotNumber};
-use crate::replot_schedule::{
-    ReplotPeriodEntropy, ReplotPositionKey, ReplotSchedule, SectorValidityError,
-};
+use crate::replot_schedule::{ReplotPositionKey, SectorValidityError};
 use crate::sectors::{SBucket, SectorId, SectorIndex, SectorSlotChallenge};
 use crate::segments::{
     HistorySize, LocalSegmentIndex, SegmentIndex, SegmentRoot, SuperSegmentRoot,
@@ -480,23 +478,8 @@ pub struct SolutionVerifyPieceParams {
     pub recent_segments: HistorySize,
     /// Fraction of pieces from the "recent history" (`recent_segments`) in each sector
     pub recent_history_fraction: (HistorySize, HistorySize),
-    /// Replot schedule of sectors
-    pub replot_schedule: ReplotSchedule,
     /// Current size of the history
     pub current_history_size: HistorySize,
-    /// Number of the beacon chain block whose solution is verified
-    pub block_number: BlockNumber,
-    /// Entropy of the replot period of the sector's history size, see
-    /// [`ReplotPositionKey::check_sector()`]
-    pub period_entropy: Option<ReplotPeriodEntropy>,
-    /// Entropy of the replot period after the one of the sector's history size, needed once that
-    /// period has started at `current_history_size`, see [`ReplotPositionKey::check_sector()`]
-    pub next_period_entropy: Option<ReplotPeriodEntropy>,
-    /// `target_beacon_chain_block_number` of the super segment in which history reached the next
-    /// replot point of the sector, the block from which the grace is counted, needed once the next
-    /// replot point is at or below `current_history_size`, see
-    /// [`ReplotPositionKey::check_sector()`]
-    pub replot_point_block_number: Option<BlockNumber>,
 }
 
 /// Parameters for full solution verification
@@ -1436,12 +1419,7 @@ impl Solution {
             max_segment_index,
             recent_segments,
             recent_history_fraction,
-            replot_schedule,
             current_history_size,
-            block_number,
-            period_entropy,
-            next_period_entropy,
-            replot_point_block_number,
         } = piece_check_params;
 
         if &self.history_size > current_history_size {
@@ -1459,16 +1437,7 @@ impl Solution {
         }
 
         ReplotPositionKey::derive(farm_commitments_root)
-            .check_sector(
-                *replot_schedule,
-                self.sector_index,
-                self.history_size,
-                *current_history_size,
-                *block_number,
-                period_entropy.as_ref(),
-                next_period_entropy.as_ref(),
-                *replot_point_block_number,
-            )
+            .check_sector(self.sector_index, self.history_size, *current_history_size)
             .map_err(|error| SolutionVerifyError::InvalidSector { error })?;
 
         let piece_index = sector_id.derive_piece_index(

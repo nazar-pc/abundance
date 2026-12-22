@@ -449,7 +449,7 @@ pub enum SectorPlottingDetails {
 /// Details about sector expiration under the replot schedule
 #[derive(Debug, Clone, Encode, Decode)]
 pub enum SectorExpirationDetails {
-    /// The next replot point of the sector index became known
+    /// Sector is valid until history reaches its next replot point
     Determined {
         /// Segment index of the next replot point, once history reaches it the sector needs
         /// replotting

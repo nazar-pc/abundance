@@ -2,7 +2,7 @@ use crate::farm::{SectorExpirationDetails, SectorUpdate};
 use crate::single_disk_farm::Handlers;
 use crate::single_disk_farm::plotting::{PlottingState, SectorToPlot};
 use ab_core_primitives::pieces::Record;
-use ab_core_primitives::replot_schedule::{ReplotPeriodEntropy, ReplotPositionKey};
+use ab_core_primitives::replot_schedule::ReplotPositionKey;
 use ab_core_primitives::sectors::SectorIndex;
 use ab_core_primitives::segments::HistorySize;
 use ab_core_primitives::solutions::FarmCommitmentsRoot;
@@ -24,24 +24,10 @@ fn replot_position_key() -> ReplotPositionKey {
     ReplotPositionKey::derive(&FarmCommitmentsRoot::new([1; FarmCommitmentsRoot::SIZE]))
 }
 
-fn current_period_entropy() -> ReplotPeriodEntropy {
-    ReplotPeriodEntropy::new([4; ReplotPeriodEntropy::SIZE])
-}
-
-fn previous_period_entropy() -> ReplotPeriodEntropy {
-    ReplotPeriodEntropy::new([3; ReplotPeriodEntropy::SIZE])
-}
-
 /// The latest replot point of `sector_index` at [`HISTORY_SIZE`]
 fn target(sector_index: u16) -> HistorySize {
     replot_position_key()
-        .latest_replot_point(
-            SectorIndex::from(sector_index),
-            history_size(HISTORY_SIZE),
-            Some(&current_period_entropy()),
-            Some(&previous_period_entropy()),
-        )
-        .unwrap()
+        .latest_replot_point(SectorIndex::from(sector_index), history_size(HISTORY_SIZE))
 }
 
 fn plotted_sector(sector_index: u16, history_size: HistorySize) -> SectorMetadataChecksummed {
@@ -88,50 +74,26 @@ fn scan(
     plotting_state: &mut PlottingState<'_>,
     sectors_metadata: &[Option<SectorMetadataChecksummed>],
 ) {
-    plotting_state.scan(
-        history_size(HISTORY_SIZE),
-        Some(&current_period_entropy()),
-        Some(&previous_period_entropy()),
-        sectors_metadata,
-    );
-}
-
-/// Sectors that need replotting in the order they are replotted, invalidated sectors first
-fn sectors_to_replot_with_invalidated(
-    invalidated_sector_indices: &[u16],
-    sector_indices: &[u16],
-) -> Vec<SectorToPlot> {
-    let mut sectors = invalidated_sector_indices
-        .iter()
-        .map(|&sector_index| (true, sector_index))
-        .chain(
-            sector_indices
-                .iter()
-                .map(|&sector_index| (false, sector_index)),
-        )
-        .collect::<Vec<_>>();
-    sectors.sort_by_key(|&(invalidated, sector_index)| {
-        (!invalidated, target(sector_index), sector_index)
-    });
-    let count = u16::try_from(sectors.len()).unwrap();
-
-    sectors
-        .into_iter()
-        .zip(0_u16..)
-        .map(|((invalidated, sector_index), position)| SectorToPlot {
-            sector_index: SectorIndex::from(sector_index),
-            target: target(sector_index),
-            replotting: true,
-            invalidated,
-            progress: f32::from(position) / f32::from(count) * 100.0,
-            last_queued: position + 1 == count,
-        })
-        .collect()
+    plotting_state.scan(history_size(HISTORY_SIZE), sectors_metadata);
 }
 
 /// Sectors that need replotting in the order they are replotted
 fn sectors_to_replot(sector_indices: &[u16]) -> Vec<SectorToPlot> {
-    sectors_to_replot_with_invalidated(&[], sector_indices)
+    let mut sector_indices = sector_indices.to_vec();
+    sector_indices.sort_by_key(|&sector_index| (target(sector_index), sector_index));
+    let count = u16::try_from(sector_indices.len()).unwrap();
+
+    sector_indices
+        .into_iter()
+        .zip(0_u16..)
+        .map(|(sector_index, position)| SectorToPlot {
+            sector_index: SectorIndex::from(sector_index),
+            target: target(sector_index),
+            replotting: true,
+            progress: f32::from(position) / f32::from(count) * 100.0,
+            last_queued: position + 1 == count,
+        })
+        .collect()
 }
 
 #[test]
@@ -149,7 +111,6 @@ fn scan_sectors() {
                 sector_index: SectorIndex::from(1),
                 target: target(1),
                 replotting: false,
-                invalidated: false,
                 progress: 1.0 / 6.0 * 100.0,
                 last_queued: false,
             },
@@ -157,7 +118,6 @@ fn scan_sectors() {
                 sector_index: SectorIndex::from(3),
                 target: target(3),
                 replotting: false,
-                invalidated: false,
                 progress: 3.0 / 6.0 * 100.0,
                 last_queued: true,
             },
@@ -229,14 +189,14 @@ fn scan_replots_invalidated_sectors() {
     let mut sectors_metadata = sectors_metadata();
 
     // A sector at the latest replot point and a sector plotted with a node that was ahead are
-    // replotted at the latest replot point once they are invalidated, before sectors that are due
+    // replotted at the latest replot point once they are invalidated
     sectors_metadata[0].as_mut().unwrap().invalidate();
     sectors_metadata[4].as_mut().unwrap().invalidate();
     scan(&mut plotting_state, &sectors_metadata);
 
     assert_eq!(
         Vec::from(plotting_state.sectors_to_replot.clone()),
-        sectors_to_replot_with_invalidated(&[0, 4], &[2, 5])
+        sectors_to_replot(&[0, 2, 4, 5])
     );
     assert_eq!(
         *expired.lock(),
@@ -278,35 +238,13 @@ fn scan_reports_once() {
 }
 
 #[test]
-fn scan_without_period_entropy() {
-    let handlers = Handlers::default();
-    let (_handler_id, expired) = on_expired(&handlers);
-    let mut plotting_state = PlottingState::new(replot_position_key(), 6, &handlers, None);
-
-    plotting_state.scan(
-        history_size(HISTORY_SIZE),
-        None,
-        Some(&previous_period_entropy()),
-        &sectors_metadata(),
-    );
-
-    // Nothing is plotted until the entropy is known
-    assert!(plotting_state.sectors_to_plot.is_empty());
-    assert!(plotting_state.sectors_to_replot.is_empty());
-    assert!(expired.lock().is_empty());
-}
-
-#[test]
 fn scan_at_history_size_one() {
     let handlers = Handlers::default();
     let (_handler_id, expired) = on_expired(&handlers);
     let mut plotting_state = PlottingState::new(replot_position_key(), 2, &handlers, None);
 
-    // No entropy is needed at history size 1
     plotting_state.scan(
         HistorySize::ONE,
-        None,
-        None,
         &[Some(plotted_sector(0, HistorySize::ONE)), None],
     );
 
@@ -316,7 +254,6 @@ fn scan_at_history_size_one() {
             sector_index: SectorIndex::from(1),
             target: HistorySize::ONE,
             replotting: false,
-            invalidated: false,
             progress: 50.0,
             last_queued: true,
         }]
@@ -327,12 +264,7 @@ fn scan_at_history_size_one() {
     // An invalidated sector is replotted at history size 1 too
     let mut invalidated_sector = plotted_sector(0, HistorySize::ONE);
     invalidated_sector.invalidate();
-    plotting_state.scan(
-        HistorySize::ONE,
-        None,
-        None,
-        &[Some(invalidated_sector), None],
-    );
+    plotting_state.scan(HistorySize::ONE, &[Some(invalidated_sector), None]);
 
     assert_eq!(
         Vec::from(plotting_state.sectors_to_replot.clone()),
@@ -340,7 +272,6 @@ fn scan_at_history_size_one() {
             sector_index: SectorIndex::from(0),
             target: HistorySize::ONE,
             replotting: true,
-            invalidated: true,
             progress: 0.0,
             last_queued: true,
         }]

@@ -7,9 +7,7 @@ use crate::farm_commitments::{
 };
 use crate::hashes::Blake3Hash;
 use crate::pieces::{PieceIndex, PieceOffset, PiecePosition, RecordProof, RecordRoot};
-use crate::replot_schedule::{
-    ReplotPeriodEntropy, ReplotPeriodIndex, ReplotPositionKey, ReplotSchedule, SectorValidityError,
-};
+use crate::replot_schedule::{ReplotPeriodIndex, ReplotPositionKey, SectorValidityError};
 use crate::sectors::SectorIndex;
 use crate::segments::{
     HistorySize, LocalSegmentIndex, RecordedHistorySegment, SegmentIndex, SegmentPosition,
@@ -44,11 +42,6 @@ const PREVIOUS_MAX_SEGMENT_INDEX: SegmentIndex = SegmentIndex::from(56);
 /// Farm commitments root of solutions in piece verification tests, which only needs it to be the
 /// same everywhere
 const FARM_COMMITMENTS_ROOT: FarmCommitmentsRoot = FarmCommitmentsRoot::new([7; _]);
-/// Entropy of every replot period
-const PERIOD_ENTROPY: ReplotPeriodEntropy = ReplotPeriodEntropy::new([8; _]);
-const GRACE_BLOCKS: BlockNumber = BlockNumber::from(10);
-const BLOCK_NUMBER: BlockNumber = BlockNumber::from(100);
-
 /// A segment with arbitrary record roots instead of the ones of actual records, which is enough
 /// for piece verification
 struct TestSegment {
@@ -108,10 +101,6 @@ fn new_super_segment(
     .unwrap()
 }
 
-fn replot_schedule() -> ReplotSchedule {
-    ReplotSchedule::new(GRACE_BLOCKS).unwrap()
-}
-
 /// Seal with a seal key of the farm with `shard_membership_commitments_root`, whose seal key
 /// commitments root is returned too, the siblings of the public key of the seal key are arbitrary
 fn seal(
@@ -152,7 +141,6 @@ fn sector_index(farm_commitments_root: &FarmCommitmentsRoot) -> SectorIndex {
             replot_position_key.replot_point(
                 sector_index,
                 ReplotPeriodIndex::from_history_size(HISTORY_SIZE),
-                &PERIOD_ENTROPY,
             ) == HISTORY_SIZE
         })
         .unwrap()
@@ -166,13 +154,7 @@ fn verify_piece_params(super_segment_header: &SuperSegmentHeader) -> SolutionVer
         max_segment_index: super_segment_header.max_segment_index.as_inner(),
         recent_segments: RECENT_SEGMENTS,
         recent_history_fraction: RECENT_HISTORY_FRACTION,
-        replot_schedule: replot_schedule(),
         current_history_size: HISTORY_SIZE,
-        block_number: BLOCK_NUMBER,
-        period_entropy: Some(PERIOD_ENTROPY),
-        // The next period hasn't started
-        next_period_entropy: None,
-        replot_point_block_number: None,
     }
 }
 
@@ -443,7 +425,7 @@ fn verify_piece_replot_schedule() {
     );
     assert!(other_farm_commitments_root.is_some());
     assert_ne!(other_farm_commitments_root, Some(farm_commitments_root));
-    assert_eq!(
+    assert!(matches!(
         solution.verify_piece(
             &GENESIS_ROOT,
             shard_rotation_index,
@@ -452,11 +434,12 @@ fn verify_piece_replot_schedule() {
             &params
         ),
         Err(SolutionVerifyError::InvalidSector {
-            error: SectorValidityError::NotAtReplotPoint {
+            error: SectorValidityError {
                 history_size: HISTORY_SIZE,
+                latest_replot_point: _,
             },
         })
-    );
+    ));
 }
 
 #[test]

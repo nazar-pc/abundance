@@ -5,6 +5,7 @@ use ab_core_primitives::block::header::OwnedBlockHeaderSeal;
 use ab_core_primitives::farm_commitments::ShardMembershipCommitmentsSeed;
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pot::SlotNumber;
+use ab_core_primitives::segments::HistorySize;
 use ab_core_primitives::solutions::{
     ShardMembershipCommitment, ShardRotationIndex, Solution, SolutionRange,
 };
@@ -119,6 +120,11 @@ pub struct SlotInfo {
     pub solution_range: SolutionRange,
     /// Shard rotation, which determines the shard membership commitment revealed in a solution
     pub shard_rotation_index: ShardRotationIndex,
+    /// History size of the block at this slot, only sectors valid at it can produce solutions, see
+    /// [`ReplotPositionKey::check_sector()`]
+    ///
+    /// [`ReplotPositionKey::check_sector()`]: ab_core_primitives::replot_schedule::ReplotPositionKey::check_sector
+    pub history_size: HistorySize,
 }
 
 /// Response to a slot challenge with a solution for that slot

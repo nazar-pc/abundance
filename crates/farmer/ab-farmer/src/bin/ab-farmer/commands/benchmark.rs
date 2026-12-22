@@ -1,6 +1,7 @@
 use crate::PosTable;
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pot::SlotNumber;
+use ab_core_primitives::segments::HistorySize;
 use ab_core_primitives::solutions::{ShardRotationIndex, SolutionRange};
 use ab_direct_io_file::DirectIoFile;
 use ab_erasure_coding::ErasureCoding;
@@ -224,6 +225,8 @@ where
                                 // No solution will be found, pure audit
                                 solution_range: SolutionRange::MIN,
                                 shard_rotation_index: ShardRotationIndex::ZERO,
+                                // Only used by farming to skip sectors due for replotting
+                                history_size: HistorySize::ONE,
                             },
                             pieces_in_sector,
                             sectors_metadata: &sectors_metadata,
@@ -262,6 +265,8 @@ where
                                 // No solution will be found, pure audit
                                 solution_range: SolutionRange::MIN,
                                 shard_rotation_index: ShardRotationIndex::ZERO,
+                                // Only used by farming to skip sectors due for replotting
+                                history_size: HistorySize::ONE,
                             },
                             pieces_in_sector,
                             sectors_metadata: &sectors_metadata,
@@ -292,6 +297,8 @@ where
                                 // No solution will be found, pure audit
                                 solution_range: SolutionRange::MIN,
                                 shard_rotation_index: ShardRotationIndex::ZERO,
+                                // Only used by farming to skip sectors due for replotting
+                                history_size: HistorySize::ONE,
                             },
                             pieces_in_sector,
                             sectors_metadata: &sectors_metadata,
@@ -387,6 +394,8 @@ where
                     // Solution is guaranteed to be found
                     solution_range: SolutionRange::MAX,
                     shard_rotation_index: ShardRotationIndex::ZERO,
+                    // Only used by farming to skip sectors due for replotting
+                    history_size: HistorySize::ONE,
                 },
                 pieces_in_sector,
                 sectors_metadata: &sectors_metadata,
@@ -438,6 +447,8 @@ where
                     // Solution is guaranteed to be found
                     solution_range: SolutionRange::MAX,
                     shard_rotation_index: ShardRotationIndex::ZERO,
+                    // Only used by farming to skip sectors due for replotting
+                    history_size: HistorySize::ONE,
                 },
                 pieces_in_sector,
                 sectors_metadata: &sectors_metadata,
@@ -481,6 +492,8 @@ where
                     // Solution is guaranteed to be found
                     solution_range: SolutionRange::MAX,
                     shard_rotation_index: ShardRotationIndex::ZERO,
+                    // Only used by farming to skip sectors due for replotting
+                    history_size: HistorySize::ONE,
                 },
                 pieces_in_sector,
                 sectors_metadata: &sectors_metadata,

@@ -152,20 +152,6 @@ This is why a node stores a super segment as soon as it imports the block that c
 block is confirmed. If the block is later replaced by another block with the same block number, that block creates the
 same super segment. Super segment headers form one sequence, shared by all forks.
 
-## Other uses of super segments
-
-Besides placing segments and pieces in global history, super segment headers provide two values that all nodes must
-agree on. The [Replot schedule] describes how they are used.
-
-[Replot schedule]: ../Farming/Replot_schedule.md
-
-- **Entropy of replot periods.** The replot point of each sector index in a replot period depends on the root of the
-  super segment in which history reaches the period. So the entropy becomes known exactly when the period starts.
-- **The start of a grace period.** When history reaches a new replot point of a sector index, the sector plotted at
-  the previous point stays valid for `grace_blocks` beacon chain blocks. They are counted from the
-  `target_beacon_chain_block_number` of the super segment in which history reaches the new point. Every node has the
-  same super segment headers, so every node counts from the same block number.
-
 ## Limit on segments
 
 A super segment holds at most [`SuperSegmentRoot::MAX_SEGMENTS`] = \\(2^{20} - 1 \\) segments. The limit is one
