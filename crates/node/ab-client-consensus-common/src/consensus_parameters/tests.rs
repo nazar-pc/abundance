@@ -1,13 +1,17 @@
 use crate::consensus_parameters::{
-    CheckShardSegmentsError, derive_super_segment_for_block, shard_membership_entropy_source,
+    CheckShardSegmentsError, DeriveConsensusParametersChainInfo,
+    DeriveConsensusParametersConsensusInfo, derive_solution_ranges, derive_super_segment_for_block,
+    shard_membership_entropy_source,
 };
 use crate::test_utils::MockBeaconChain;
 use ab_client_api::{ChainInfo, ShardSegmentRoot};
 use ab_core_primitives::block::body::OwnSegments;
 use ab_core_primitives::block::{BlockNumber, BlockRoot};
+use ab_core_primitives::pieces::RecordChunk;
+use ab_core_primitives::pot::{PotOutput, SlotNumber};
 use ab_core_primitives::segments::{LocalSegmentIndex, SegmentRoot, SuperSegmentRoot};
 use ab_core_primitives::shard::ShardIndex;
-use ab_core_primitives::solutions::ShardRotationIndex;
+use ab_core_primitives::solutions::{ShardRotationIndex, SolutionRange};
 use std::iter;
 use std::ops::Range;
 
@@ -662,5 +666,67 @@ fn next_shard_segments_are_taken_from_own_ancestry() {
     assert_eq!(
         check_shard_segments(&chain, 11, &c[0], &[(shard_index, 8..9)]),
         Some((shard_index, 8, Rejected::NotContinuous(7)))
+    );
+}
+
+/// Chain where the block with number `n` is at slot `n * SLOTS_PER_BLOCK`
+struct EvenlySpacedChain;
+
+impl EvenlySpacedChain {
+    const SLOTS_PER_BLOCK: u64 = 10;
+}
+
+impl DeriveConsensusParametersChainInfo for EvenlySpacedChain {
+    fn ancestor_header_consensus_info(
+        &self,
+        ancestor_block_number: BlockNumber,
+        _descendant_block_root: &BlockRoot,
+    ) -> Option<DeriveConsensusParametersConsensusInfo> {
+        Some(DeriveConsensusParametersConsensusInfo {
+            slot: SlotNumber::from(u64::from(ancestor_block_number) * Self::SLOTS_PER_BLOCK),
+            proof_of_time: PotOutput::default(),
+            solution_record_chunk: RecordChunk::default(),
+        })
+    }
+}
+
+#[test]
+fn first_retarget_is_at_retarget_interval() {
+    let retarget_interval = BlockNumber::from(180);
+    let slot_probability = (1, 10);
+    let solution_range = SolutionRange::from(1 << 40);
+    let derive = |block_number: u64, slot: u64| {
+        derive_solution_ranges(
+            retarget_interval,
+            slot_probability,
+            &EvenlySpacedChain,
+            &BlockRoot::default(),
+            solution_range,
+            None,
+            BlockNumber::from(block_number),
+            SlotNumber::from(slot),
+        )
+        .unwrap()
+        .next
+    };
+
+    assert_eq!(derive(179, 1790), None);
+    // The first interval starts at the genesis block, at slot 0
+    assert_eq!(
+        derive(180, 900),
+        Some(solution_range.derive_next(
+            SlotNumber::from(900),
+            slot_probability,
+            retarget_interval
+        ))
+    );
+    assert_eq!(derive(181, 1810), None);
+    assert_eq!(
+        derive(360, 3600),
+        Some(solution_range.derive_next(
+            SlotNumber::from(3600 - 1800),
+            slot_probability,
+            retarget_interval
+        ))
     );
 }

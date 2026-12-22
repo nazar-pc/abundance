@@ -184,24 +184,22 @@ where
         });
     }
 
-    let next_solution_range = if u64::from(block_number)
-        .is_multiple_of(u64::from(retarget_interval))
-        && block_number > retarget_interval
-    {
-        let interval_start_block = block_number.saturating_sub(retarget_interval);
-        let interval_start_slot = beacon_chain_info
-            .ancestor_header_consensus_info(interval_start_block, parent_block_root)
-            .ok_or(DeriveConsensusParametersError::GetAncestorHeader)?
-            .slot;
+    let next_solution_range =
+        if u64::from(block_number).is_multiple_of(u64::from(retarget_interval)) {
+            let interval_start_block = block_number.saturating_sub(retarget_interval);
+            let interval_start_slot = beacon_chain_info
+                .ancestor_header_consensus_info(interval_start_block, parent_block_root)
+                .ok_or(DeriveConsensusParametersError::GetAncestorHeader)?
+                .slot;
 
-        Some(solution_range.derive_next(
-            slot.saturating_sub(interval_start_slot),
-            slot_probability,
-            retarget_interval,
-        ))
-    } else {
-        None
-    };
+            Some(solution_range.derive_next(
+                slot.saturating_sub(interval_start_slot),
+                slot_probability,
+                retarget_interval,
+            ))
+        } else {
+            None
+        };
 
     Ok(SolutionRanges {
         current: solution_range,
