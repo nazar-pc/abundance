@@ -13,7 +13,7 @@ use ab_core_primitives::wots_plus_c_seal::WotsPlusCSealPublicKey;
 use ab_erasure_coding::ErasureCoding;
 use ab_farmer_components::FarmerProtocolInfo;
 use ab_farmer_components::auditing::audit_plot_sync;
-use ab_farmer_components::farm_commitments::FarmCommitments;
+use ab_farmer_components::farm_commitments::{FarmCommitments, ShardMembershipCommitments};
 use ab_farmer_components::file_ext::{FileExt, OpenOptionsExt};
 use ab_farmer_components::plotting::{
     CpuRecordsEncoder, PlotSectorOptions, PlottedSector, plot_sector,
@@ -52,7 +52,6 @@ pub fn criterion_benchmark(c: &mut Criterion) {
     let sectors_count =
         env::var("SECTORS_COUNT").map_or(10, |sectors_count| sectors_count.parse().unwrap());
 
-    let identity_hash = &Blake3Hash::new([1; _]);
     let genesis_root = &BlockRoot::default();
     let shard_membership_commitments_seed = &ShardMembershipCommitmentsSeed::new([0; _]);
     let shard_rotation_index = ShardRotationIndex::ZERO;
@@ -83,19 +82,13 @@ pub fn criterion_benchmark(c: &mut Criterion) {
             HistorySize::new(NonZeroU64::new(1).unwrap()),
             HistorySize::new(NonZeroU64::new(5).unwrap()),
         ),
-        replot_schedule: ReplotSchedule::new(
-            HistorySize::new(NonZeroU64::new(64).unwrap()),
-            BlockNumber::from(360),
-        )
-        .unwrap(),
+        replot_schedule: ReplotSchedule::new(BlockNumber::from(360)).unwrap(),
     };
     let global_challenge = &Blake3Hash::default();
     let solution_range = SolutionRange::MAX;
     // Auditing doesn't seal, so the seal key commitments root is arbitrary
     let farm_commitments = &FarmCommitments::new(
-        shard_membership_commitments_seed,
-        identity_hash,
-        genesis_root,
+        ShardMembershipCommitments::new(shard_membership_commitments_seed, genesis_root),
         &[0; WotsPlusCSealPublicKey::SIZE],
     );
     let farm_commitments_root = &farm_commitments.farm_commitments_root();
@@ -126,7 +119,6 @@ pub fn criterion_benchmark(c: &mut Criterion) {
         (
             PlottedSector {
                 sector_id: SectorId::new(
-                    identity_hash,
                     farm_commitments_root,
                     sector_index,
                     farmer_protocol_info.history_size,
@@ -143,7 +135,6 @@ pub fn criterion_benchmark(c: &mut Criterion) {
         let mut plotted_sector_bytes = OwnedAlignedBuffer::EMPTY;
 
         let plotted_sector = block_on(plot_sector(PlotSectorOptions {
-            identity_hash,
             farm_commitments_root,
             sector_index,
             piece_getter: &archived_history_segment,
@@ -183,7 +174,6 @@ pub fn criterion_benchmark(c: &mut Criterion) {
         b.iter(|| {
             black_box(
                 audit_plot_sync(
-                    black_box(identity_hash),
                     black_box(farm_commitments),
                     black_box(shard_rotation_index),
                     black_box(global_challenge),
@@ -232,7 +222,6 @@ pub fn criterion_benchmark(c: &mut Criterion) {
             b.iter(|| {
                 black_box(
                     audit_plot_sync(
-                        black_box(identity_hash),
                         black_box(farm_commitments),
                         black_box(shard_rotation_index),
                         black_box(global_challenge),

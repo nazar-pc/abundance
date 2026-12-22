@@ -1,7 +1,6 @@
 //! Farm identity
 
 use ab_core_primitives::farm_commitments::ShardMembershipCommitmentsSeed;
-use ab_core_primitives::hashes::Blake3Hash;
 use ab_farmer_components::identity_secret::IdentitySecret;
 use parity_scale_codec::{Decode, Encode};
 use rand::TryRng;
@@ -113,11 +112,6 @@ impl Identity {
         Ok(Self {
             identity_secret: IdentitySecret::new(identity_file_contents.identity_secret),
         })
-    }
-
-    /// Identity hash of the farm, see [`IdentitySecret::identity_hash()`]
-    pub fn identity_hash(&self) -> Blake3Hash {
-        self.identity_secret.identity_hash()
     }
 
     /// Identity secret, which all secrets of the farm are derived from

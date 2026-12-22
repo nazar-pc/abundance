@@ -220,7 +220,7 @@ plot can be checked against a super segment root: chunk to record, record to seg
 
 A piece doesn't carry its piece index, its segment index, its position in the segment, the index of its super segment or
 the position of its segment in that super segment. All of them follow from the piece index that the verifier already
-knows and from the super segment headers that verifier has access to. A field that can be derived would have to be
+knows and from the super segment headers that the verifier has access to. A field that can be derived would have to be
 checked against the derivation anyway. Leaving it out removes a check that every verifier would have to remember and a
 value that the sender could get wrong. The positions enter the proof checks, so a piece is accepted only as the piece at
 its own index.
@@ -230,8 +230,9 @@ chain, the shard index is always 0, the beacon chain, and the local segment inde
 
 > [!TIP]
 > **With shards**
-> Every shard turns its segments into pieces in the same format. The shard index and local segment index in the piece
-> header identify a segment within its own shard, and the piece index is global, assigned through super segments (see
-> [Sharded history]).
+>
+> Every shard turns its segments into pieces in the same format. The shard index and local
+> segment index in the piece header identify a segment within its own shard, and the piece index is global, assigned
+> through super segments (see [Sharded history]).
 
 [Sharded history]: ../Sharding/Sharded_history.md

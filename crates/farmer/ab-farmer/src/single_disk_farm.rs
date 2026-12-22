@@ -51,7 +51,7 @@ use ab_core_primitives::wots_plus_c_seal::WotsPlusCSealPublicKey;
 use ab_direct_io_file::{DirectIoFile, IoBufError, OwnedPages};
 use ab_erasure_coding::ErasureCoding;
 use ab_farmer_components::FarmerProtocolInfo;
-use ab_farmer_components::farm_commitments::FarmCommitments;
+use ab_farmer_components::farm_commitments::{FarmCommitments, ShardMembershipCommitments};
 use ab_farmer_components::file_ext::FileExt;
 use ab_farmer_components::seal_keys::{RealSealKeySubtrees, SealKeys, SealKeysError};
 use ab_farmer_components::sector::{SectorMetadataChecksummed, sector_size};
@@ -181,8 +181,6 @@ pub enum SingleDiskFarmInfo {
         id: FarmId,
         /// Genesis root of the beacon chain used for farm creation
         genesis_root: BlockRoot,
-        /// Identity hash of the identity used for farm creation
-        identity_hash: Blake3Hash,
         /// Secret seed of shard membership commitment chains of the farm
         shard_membership_commitments_seed: ShardMembershipCommitmentsSeed,
         /// How many pieces does one sector contain.
@@ -199,7 +197,6 @@ impl SingleDiskFarmInfo {
     pub fn new(
         id: FarmId,
         genesis_root: BlockRoot,
-        identity_hash: Blake3Hash,
         shard_membership_commitments_seed: ShardMembershipCommitmentsSeed,
         pieces_in_sector: u16,
         allocated_space: u64,
@@ -207,7 +204,6 @@ impl SingleDiskFarmInfo {
         Self::V0 {
             id,
             genesis_root,
-            identity_hash,
             shard_membership_commitments_seed,
             pieces_in_sector,
             allocated_space,
@@ -282,16 +278,6 @@ impl SingleDiskFarmInfo {
     pub fn genesis_root(&self) -> &BlockRoot {
         let Self::V0 { genesis_root, .. } = self;
         genesis_root
-    }
-
-    /// Identity hash of the identity used for farm creation
-    #[expect(
-        clippy::rest_pattern_accessible_field,
-        reason = "Do not need other fields"
-    )]
-    pub fn identity_hash(&self) -> &Blake3Hash {
-        let Self::V0 { identity_hash, .. } = self;
-        identity_hash
     }
 
     /// Secret seed of shard membership commitment chains of the farm
@@ -450,19 +436,14 @@ pub enum SingleDiskFarmError {
         /// Hex-encoded current genesis hash
         wrong_chain: String,
     },
-    /// Identity hash of the identity doesn't match metadata
+    /// Identity doesn't match the one the farm was created with
     #[error(
-        "Identity hash of farm {id} {wrong_identity_hash} is different from \
-        {correct_identity_hash} when farm was created, something went wrong, likely due to manual \
-        edits"
+        "Identity of farm {id} is different from the one the farm was created with, something went \
+        wrong, likely due to manual edits"
     )]
     IdentityMismatch {
         /// Farm ID
         id: FarmId,
-        /// Identity hash used during farm creation
-        correct_identity_hash: Blake3Hash,
-        /// Current identity hash
-        wrong_identity_hash: Blake3Hash,
     },
     /// Invalid number pieces in sector
     #[error(
@@ -571,17 +552,9 @@ pub enum SingleDiskFarmScrubError {
         /// Low-level error
         error: IdentityError,
     },
-    /// Identity hash of the identity doesn't match identity hash in the disk farm info
-    #[error(
-        "Identity hash of the identity {identity} doesn't match identity hash in the disk farm \
-        info {info}"
-    )]
-    IdentityHashMismatch {
-        /// Identity hash of the identity
-        identity: Blake3Hash,
-        /// Disk farm info identity hash
-        info: Blake3Hash,
-    },
+    /// Identity doesn't match the one in the disk farm info
+    #[error("Identity doesn't match the one in the disk farm info")]
+    IdentityMismatch,
     /// Metadata file does not exist
     #[error("Metadata file does not exist at {file}")]
     MetadataFileDoesNotExist {
@@ -983,7 +956,6 @@ impl SingleDiskFarm {
             )
         };
 
-        let identity_hash = *single_disk_farm_info.identity_hash();
         let genesis_root = *single_disk_farm_info.genesis_root();
 
         let metrics = registry.map(|registry| {
@@ -1036,19 +1008,22 @@ impl SingleDiskFarm {
                     .install(move || {
                         let _span_guard = span.enter();
 
+                        // Keys of seal key commitments are derived from shard membership
+                        // commitments, so seal keys come after them
+                        let shard_membership_commitments = ShardMembershipCommitments::new(
+                            &shard_membership_commitments_seed,
+                            &genesis_root,
+                        );
                         // Seal key commitments are generated in parallel on the farming thread
                         // pool if they are not stored yet, which happens once per identity
                         let (seal_keys, seal_keys_worker) = SealKeys::new(
                             seal_keys_file,
                             &wots_secret_seed,
-                            &identity_hash,
-                            &genesis_root,
+                            &shard_membership_commitments.seal_key_hashing_keys(),
                             RealSealKeySubtrees::ALL,
                         )?;
                         let farm_commitments = FarmCommitments::new(
-                            &shard_membership_commitments_seed,
-                            &identity_hash,
-                            &genesis_root,
+                            shard_membership_commitments,
                             &seal_keys.seal_key_commitments_root(),
                         );
 
@@ -1087,6 +1062,8 @@ impl SingleDiskFarm {
         let (farming_plot, seal_keys, seal_keys_worker, farm_commitments, farming_thread_pool) =
             AsyncJoinOnDrop::new(farming_plot_fut, false).await??;
         let seal_key_commitments_root = seal_keys.seal_key_commitments_root();
+        let shard_membership_commitments_root =
+            farm_commitments.shard_membership_commitments_root();
         let farm_commitments = StdArc::new(farm_commitments);
         let replot_position_key =
             ReplotPositionKey::derive(&farm_commitments.farm_commitments_root());
@@ -1112,7 +1089,6 @@ impl SingleDiskFarm {
                     replot_position_key,
                     new_segment_index_receiver,
                     sector_plotting_options: SectorPlottingOptions {
-                        identity_hash,
                         farm_commitments,
                         farmer_protocol_info: farmer_app_info.protocol_info,
                         pieces_in_sector,
@@ -1273,7 +1249,6 @@ impl SingleDiskFarm {
                     let plot_audit = PlotAudit::new(&farming_plot);
 
                     let farming_options = FarmingOptions {
-                        identity_hash,
                         farm_commitments,
                         reward_address,
                         node_client,
@@ -1322,7 +1297,6 @@ impl SingleDiskFarm {
         }));
 
         let (piece_reader, reading_fut) = DiskPieceReader::new::<PosTable>(
-            identity_hash,
             StdArc::clone(&farm_commitments),
             pieces_in_sector,
             plot_file,
@@ -1361,7 +1335,7 @@ impl SingleDiskFarm {
         }));
 
         tasks.push(Box::pin(async move {
-            match block_sealing(node_client, identity_hash, seal_keys).await {
+            match block_sealing(node_client, shard_membership_commitments_root, seal_keys).await {
                 Ok(block_sealing_fut) => {
                     block_sealing_fut.await;
                 }
@@ -1440,8 +1414,6 @@ impl SingleDiskFarm {
                 ))
             })?
         };
-        let identity_hash = identity.identity_hash();
-
         let (single_disk_farm_info, single_disk_farm_info_lock) = if let Some(
             mut single_disk_farm_info,
         ) =
@@ -1455,11 +1427,11 @@ impl SingleDiskFarm {
                 });
             }
 
-            if &identity_hash != single_disk_farm_info.identity_hash() {
+            if &identity.shard_membership_commitments_seed()
+                != single_disk_farm_info.shard_membership_commitments_seed()
+            {
                 return Err(SingleDiskFarmError::IdentityMismatch {
                     id: *single_disk_farm_info.id(),
-                    correct_identity_hash: *single_disk_farm_info.identity_hash(),
-                    wrong_identity_hash: identity_hash,
                 });
             }
 
@@ -1518,7 +1490,6 @@ impl SingleDiskFarm {
             let single_disk_farm_info = SingleDiskFarmInfo::new(
                 FarmId::new(),
                 farmer_app_info.genesis_root,
-                identity_hash,
                 identity.shard_membership_commitments_seed(),
                 max_pieces_in_sector,
                 allocated_space,
@@ -1776,7 +1747,6 @@ impl SingleDiskFarm {
     /// shard assignment of the farm
     pub fn shard_membership_info(&self) -> FarmerShardMembershipInfo {
         FarmerShardMembershipInfo {
-            identity_hash: *self.single_disk_farm_info.identity_hash(),
             shard_membership_commitments_seed: *self
                 .single_disk_farm_info
                 .shard_membership_commitments_seed(),
@@ -1792,7 +1762,6 @@ impl SingleDiskFarm {
     /// Read information about sectors plotted so far
     pub fn plotted_sectors(&self) -> SingleDiskPlottedSectors {
         SingleDiskPlottedSectors {
-            identity_hash: *self.single_disk_farm_info.identity_hash(),
             farm_commitments: StdArc::clone(&self.farm_commitments),
             pieces_in_sector: self.pieces_in_sector,
             farmer_protocol_info: self.farmer_protocol_info,
@@ -1879,10 +1848,8 @@ impl SingleDiskFarm {
                 fs::remove_file(metadata)?;
             }
         }
-        // TODO: Identity should be able to wipe itself instead of assuming a specific file name
-        //  here
         {
-            let identity = directory.join("identity.bin");
+            let identity = directory.join(Identity::FILE_NAME);
             if identity.exists() {
                 info!("Deleting identity file at {}", identity.display());
                 fs::remove_file(identity)?;
@@ -1961,11 +1928,10 @@ impl SingleDiskFarm {
                 }
             };
 
-            if &identity.identity_hash() != info.identity_hash() {
-                return Err(SingleDiskFarmScrubError::IdentityHashMismatch {
-                    identity: identity.identity_hash(),
-                    info: *info.identity_hash(),
-                });
+            if &identity.shard_membership_commitments_seed()
+                != info.shard_membership_commitments_seed()
+            {
+                return Err(SingleDiskFarmScrubError::IdentityMismatch);
             }
 
             let sector_metadata_size = SectorMetadataChecksummed::disk_size();

@@ -1,8 +1,8 @@
 # Proof-of-Space
 
 Proof-of-Space is a function that turns a 32-byte seed into a set of proofs. Generating the proofs takes tens of MiB of
-memory and about 0.7 s on one core of a desktop CPU, as measured by the crate's benchmark. Checking any one of them
-takes a few microseconds and no memory to speak of. Generating is about 100,000 times slower than checking.
+memory and millions of hashes. Checking any one of them takes less than a hundred hashes and no memory to
+speak of.
 
 Consensus uses it as a **masking function**. When a farm plots archived history, every stored chunk is combined with the
 hash of a proof. The proof is derived from a seed unique to that record of that farm. So the plot is a replica nobody
@@ -44,8 +44,8 @@ extended record has one chunk per s-bucket (see [Erasure coding]), and the s-buc
 chunk it masks. Half of the chunks are enough to recover a record, so a farm keeps \\(2^{15} \\) of them, one per
 proof.
 
-In consensus, the seed of a record is derived from its sector ID and its offset in the sector ([
-`SectorId::derive_evaluation_seed()`]). So every record of every sector of every farm gets its own proofs.
+In consensus, the seed of a record is derived from its sector ID and its offset in the sector
+([`SectorId::derive_evaluation_seed()`]). So every record of every sector of every farm gets its own proofs.
 
 [`SBucket`]: /rust-docs/ab_core_primitives/sectors/struct.SBucket.html
 [Erasure coding]: Erasure_coding.md
@@ -263,8 +263,8 @@ farmer. Plotting, reading the plot back and proving must all find the same proof
 - Of several candidates for one s-bucket, the first one found is used.
 - Of all s-buckets with a candidate, only the first \\(2^{15} \\) in s-bucket order get a proof.
 - Very rarely, fewer than \\(2^{15} \\) s-buckets have a candidate, roughly once in \\(2^{37} \\) to \\(2^{44} \\)
-  seeds. Then the lowest s-buckets without a candidate get the placeholder proof, 160 zero bytes ([
-  `PosProofs::PLACEHOLDER_PROOF`]). A chunk masked with it is stored and read back like any other. But the
+  seeds. Then the lowest s-buckets without a candidate get the placeholder proof, 160 zero bytes
+  ([`PosProofs::PLACEHOLDER_PROOF`]). A chunk masked with it is stored and read back like any other. But the
   placeholder is not a valid proof, so that chunk can never be used in a solution.
 
 So a record always keeps exactly one chunk per proof, \\(2^{15} \\) chunks.
@@ -342,7 +342,7 @@ No shortcut is known that finds the proof for one s-bucket at a fraction of that
 table-7 entry, and which s-bucket it lands in, is only known once all matches below it have been found. Trading memory
 for time in the other direction gains nothing either. Storing tables instead of masked data doesn't help, because the
 tables are much larger than the record. [Beyond Hellman's Time-Memory Trade-Offs with Applications to Proofs of Space]
-analyses the general limits of such trade-offs for constructions of this kind. Chia's construction builds on it.
+analyzes the general limits of such trade-offs for constructions of this kind. Chia's construction builds on it.
 
 [Beyond Hellman's Time-Memory Trade-Offs with Applications to Proofs of Space]: https://eprint.iacr.org/2017/893
 

@@ -17,7 +17,7 @@ use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pot::{PotCheckpoints, PotOutput, PotParametersChange, SlotNumber};
 use ab_core_primitives::shard::NumShards;
 use ab_core_primitives::solutions::{
-    ShardMembershipEntropy, ShardRotationIndex, Solution, SolutionRange,
+    ShardMembershipCommitment, ShardMembershipEntropy, ShardRotationIndex, Solution, SolutionRange,
 };
 use ab_proof_of_space::Table;
 use futures::StreamExt;
@@ -72,8 +72,9 @@ pub struct NewSlotNotification {
 pub struct BlockSealNotification {
     /// Hash to be signed.
     pub pre_seal_hash: Blake3Hash,
-    /// Identity hash of the farm that should create the seal
-    pub identity_hash: Blake3Hash,
+    /// Root of the shard membership commitments tree of the farm that should create the seal,
+    /// which identifies the farm, see [`Solution::shard_membership_commitments_root()`]
+    pub shard_membership_commitments_root: [u8; ShardMembershipCommitment::SIZE],
     /// Sender that can be used to send the seal
     pub seal_sender: oneshot::Sender<OwnedBlockHeaderSeal>,
 }
@@ -296,8 +297,11 @@ where
             );
 
             let seal_block = {
+                let shard_membership_commitments_root = claimed_slot
+                    .consensus_info
+                    .solution
+                    .shard_membership_commitments_root(solution_parameters.shard_rotation_index);
                 let block_sealing_notification_sender = &mut self.block_sealing_notification_sender;
-                let identity_hash = claimed_slot.consensus_info.solution.identity_hash;
 
                 move |pre_seal_hash| async move {
                     let (seal_sender, seal_receiver) = oneshot::channel::<OwnedBlockHeaderSeal>();
@@ -305,7 +309,7 @@ where
                     if let Err(error) =
                         block_sealing_notification_sender.try_send(BlockSealNotification {
                             pre_seal_hash,
-                            identity_hash,
+                            shard_membership_commitments_root,
                             seal_sender,
                         })
                     {

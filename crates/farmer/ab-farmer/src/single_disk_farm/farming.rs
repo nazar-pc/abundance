@@ -12,7 +12,6 @@ use crate::node_client::NodeClient;
 use crate::single_disk_farm::Handlers;
 use crate::single_disk_farm::metrics::SingleDiskFarmMetrics;
 use ab_core_primitives::address::Address;
-use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pos::PosSeed;
 use ab_core_primitives::sectors::SectorIndex;
 use ab_core_primitives::solutions::{Solution, SolutionDistance};
@@ -75,8 +74,6 @@ pub struct PlotAuditOptions<'a, PosTable>
 where
     PosTable: Table,
 {
-    /// Identity hash of the farm
-    pub identity_hash: &'a Blake3Hash,
     /// Farm commitments of the farm
     pub farm_commitments: &'a FarmCommitments,
     /// Slot info for the audit
@@ -137,7 +134,6 @@ where
         PosTable: Table,
     {
         let PlotAuditOptions {
-            identity_hash,
             farm_commitments,
             slot_info,
             pieces_in_sector,
@@ -147,7 +143,6 @@ where
         } = options;
 
         let audit_results = audit_plot_sync(
-            identity_hash,
             farm_commitments,
             slot_info.shard_rotation_index,
             &slot_info.global_challenge,
@@ -192,7 +187,6 @@ where
 }
 
 pub(super) struct FarmingOptions<NC, PlotAudit> {
-    pub(super) identity_hash: Blake3Hash,
     pub(super) farm_commitments: StdArc<FarmCommitments>,
     // TODO: Use `reward_address` in the future
     #[expect(
@@ -225,7 +219,6 @@ where
     Plot: ReadAtSync + 'a,
 {
     let FarmingOptions {
-        identity_hash,
         farm_commitments,
         // TODO: Use `reward_address` in the future
         reward_address: _,
@@ -246,7 +239,6 @@ where
         .await
         .map_err(|error| FarmingError::FailedToGetFarmerInfo { error })?;
 
-    // We assume that each slot is one second
     let farming_timeout = farmer_app_info.farming_timeout;
 
     // TODO: Reuse global table generator (this comment is in many files)
@@ -277,7 +269,6 @@ where
                     let _span_guard = span.enter();
 
                     plot_audit.audit(PlotAuditOptions::<PosTable> {
-                        identity_hash: &identity_hash,
                         farm_commitments: &farm_commitments,
                         slot_info,
                         pieces_in_sector,

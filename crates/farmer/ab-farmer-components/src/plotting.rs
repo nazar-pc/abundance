@@ -57,7 +57,6 @@ impl PlottedSector {
     /// Create an instance for a sector described by `sector_metadata`, deriving its sector ID and
     /// the indexes of its pieces
     pub fn from_sector_metadata(
-        identity_hash: &Blake3Hash,
         farm_commitments_root: &FarmCommitmentsRoot,
         sector_metadata: SectorMetadataChecksummed,
         pieces_in_sector: u16,
@@ -65,12 +64,7 @@ impl PlottedSector {
     ) -> Self {
         let sector_index = sector_metadata.sector_index;
         let history_size = sector_metadata.history_size;
-        let sector_id = SectorId::new(
-            identity_hash,
-            farm_commitments_root,
-            sector_index,
-            history_size,
-        );
+        let sector_id = SectorId::new(farm_commitments_root, sector_index, history_size);
 
         let piece_indexes = (PieceOffset::ZERO..)
             .take(usize::from(pieces_in_sector))
@@ -167,8 +161,6 @@ pub enum PlottingError {
 /// automatically) or correctly sized from the beginning or else error will be returned.
 #[derive(Debug)]
 pub struct PlotSectorOptions<'a, RE, PG> {
-    /// Identity hash of the farm the sector belongs to
-    pub identity_hash: &'a Blake3Hash,
     /// Farm commitments root of the farm
     pub farm_commitments_root: &'a FarmCommitmentsRoot,
     /// Sector index
@@ -213,7 +205,6 @@ where
     PG: PieceGetter + Send + Sync,
 {
     let PlotSectorOptions {
-        identity_hash,
         farm_commitments_root,
         sector_index,
         piece_getter,
@@ -233,7 +224,6 @@ where
     };
 
     let download_sector_fut = download_sector(DownloadSectorOptions {
-        identity_hash,
         farm_commitments_root,
         sector_index,
         piece_getter,
@@ -273,8 +263,6 @@ pub struct DownloadedSector {
 /// Options for sector downloading
 #[derive(Debug)]
 pub struct DownloadSectorOptions<'a, PG> {
-    /// Identity hash of the farm the sector belongs to
-    pub identity_hash: &'a Blake3Hash,
     /// Farm commitments root of the farm
     pub farm_commitments_root: &'a FarmCommitmentsRoot,
     /// Sector index
@@ -300,7 +288,6 @@ where
     PG: PieceGetter + Send + Sync,
 {
     let DownloadSectorOptions {
-        identity_hash,
         farm_commitments_root,
         sector_index,
         piece_getter,
@@ -310,7 +297,6 @@ where
     } = options;
 
     let sector_id = SectorId::new(
-        identity_hash,
         farm_commitments_root,
         sector_index,
         farmer_protocol_info.history_size,

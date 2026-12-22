@@ -1,6 +1,6 @@
 use crate::node_client::NodeClient;
 use ab_core_primitives::block::header::OwnedBlockHeaderSeal;
-use ab_core_primitives::hashes::Blake3Hash;
+use ab_core_primitives::solutions::ShardMembershipCommitment;
 use ab_core_primitives::wots_plus_c_seal::WotsPlusCSealKeyIndex;
 use ab_farmer_components::seal_keys::SealKeys;
 use ab_farmer_rpc_primitives::{BlockSealInfo, BlockSealResponse};
@@ -10,7 +10,7 @@ use tracing::{info, warn};
 
 pub(super) async fn block_sealing<NC>(
     node_client: NC,
-    own_identity_hash: Blake3Hash,
+    own_shard_membership_commitments_root: [u8; ShardMembershipCommitment::SIZE],
     mut seal_keys: SealKeys,
 ) -> anyhow::Result<impl Future<Output = ()>>
 where
@@ -23,11 +23,12 @@ where
     let block_sealing_fut = async move {
         while let Some(BlockSealInfo {
             pre_seal_hash,
-            identity_hash,
+            shard_membership_commitments_root,
         }) = block_sealing_info_notifications.next().await
         {
-            // Multiple plots might have solved, only sign with the correct one
-            if identity_hash != own_identity_hash {
+            // Multiple farms might have solved, only seal with the one whose shard membership
+            // commitments root matches, which identifies the farm
+            if shard_membership_commitments_root != own_shard_membership_commitments_root {
                 continue;
             }
 

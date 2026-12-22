@@ -2,7 +2,7 @@
 
 The consensus protocol is assembled from five primitives. Each one is a self-contained function with properties of its
 own. This chapter describes each primitive on its own: what it computes and which properties it has. The chapters that
-follow say how the protocol uses it. Attacks that combine primitives with protocol rules are analysed in [Security].
+follow say how the protocol uses it. Attacks that combine primitives with protocol rules are analyzed in [Security].
 
 [Security]: Putting_it_together/Security.md
 

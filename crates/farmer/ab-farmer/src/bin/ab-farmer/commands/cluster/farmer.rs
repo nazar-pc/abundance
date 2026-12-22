@@ -307,7 +307,6 @@ where
                         info!("Farm {farm_index}:");
                         info!("  ID: {}", info.id());
                         info!("  Genesis hash: {}", hex::encode(info.genesis_root()));
-                        info!("  Identity hash: {}", info.identity_hash());
                         info!(
                             "  Allocated space: {} ({})",
                             ByteSize::b(info.allocated_space()).display().iec(),

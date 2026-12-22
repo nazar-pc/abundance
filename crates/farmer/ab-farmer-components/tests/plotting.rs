@@ -13,7 +13,7 @@ use ab_core_primitives::wots_plus_c_seal::WotsPlusCSealPublicKey;
 use ab_direct_io_file::OwnedPages;
 use ab_erasure_coding::ErasureCoding;
 use ab_farmer_components::FarmerProtocolInfo;
-use ab_farmer_components::farm_commitments::FarmCommitments;
+use ab_farmer_components::farm_commitments::{FarmCommitments, ShardMembershipCommitments};
 use ab_farmer_components::plotting::{
     DownloadSectorOptions, DownloadedSector, EncodeSectorOptions, EncodedSector, PlottingError,
     RecordsEncoder, download_sector, encode_sector, write_sector,
@@ -41,14 +41,11 @@ impl RecordsEncoder for MapRecordsEncoder {
 }
 
 fn download_test_sector(erasure_coding: &ErasureCoding) -> DownloadedSector {
-    let identity_hash = &Blake3Hash::default();
     let genesis_root = &BlockRoot::default();
     let history_size = HistorySize::new(NonZeroU64::MIN);
     // Plotting doesn't seal, so the seal key commitments root is arbitrary
     let farm_commitments_root = &FarmCommitments::new(
-        &ShardMembershipCommitmentsSeed::new([0; _]),
-        identity_hash,
-        genesis_root,
+        ShardMembershipCommitments::new(&ShardMembershipCommitmentsSeed::new([0; _]), genesis_root),
         &[0; WotsPlusCSealPublicKey::SIZE],
     )
     .farm_commitments_root();
@@ -61,20 +58,11 @@ fn download_test_sector(erasure_coding: &ErasureCoding) -> DownloadedSector {
             HistorySize::new(NonZeroU64::new(1).unwrap()),
             HistorySize::new(NonZeroU64::new(5).unwrap()),
         ),
-        replot_schedule: ReplotSchedule::new(
-            HistorySize::new(NonZeroU64::new(64).unwrap()),
-            BlockNumber::from(360),
-        )
-        .unwrap(),
+        replot_schedule: ReplotSchedule::new(BlockNumber::from(360)).unwrap(),
     };
 
     // Contents of pieces don't matter for these tests
-    let sector_id = SectorId::new(
-        identity_hash,
-        farm_commitments_root,
-        sector_index,
-        history_size,
-    );
+    let sector_id = SectorId::new(farm_commitments_root, sector_index, history_size);
     let piece_getter = (PieceOffset::ZERO..)
         .take(PIECES_IN_SECTOR.into())
         .map(|piece_offset| {
@@ -90,7 +78,6 @@ fn download_test_sector(erasure_coding: &ErasureCoding) -> DownloadedSector {
         .collect::<Vec<_>>();
 
     block_on(download_sector(DownloadSectorOptions {
-        identity_hash,
         farm_commitments_root,
         sector_index,
         piece_getter: &piece_getter,

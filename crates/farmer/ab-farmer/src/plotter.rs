@@ -11,7 +11,6 @@ pub mod pool;
 
 use ab_aligned_buffer::SharedAlignedBuffer;
 use ab_aligned_buffer::alignment::Align4096;
-use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::sectors::SectorIndex;
 use ab_core_primitives::solutions::FarmCommitmentsRoot;
 use ab_farmer_components::FarmerProtocolInfo;
@@ -85,11 +84,8 @@ pub trait Plotter: fmt::Debug {
     /// Plot one sector, sending sector plotting events via the provided stream.
     ///
     /// Future returns once plotting is successfully scheduled (for backpressure purposes).
-    // TODO: Struct for arguments
-    #[expect(clippy::too_many_arguments, reason = "TODO")]
     async fn plot_sector(
         &self,
-        identity_hash: Blake3Hash,
         farm_commitments_root: FarmCommitmentsRoot,
         sector_index: SectorIndex,
         farmer_protocol_info: FarmerProtocolInfo,
@@ -102,11 +98,8 @@ pub trait Plotter: fmt::Debug {
     ///
     /// Returns `true` if plotting started successfully and `false` if there is no capacity to start
     /// plotting immediately.
-    // TODO: Struct for arguments
-    #[expect(clippy::too_many_arguments, reason = "TODO")]
     async fn try_plot_sector(
         &self,
-        identity_hash: Blake3Hash,
         farm_commitments_root: FarmCommitmentsRoot,
         sector_index: SectorIndex,
         farmer_protocol_info: FarmerProtocolInfo,
@@ -129,7 +122,6 @@ where
     #[inline]
     async fn plot_sector(
         &self,
-        identity_hash: Blake3Hash,
         farm_commitments_root: FarmCommitmentsRoot,
         sector_index: SectorIndex,
         farmer_protocol_info: FarmerProtocolInfo,
@@ -139,7 +131,6 @@ where
     ) {
         self.as_ref()
             .plot_sector(
-                identity_hash,
                 farm_commitments_root,
                 sector_index,
                 farmer_protocol_info,
@@ -153,7 +144,6 @@ where
     #[inline]
     async fn try_plot_sector(
         &self,
-        identity_hash: Blake3Hash,
         farm_commitments_root: FarmCommitmentsRoot,
         sector_index: SectorIndex,
         farmer_protocol_info: FarmerProtocolInfo,
@@ -163,7 +153,6 @@ where
     ) -> bool {
         self.as_ref()
             .try_plot_sector(
-                identity_hash,
                 farm_commitments_root,
                 sector_index,
                 farmer_protocol_info,

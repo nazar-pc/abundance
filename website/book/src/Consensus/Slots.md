@@ -84,9 +84,10 @@ nothing over one that finishes within that time (see [Block production and seali
 
 ## Slot iterations
 
-Slots are 1 s. `slot_iterations` is chosen so that one slot takes about one second on the fastest CPUs available (see
-[Proof-of-Time] for the planned value). The protocol does not check this against any clock. A timekeeper on a slower
-CPU takes longer for each slot. Wall-clock time enters consensus only through block timestamps, described below.
+A slot is meant to take one second. `slot_iterations` is chosen so that it takes about that long on the fastest CPUs
+available (see [Proof-of-Time] for the planned value). The protocol does not check this against any clock. A timekeeper
+on a slower CPU takes longer for each slot. Wall-clock time enters consensus only through block timestamps, described
+below.
 
 `slot_iterations` is a consensus parameter. Its value at genesis is in the genesis block. Every beacon chain block
 header carries the value that applies to the slot after its parent's slot ([`BlockHeaderFixedConsensusParameters`]). A
@@ -108,11 +109,11 @@ the genesis block like from any other block: the seed of slot 1 is the output of
 [`PotOutput::from_external_entropy()`]: /rust-docs/ab_core_primitives/pot/struct.PotOutput.html#method.from_external_entropy
 
 External entropy is a value that nobody can know until shortly before launch, the same for every node. Subspace launches
-used the hash of a Bitcoin block at agreed height, same plan is here too. The software and the rest of the chain
-specification are known days or weeks before launch. Entropy from blocks is first injected only after a number of blocks
-exist, because the entropy comes from an earlier block. Without external entropy, the first slots would follow from
-values known long in advance. Someone could compute them ahead of everyone else and see their challenges early. With it,
-nobody can start computing the chain before the entropy exists.
+used the hash of a Bitcoin block at an agreed height, and the same is planned here. The software and the rest of the
+chain specification are known days or weeks before launch. Entropy from blocks is first injected only after a number of
+blocks exist, because the entropy comes from an earlier block. Without external entropy, the first slots would follow
+from values known long in advance. Someone could compute them ahead of everyone else and see their challenges early.
+With it, nobody can start computing the chain before the entropy exists.
 
 The genesis header contains the output, so the genesis block root commits to the external entropy. Farm commitments
 are bound to the genesis root (see [Farm commitments]). So nothing can be plotted for the chain before the entropy is
@@ -133,7 +134,7 @@ one, so it needs one CPU core with the highest possible clock frequency, dedicat
 The output depends only on the seed and `slot_iterations`. Nothing secret is involved, and nothing is signed. Two
 timekeepers that start from the same seed compute exactly the same outputs. So timekeepers don't compete with each
 other, and a proof is equally valid whoever computed it. A timekeeper with a faster CPU sees outputs earlier than
-others. [Security] analyses how much that matters.
+others. [Security] analyzes how much that matters.
 
 [Security]: Putting_it_together/Security.md
 

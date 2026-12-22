@@ -31,10 +31,9 @@
 mod tests;
 
 use crate::file_ext::FileExt;
-use ab_core_primitives::block::BlockRoot;
 use ab_core_primitives::block::header::{BlockHeaderWotsPlusCSeal, SealKeyCommitmentProof};
 use ab_core_primitives::checksum::Blake3Checksummed;
-use ab_core_primitives::farm_commitments::FarmCommitmentsHashingKeys;
+use ab_core_primitives::farm_commitments::SealKeyHashingKeys;
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::trees::SealKeyCommitmentsMerkleHasher;
 use ab_core_primitives::wots_plus_c_seal::{
@@ -335,7 +334,7 @@ fn subtree_public_keys(
 )]
 fn read_seal_key_commitments<Storage>(
     storage: &Storage,
-    hashing_keys: &FarmCommitmentsHashingKeys,
+    hashing_keys: &SealKeyHashingKeys,
     real_subtrees: RealSealKeySubtrees,
 ) -> io::Result<
     Option<(
@@ -412,7 +411,7 @@ where
 pub struct SealKeysWorker<Storage> {
     storage: Storage,
     secret_seed: WotsPlusCSealSecretSeed,
-    hashing_keys: FarmCommitmentsHashingKeys,
+    hashing_keys: SealKeyHashingKeys,
     subtree_roots: Box<[[u8; WotsPlusCSealPublicKey::SIZE]; SEAL_KEY_COMMITMENTS_TOP_LEAVES]>,
     /// The latest written counter of seal keys
     counter: SealKeyCounter,
@@ -600,8 +599,13 @@ impl SealKeys {
         Ok(SealKeyCounter::default().write(storage)?)
     }
 
-    /// Open seal keys of the farm with `secret_seed` and `identity_hash` on the chain with
-    /// `genesis_root` in `storage`, whose counter was created with [`Self::create()`].
+    /// Open seal keys of the farm with `secret_seed` and `hashing_keys` in `storage`, whose counter
+    /// was created with [`Self::create()`].
+    ///
+    /// `hashing_keys` are derived from the shard membership commitments of the farm, see
+    /// [`ShardMembershipCommitments::seal_key_hashing_keys()`].
+    ///
+    /// [`ShardMembershipCommitments::seal_key_hashing_keys()`]: crate::farm_commitments::ShardMembershipCommitments::seal_key_hashing_keys
     ///
     /// Seal key commitments are generated and stored if they are not stored yet, or are stored for
     /// another identity, another chain or another number of `real_subtrees`. That generates public
@@ -616,8 +620,7 @@ impl SealKeys {
     pub fn new<Storage>(
         storage: Storage,
         secret_seed: &WotsPlusCSealSecretSeed,
-        identity_hash: &Blake3Hash,
-        genesis_root: &BlockRoot,
+        hashing_keys: &SealKeyHashingKeys,
         real_subtrees: RealSealKeySubtrees,
     ) -> Result<(Self, SealKeysWorker<Storage>), SealKeysError>
     where
@@ -625,7 +628,7 @@ impl SealKeys {
     {
         let counter =
             SealKeyCounter::read_latest(&storage)?.ok_or(SealKeysError::InvalidCounter)?;
-        let hashing_keys = FarmCommitmentsHashingKeys::derive(identity_hash, genesis_root);
+        let hashing_keys = *hashing_keys;
 
         let (subtree_roots, seal_key_commitments_root) = if let Some(seal_key_commitments) =
             read_seal_key_commitments(&storage, &hashing_keys, real_subtrees)?

@@ -9,7 +9,7 @@ use ab_farmer::single_disk_farm::farming::{PlotAudit, PlotAuditOptions};
 use ab_farmer::single_disk_farm::identity::Identity;
 use ab_farmer::single_disk_farm::{SingleDiskFarm, SingleDiskFarmInfo, SingleDiskFarmSummary};
 use ab_farmer::utils::{recommended_number_of_farming_threads, tokio_rayon_spawn_handler};
-use ab_farmer_components::farm_commitments::FarmCommitments;
+use ab_farmer_components::farm_commitments::{FarmCommitments, ShardMembershipCommitments};
 use ab_farmer_components::seal_keys::{RealSealKeySubtrees, SealKeys};
 use ab_farmer_components::sector::sector_size;
 use ab_farmer_rpc_primitives::SlotInfo;
@@ -147,26 +147,26 @@ fn farm_commitments(
     let identity = Identity::open(disk_farm)
         .map_err(|error| anyhow!("Failed to open identity of the farm: {error}"))?
         .ok_or_else(|| anyhow!("Identity of the farm doesn't exist"))?;
-    let identity_hash = single_disk_farm_info.identity_hash();
     let seal_keys_file = OpenOptions::new()
         .read(true)
         .write(true)
         .open(disk_farm.join(SingleDiskFarm::SEAL_KEYS_FILE))
         .map_err(|error| anyhow!("Failed to open seal keys file of the farm: {error}"))?;
+    let shard_membership_commitments = ShardMembershipCommitments::new(
+        single_disk_farm_info.shard_membership_commitments_seed(),
+        single_disk_farm_info.genesis_root(),
+    );
     // Nothing is sealed, so the worker doesn't run
     let (seal_keys, _seal_keys_worker) = SealKeys::new(
         seal_keys_file,
         &identity.identity_secret().wots_secret_seed(),
-        identity_hash,
-        single_disk_farm_info.genesis_root(),
+        &shard_membership_commitments.seal_key_hashing_keys(),
         RealSealKeySubtrees::ALL,
     )
     .map_err(|error| anyhow!("Failed to open seal keys of the farm: {error}"))?;
 
     Ok(FarmCommitments::new(
-        single_disk_farm_info.shard_membership_commitments_seed(),
-        identity_hash,
-        single_disk_farm_info.genesis_root(),
+        shard_membership_commitments,
         &seal_keys.seal_key_commitments_root(),
     ))
 }
@@ -185,8 +185,6 @@ where
         disk_farm,
         filter,
     } = audit_options;
-
-    let identity_hash = single_disk_farm_info.identity_hash();
     let farm_commitments = &farm_commitments(&disk_farm, &single_disk_farm_info)?;
     let pieces_in_sector = single_disk_farm_info.pieces_in_sector();
     let sector_size = sector_size(pieces_in_sector);
@@ -219,7 +217,6 @@ where
                     rand::random::<[u8; 32]>,
                     |global_challenge| {
                         let options = PlotAuditOptions::<PosTable> {
-                            identity_hash,
                             farm_commitments,
                             slot_info: SlotInfo {
                                 slot: SlotNumber::ZERO,
@@ -258,7 +255,6 @@ where
                     rand::random::<[u8; 32]>,
                     |global_challenge| {
                         let options = PlotAuditOptions::<PosTable> {
-                            identity_hash,
                             farm_commitments,
                             slot_info: SlotInfo {
                                 slot: SlotNumber::ZERO,
@@ -289,7 +285,6 @@ where
                     rand::random::<[u8; 32]>,
                     |global_challenge| {
                         let options = PlotAuditOptions::<PosTable> {
-                            identity_hash,
                             farm_commitments,
                             slot_info: SlotInfo {
                                 slot: SlotNumber::ZERO,
@@ -361,8 +356,6 @@ where
         filter,
         limit_sector_count,
     } = prove_options;
-
-    let identity_hash = single_disk_farm_info.identity_hash();
     let farm_commitments = &farm_commitments(&disk_farm, &single_disk_farm_info)?;
     let pieces_in_sector = single_disk_farm_info.pieces_in_sector();
     let erasure_coding = ErasureCoding::new();
@@ -387,7 +380,6 @@ where
                 .map_err(|error| anyhow::anyhow!("Failed to open plot: {error}"))?;
             let plot_audit = PlotAudit::new(&plot);
             let mut options = PlotAuditOptions::<PosTable> {
-                identity_hash,
                 farm_commitments,
                 slot_info: SlotInfo {
                     slot: SlotNumber::ZERO,
@@ -439,7 +431,6 @@ where
             .map_err(|error| anyhow::anyhow!("Failed to open plot: {error}"))?;
             let plot_audit = PlotAudit::new(&plot);
             let mut options = PlotAuditOptions::<PosTable> {
-                identity_hash,
                 farm_commitments,
                 slot_info: SlotInfo {
                     slot: SlotNumber::ZERO,
@@ -483,7 +474,6 @@ where
                 .map_err(|error| anyhow::anyhow!("Failed to open plot: {error}"))?;
             let plot_audit = PlotAudit::new(&plot);
             let mut options = PlotAuditOptions::<PosTable> {
-                identity_hash,
                 farm_commitments,
                 slot_info: SlotInfo {
                     slot: SlotNumber::ZERO,

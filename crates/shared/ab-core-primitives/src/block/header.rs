@@ -11,7 +11,7 @@ use crate::block::header::owned::{
     OwnedIntermediateShardHeader, OwnedLeafShardHeader,
 };
 use crate::block::{BlockNumber, BlockRoot, BlockTimestamp};
-use crate::farm_commitments::FarmCommitmentsHashingKeys;
+use crate::farm_commitments::SealKeyHashingKeys;
 use crate::hashes::Blake3Hash;
 use crate::pot::{PotOutput, PotParametersChange, SlotNumber};
 use crate::segments::SuperSegmentRoot;
@@ -650,7 +650,7 @@ impl BlockHeaderWotsPlusCSeal {
     #[inline]
     pub fn seal_key_commitments_root(
         &self,
-        hashing_keys: &FarmCommitmentsHashingKeys,
+        hashing_keys: &SealKeyHashingKeys,
         pre_seal_hash: &Blake3Hash,
     ) -> Option<[u8; WotsPlusCSealPublicKey::SIZE]> {
         let public_key = self.signature.public_key(
@@ -741,7 +741,7 @@ impl<'a> BlockHeaderSeal<'a> {
     #[inline]
     pub fn seal_key_commitments_root(
         &self,
-        hashing_keys: &FarmCommitmentsHashingKeys,
+        hashing_keys: &SealKeyHashingKeys,
         pre_seal_hash: &Blake3Hash,
     ) -> Option<[u8; WotsPlusCSealPublicKey::SIZE]> {
         match self {

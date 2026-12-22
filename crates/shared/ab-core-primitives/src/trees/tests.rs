@@ -1,7 +1,8 @@
 use crate::solutions::ShardMembershipCommitment;
 use crate::trees::hashers::Blake3ContextKeyMerkleHasher;
 use crate::trees::{
-    BlockMerkleMountainRangeHasher, ShardMembershipCommitmentsMerkleTree, TransactionsMerkleHasher,
+    BlockMerkleMountainRangeHasher, ShardMembershipCommitmentsMerkleHasher,
+    ShardMembershipCommitmentsMerkleTree, TransactionsMerkleHasher,
 };
 use ab_blake3::{BLOCK_LEN, KEY_LEN, OUT_LEN};
 use ab_merkle_tree::balanced::BalancedMerkleTree;
@@ -139,14 +140,19 @@ fn context_key_hasher_roots() {
     .as_array::<{ ShardMembershipCommitment::NUM_CHAINS }>()
     .unwrap();
 
-    let tree = ShardMembershipCommitmentsMerkleTree::new(&key, &leaves);
+    let tree =
+        ContextKeyMerkleTree::<{ ShardMembershipCommitment::NUM_CHAINS }>::new(&key, &leaves);
     let root = tree.root();
     assert_eq!(
-        ShardMembershipCommitmentsMerkleTree::compute_root_only(&key, &leaves),
+        ContextKeyMerkleTree::<{ ShardMembershipCommitment::NUM_CHAINS }>::compute_root_only(
+            &key, &leaves
+        ),
         root
     );
     assert_ne!(
-        ShardMembershipCommitmentsMerkleTree::compute_root_only(&other_key, &leaves),
+        ContextKeyMerkleTree::<{ ShardMembershipCommitment::NUM_CHAINS }>::compute_root_only(
+            &other_key, &leaves
+        ),
         root
     );
 
@@ -157,12 +163,14 @@ fn context_key_hasher_roots() {
             continue;
         }
         assert_eq!(
-            ShardMembershipCommitmentsMerkleTree::root_from_proof(&key, &proof, leaf_index, *leaf),
+            ContextKeyMerkleTree::<{ ShardMembershipCommitment::NUM_CHAINS }>::root_from_proof(
+                &key, &proof, leaf_index, *leaf
+            ),
             Some(root),
             "Leaf {leaf_index}"
         );
         assert_ne!(
-            ShardMembershipCommitmentsMerkleTree::root_from_proof(
+            ContextKeyMerkleTree::<{ ShardMembershipCommitment::NUM_CHAINS }>::root_from_proof(
                 &other_key, &proof, leaf_index, *leaf
             ),
             Some(root),
@@ -178,5 +186,19 @@ fn context_key_hasher_roots() {
     assert_eq!(
         ContextKeyMerkleTree::<16>::compute_root_only(&key, &subtree_roots),
         root
+    );
+
+    // The shard membership commitments tree hashes like the context key hasher with its fixed key,
+    // which is the hash of its name like the keys of other trees
+    assert_eq!(
+        ShardMembershipCommitmentsMerkleHasher::KEY,
+        ab_blake3::const_hash(b"shard-membership-commitments-merkle-tree")
+    );
+    assert_eq!(
+        ShardMembershipCommitmentsMerkleTree::compute_root_only((), &leaves),
+        ContextKeyMerkleTree::<{ ShardMembershipCommitment::NUM_CHAINS }>::compute_root_only(
+            &ShardMembershipCommitmentsMerkleHasher::KEY,
+            &leaves
+        )
     );
 }

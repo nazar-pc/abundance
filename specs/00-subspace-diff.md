@@ -33,21 +33,22 @@ solution range adjustment and better sync implementation.
 `Solution` data structure no longer includes reward address in it, reward claiming mechanism is different (not
 implemented right now, details will be added later).
 
-`Solution` doesn't have `public_key`, instead it only has `identity_hash`, the identity of the farm, which is derived
-from the identity secret of the farm. Nothing verifies it against a key: seals are bound to solutions through `SectorId`
-instead (see [Block seal](#block-seal)), so the data structure stays constant size whatever kind of keys seal blocks.
+`Solution` doesn't have `public_key` or any other identifier of the farm. Seals are bound to solutions through
+`SectorId` instead (see [Block seal](#block-seal)), so the data structure stays constant size whatever kind of keys seal
+blocks. The root of the shard membership commitments tree, which verifiers recompute from the solution, identifies the
+farm where something needs to, such as when the node asks its farmer for a seal.
 
 `Solution` contains a shard membership commitment of the farm with its proof, which assigns the farm to a shard for
 each shard rotation. Shard membership commitments are values of hash chains that a farm commits to once through the farm
 commitments root, which `SectorId` of every sector of the farm is derived from, so a farm can't choose its shard after
 plotting, and nobody else can predict its shard before it reveals the shard membership commitment of the rotation.
 
-Farm commitments are bound to the chain: keys they are built with are derived from the identity hash of the farm and the
-genesis root of the chain, while `SectorId` in Subspace was derived from the farm's data alone. So sector IDs, proofs of
-space, replot points, shard assignment and seal keys of a farm are all specific to one chain. With a genesis block that
-commits to external entropy only known at launch, nobody can plot before the chain starts, so every farm starts plotting
-at the same time and the space pledged at launch is zero rather than unknown, which the initial solution range can be
-chosen for.
+Farm commitments are bound to the chain: keys of seal keys are derived from the genesis root of the chain and the root
+of the shard membership commitments tree of the farm, and the farm commitments root commits to the seal keys, while
+`SectorId` in Subspace was derived from the farm's data alone. So sector IDs, proofs of space, replot points, shard
+assignment and seal keys of a farm are all specific to one chain. With a genesis block that commits to external entropy
+only known at launch, nobody can plot before the chain starts, so every farm starts plotting at the same time and the
+space pledged at launch is zero rather than unknown, which the initial solution range can be chosen for.
 
 ## Block seal
 
@@ -63,8 +64,8 @@ Sectors don't expire at a random history size anymore, they follow a replot sche
 `ab_core_primitives::replot_schedule`). History is divided into global periods whose length grows by a factor of 4, and
 every sector index of a farm has one replot point per period, a history size at a pseudorandom position within the
 period, uniform on a logarithmic scale, derived from the farm commitments root, the sector index, the period and the
-entropy of the period (the root of a super segment shortly before the period starts). A sector is only valid if it was
-plotted at the replot point of its index, or at history size 1, which is valid for every sector index until history
+entropy of the period (the root of the super segment in which history reaches the period). A sector is only valid if it
+was plotted at the replot point of its index, or at history size 1, which is valid for every sector index until history
 reaches the first replot point of the index above 1, plus the grace. Once history reaches the next replot point of the
 index, the sector stays valid for a grace counted in beacon chain blocks, regardless of periods. Every index has a valid
 sector at its latest replot point and usually at most one more, the one at the replot point before within the grace.
@@ -73,7 +74,7 @@ points in between were plotted, which an honest farmer doesn't do: in late histo
 one period and the very start of the next one, which is negligible, while in the earliest history periods are only a few
 to a few hundred segments long, so history can cross replot points of an index in several consecutive periods within one
 grace window, depending on how fast it grows, which consensus doesn't limit. So one farm commitments root can hold
-sectors of many history sizes without exceeding the size of one unit, and every farm replots about half of its plot per
+sectors of many history sizes without exceeding the size of one farm, and every farm replots about half of its plot per
 doubling of history, evenly over time.
 
 ## Chunks

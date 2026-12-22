@@ -1,7 +1,6 @@
 use crate::Device;
 use crate::host::encode_record;
 use crate::shader::constants::NUM_S_BUCKETS;
-use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pieces::Record;
 use ab_core_primitives::pos::PosProof;
 use ab_core_primitives::sectors::{SectorId, SectorIndex};
@@ -35,17 +34,10 @@ fn basic() {
         &erasure_coding,
         &global_mutex,
     );
-
-    let identity_hash = Blake3Hash::from([1; _]);
     let farm_commitments_root = &FarmCommitmentsRoot::default();
     let sector_index = SectorIndex::from(1);
     let history_size = HistorySize::ONE;
-    let sector_id = SectorId::new(
-        &identity_hash,
-        farm_commitments_root,
-        sector_index,
-        history_size,
-    );
+    let sector_id = SectorId::new(farm_commitments_root, sector_index, history_size);
 
     let source_records = {
         let mut records = Record::new_zero_vec(1);

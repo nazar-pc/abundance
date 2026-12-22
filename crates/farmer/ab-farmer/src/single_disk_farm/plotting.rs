@@ -9,9 +9,8 @@ use crate::single_disk_farm::plot_cache::DiskPlotCache;
 use crate::single_disk_farm::{BackgroundTaskError, Handlers, sector_metadata_offset};
 use ab_aligned_buffer::SharedAlignedBuffer;
 use ab_aligned_buffer::alignment::Align4096;
-use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::replot_schedule::{
-    ReplotPeriodEntropy, ReplotPeriodIndex, ReplotPositionKey, ReplotSchedule,
+    ReplotPeriodEntropy, ReplotPeriodIndex, ReplotPositionKey,
 };
 use ab_core_primitives::sectors::SectorIndex;
 use ab_core_primitives::segments::{HistorySize, SegmentIndex};
@@ -72,7 +71,6 @@ impl<B> From<IoBufError<B>> for PlottingError {
 }
 
 pub(super) struct SectorPlottingOptions<'a> {
-    pub(super) identity_hash: Blake3Hash,
     pub(super) farm_commitments: StdArc<FarmCommitments>,
     /// Protocol info, all fields except history size are chain constants
     pub(super) farmer_protocol_info: FarmerProtocolInfo,
@@ -124,14 +122,13 @@ enum ReportedSectorState {
 /// Entropy of the period with `period_index`, `None` if it is not known yet
 async fn period_entropy<NC>(
     node_client: &NC,
-    replot_schedule: &ReplotSchedule,
     period_index: ReplotPeriodIndex,
 ) -> Result<Option<ReplotPeriodEntropy>, PlottingError>
 where
     NC: NodeClient,
 {
     let maybe_super_segment_header = node_client
-        .super_segment_header_for_segment_index(replot_schedule.entropy_segment_index(period_index))
+        .super_segment_header_for_segment_index(period_index.entropy_segment_index())
         .await
         .map_err(|error| PlottingError::FailedToGetSuperSegmentRoot { error })?;
 
@@ -144,7 +141,6 @@ where
 /// needed
 async fn latest_point_entropies<NC>(
     node_client: &NC,
-    replot_schedule: &ReplotSchedule,
     current_history_size: HistorySize,
 ) -> Result<(Option<ReplotPeriodEntropy>, Option<ReplotPeriodEntropy>), PlottingError>
 where
@@ -156,11 +152,10 @@ where
     }
 
     let current_period_index = ReplotPeriodIndex::from_history_size(current_history_size);
-    let current_period_entropy =
-        period_entropy(node_client, replot_schedule, current_period_index).await?;
+    let current_period_entropy = period_entropy(node_client, current_period_index).await?;
     let previous_period_entropy =
         if let Some(previous_period_index) = current_period_index.checked_previous() {
-            period_entropy(node_client, replot_schedule, previous_period_index).await?
+            period_entropy(node_client, previous_period_index).await?
         } else {
             None
         };
@@ -181,14 +176,13 @@ impl<'a> ScanInputs<'a> {
     async fn fetch<NC>(
         history_size: HistorySize,
         node_client: &NC,
-        replot_schedule: &ReplotSchedule,
         sectors_metadata: &'a AsyncRwLock<Box<[Option<SectorMetadataChecksummed>]>>,
     ) -> Result<Self, PlottingError>
     where
         NC: NodeClient,
     {
         let (current_period_entropy, previous_period_entropy) =
-            latest_point_entropies(node_client, replot_schedule, history_size).await?;
+            latest_point_entropies(node_client, history_size).await?;
 
         Ok(Self {
             history_size,
@@ -481,7 +475,6 @@ where
 
     let sector_plotting_options = &sector_plotting_options;
     let sectors_metadata = sector_plotting_options.sectors_metadata;
-    let replot_schedule = &sector_plotting_options.farmer_protocol_info.replot_schedule;
     let mut plotting_state = PlottingState::new(
         replot_position_key,
         sectors_metadata.read().await.len(),
@@ -491,8 +484,7 @@ where
     let mut sectors_being_plotted = FuturesUnordered::new();
 
     let history_size = HistorySize::from(*new_segment_index_receiver.borrow_and_update());
-    let scan_inputs_fut =
-        ScanInputs::fetch(history_size, node_client, replot_schedule, sectors_metadata).fuse();
+    let scan_inputs_fut = ScanInputs::fetch(history_size, node_client, sectors_metadata).fuse();
     let mut scan_inputs_fut = pin!(scan_inputs_fut);
     // Plotting of the next sector until the plotter accepts it (backpressure)
     let mut sector_plotting_init_fut = pin!(Fuse::terminated());
@@ -532,8 +524,7 @@ where
                 let history_size =
                     HistorySize::from(*new_segment_index_receiver.borrow_and_update());
                 scan_inputs_fut.set(
-                    ScanInputs::fetch(history_size, node_client, replot_schedule, sectors_metadata)
-                        .fuse(),
+                    ScanInputs::fetch(history_size, node_client, sectors_metadata).fuse(),
                 );
             }
             scan_inputs = scan_inputs_fut => {
@@ -558,7 +549,6 @@ async fn plot_single_sector<'a>(
     sector_plotting_options: &'a SectorPlottingOptions<'a>,
 ) -> impl Future<Output = Result<SectorIndex, PlottingError>> + 'a {
     let SectorPlottingOptions {
-        identity_hash,
         farm_commitments,
         farmer_protocol_info,
         pieces_in_sector,
@@ -611,7 +601,6 @@ async fn plot_single_sector<'a>(
 
         plotter
             .plot_sector(
-                *identity_hash,
                 farm_commitments_root,
                 sector_index,
                 farmer_protocol_info,
@@ -705,7 +694,6 @@ async fn plot_single_sector<'a>(
             .expect("Taken before the sector is written; qed")
             .map(|old_sector_metadata| {
                 PlottedSector::from_sector_metadata(
-                    identity_hash,
                     &farm_commitments_root,
                     old_sector_metadata,
                     *pieces_in_sector,

@@ -3,9 +3,9 @@
 #[cfg(all(test, feature = "alloc"))]
 mod tests;
 
-use crate::block::header::BlockHeaderSeal;
+use crate::block::header::{BlockHeaderSeal, BlockHeaderSealType};
 use crate::block::{BlockNumber, BlockRoot};
-use crate::farm_commitments::{FarmCommitmentsHashingKeys, ShardMembershipCommitmentChain};
+use crate::farm_commitments::{SealKeyHashingKeys, ShardMembershipCommitmentChain};
 use crate::hashes::Blake3Hash;
 use crate::pieces::{PieceOffset, Record, RecordChunk, RecordProof, RecordRoot, SegmentProof};
 use crate::pos::{PosProof, PosSeed};
@@ -19,7 +19,8 @@ use crate::segments::{
 };
 use crate::shard::{NumShards, RealShardKind, ShardIndex, ShardKind};
 use crate::trees::ShardMembershipCommitmentsMerkleTree;
-use ab_blake3::single_block_keyed_hash;
+use crate::wots_plus_c_seal::WotsPlusCSealPublicKey;
+use ab_blake3::{KEY_LEN, single_block_keyed_hash};
 use ab_io_type::trivial_type::TrivialType;
 use ab_merkle_tree::blake3::BalancedMerkleTree;
 use blake3::{Hash, OUT_LEN};
@@ -444,8 +445,9 @@ pub enum SolutionVerifyError {
 
 /// Parameters for stateless solution verification.
 ///
-/// These only include the information already contained in the block itself, meaning verification
-/// of different blocks can be done concurrently.
+/// These only include the information contained in the block itself and values derived from
+/// earlier blocks that don't require its parent to be imported, meaning verification of different
+/// blocks can be done concurrently.
 #[derive(Debug, Clone)]
 #[cfg_attr(feature = "scale-codec", derive(Encode, Decode, MaxEncodedLen))]
 pub struct SolutionVerifyStatelessParams {
@@ -507,8 +509,8 @@ pub struct SolutionVerifyFullParams {
     pub piece: SolutionVerifyPieceParams,
 }
 
-/// Proof-of-time verifier to be used in [`Solution::verify_full()`]
-pub trait SolutionPotVerifier {
+/// Proof-of-Space verifier to be used in [`Solution::verify_full()`]
+pub trait SolutionPosVerifier {
     /// Check whether proof created earlier is valid
     fn is_proof_valid(seed: &PosSeed, s_bucket: SBucket, proof: &PosProof) -> bool;
 }
@@ -630,7 +632,7 @@ impl ShardMembershipEntropy {
 /// Every sector of the farm is bound to it through [`SectorId`], whatever history size it is
 /// plotted at, and it keys the derivation of the shard the farm is assigned to in every shard
 /// rotation. It commits to the shard membership commitments and seal key commitments of the farm,
-/// see [`FarmCommitmentsHashingKeys::farm_commitments_root()`].
+/// see [`Self::derive()`].
 #[derive(
     Default,
     Copy,
@@ -735,6 +737,37 @@ impl From<Hash> for FarmCommitmentsRoot {
 impl FarmCommitmentsRoot {
     /// Size in bytes
     pub const SIZE: usize = 32;
+    /// Key of the hash that derives farm commitments roots
+    pub(crate) const KEY: [u8; KEY_LEN] = ab_blake3::const_hash(b"farm-commitments-root");
+
+    /// Derive the farm commitments root from the roots of the shard membership commitments tree
+    /// and the seal key commitments tree of seal keys of `seal_type`.
+    ///
+    /// The farm commitments root commits to the shard membership commitments and seal key
+    /// commitments of the farm. The seal type is committed to as well, so a farm commitments root
+    /// can't be opened with seals of two different types.
+    #[inline]
+    pub fn derive(
+        shard_membership_commitments_root: &[u8; ShardMembershipCommitment::SIZE],
+        seal_key_commitments_root: &[u8; WotsPlusCSealPublicKey::SIZE],
+        seal_type: BlockHeaderSealType,
+    ) -> Self {
+        let mut input = [0; ShardMembershipCommitment::SIZE
+            + WotsPlusCSealPublicKey::SIZE
+            + size_of::<BlockHeaderSealType>()];
+        let (shard_membership_commitments_root_bytes, input_rest) =
+            input.split_at_mut(ShardMembershipCommitment::SIZE);
+        let (seal_key_commitments_root_bytes, seal_type_bytes) =
+            input_rest.split_at_mut(WotsPlusCSealPublicKey::SIZE);
+        shard_membership_commitments_root_bytes.copy_from_slice(shard_membership_commitments_root);
+        seal_key_commitments_root_bytes.copy_from_slice(seal_key_commitments_root);
+        seal_type_bytes.copy_from_slice(seal_type.as_bytes());
+
+        Self(
+            single_block_keyed_hash(&Self::KEY, &input)
+                .expect("Less than a single block worth of bytes; qed"),
+        )
+    }
 
     /// Create a new instance
     #[inline(always)]
@@ -1093,8 +1126,6 @@ impl ShardRotationIndex {
 #[cfg_attr(feature = "serde", serde(rename_all = "camelCase"))]
 #[repr(C)]
 pub struct Solution {
-    /// Identity hash of the farm that created the solution
-    pub identity_hash: Blake3Hash,
     /// Shard membership commitment of the farm for the shard rotation of the solution
     pub shard_membership_commitment: ShardMembershipCommitment,
     /// Proof of the chain end of the shard membership commitment in the shard membership
@@ -1130,7 +1161,6 @@ impl Solution {
     /// Fake solution for the genesis block
     pub fn genesis_solution() -> Self {
         Self {
-            identity_hash: Blake3Hash::default(),
             shard_membership_commitment: ShardMembershipCommitment::default(),
             shard_membership_commitment_proof: ShardMembershipCommitmentProof::default(),
             piece_local_segment_index: LocalSegmentIndex::ZERO,
@@ -1148,13 +1178,40 @@ impl Solution {
         }
     }
 
+    /// Root of the shard membership commitments tree the solution commits to in
+    /// `shard_rotation_index`.
+    ///
+    /// Recomputed from the shard membership commitment and its proof. It identifies the farm that
+    /// created the solution, and the keys of its seal key commitments are derived from it, see
+    /// [`SealKeyHashingKeys`].
+    #[inline]
+    pub fn shard_membership_commitments_root(
+        &self,
+        shard_rotation_index: ShardRotationIndex,
+    ) -> [u8; ShardMembershipCommitment::SIZE] {
+        let chain_end = ShardMembershipCommitmentChain::from_revealed(
+            self.shard_membership_commitment,
+            shard_rotation_index,
+        )
+        .chain_end();
+
+        ShardMembershipCommitmentsMerkleTree::root_from_proof(
+            (),
+            &self.shard_membership_commitment_proof,
+            usize::from(shard_rotation_index.shard_membership_commitment_chain_index()),
+            chain_end,
+        )
+        .expect("Chain index is below the number of chains, which is the number of leaves; qed")
+    }
+
     /// Farm commitments root the solution commits to on the chain with `genesis_root` in
     /// `shard_rotation_index` with the block sealed with `seal` of `pre_seal_hash`.
     ///
-    /// Recomputed from the shard membership commitment and its proof, and from the seal key
-    /// commitments root that the seal recovers. The solution is only valid if this root is what its
-    /// sector was plotted with, which the other checks of the solution verify. Returns `None` if
-    /// the seal doesn't recover a seal key commitments root, see
+    /// Recomputed from the shard membership commitments root, see
+    /// [`Self::shard_membership_commitments_root()`], and from the seal key commitments root that
+    /// the seal recovers with keys derived from it. The solution is only valid if this root is what
+    /// its sector was plotted with, which the other checks of the solution verify. Returns `None`
+    /// if the seal doesn't recover a seal key commitments root, see
     /// [`BlockHeaderSeal::seal_key_commitments_root()`].
     #[inline]
     pub fn farm_commitments_root(
@@ -1164,27 +1221,14 @@ impl Solution {
         seal: BlockHeaderSeal<'_>,
         pre_seal_hash: &Blake3Hash,
     ) -> Option<FarmCommitmentsRoot> {
-        let hashing_keys = FarmCommitmentsHashingKeys::derive(&self.identity_hash, genesis_root);
-        let chain_end = ShardMembershipCommitmentChain::from_revealed(
-            &hashing_keys,
-            self.shard_membership_commitment,
-            shard_rotation_index,
-        )
-        .chain_end();
         let shard_membership_commitments_root =
-            ShardMembershipCommitmentsMerkleTree::root_from_proof(
-                &hashing_keys.shard_membership_commitments_tree_key,
-                &self.shard_membership_commitment_proof,
-                usize::from(shard_rotation_index.shard_membership_commitment_chain_index()),
-                chain_end,
-            )
-            .expect(
-                "Chain index is below the number of chains, which is the number of leaves; qed",
-            );
-        let seal_key_commitments_root =
-            seal.seal_key_commitments_root(&hashing_keys, pre_seal_hash)?;
+            self.shard_membership_commitments_root(shard_rotation_index);
+        let seal_key_commitments_root = seal.seal_key_commitments_root(
+            &SealKeyHashingKeys::derive(genesis_root, &shard_membership_commitments_root),
+            pre_seal_hash,
+        )?;
 
-        Some(hashing_keys.farm_commitments_root(
+        Some(FarmCommitmentsRoot::derive(
             &shard_membership_commitments_root,
             &seal_key_commitments_root,
             seal.seal_type(),
@@ -1193,19 +1237,14 @@ impl Solution {
 
     #[inline]
     fn sector_id(&self, farm_commitments_root: &FarmCommitmentsRoot) -> SectorId {
-        SectorId::new(
-            &self.identity_hash,
-            farm_commitments_root,
-            self.sector_index,
-            self.history_size,
-        )
+        SectorId::new(farm_commitments_root, self.sector_index, self.history_size)
     }
 
     /// Check solution validity.
     ///
     /// Same as [`Self::verify_stateless()`] followed by [`Self::verify_piece()`], but recomputes
     /// the farm commitments root only once.
-    pub fn verify_full<PotVerifier>(
+    pub fn verify_full<PosVerifier>(
         &self,
         slot: SlotNumber,
         genesis_root: &BlockRoot,
@@ -1215,14 +1254,14 @@ impl Solution {
         params: &SolutionVerifyFullParams,
     ) -> Result<(), SolutionVerifyError>
     where
-        PotVerifier: SolutionPotVerifier,
+        PosVerifier: SolutionPosVerifier,
     {
         let farm_commitments_root = self
             .farm_commitments_root(genesis_root, shard_rotation_index, seal, pre_seal_hash)
             .ok_or(SolutionVerifyError::InvalidSeal)?;
         let sector_id = self.sector_id(&farm_commitments_root);
 
-        self.verify_stateless_inner::<PotVerifier>(
+        self.verify_stateless_inner::<PosVerifier>(
             &sector_id,
             &farm_commitments_root,
             slot,
@@ -1240,7 +1279,7 @@ impl Solution {
     /// `genesis_root` is that of the chain, `shard_rotation_index` is that of the block, `seal` is
     /// the seal of the block and `pre_seal_hash` is its pre-seal hash, the farm commitments root of
     /// the solution is recomputed from them, see [`Self::farm_commitments_root()`].
-    pub fn verify_stateless<PotVerifier>(
+    pub fn verify_stateless<PosVerifier>(
         &self,
         slot: SlotNumber,
         genesis_root: &BlockRoot,
@@ -1250,17 +1289,17 @@ impl Solution {
         params: &SolutionVerifyStatelessParams,
     ) -> Result<(), SolutionVerifyError>
     where
-        PotVerifier: SolutionPotVerifier,
+        PosVerifier: SolutionPosVerifier,
     {
         let farm_commitments_root = self
             .farm_commitments_root(genesis_root, shard_rotation_index, seal, pre_seal_hash)
             .ok_or(SolutionVerifyError::InvalidSeal)?;
         let sector_id = self.sector_id(&farm_commitments_root);
 
-        self.verify_stateless_inner::<PotVerifier>(&sector_id, &farm_commitments_root, slot, params)
+        self.verify_stateless_inner::<PosVerifier>(&sector_id, &farm_commitments_root, slot, params)
     }
 
-    fn verify_stateless_inner<PotVerifier>(
+    fn verify_stateless_inner<PosVerifier>(
         &self,
         sector_id: &SectorId,
         farm_commitments_root: &FarmCommitmentsRoot,
@@ -1268,7 +1307,7 @@ impl Solution {
         params: &SolutionVerifyStatelessParams,
     ) -> Result<(), SolutionVerifyError>
     where
-        PotVerifier: SolutionPotVerifier,
+        PosVerifier: SolutionPosVerifier,
     {
         let SolutionVerifyStatelessParams {
             shard_index,
@@ -1326,7 +1365,7 @@ impl Solution {
         let s_bucket_audit_index = sector_slot_challenge.s_bucket_audit_index();
 
         // Check that proof of space is valid
-        if !PotVerifier::is_proof_valid(
+        if !PosVerifier::is_proof_valid(
             &sector_id.derive_evaluation_seed(self.piece_offset),
             s_bucket_audit_index,
             &self.proof_of_space,
@@ -1421,7 +1460,7 @@ impl Solution {
 
         ReplotPositionKey::derive(farm_commitments_root)
             .check_sector(
-                replot_schedule,
+                *replot_schedule,
                 self.sector_index,
                 self.history_size,
                 *current_history_size,

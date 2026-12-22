@@ -1,4 +1,5 @@
 use ab_core_primitives::block::BlockRoot;
+use ab_core_primitives::farm_commitments::SealKeyHashingKeys;
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::wots_plus_c_seal::WotsPlusCSealSecretSeed;
 use ab_farmer_components::seal_keys::{MemorySealKeysStorage, RealSealKeySubtrees, SealKeys};
@@ -9,20 +10,13 @@ use std::thread;
 
 pub fn criterion_benchmark(c: &mut Criterion) {
     let secret_seed = &WotsPlusCSealSecretSeed::new([1; _]);
-    let identity_hash = &Blake3Hash::new([2; _]);
-    let genesis_root = &BlockRoot::default();
+    let hashing_keys = &SealKeyHashingKeys::derive(&BlockRoot::default(), &[2; _]);
     let pre_seal_hash = &Blake3Hash::new([3; _]);
 
     let storage = MemorySealKeysStorage::default();
     SealKeys::create(&storage).unwrap();
-    let (mut seal_keys, seal_keys_worker) = SealKeys::new(
-        storage,
-        secret_seed,
-        identity_hash,
-        genesis_root,
-        RealSealKeySubtrees::ALL,
-    )
-    .unwrap();
+    let (mut seal_keys, seal_keys_worker) =
+        SealKeys::new(storage, secret_seed, hashing_keys, RealSealKeySubtrees::ALL).unwrap();
     // Seal keys are prepared ahead of their use on another thread, like in a farm
     let seal_keys_worker_thread = thread::spawn(move || block_on(seal_keys_worker.run()));
 
@@ -46,8 +40,7 @@ pub fn criterion_benchmark(c: &mut Criterion) {
                     SealKeys::new(
                         storage,
                         black_box(secret_seed),
-                        black_box(identity_hash),
-                        black_box(genesis_root),
+                        black_box(hashing_keys),
                         RealSealKeySubtrees::ALL,
                     )
                     .unwrap()

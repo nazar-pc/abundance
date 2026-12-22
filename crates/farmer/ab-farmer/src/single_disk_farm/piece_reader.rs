@@ -1,7 +1,6 @@
 //! Piece reader for single disk farm
 
 use crate::farm::{FarmError, PieceReader};
-use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pieces::{Piece, PieceOffset};
 use ab_core_primitives::sectors::{SectorId, SectorIndex};
 use ab_core_primitives::solutions::FarmCommitmentsRoot;
@@ -51,7 +50,6 @@ impl DiskPieceReader {
     /// NOTE: Background future is async, but does blocking operations and should be running in
     /// dedicated thread.
     pub(super) fn new<PosTable>(
-        identity_hash: Blake3Hash,
         farm_commitments: StdArc<FarmCommitments>,
         pieces_in_sector: u16,
         plot_file: StdArc<DirectIoFile>,
@@ -66,7 +64,6 @@ impl DiskPieceReader {
 
         let reading_fut = async move {
             read_pieces::<PosTable, _>(
-                identity_hash,
                 farm_commitments,
                 pieces_in_sector,
                 &*plot_file,
@@ -106,9 +103,7 @@ impl DiskPieceReader {
     }
 }
 
-#[expect(clippy::too_many_arguments, reason = "Internal API")]
 async fn read_pieces<PosTable, S>(
-    identity_hash: Blake3Hash,
     farm_commitments: StdArc<FarmCommitments>,
     pieces_in_sector: u16,
     plot_file: S,
@@ -165,7 +160,6 @@ async fn read_pieces<PosTable, S>(
         global_mutex.lock().await;
 
         let maybe_piece = read_piece::<PosTable, _, _>(
-            &identity_hash,
             &farm_commitments.farm_commitments_root(),
             piece_offset,
             pieces_in_sector,
@@ -182,9 +176,7 @@ async fn read_pieces<PosTable, S>(
     }
 }
 
-#[expect(clippy::too_many_arguments, reason = "Private API")]
 async fn read_piece<PosTable, S, A>(
-    identity_hash: &Blake3Hash,
     farm_commitments_root: &FarmCommitmentsRoot,
     piece_offset: PieceOffset,
     pieces_in_sector: u16,
@@ -201,7 +193,6 @@ where
     let sector_index = sector_metadata.sector_index;
 
     let sector_id = SectorId::new(
-        identity_hash,
         farm_commitments_root,
         sector_index,
         sector_metadata.history_size,

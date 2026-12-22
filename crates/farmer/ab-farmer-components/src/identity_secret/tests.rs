@@ -16,11 +16,6 @@ fn identity_secret_derivations() {
     let identity_secret = IdentitySecret::new(IDENTITY_SECRET);
 
     assert_eq!(
-        identity_secret.identity_hash().as_bytes(),
-        &blake3::derive_key("abundance 2026-12-13 identity hash", &IDENTITY_SECRET)
-    );
-
-    assert_eq!(
         identity_secret
             .shard_membership_commitments_seed()
             .as_bytes(),

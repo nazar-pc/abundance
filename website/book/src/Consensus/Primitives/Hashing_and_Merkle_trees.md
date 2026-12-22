@@ -54,24 +54,24 @@ Keys come from two sources:
 - **Fixed keys** are the plain BLAKE3 hash of a name, computed at compile time with [`ab_blake3::const_hash()`]. For
   example, inner nodes of the beacon chain header tree are hashed with the key
   `hash("beacon-chain-header-merkle-tree")`.
-- **Derived keys** come from `derive_key`. The context names the application, a date and the purpose. This is the
-  format BLAKE3's documentation recommends for contexts that must be globally unique. For example, every farm derives
-  keys from its identity hash and the genesis root of the chain with contexts like
-  `"abundance 2026-12-13 farm commitments root"` (see [`FarmCommitmentsHashingKeys`]).
+- **Derived keys** come from `derive_key`. The context names the application, a date and the purpose. This is the format
+  BLAKE3's documentation recommends for contexts that must be globally unique. For example, the keys of a farm's seal
+  keys are derived from the genesis root of the chain and the farm's shard membership commitments root with contexts
+  like `"abundance 2026-12-22 WOTS+C public seed"` (see [`SealKeyHashingKeys`]).
 
 [`ab_blake3::const_hash()`]: /rust-docs/ab_blake3/fn.const_hash.html
-[`FarmCommitmentsHashingKeys`]: /rust-docs/ab_core_primitives/farm_commitments/struct.FarmCommitmentsHashingKeys.html
+[`SealKeyHashingKeys`]: /rust-docs/ab_core_primitives/farm_commitments/struct.SealKeyHashingKeys.html
 
-The fixed keys of trees, and the contexts of the keys a farm derives from its identity hash and the genesis root, are
-checked for uniqueness when the code compiles. BLAKE3 runs key derivation in its own mode, so a derived key is not the
-output of the function that makes fixed keys. The two kinds don't collide either.
+The fixed keys of trees, and the contexts of the keys of seal keys, are checked for uniqueness when the code compiles.
+BLAKE3 runs key derivation in its own mode, so a derived key is not the output of the function that makes fixed keys.
+The two kinds don't collide either.
 
 ### Keys as bindings
 
 The key is also a free 32-byte input. Where a hash must be bound to a 32-byte value, that value is often the key itself.
-For example, a sector ID is the keyed hash of the sector's index, history size and farm commitments root, with the
-farm's identity hash as the key. An audit hashes a chunk with the sector's slot challenge as the key. When the rest of
-the input fits into one block, such a hash costs a single compression.
+For example, the leaf shard of a farm in a rotation is the keyed hash of its shard membership commitment and the
+rotation's entropy, with the farm commitments root as the key. An audit hashes a chunk with the sector's slot challenge
+as the key. When the rest of the input fits into one block, such a hash costs a single compression.
 
 ### The `ab-blake3` crate
 
@@ -250,15 +250,17 @@ The trees of a farm's commitments are an example (see [Farm commitments]). A nod
 `first 16 bytes of keyed_hash(tree_key, left ‖ right ‖ 32 zero bytes)`
 
 The pair is padded to a full block. That costs the same single compression as an unpadded 32-byte input. It also lets
-many pairs be hashed at once with the same SIMD interface as the other trees. For the trees of a farm's commitments the
-key is not fixed: each farm derives its own `tree_key` from its identity hash and the genesis root of the chain. Work an
-attacker puts into finding collisions in the trees of one identity can't be reused for another identity or another
-chain.
+many pairs be hashed at once with the same SIMD interface as the other trees. The shard membership commitments tree uses
+a fixed `tree_key` like other trees, so any farm can reuse collisions found in it. A key derived from some public value
+of each farm wouldn't change that, because any farm could copy that value. The `tree_key` of seal key commitments is
+derived from the genesis root of the chain and the root of the farm's shard membership commitments, so it differs
+between farms with different shard membership commitments (see [Farm commitments]). Farms that share that root, such as
+farms created from one seed, share the key as well.
 
 [Farm commitments]: ../Farming/Farm_commitments.md
 
 16 bytes is also the size of every Proof-of-Time value, because it is an AES block (see [Proof-of-Time]). It is also
-the size of every hash inside a one-time signature (see [One-time signatures]). [Security] analyses why 16 bytes is
+the size of every hash inside a one-time signature (see [One-time signatures]). [Security] analyzes why 16 bytes is
 enough in each of these places and what attacks against 16-byte nodes cost.
 
 [Proof-of-Time]: Proof_of_Time.md

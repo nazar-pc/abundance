@@ -832,7 +832,6 @@ where
         debug!(?notification, "Solution notification");
 
         let slot = notification.solution_response.slot_number;
-        let identity_hash = notification.solution_response.solution.identity_hash;
         let sector_index = notification.solution_response.solution.sector_index;
 
         if let Err(error) = node_client
@@ -842,7 +841,6 @@ where
             warn!(
                 %error,
                 %slot,
-                %identity_hash,
                 %sector_index,
                 "Failed to send solution response"
             );
