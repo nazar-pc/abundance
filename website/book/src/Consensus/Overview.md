@@ -303,7 +303,7 @@ The pages of this part use the names from the code and a few fixed terms:
 
 - "Beacon chain", "intermediate shard" and "leaf shard" for the three levels. "Chain" covers all of them, and so does
   "shard": the beacon chain is the shard with index 0.
-- "Farm" for the unit a farmer manages: an identity with its plots and seal keys.
+- "Farm" for an identity with its plots and seal keys. A farmer can manage several farms.
 - "Confirmed" for blocks at `block_confirmation_depth`, never "final".
 - "Block number" for height only, and `block_offset` and `fork_offset` as defined above.
 - "Root" and "proof" for Merkle trees, not "commitment" and "witness". "Commitment" is reserved for farm commitments:
