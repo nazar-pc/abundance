@@ -109,7 +109,6 @@ eight segments, and each needs an even number of steps.
 ...@src/prelude
 
 grid-columns: 3
-horizontal-gap: 80
 
 start: "start of segment\n(seed or previous\ncheckpoint)"
 meet: "same block?" {shape: diamond}
@@ -167,7 +166,7 @@ than the best CPU implementation. To take even that margin away, the plan is to 
 distribute it to the community. It doesn't have to reach the theoretical limit of AES latency. Every step closer to it,
 relative to what an adversary might have, narrows the advantage of a custom chip or of a low-latency implementation
 that someone keeps to themselves. A faster processor still produces outputs somewhat earlier than others. [Security]
-analyses how much of a head start that gives and how the protocol limits it.
+analyzes how much of a head start that gives and how the protocol limits it.
 
 [Security]: ../Putting_it_together/Security.md
 

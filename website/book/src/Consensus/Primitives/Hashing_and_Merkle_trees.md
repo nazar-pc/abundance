@@ -54,10 +54,10 @@ Keys come from two sources:
 - **Fixed keys** are the plain BLAKE3 hash of a name, computed at compile time with [`ab_blake3::const_hash()`]. For
   example, inner nodes of the beacon chain header tree are hashed with the key
   `hash("beacon-chain-header-merkle-tree")`.
-- **Derived keys** come from `derive_key`. The context names the application, a date and the purpose. This is the
-  format BLAKE3's documentation recommends for contexts that must be globally unique. For example, every farm derives
-  keys from its identity hash and the genesis root of the chain with contexts like
-  `"abundance 2026-12-13 farm commitments root"` (see [`FarmCommitmentsHashingKeys`]).
+- **Derived keys** come from `derive_key`. The context names the application, a date and the purpose. This is the format
+  BLAKE3's documentation recommends for contexts that must be globally unique. For example, every farm derives keys from
+  its identity hash and the genesis root of the chain with contexts like `"abundance 2026-12-13 farm commitments root"`
+  (see [`FarmCommitmentsHashingKeys`]).
 
 [`ab_blake3::const_hash()`]: /rust-docs/ab_blake3/fn.const_hash.html
 [`FarmCommitmentsHashingKeys`]: /rust-docs/ab_core_primitives/farm_commitments/struct.FarmCommitmentsHashingKeys.html
@@ -258,7 +258,7 @@ chain.
 [Farm commitments]: ../Farming/Farm_commitments.md
 
 16 bytes is also the size of every Proof-of-Time value, because it is an AES block (see [Proof-of-Time]). It is also
-the size of every hash inside a one-time signature (see [One-time signatures]). [Security] analyses why 16 bytes is
+the size of every hash inside a one-time signature (see [One-time signatures]). [Security] analyzes why 16 bytes is
 enough in each of these places and what attacks against 16-byte nodes cost.
 
 [Proof-of-Time]: Proof_of_Time.md

@@ -2,11 +2,10 @@
 
 Farms plot pieces selected by their index in one global history, and solutions are verified against it. [Segments] and
 [Pieces] describe how a chain archives its blocks into segments, numbered by a local segment index, and how each of them
-becomes an archived history segment of 256 pieces. This page describes how beacon chain blocks combine new segments
-into super segments. A super segment
-gives each of its segments a global index, and through it every piece. Its root goes into a beacon chain header, and
-pieces are proven against that root. Super segments also define the history size that sectors are plotted at and that
-solutions are verified against.
+becomes an archived history segment of 256 pieces. This page describes how beacon chain blocks combine new segments into
+super segments. A super segment gives each of its segments a global index, and through it every piece. Its root goes
+into a beacon chain block header, and pieces are proven against that root. Super segments also define the history size
+that sectors are plotted at and that solutions are verified against.
 
 [Segments]: Segments.md
 [Pieces]: Pieces.md
@@ -113,13 +112,13 @@ in it.
 [`PieceIndex`]: /rust-docs/ab_core_primitives/pieces/struct.PieceIndex.html
 
 Pieces and solutions carry the shard index and local segment index of a segment, but no global indices (see
-[Indices that are not carried]). A verifier derives them from the piece index and the super segment headers. Super
+[Piece indices that are not carried]). A verifier derives them from the piece index and the super segment headers. Super
 segments cover consecutive ranges of global indices. So the header of the super segment that contains a segment can be
 found with a binary search over `max_segment_index`. The position of the segment then follows from the formula above.
 With that position and `num_segments`, the leaf of the segment is checked against the super segment root (see
 [Verifying a piece]).
 
-[Indices that are not carried]: Pieces.md#indices-that-are-not-carried
+[Piece indices that are not carried]: Pieces.md#piece-indices-that-are-not-carried
 [Verifying a piece]: Pieces.md#verifying-a-piece
 
 ## History size

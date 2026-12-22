@@ -6,7 +6,7 @@ both inevitably lead to centralization and potentially to reduction of security.
 [Proof-of-Work]: https://wikipedia.org/wiki/Proof_of_work
 [Proof-of-Stake]: https://wikipedia.org/wiki/Proof_of_stake
 
-With Proof-of-Work, this is primarily driven by the need to access to exotic hardware and cheap electricity, which
+With Proof-of-Work, this is primarily driven by the need for access to exotic hardware and cheap electricity, which
 limits the number of people who can participate. With the growth of the network and difficulty increase, it also becomes
 impractical for small miners to participate without mining pools due to infrequent and unpredictable rewards. Another
 complication is the existence of services like Nicehash that allow to buy large amounts of compute for limited amounts
@@ -25,8 +25,7 @@ amount as well as only selecting a subset of validators to be active at any time
 implementation, it is also important for consensus nodes to stay online, so those unable to are typically being punished
 for it on top of simply having their tokens locked and not receiving rewards. This also leads to pooling and
 centralization. Blockchains like [Polkadot] support nominated staking that improves scalability of consensus
-participation
-to some degree, but it is not a full replacement for being able to participate in consensus individually.
+participation to some degree, but it is not a full replacement for being able to participate in consensus individually.
 
 [Polkadot]: https://polkadot.com
 

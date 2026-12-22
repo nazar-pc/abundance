@@ -23,7 +23,7 @@ seal built from BLAKE3 alone therefore adds no new assumption.
 
 Signatures whose security rests only on a hash function exist, but they are large. The seal is part of every block
 header, so its size is paid by everything that stores or verifies headers, including light clients. Header size was
-the main cost to minimise.
+the main cost to minimize.
 
 Sizes of post-quantum options at the 128-bit security level, from their specifications:
 
@@ -249,7 +249,7 @@ them block roots, can't be altered by anyone but the signer.
 All of this assumes that no key signs two different messages. Reusing a key once makes forging with that key practical.
 Any seal key of a farm can seal any solution from that farm's sectors, so the damage extends to the whole farm.
 Verifiers keep no record of used keys. Preventing reuse is up to the farmer (see [Farm identity and seal keys]).
-[Security] analyses the sizes of all hashes and the cost of attacks against them.
+[Security] analyzes the sizes of all hashes and the cost of attacks against them.
 
 [Security]: ../Putting_it_together/Security.md
 

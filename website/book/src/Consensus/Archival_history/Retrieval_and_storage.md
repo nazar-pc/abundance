@@ -97,6 +97,10 @@ across the network relative to the size of history. A farm that plots a sector g
 caches and plots, its own or those of other farms. Pieces of the newest segments also come from nodes. A piece that
 nobody provides is recovered as described below.
 
+<!-- TODO: describe the minimum replication factor once it is part of the protocol: a protocol-wide safety parameter for
+     the survival of history on top of erasure coding of pieces. Any upload lowers the replication factor, so it is one
+     of the parameters that define the storage cost of new data, and it can never go below 1 -->
+
 <!-- TODO: describe how pieces are requested and served once networking and sync are decided -->
 
 ## Checking a piece
