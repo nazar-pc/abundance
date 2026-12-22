@@ -5,7 +5,9 @@ mod tests;
 
 use crate::block::header::BlockHeaderSeal;
 use crate::block::{BlockNumber, BlockRoot};
-use crate::farm_commitments::{FarmCommitmentsHashingKeys, ShardMembershipCommitmentChain};
+use crate::farm_commitments::{
+    FarmCommitmentsHashingKeys, SealKeyHashingKeys, ShardMembershipCommitmentChain,
+};
 use crate::hashes::Blake3Hash;
 use crate::pieces::{PieceOffset, Record, RecordChunk, RecordProof, RecordRoot, SegmentProof};
 use crate::pos::{PosProof, PosSeed};
@@ -1094,8 +1096,6 @@ impl ShardRotationIndex {
 #[cfg_attr(feature = "serde", serde(rename_all = "camelCase"))]
 #[repr(C)]
 pub struct Solution {
-    /// Identity hash of the farm that created the solution
-    pub identity_hash: Blake3Hash,
     /// Shard membership commitment of the farm for the shard rotation of the solution
     pub shard_membership_commitment: ShardMembershipCommitment,
     /// Proof of the chain end of the shard membership commitment in the shard membership
@@ -1131,7 +1131,6 @@ impl Solution {
     /// Fake solution for the genesis block
     pub fn genesis_solution() -> Self {
         Self {
-            identity_hash: Blake3Hash::default(),
             shard_membership_commitment: ShardMembershipCommitment::default(),
             shard_membership_commitment_proof: ShardMembershipCommitmentProof::default(),
             piece_local_segment_index: LocalSegmentIndex::ZERO,
@@ -1149,13 +1148,42 @@ impl Solution {
         }
     }
 
+    /// Root of the shard membership commitments tree the solution commits to with `hashing_keys`
+    /// in `shard_rotation_index`.
+    ///
+    /// Recomputed from the shard membership commitment and its proof. It identifies the farm that
+    /// created the solution, and the keys of its seal key commitments are derived from it, see
+    /// [`SealKeyHashingKeys`].
+    #[inline]
+    pub fn shard_membership_commitments_root(
+        &self,
+        hashing_keys: &FarmCommitmentsHashingKeys,
+        shard_rotation_index: ShardRotationIndex,
+    ) -> [u8; ShardMembershipCommitment::SIZE] {
+        let chain_end = ShardMembershipCommitmentChain::from_revealed(
+            hashing_keys,
+            self.shard_membership_commitment,
+            shard_rotation_index,
+        )
+        .chain_end();
+
+        ShardMembershipCommitmentsMerkleTree::root_from_proof(
+            &hashing_keys.shard_membership_commitments_tree_key,
+            &self.shard_membership_commitment_proof,
+            usize::from(shard_rotation_index.shard_membership_commitment_chain_index()),
+            chain_end,
+        )
+        .expect("Chain index is below the number of chains, which is the number of leaves; qed")
+    }
+
     /// Farm commitments root the solution commits to on the chain with `genesis_root` in
     /// `shard_rotation_index` with the block sealed with `seal` of `pre_seal_hash`.
     ///
-    /// Recomputed from the shard membership commitment and its proof, and from the seal key
-    /// commitments root that the seal recovers. The solution is only valid if this root is what its
-    /// sector was plotted with, which the other checks of the solution verify. Returns `None` if
-    /// the seal doesn't recover a seal key commitments root, see
+    /// Recomputed from the shard membership commitments root, see
+    /// [`Self::shard_membership_commitments_root()`], and from the seal key commitments root that
+    /// the seal recovers with keys derived from it. The solution is only valid if this root is what
+    /// its sector was plotted with, which the other checks of the solution verify. Returns `None`
+    /// if the seal doesn't recover a seal key commitments root, see
     /// [`BlockHeaderSeal::seal_key_commitments_root()`].
     #[inline]
     pub fn farm_commitments_root(
@@ -1165,25 +1193,13 @@ impl Solution {
         seal: BlockHeaderSeal<'_>,
         pre_seal_hash: &Blake3Hash,
     ) -> Option<FarmCommitmentsRoot> {
-        let hashing_keys = FarmCommitmentsHashingKeys::derive(&self.identity_hash, genesis_root);
-        let chain_end = ShardMembershipCommitmentChain::from_revealed(
-            &hashing_keys,
-            self.shard_membership_commitment,
-            shard_rotation_index,
-        )
-        .chain_end();
+        let hashing_keys = FarmCommitmentsHashingKeys::derive(genesis_root);
         let shard_membership_commitments_root =
-            ShardMembershipCommitmentsMerkleTree::root_from_proof(
-                &hashing_keys.shard_membership_commitments_tree_key,
-                &self.shard_membership_commitment_proof,
-                usize::from(shard_rotation_index.shard_membership_commitment_chain_index()),
-                chain_end,
-            )
-            .expect(
-                "Chain index is below the number of chains, which is the number of leaves; qed",
-            );
-        let seal_key_commitments_root =
-            seal.seal_key_commitments_root(&hashing_keys, pre_seal_hash)?;
+            self.shard_membership_commitments_root(&hashing_keys, shard_rotation_index);
+        let seal_key_commitments_root = seal.seal_key_commitments_root(
+            &SealKeyHashingKeys::derive(genesis_root, &shard_membership_commitments_root),
+            pre_seal_hash,
+        )?;
 
         Some(hashing_keys.farm_commitments_root(
             &shard_membership_commitments_root,
@@ -1194,12 +1210,7 @@ impl Solution {
 
     #[inline]
     fn sector_id(&self, farm_commitments_root: &FarmCommitmentsRoot) -> SectorId {
-        SectorId::new(
-            &self.identity_hash,
-            farm_commitments_root,
-            self.sector_index,
-            self.history_size,
-        )
+        SectorId::new(farm_commitments_root, self.sector_index, self.history_size)
     }
 
     /// Check solution validity.

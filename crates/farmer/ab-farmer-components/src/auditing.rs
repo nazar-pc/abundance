@@ -54,10 +54,7 @@ pub(crate) struct ChunkCandidate {
 ///
 /// This is primarily helpful in test environment, prefer [`audit_plot_sync`] for auditing real
 /// plots.
-// TODO: Struct for arguments
-#[expect(clippy::too_many_arguments, reason = "TODO")]
 pub fn audit_sector_sync<'a, Sector>(
-    identity_hash: &'a Blake3Hash,
     farm_commitments: &'a FarmCommitments,
     shard_rotation_index: ShardRotationIndex,
     global_challenge: &Blake3Hash,
@@ -76,7 +73,6 @@ where
         s_bucket_audit_size,
         s_bucket_audit_offset_in_sector,
     } = collect_sector_auditing_details(
-        identity_hash,
         farm_commitments,
         global_challenge,
         pieces_in_sector,
@@ -107,7 +103,6 @@ where
     Ok(Some(AuditResult {
         sector_index: sector_metadata.sector_index,
         solution_candidates: SolutionCandidates::new(
-            identity_hash,
             sector_id,
             farm_commitments,
             shard_rotation_index,
@@ -128,10 +123,7 @@ where
 /// Plot is assumed to contain concatenated series of sectors as created by functions in
 /// [`plotting`](crate::plotting) module earlier, sectors whose metadata is `None` are not plotted
 /// and are skipped.
-// TODO: Struct for arguments
-#[expect(clippy::too_many_arguments, reason = "TODO")]
 pub fn audit_plot_sync<'a, Plot>(
-    identity_hash: &'a Blake3Hash,
     farm_commitments: &'a FarmCommitments,
     shard_rotation_index: ShardRotationIndex,
     global_challenge: &Blake3Hash,
@@ -150,7 +142,6 @@ where
         .map(|sector_metadata| {
             (
                 collect_sector_auditing_details(
-                    identity_hash,
                     farm_commitments,
                     global_challenge,
                     pieces_in_sector,
@@ -204,7 +195,6 @@ where
                 Ok(Some(AuditResult {
                     sector_index: sector_metadata.sector_index,
                     solution_candidates: SolutionCandidates::new(
-                        identity_hash,
                         sector_auditing_info.sector_id,
                         farm_commitments,
                         shard_rotation_index,
@@ -232,14 +222,12 @@ struct SectorAuditingDetails {
 }
 
 fn collect_sector_auditing_details(
-    identity_hash: &Blake3Hash,
     farm_commitments: &FarmCommitments,
     global_challenge: &Blake3Hash,
     pieces_in_sector: u16,
     sector_metadata: &SectorMetadataChecksummed,
 ) -> SectorAuditingDetails {
     let sector_id = SectorId::new(
-        identity_hash,
         &farm_commitments.farm_commitments_root(),
         sector_metadata.sector_index,
         sector_metadata.history_size,

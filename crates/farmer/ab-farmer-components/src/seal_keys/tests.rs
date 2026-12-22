@@ -7,7 +7,7 @@ use crate::seal_keys::{
 };
 use ab_core_primitives::block::BlockRoot;
 use ab_core_primitives::block::header::BlockHeaderWotsPlusCSeal;
-use ab_core_primitives::farm_commitments::FarmCommitmentsHashingKeys;
+use ab_core_primitives::farm_commitments::SealKeyHashingKeys;
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::trees::SealKeyCommitmentsMerkleTree;
 use ab_core_primitives::wots_plus_c_seal::{
@@ -19,12 +19,16 @@ use futures::executor::block_on;
 use futures::join;
 use std::{array, io, thread};
 
-const IDENTITY_HASH: Blake3Hash = Blake3Hash::new([2; _]);
+const SHARD_MEMBERSHIP_COMMITMENTS_ROOT: [u8; 16] = [2; _];
 const GENESIS_ROOT: BlockRoot = BlockRoot::new(Blake3Hash::new([6; _]));
 const SECRET_SEED: WotsPlusCSealSecretSeed = WotsPlusCSealSecretSeed::new([3; _]);
 const PRE_SEAL_HASH: Blake3Hash = Blake3Hash::new([4; _]);
 const LAST_SUBTREE_INDEX: usize = SEAL_KEY_COMMITMENTS_TOP_LEAVES - 1;
 const NUM_KEYS: usize = SEAL_KEY_COMMITMENTS_SUBTREE_LEAVES * SEAL_KEY_COMMITMENTS_TOP_LEAVES;
+
+fn hashing_keys() -> SealKeyHashingKeys {
+    SealKeyHashingKeys::derive(&GENESIS_ROOT, &SHARD_MEMBERSHIP_COMMITMENTS_ROOT)
+}
 
 /// Storage whose writes always fail
 #[derive(Debug)]
@@ -77,7 +81,7 @@ fn store_seal_key_commitments(
     storage: &MemorySealKeysStorage,
     subtree_roots: &[[u8; WotsPlusCSealPublicKey::SIZE]; SEAL_KEY_COMMITMENTS_TOP_LEAVES],
 ) -> [u8; WotsPlusCSealPublicKey::SIZE] {
-    let hashing_keys = FarmCommitmentsHashingKeys::derive(&IDENTITY_HASH, &GENESIS_ROOT);
+    let hashing_keys = hashing_keys();
     let seal_key_commitments_root = SealKeyCommitmentsTopMerkleTree::compute_root_only(
         &hashing_keys.seal_key_commitments_tree_key,
         subtree_roots,
@@ -96,8 +100,7 @@ where
     SealKeys::new(
         storage,
         &SECRET_SEED,
-        &IDENTITY_HASH,
-        &GENESIS_ROOT,
+        &hashing_keys(),
         RealSealKeySubtrees::new(num_real_subtrees).unwrap(),
     )
     .unwrap()
@@ -134,7 +137,7 @@ fn check_seals(
     first_key_index: u32,
     seal_key_commitments_root: [u8; WotsPlusCSealPublicKey::SIZE],
 ) {
-    let hashing_keys = FarmCommitmentsHashingKeys::derive(&IDENTITY_HASH, &GENESIS_ROOT);
+    let hashing_keys = hashing_keys();
     for (key_index, seal) in (first_key_index..).zip(seals) {
         let seal = seal.as_ref().unwrap();
         assert_eq!(u32::from(seal.key_index), key_index);
@@ -218,8 +221,7 @@ fn counter_copies() {
         SealKeys::new(
             storage,
             &SECRET_SEED,
-            &IDENTITY_HASH,
-            &GENESIS_ROOT,
+            &hashing_keys(),
             RealSealKeySubtrees::ALL
         ),
         Err(SealKeysError::InvalidCounter)
@@ -304,7 +306,7 @@ fn seal_key_commitments_tree_of_subtrees() {
     ignore = "Hashes the whole tree, which takes too long under Miri"
 )]
 fn seal_key_commitments_root_from_subtree_roots() {
-    let hashing_keys = FarmCommitmentsHashingKeys::derive(&IDENTITY_HASH, &GENESIS_ROOT);
+    let hashing_keys = hashing_keys();
     let key = &hashing_keys.seal_key_commitments_tree_key;
     let mut rng = ChaCha8Rng::from_seed(Default::default());
     let mut leaves = vec![[0; WotsPlusCSealPublicKey::SIZE]; NUM_KEYS];
@@ -347,7 +349,7 @@ fn seal_key_commitments_root_from_subtree_roots() {
     ignore = "Hashes thousands of tree nodes, which takes minutes under Miri"
 )]
 fn seal_key_commitments_storage() {
-    let hashing_keys = FarmCommitmentsHashingKeys::derive(&IDENTITY_HASH, &GENESIS_ROOT);
+    let hashing_keys = hashing_keys();
     let storage = MemorySealKeysStorage::default();
     // Not stored yet
     assert!(
@@ -369,7 +371,7 @@ fn seal_key_commitments_storage() {
     assert!(
         read_seal_key_commitments(
             &storage,
-            &FarmCommitmentsHashingKeys::derive(&Blake3Hash::new([5; _]), &GENESIS_ROOT),
+            &SealKeyHashingKeys::derive(&GENESIS_ROOT, &[5; _]),
             RealSealKeySubtrees::ALL
         )
         .unwrap()
@@ -378,9 +380,9 @@ fn seal_key_commitments_storage() {
     assert!(
         read_seal_key_commitments(
             &storage,
-            &FarmCommitmentsHashingKeys::derive(
-                &IDENTITY_HASH,
-                &BlockRoot::new(Blake3Hash::new([7; _]))
+            &SealKeyHashingKeys::derive(
+                &BlockRoot::new(Blake3Hash::new([7; _])),
+                &SHARD_MEMBERSHIP_COMMITMENTS_ROOT
             ),
             RealSealKeySubtrees::ALL
         )
@@ -488,7 +490,7 @@ fn seal_keys_of_real_subtrees() {
 #[test]
 #[cfg_attr(miri, ignore = "Generates seal keys, which takes too long under Miri")]
 fn last_seal_keys_and_wrong_subtree_roots() {
-    let hashing_keys = FarmCommitmentsHashingKeys::derive(&IDENTITY_HASH, &GENESIS_ROOT);
+    let hashing_keys = hashing_keys();
     let storage = MemorySealKeysStorage::default();
     let mut subtree_roots = arbitrary_subtree_roots();
     subtree_roots[LAST_SUBTREE_INDEX] = SealKeyCommitmentsSubtreeMerkleTree::compute_root_only(

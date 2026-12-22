@@ -3,7 +3,8 @@ use crate::block::header::{
 };
 use crate::block::{BlockNumber, BlockRoot};
 use crate::farm_commitments::{
-    FarmCommitmentsHashingKeys, ShardMembershipCommitmentChain, ShardMembershipCommitmentsSeed,
+    FarmCommitmentsHashingKeys, SealKeyHashingKeys, ShardMembershipCommitmentChain,
+    ShardMembershipCommitmentsSeed,
 };
 use crate::hashes::Blake3Hash;
 use crate::pieces::{PieceIndex, PieceOffset, PiecePosition, RecordProof, RecordRoot};
@@ -112,13 +113,13 @@ fn replot_schedule() -> ReplotSchedule {
     ReplotSchedule::new(GRACE_BLOCKS).unwrap()
 }
 
-/// Seal with a seal key of the farm with `identity_hash`, whose seal key commitments root is
-/// returned too, the siblings of the public key of the seal key are arbitrary
+/// Seal with a seal key of the farm with `shard_membership_commitments_root`, whose seal key
+/// commitments root is returned too, the siblings of the public key of the seal key are arbitrary
 fn seal(
-    identity_hash: &Blake3Hash,
+    shard_membership_commitments_root: &[u8; ShardMembershipCommitment::SIZE],
     pre_seal_hash: &Blake3Hash,
 ) -> (BlockHeaderWotsPlusCSeal, [u8; WotsPlusCSealPublicKey::SIZE]) {
-    let hashing_keys = FarmCommitmentsHashingKeys::derive(identity_hash, &GENESIS_ROOT);
+    let hashing_keys = SealKeyHashingKeys::derive(&GENESIS_ROOT, shard_membership_commitments_root);
     let secret_seed = WotsPlusCSealSecretSeed::new([3; _]);
     let key_index = WotsPlusCSealKeyIndex::new(5).unwrap();
     let seal = BlockHeaderWotsPlusCSeal {
@@ -372,8 +373,13 @@ fn verify_piece_replot_schedule() {
     let params = verify_piece_params(&super_segment.header);
     let shard_rotation_index = ShardRotationIndex::from(7);
     let pre_seal_hash = Blake3Hash::new([4; _]);
+    let shard_membership_commitments_root = Solution::genesis_solution()
+        .shard_membership_commitments_root(
+            &FarmCommitmentsHashingKeys::derive(&GENESIS_ROOT),
+            shard_rotation_index,
+        );
     let (seal, _seal_key_commitments_root) =
-        seal(&Solution::genesis_solution().identity_hash, &pre_seal_hash);
+        seal(&shard_membership_commitments_root, &pre_seal_hash);
     let seal = BlockHeaderSeal::WotsPlusC(&seal);
     let farm_commitments_root = Solution::genesis_solution()
         .farm_commitments_root(&GENESIS_ROOT, shard_rotation_index, seal, &pre_seal_hash)
@@ -427,22 +433,25 @@ fn verify_piece_replot_schedule() {
         })
     );
 
-    // Replot points are derived from the same farm commitments root as the sector, with the root of
-    // another shard rotation the sector index has another replot point
-    assert_ne!(
-        solution.farm_commitments_root(
-            &GENESIS_ROOT,
-            ShardRotationIndex::from(8),
-            seal,
-            &pre_seal_hash
-        ),
-        Some(farm_commitments_root)
+    // Replot points are derived from the same farm commitments root as the sector, with the root
+    // that a seal with another path recovers the sector index has another replot point
+    let BlockHeaderSeal::WotsPlusC(seal) = seal;
+    let mut other_seal = *seal;
+    other_seal.path[0][0] ^= 1;
+    let other_seal = BlockHeaderSeal::WotsPlusC(&other_seal);
+    let other_farm_commitments_root = solution.farm_commitments_root(
+        &GENESIS_ROOT,
+        shard_rotation_index,
+        other_seal,
+        &pre_seal_hash,
     );
+    assert!(other_farm_commitments_root.is_some());
+    assert_ne!(other_farm_commitments_root, Some(farm_commitments_root));
     assert_eq!(
         solution.verify_piece(
             &GENESIS_ROOT,
-            ShardRotationIndex::from(8),
-            seal,
+            shard_rotation_index,
+            other_seal,
             &pre_seal_hash,
             &params
         ),
@@ -531,7 +540,7 @@ fn shard_rotation_index_shard_membership_commitment() {
 
 #[test]
 fn solution_size() {
-    assert_eq!(size_of::<Solution>(), 1864);
+    assert_eq!(size_of::<Solution>(), 1832);
 }
 
 #[test]
@@ -542,11 +551,10 @@ fn solution_size() {
 fn farm_commitments_root() {
     let shard_membership_commitments_seed = ShardMembershipCommitmentsSeed::new([1; _]);
     let solution = Solution {
-        identity_hash: Blake3Hash::new([2; _]),
         history_size: HISTORY_SIZE,
         ..Solution::genesis_solution()
     };
-    let hashing_keys = FarmCommitmentsHashingKeys::derive(&solution.identity_hash, &GENESIS_ROOT);
+    let hashing_keys = FarmCommitmentsHashingKeys::derive(&GENESIS_ROOT);
     let chain_index = 3;
     let rotation_in_chain = 5;
     let shard_rotation_index = ShardRotationIndex::from(
@@ -578,8 +586,7 @@ fn farm_commitments_root() {
         tree.all_proofs().nth(usize::from(chain_index)).unwrap(),
     );
     let pre_seal_hash = Blake3Hash::new([4; _]);
-    let (wots_plus_c_seal, seal_key_commitments_root) =
-        seal(&solution.identity_hash, &pre_seal_hash);
+    let (wots_plus_c_seal, seal_key_commitments_root) = seal(&tree.root(), &pre_seal_hash);
     let seal = BlockHeaderSeal::WotsPlusC(&wots_plus_c_seal);
     let expected_farm_commitments_root = Some(hashing_keys.farm_commitments_root(
         &tree.root(),
@@ -592,6 +599,10 @@ fn farm_commitments_root() {
         shard_membership_commitment_proof: proof,
         ..solution
     };
+    assert_eq!(
+        solution.shard_membership_commitments_root(&hashing_keys, shard_rotation_index),
+        tree.root()
+    );
     assert_eq!(
         solution.farm_commitments_root(&GENESIS_ROOT, shard_rotation_index, seal, &pre_seal_hash),
         expected_farm_commitments_root

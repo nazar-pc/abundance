@@ -136,7 +136,6 @@ pub(super) fn print_disk_farm_info(directory: PathBuf, farm_index: usize) {
         SingleDiskFarmSummary::Found { info, directory } => {
             println!("  ID: {}", info.id());
             println!("  Genesis hash: {}", hex::encode(info.genesis_root()));
-            println!("  Identity hash: {}", info.identity_hash());
             println!(
                 "  Allocated space: {} ({})",
                 ByteSize::b(info.allocated_space()).display().iec(),

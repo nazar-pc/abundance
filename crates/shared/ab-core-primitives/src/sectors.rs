@@ -9,7 +9,7 @@ use crate::pieces::{PieceIndex, PieceOffset, Record};
 use crate::pos::PosSeed;
 use crate::segments::HistorySize;
 use crate::solutions::FarmCommitmentsRoot;
-use ab_blake3::{single_block_hash, single_block_keyed_hash};
+use ab_blake3::{KEY_LEN, single_block_hash, single_block_keyed_hash};
 use ab_io_type::trivial_type::TrivialType;
 use core::hash::Hash;
 use core::iter::Step;
@@ -167,11 +167,16 @@ impl SectorId {
     /// Size in bytes
     const SIZE: usize = Blake3Hash::SIZE;
 
-    /// Create a new sector ID by deriving it from the identity hash, the farm commitments root of
-    /// the farm, the sector index and the history size
+    /// Key of the hash that derives sector IDs
+    const KEY: [u8; KEY_LEN] = ab_blake3::const_hash(b"sector-id");
+
+    /// Create a new sector ID by deriving it from the farm commitments root of the farm, the sector
+    /// index and the history size.
+    ///
+    /// The farm commitments root binds the sector to the farm and the chain, see
+    /// [`FarmCommitmentsRoot`].
     #[inline]
     pub fn new(
-        identity_hash: &Blake3Hash,
         farm_commitments_root: &FarmCommitmentsRoot,
         sector_index: SectorIndex,
         history_size: HistorySize,
@@ -184,7 +189,7 @@ impl SectorId {
         bytes_to_hash[SectorIndex::SIZE + HistorySize::SIZE as usize..]
             .copy_from_slice(farm_commitments_root.as_bytes());
         Self(Blake3Hash::new(
-            single_block_keyed_hash(identity_hash, &bytes_to_hash)
+            single_block_keyed_hash(&Self::KEY, &bytes_to_hash)
                 .expect("Less than a single block worth of bytes; qed"),
         ))
     }

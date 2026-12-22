@@ -14,7 +14,6 @@ use crate::plotter::{Plotter, SectorPlottingProgress};
 use crate::utils::AsyncJoinOnDrop;
 use ab_aligned_buffer::alignment::Align4096;
 use ab_aligned_buffer::{OwnedAlignedBuffer, SharedAlignedBuffer};
-use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::sectors::SectorIndex;
 use ab_core_primitives::solutions::FarmCommitmentsRoot;
 use ab_direct_io_file::OwnedPages;
@@ -167,7 +166,6 @@ enum ClusterSectorPlottingProgress {
 /// Request to plot sector from plotter
 #[derive(Debug, Clone, Encode, Decode)]
 struct ClusterPlotterPlotSectorRequest {
-    identity_hash: Blake3Hash,
     farm_commitments_root: FarmCommitmentsRoot,
     sector_index: SectorIndex,
     farmer_protocol_info: FarmerProtocolInfo,
@@ -191,7 +189,7 @@ fn sector_chunk_size(nats_client: &NatsClient) -> u32 {
 
 #[derive(Default, Debug)]
 struct Handlers {
-    plotting_progress: Handler3<Blake3Hash, SectorIndex, SectorPlottingProgress>,
+    plotting_progress: Handler3<FarmCommitmentsRoot, SectorIndex, SectorPlottingProgress>,
 }
 
 /// Cluster plotter
@@ -226,7 +224,6 @@ impl Plotter for ClusterPlotter {
 
     async fn plot_sector(
         &self,
-        identity_hash: Blake3Hash,
         farm_commitments_root: FarmCommitmentsRoot,
         sector_index: SectorIndex,
         farmer_protocol_info: FarmerProtocolInfo,
@@ -247,7 +244,7 @@ impl Plotter for ClusterPlotter {
                 warn!(%error, "Failed to acquire sector encoding permit");
 
                 let progress_updater = ProgressUpdater {
-                    identity_hash,
+                    farm_commitments_root,
                     sector_index,
                     handlers: Arc::clone(&self.handlers),
                 };
@@ -268,7 +265,6 @@ impl Plotter for ClusterPlotter {
         self.plot_sector_internal(
             start,
             sector_encoding_permit,
-            identity_hash,
             farm_commitments_root,
             sector_index,
             farmer_protocol_info,
@@ -280,7 +276,6 @@ impl Plotter for ClusterPlotter {
 
     async fn try_plot_sector(
         &self,
-        identity_hash: Blake3Hash,
         farm_commitments_root: FarmCommitmentsRoot,
         sector_index: SectorIndex,
         farmer_protocol_info: FarmerProtocolInfo,
@@ -299,7 +294,6 @@ impl Plotter for ClusterPlotter {
         self.plot_sector_internal(
             start,
             sector_encoding_permit,
-            identity_hash,
             farm_commitments_root,
             sector_index,
             farmer_protocol_info,
@@ -363,7 +357,7 @@ impl ClusterPlotter {
     /// Subscribe to plotting progress notifications
     pub fn on_plotting_progress(
         &self,
-        callback: HandlerFn3<Blake3Hash, SectorIndex, SectorPlottingProgress>,
+        callback: HandlerFn3<FarmCommitmentsRoot, SectorIndex, SectorPlottingProgress>,
     ) -> HandlerId {
         self.handlers.plotting_progress.add(callback)
     }
@@ -373,7 +367,6 @@ impl ClusterPlotter {
         &self,
         start: Instant,
         sector_encoding_permit: OwnedSemaphorePermit,
-        identity_hash: Blake3Hash,
         farm_commitments_root: FarmCommitmentsRoot,
         sector_index: SectorIndex,
         farmer_protocol_info: FarmerProtocolInfo,
@@ -385,7 +378,7 @@ impl ClusterPlotter {
         trace!("Starting plotting, getting plotting permit");
 
         let progress_updater = ProgressUpdater {
-            identity_hash,
+            farm_commitments_root,
             sector_index,
             handlers: Arc::clone(&self.handlers),
         };
@@ -430,7 +423,6 @@ impl ClusterPlotter {
                 let response_stream_result = nats_client
                     .stream_request(
                         &ClusterPlotterPlotSectorRequest {
-                            identity_hash,
                             farm_commitments_root,
                             sector_index,
                             farmer_protocol_info,
@@ -526,9 +518,11 @@ impl ClusterPlotter {
                 error: format!("Failed to send plotting task: {error}"),
             };
 
-            self.handlers
-                .plotting_progress
-                .call_simple(&identity_hash, &sector_index, &progress);
+            self.handlers.plotting_progress.call_simple(
+                &farm_commitments_root,
+                &sector_index,
+                &progress,
+            );
         }
     }
 }
@@ -762,7 +756,7 @@ where
 }
 
 struct ProgressUpdater {
-    identity_hash: Blake3Hash,
+    farm_commitments_root: FarmCommitmentsRoot,
     sector_index: SectorIndex,
     handlers: Arc<Handlers>,
 }
@@ -778,7 +772,7 @@ impl ProgressUpdater {
         PS: Sink<SectorPlottingProgress, Error: Error> + Unpin,
     {
         self.handlers.plotting_progress.call_simple(
-            &self.identity_hash,
+            &self.farm_commitments_root,
             &self.sector_index,
             &progress,
         );
@@ -913,7 +907,6 @@ async fn process_plot_sector_request<P>(
     P: Plotter,
 {
     let ClusterPlotterPlotSectorRequest {
-        identity_hash,
         farm_commitments_root,
         sector_index,
         farmer_protocol_info,
@@ -928,7 +921,6 @@ async fn process_plot_sector_request<P>(
 
         if !plotter
             .try_plot_sector(
-                identity_hash,
                 farm_commitments_root,
                 sector_index,
                 farmer_protocol_info,
@@ -990,7 +982,7 @@ async fn process_plot_sector_request<P>(
     };
 
     inner_fut
-        .instrument(info_span!("", %identity_hash, %sector_index))
+        .instrument(info_span!("", %farm_commitments_root, %sector_index))
         .await;
 }
 

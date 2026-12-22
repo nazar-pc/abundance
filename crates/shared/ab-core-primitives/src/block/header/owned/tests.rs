@@ -12,7 +12,7 @@ use crate::block::header::{
     SealKeyCommitmentProof,
 };
 use crate::block::{BlockNumber, BlockRoot, BlockTimestamp};
-use crate::farm_commitments::FarmCommitmentsHashingKeys;
+use crate::farm_commitments::SealKeyHashingKeys;
 use crate::hashes::Blake3Hash;
 use crate::pot::{PotOutput, PotParametersChange, SlotNumber};
 use crate::segments::SuperSegmentRoot;
@@ -217,7 +217,7 @@ fn max_allocation_is_enough_for_largest_headers() {
         assert_eq!(buffer.capacity(), OwnedBeaconChainHeader::MAX_ALLOCATION);
         assert_eq!(buffer.len() == buffer.capacity(), largest);
     }
-    assert_eq!(OwnedBeaconChainHeader::MAX_ALLOCATION, 2778);
+    assert_eq!(OwnedBeaconChainHeader::MAX_ALLOCATION, 2746);
 
     // Intermediate shard headers have a fixed size
     let header = OwnedIntermediateShardHeader::from_parts(
@@ -235,7 +235,7 @@ fn max_allocation_is_enough_for_largest_headers() {
         OwnedIntermediateShardHeader::MAX_ALLOCATION
     );
     assert_eq!(buffer.len(), buffer.capacity());
-    assert_eq!(OwnedIntermediateShardHeader::MAX_ALLOCATION, 2717);
+    assert_eq!(OwnedIntermediateShardHeader::MAX_ALLOCATION, 2685);
 
     let header = OwnedLeafShardHeader::from_parts(
         &prefix(1 | (1 << 10)),
@@ -360,7 +360,7 @@ fn inconsistent_parts_are_rejected_by_from_parts_and_parser() {
 /// signature makes it recover another root, if any
 fn check_seal_covers_bytes_before_it<Header>(
     header: &Header,
-    hashing_keys: &FarmCommitmentsHashingKeys,
+    hashing_keys: &SealKeyHashingKeys,
     seal_key_commitments_root: [u8; WotsPlusCSealPublicKey::SIZE],
 ) where
     Header: GenericOwnedBlockHeader,
@@ -391,10 +391,7 @@ fn check_seal_covers_bytes_before_it<Header>(
 #[cfg_attr(miri, ignore = "Generates keys and signs, too slow under Miri")]
 fn seals_are_signatures_of_pre_seal_hashes() {
     let secret_seed = WotsPlusCSealSecretSeed::new([1; _]);
-    let hashing_keys = FarmCommitmentsHashingKeys::derive(
-        &Solution::genesis_solution().identity_hash,
-        &BlockRoot::default(),
-    );
+    let hashing_keys = SealKeyHashingKeys::derive(&BlockRoot::default(), &[0; _]);
     let key_index = WotsPlusCSealKeyIndex::new(1).unwrap();
     // Siblings of the public key are arbitrary
     let path = SealKeyCommitmentProof::default();

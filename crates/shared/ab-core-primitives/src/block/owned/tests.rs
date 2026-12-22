@@ -789,10 +789,10 @@ where
 #[test]
 fn smallest_blocks_are_of_min_size() {
     check_smallest_block(&beacon_chain_block());
-    assert_eq!(BeaconChainBlock::MIN_SIZE, 2694 + 8);
+    assert_eq!(BeaconChainBlock::MIN_SIZE, 2662 + 8);
 
     check_smallest_block(&intermediate_shard_block(iter::empty()));
-    assert_eq!(IntermediateShardBlock::MIN_SIZE, 2717 + 8);
+    assert_eq!(IntermediateShardBlock::MIN_SIZE, 2685 + 8);
 
     let leaf_shard_block = OwnedLeafShardBlock::init(iter::empty())
         .unwrap()
@@ -805,7 +805,7 @@ fn smallest_blocks_are_of_min_size() {
         .unwrap()
         .with_seal(BlockHeaderSeal::WotsPlusC(&seal()));
     check_smallest_block(&leaf_shard_block);
-    assert_eq!(LeafShardBlock::MIN_SIZE, 2685 + 16);
+    assert_eq!(LeafShardBlock::MIN_SIZE, 2653 + 16);
 }
 
 #[test]
@@ -852,19 +852,19 @@ fn optional_header_fields_make_blocks_larger() {
 #[test]
 fn max_sizes_fit_into_u32() {
     // Beacon chain bodies leave room for the largest header with all optional fields
-    assert_eq!(BeaconChainHeader::MAX_SIZE, 2778);
-    assert_eq!(BeaconChainBody::MAX_SIZE, 4_294_964_517);
+    assert_eq!(BeaconChainHeader::MAX_SIZE, 2746);
+    assert_eq!(BeaconChainBody::MAX_SIZE, 4_294_964_549);
     assert_eq!(BeaconChainBlock::MAX_SIZE, u32::MAX);
 
-    // Counts, 255 own segment roots and padding, then 65535 leaf shard blocks of 10888 bytes each
-    assert_eq!(IntermediateShardHeader::MAX_SIZE, 2717);
-    assert_eq!(IntermediateShardBody::MAX_SIZE, 73712 + 65535 * 10888);
+    // Counts, 255 own segment roots and padding, then 65535 leaf shard blocks of 10856 bytes each
+    assert_eq!(IntermediateShardHeader::MAX_SIZE, 2685);
+    assert_eq!(IntermediateShardBody::MAX_SIZE, 73712 + 65535 * 10856);
     // The exact maximum, smaller than `u32::MAX` bytes
-    assert_eq!(IntermediateShardBlock::MAX_SIZE, 713_621_509);
+    assert_eq!(IntermediateShardBlock::MAX_SIZE, 711_524_357);
 
     // Leaf shard bodies leave room for the largest header
-    assert_eq!(LeafShardHeader::MAX_SIZE, 2685);
-    assert_eq!(LeafShardBody::MAX_SIZE, 4_294_964_610);
+    assert_eq!(LeafShardHeader::MAX_SIZE, 2653);
+    assert_eq!(LeafShardBody::MAX_SIZE, 4_294_964_642);
     assert_eq!(LeafShardBlock::MAX_SIZE, u32::MAX);
 
     // Intermediate and leaf shard headers have no optional fields

@@ -29,7 +29,7 @@ use ab_core_primitives::wots_plus_c_seal::WotsPlusCSealSecretSeed;
 use ab_erasure_coding::ErasureCoding;
 use ab_farmer_components::FarmerProtocolInfo;
 use ab_farmer_components::auditing::{AuditResult, audit_sector_sync};
-use ab_farmer_components::farm_commitments::FarmCommitments;
+use ab_farmer_components::farm_commitments::{FarmCommitments, ShardMembershipCommitments};
 use ab_farmer_components::plotting::{
     CpuRecordsEncoder, PlotSectorOptions, PlottedSector, plot_sector,
 };
@@ -49,7 +49,6 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 const PIECES_IN_SECTOR: u16 = 1;
-const IDENTITY_HASH: Blake3Hash = Blake3Hash::new([0; _]);
 const GENESIS_ROOT: BlockRoot = BlockRoot::new(Blake3Hash::new([6; _]));
 const SECTOR_INDEX: SectorIndex = SectorIndex::ZERO;
 const PRE_SEAL_HASH: Blake3Hash = Blake3Hash::new([1; _]);
@@ -60,20 +59,21 @@ const SECRET_SEED: WotsPlusCSealSecretSeed = WotsPlusCSealSecretSeed::new([0; _]
 fn seal_and_farm_commitments(
     secret_seed: &WotsPlusCSealSecretSeed,
 ) -> (BlockHeaderWotsPlusCSeal, FarmCommitments) {
+    let shard_membership_commitments = ShardMembershipCommitments::new(
+        &ShardMembershipCommitmentsSeed::new([0; _]),
+        &GENESIS_ROOT,
+    );
     let storage = MemorySealKeysStorage::default();
     SealKeys::create(&storage).unwrap();
     let (mut seal_keys, seal_keys_worker) = SealKeys::new(
         storage,
         secret_seed,
-        &IDENTITY_HASH,
-        &GENESIS_ROOT,
+        &shard_membership_commitments.seal_key_hashing_keys(),
         RealSealKeySubtrees::new(1).unwrap(),
     )
     .unwrap();
     let farm_commitments = FarmCommitments::new(
-        &ShardMembershipCommitmentsSeed::new([0; _]),
-        &IDENTITY_HASH,
-        &GENESIS_ROOT,
+        shard_membership_commitments,
         &seal_keys.seal_key_commitments_root(),
     );
 
@@ -161,7 +161,6 @@ fn plot_test_sector(
 ) {
     let farmer_protocol_info = farmer_protocol_info();
     let piece_index = SectorId::new(
-        &IDENTITY_HASH,
         farm_commitments_root,
         SECTOR_INDEX,
         farmer_protocol_info.history_size,
@@ -177,7 +176,6 @@ fn plot_test_sector(
 
     let mut sector = OwnedAlignedBuffer::EMPTY;
     let plotted_sector = block_on(plot_sector(PlotSectorOptions {
-        identity_hash: &IDENTITY_HASH,
         farm_commitments_root,
         sector_index: SECTOR_INDEX,
         piece_getter: &(piece_index, piece),
@@ -206,7 +204,6 @@ fn find_slot(
     sector_metadata: &SectorMetadataChecksummed,
 ) -> SlotNumber {
     let sector_id = SectorId::new(
-        &IDENTITY_HASH,
         farm_commitments_root,
         sector_metadata.sector_index,
         sector_metadata.history_size,
@@ -231,7 +228,6 @@ fn audit_test_sector<'a>(
     global_challenge: &Blake3Hash,
 ) -> AuditResult<'a, &'a [u8]> {
     audit_sector_sync(
-        &IDENTITY_HASH,
         farm_commitments,
         shard_rotation_index,
         global_challenge,
@@ -443,13 +439,16 @@ fn proven_solution_passes_full_verification() {
     );
 
     // A seal with seal keys of another secret seed recovers another seal key commitments root,
-    // which, like a neighboring shard rotation, results in another farm commitments root and sector
-    // ID, for which the proof of space is not valid
+    // which results in another farm commitments root and sector ID, for which the proof of space is
+    // not valid
     let (other_seal, _) = seal_and_farm_commitments(&WotsPlusCSealSecretSeed::new([1; _]));
     assert_eq!(
         verify(shard_rotation_index, &other_seal, &PRE_SEAL_HASH, &params),
         Err(SolutionVerifyError::InvalidProofOfSpace)
     );
+    // A neighboring shard rotation results in another shard membership commitments root, from which
+    // the keys of seal keys are derived, so the seal recovers another seal key commitments root if
+    // any, here none
     assert_eq!(
         verify(
             ShardRotationIndex::from(u64::from(shard_rotation_index) + 1),
@@ -457,7 +456,7 @@ fn proven_solution_passes_full_verification() {
             &PRE_SEAL_HASH,
             &params
         ),
-        Err(SolutionVerifyError::InvalidProofOfSpace)
+        Err(SolutionVerifyError::InvalidSeal)
     );
 
     // The piece is checked against the super segment

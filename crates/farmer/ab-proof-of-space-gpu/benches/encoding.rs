@@ -1,4 +1,3 @@
-use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pieces::{Piece, Record};
 use ab_core_primitives::sectors::{SectorId, SectorIndex};
 use ab_core_primitives::segments::HistorySize;
@@ -29,7 +28,6 @@ fn criterion_benchmark(c: &mut Criterion) {
     let erasure_coding = ErasureCoding::new();
     let abort_early = AtomicBool::new(false);
     let sector_id = SectorId::new(
-        &Blake3Hash::default(),
         &FarmCommitmentsRoot::default(),
         SectorIndex::ZERO,
         HistorySize::ONE,

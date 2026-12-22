@@ -33,21 +33,22 @@ solution range adjustment and better sync implementation.
 `Solution` data structure no longer includes reward address in it, reward claiming mechanism is different (not
 implemented right now, details will be added later).
 
-`Solution` doesn't have `public_key`, instead it only has `identity_hash`, the identity of the farm, which is derived
-from the identity secret of the farm. Nothing verifies it against a key: seals are bound to solutions through `SectorId`
-instead (see [Block seal](#block-seal)), so the data structure stays constant size whatever kind of keys seal blocks.
+`Solution` doesn't have `public_key` or any other identifier of the farm. Seals are bound to solutions through
+`SectorId` instead (see [Block seal](#block-seal)), so the data structure stays constant size whatever kind of keys seal
+blocks. The root of the shard membership commitments tree, which verifiers recompute from the solution, identifies the
+farm where something needs to, such as when the node asks its farmer for a seal.
 
 `Solution` contains a shard membership commitment of the farm with its proof, which assigns the farm to a shard for
 each shard rotation. Shard membership commitments are values of hash chains that a farm commits to once through the farm
 commitments root, which `SectorId` of every sector of the farm is derived from, so a farm can't choose its shard after
 plotting, and nobody else can predict its shard before it reveals the shard membership commitment of the rotation.
 
-Farm commitments are bound to the chain: keys they are built with are derived from the identity hash of the farm and the
-genesis root of the chain, while `SectorId` in Subspace was derived from the farm's data alone. So sector IDs, proofs of
-space, replot points, shard assignment and seal keys of a farm are all specific to one chain. With a genesis block that
-commits to external entropy only known at launch, nobody can plot before the chain starts, so every farm starts plotting
-at the same time and the space pledged at launch is zero rather than unknown, which the initial solution range can be
-chosen for.
+Farm commitments are bound to the chain: keys they are built with are derived from the genesis root of the chain, and
+keys of seal keys also from the root of the shard membership commitments tree of the farm, while `SectorId` in Subspace
+was derived from the farm's data alone. So sector IDs, proofs of space, replot points, shard assignment and seal keys of
+a farm are all specific to one chain. With a genesis block that commits to external entropy only known at launch, nobody
+can plot before the chain starts, so every farm starts plotting at the same time and the space pledged at launch is zero
+rather than unknown, which the initial solution range can be chosen for.
 
 ## Block seal
 

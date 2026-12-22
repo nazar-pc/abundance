@@ -855,6 +855,7 @@ impl Run {
             force_authoring,
             new_slot_notification_sender,
             block_sealing_notification_sender,
+            genesis_root,
             consensus_constants,
             pot_verifier,
         });

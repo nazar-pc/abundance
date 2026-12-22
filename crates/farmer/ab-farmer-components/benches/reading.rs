@@ -2,7 +2,6 @@ use ab_aligned_buffer::{OwnedAlignedBuffer, SharedAlignedBuffer};
 use ab_archiving::archiver::{DeriveProgress, SegmentDeriver};
 use ab_core_primitives::block::{BlockNumber, BlockRoot};
 use ab_core_primitives::farm_commitments::ShardMembershipCommitmentsSeed;
-use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pieces::{PieceOffset, SegmentProof};
 use ab_core_primitives::replot_schedule::ReplotSchedule;
 use ab_core_primitives::sectors::{SectorId, SectorIndex};
@@ -10,7 +9,7 @@ use ab_core_primitives::segments::{HistorySize, RecordedHistorySegment};
 use ab_core_primitives::shard::ShardIndex;
 use ab_core_primitives::wots_plus_c_seal::WotsPlusCSealPublicKey;
 use ab_erasure_coding::ErasureCoding;
-use ab_farmer_components::farm_commitments::FarmCommitments;
+use ab_farmer_components::farm_commitments::{FarmCommitments, ShardMembershipCommitments};
 use ab_farmer_components::file_ext::{FileExt, OpenOptionsExt};
 use ab_farmer_components::plotting::{
     CpuRecordsEncoder, PlotSectorOptions, PlottedSector, plot_sector,
@@ -52,7 +51,6 @@ pub fn criterion_benchmark(c: &mut Criterion) {
     let sectors_count =
         env::var("SECTORS_COUNT").map_or(10, |sectors_count| sectors_count.parse().unwrap());
 
-    let identity_hash = &Blake3Hash::new([1; _]);
     let genesis_root = &BlockRoot::default();
     let shard_membership_commitments_seed = &ShardMembershipCommitmentsSeed::new([0; _]);
     let sector_index = SectorIndex::ZERO;
@@ -86,9 +84,7 @@ pub fn criterion_benchmark(c: &mut Criterion) {
     };
     // Reading doesn't seal, so the seal key commitments root is arbitrary
     let farm_commitments_root = &FarmCommitments::new(
-        shard_membership_commitments_seed,
-        identity_hash,
-        genesis_root,
+        ShardMembershipCommitments::new(shard_membership_commitments_seed, genesis_root),
         &[0; WotsPlusCSealPublicKey::SIZE],
     )
     .farm_commitments_root();
@@ -119,7 +115,6 @@ pub fn criterion_benchmark(c: &mut Criterion) {
         (
             PlottedSector {
                 sector_id: SectorId::new(
-                    identity_hash,
                     farm_commitments_root,
                     sector_index,
                     farmer_protocol_info.history_size,
@@ -136,7 +131,6 @@ pub fn criterion_benchmark(c: &mut Criterion) {
         let mut plotted_sector_bytes = OwnedAlignedBuffer::EMPTY;
 
         let plotted_sector = block_on(plot_sector(PlotSectorOptions {
-            identity_hash,
             farm_commitments_root,
             sector_index,
             piece_getter: &archived_history_segment,

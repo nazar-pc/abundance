@@ -216,12 +216,13 @@ for compressing the 16 chain ends and 20 for the proof.
 All hashes of a seal key are keyed BLAKE3 hashes truncated to their output size. Two seeds serve as keys:
 
 - The **public seed** keys the chain steps, the compression of chain ends into the public key and the message digest.
-  Verifiers compute all of these. The public seed is derived from the farm's identity hash and the genesis root of the
-  chain (see [`FarmCommitmentsHashingKeys`]), so every farm has a different one on every chain.
+  Verifiers compute all of these. The public seed is derived from the genesis root of the chain and the root of the
+  farm's shard membership commitments, which verifiers recompute from the solution (see [`SealKeyHashingKeys`]). So
+  every farm has a different one on every chain.
 - The **secret seed** keys the derivation of chain secrets and of randomizers. Only the signer computes these. In the
   reference farmer, the secret seed is derived from the farm's identity secret. Verifiers never see it.
 
-[`FarmCommitmentsHashingKeys`]: /rust-docs/ab_core_primitives/farm_commitments/struct.FarmCommitmentsHashingKeys.html
+[`SealKeyHashingKeys`]: /rust-docs/ab_core_primitives/farm_commitments/struct.SealKeyHashingKeys.html
 
 Every hash input starts with a byte naming its kind: chain secrets, chain step, public key, message digest or
 randomizer. The key index follows, then the chain index and position where they apply. Each hash call therefore acts as
