@@ -43,12 +43,12 @@ each shard rotation. Shard membership commitments are values of hash chains that
 commitments root, which `SectorId` of every sector of the farm is derived from, so a farm can't choose its shard after
 plotting, and nobody else can predict its shard before it reveals the shard membership commitment of the rotation.
 
-Farm commitments are bound to the chain: keys they are built with are derived from the genesis root of the chain, and
-keys of seal keys also from the root of the shard membership commitments tree of the farm, while `SectorId` in Subspace
-was derived from the farm's data alone. So sector IDs, proofs of space, replot points, shard assignment and seal keys of
-a farm are all specific to one chain. With a genesis block that commits to external entropy only known at launch, nobody
-can plot before the chain starts, so every farm starts plotting at the same time and the space pledged at launch is zero
-rather than unknown, which the initial solution range can be chosen for.
+Farm commitments are bound to the chain: keys of seal keys are derived from the genesis root of the chain and the root
+of the shard membership commitments tree of the farm, and the farm commitments root commits to the seal keys, while
+`SectorId` in Subspace was derived from the farm's data alone. So sector IDs, proofs of space, replot points, shard
+assignment and seal keys of a farm are all specific to one chain. With a genesis block that commits to external entropy
+only known at launch, nobody can plot before the chain starts, so every farm starts plotting at the same time and the
+space pledged at launch is zero rather than unknown, which the initial solution range can be chosen for.
 
 ## Block seal
 

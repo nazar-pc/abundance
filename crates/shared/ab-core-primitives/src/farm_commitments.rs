@@ -11,32 +11,33 @@
 //! Every farm also has [`WotsPlusCSealKeyIndex::NUM_KEYS`] WOTS+C seal keys, their public keys are
 //! the leaves of the seal key commitments tree, see [`SealKeyCommitmentsMerkleTree`]. Their hashes
 //! are keyed with [`SealKeyHashingKeys`], which are derived from the root of the shard membership
-//! commitments tree, so hash functions of seal keys differ between farms.
+//! commitments tree, so hash functions of seal keys differ between farms with different shard
+//! membership commitments.
 //!
 //! The roots of the shard membership commitments tree and the seal key commitments tree are in turn
 //! committed to by the farm commitments root, together with the seal type, see
-//! [`FarmCommitmentsHashingKeys::farm_commitments_root()`]. All sectors of
-//! the farm, whatever history size they are plotted at, are bound to the farm commitments root
-//! through [`SectorId`], and it keys the derivation of the shard the farm is assigned to in every
-//! shard rotation, see [`NumShards::derive_shard_index()`].
+//! [`FarmCommitmentsRoot::derive()`]. All sectors of the farm, whatever history size they are
+//! plotted at, are bound to the farm commitments root through [`SectorId`], and it keys the
+//! derivation of the shard the farm is assigned to in every shard rotation, see
+//! [`NumShards::derive_shard_index()`].
 //!
-//! All of it is bound to the chain through the genesis root, which every key here is derived
-//! from, see [`FarmCommitmentsHashingKeys::derive()`] and [`SealKeyHashingKeys::derive()`]. So are
-//! seal keys and everything derived from the farm commitments root: sector IDs and proofs of space,
-//! replot points and shard assignment. With a genesis block that commits to entropy only known at
-//! launch, nothing can be plotted before the chain starts.
+//! Shard membership commitment chains, their tree and the farm commitments root are hashed with
+//! fixed keys. [`SealKeyHashingKeys`] are derived from the genesis root, which binds seal keys to
+//! the chain, and so the farm commitments root and everything derived from it: sector IDs and
+//! proofs of space, replot points and shard assignment. With a genesis block that commits to
+//! entropy only known at launch, nothing can be plotted before the chain starts.
 //!
-//! A verifier computes everything here from the block: [`FarmCommitmentsHashingKeys`] from the
-//! genesis root, the root of the shard membership commitments tree from the revealed shard
-//! membership commitment, then [`SealKeyHashingKeys`] from that root, the root of the seal key
-//! commitments tree from the seal, and finally the farm commitments root. There is no separate
-//! identifier of a farm, the root of the shard membership commitments tree is the first per-farm
-//! value in that order.
+//! A verifier computes everything here from the block: the root of the shard membership
+//! commitments tree from the revealed shard membership commitment, then [`SealKeyHashingKeys`]
+//! from that root and the genesis root, the root of the seal key commitments tree from the seal,
+//! and finally the farm commitments root. There is no separate identifier of a farm, the root of
+//! the shard membership commitments tree is the first per-farm value in that order.
 //!
 //! Everything here is computed either from public data, which is what verifiers do, or from the
 //! seed, which is private to the farm and the node it trusts.
 //!
 //! [`SectorId`]: crate::sectors::SectorId
+//! [`FarmCommitmentsRoot::derive()`]: crate::solutions::FarmCommitmentsRoot::derive
 //! [`WotsPlusCSealKeyIndex::NUM_KEYS`]: crate::wots_plus_c_seal::WotsPlusCSealKeyIndex::NUM_KEYS
 //! [`SealKeyCommitmentsMerkleTree`]: crate::trees::SealKeyCommitmentsMerkleTree
 //! [`NumShards::derive_shard_index()`]: crate::shard::NumShards::derive_shard_index
@@ -45,9 +46,9 @@
 mod tests;
 
 use crate::block::BlockRoot;
-use crate::block::header::BlockHeaderSealType;
+use crate::sectors::SectorId;
 use crate::solutions::{FarmCommitmentsRoot, ShardMembershipCommitment, ShardRotationIndex};
-use crate::wots_plus_c_seal::{WotsPlusCSealPublicKey, WotsPlusCSealPublicSeed};
+use crate::wots_plus_c_seal::WotsPlusCSealPublicSeed;
 use ab_blake3::{KEY_LEN, OUT_LEN, single_block_derive_key, single_block_keyed_hash};
 use ab_io_type::trivial_type::TrivialType;
 use core::fmt;
@@ -146,107 +147,15 @@ impl ShardMembershipCommitmentsSeed {
     }
 }
 
-/// BLAKE3 keys used to build farm commitments.
-///
-/// Derived from the genesis root of the chain, so they are the same for all farms of the chain and
-/// everyone can compute them, see [`Self::derive()`]. Keys of seal key commitments differ between
-/// farms instead, see [`SealKeyHashingKeys`].
-///
-/// Shard membership commitment chains of all farms reveal values at the same chain index and step
-/// index in a shard rotation, so with shared keys they share the step function: a preimage search
-/// targets the values of all farms at once. A preimage only predicts the next shard of one farm,
-/// which the search doesn't choose, for one shard rotation, so this costs privacy of the shard
-/// assignment, not safety. The shard membership commitments tree can't have per-farm keys without
-/// a per-farm value that is sent in every solution, since its root is the first per-farm value a
-/// verifier computes.
-#[derive(Debug, Copy, Clone, Eq, PartialEq)]
-pub struct FarmCommitmentsHashingKeys {
-    /// Key of steps of shard membership commitment chains, see
-    /// [`ShardMembershipCommitmentChain`]
-    pub mut(self) shard_membership_commitment_chain_key: [u8; KEY_LEN],
-    /// Key of the shard membership commitments tree, see
-    /// [`ShardMembershipCommitmentsMerkleTree`]
-    ///
-    /// [`ShardMembershipCommitmentsMerkleTree`]: crate::trees::ShardMembershipCommitmentsMerkleTree
-    pub mut(self) shard_membership_commitments_tree_key: [u8; KEY_LEN],
-    /// Key of the farm commitments root, see [`Self::farm_commitments_root()`]
-    pub mut(self) farm_commitments_root_key: [u8; KEY_LEN],
-}
-
-impl FarmCommitmentsHashingKeys {
-    /// Context of [`Self::shard_membership_commitment_chain_key`]
-    const SHARD_MEMBERSHIP_COMMITMENT_CHAIN_KEY_CONTEXT: &'static str =
-        "abundance 2026-12-22 shard membership commitment chain step";
-    /// Context of [`Self::shard_membership_commitments_tree_key`]
-    const SHARD_MEMBERSHIP_COMMITMENTS_TREE_KEY_CONTEXT: &'static str =
-        "abundance 2026-12-22 shard membership commitments tree";
-    /// Context of [`Self::farm_commitments_root_key`]
-    const FARM_COMMITMENTS_ROOT_KEY_CONTEXT: &'static str =
-        "abundance 2026-12-22 farm commitments root";
-
-    /// Derive keys on the chain with `genesis_root`, which binds farm commitments to the chain, see
-    /// the [module documentation](self)
-    #[inline]
-    pub fn derive(genesis_root: &BlockRoot) -> Self {
-        let key_material = genesis_root.as_bytes();
-
-        Self {
-            shard_membership_commitment_chain_key: single_block_derive_key(
-                Self::SHARD_MEMBERSHIP_COMMITMENT_CHAIN_KEY_CONTEXT,
-                key_material,
-            )
-            .expect("Context and key material fit into a single block each; qed"),
-            shard_membership_commitments_tree_key: single_block_derive_key(
-                Self::SHARD_MEMBERSHIP_COMMITMENTS_TREE_KEY_CONTEXT,
-                key_material,
-            )
-            .expect("Context and key material fit into a single block each; qed"),
-            farm_commitments_root_key: single_block_derive_key(
-                Self::FARM_COMMITMENTS_ROOT_KEY_CONTEXT,
-                key_material,
-            )
-            .expect("Context and key material fit into a single block each; qed"),
-        }
-    }
-
-    /// Farm commitments root from the roots of the shard membership commitments tree and the seal
-    /// key commitments tree of seal keys of `seal_type`.
-    ///
-    /// The farm commitments root commits to the shard membership commitments and seal key
-    /// commitments of the farm. The seal type is committed to as well, so a farm commitments root
-    /// can't be opened with seals of two different types.
-    #[inline]
-    pub fn farm_commitments_root(
-        &self,
-        shard_membership_commitments_root: &[u8; ShardMembershipCommitment::SIZE],
-        seal_key_commitments_root: &[u8; WotsPlusCSealPublicKey::SIZE],
-        seal_type: BlockHeaderSealType,
-    ) -> FarmCommitmentsRoot {
-        let mut input = [0; ShardMembershipCommitment::SIZE
-            + WotsPlusCSealPublicKey::SIZE
-            + size_of::<BlockHeaderSealType>()];
-        let (shard_membership_commitments_root_bytes, input_rest) =
-            input.split_at_mut(ShardMembershipCommitment::SIZE);
-        let (seal_key_commitments_root_bytes, seal_type_bytes) =
-            input_rest.split_at_mut(WotsPlusCSealPublicKey::SIZE);
-        shard_membership_commitments_root_bytes.copy_from_slice(shard_membership_commitments_root);
-        seal_key_commitments_root_bytes.copy_from_slice(seal_key_commitments_root);
-        seal_type_bytes.copy_from_slice(seal_type.as_bytes());
-
-        FarmCommitmentsRoot::new(
-            single_block_keyed_hash(&self.farm_commitments_root_key, &input)
-                .expect("Less than a single block worth of bytes; qed"),
-        )
-    }
-}
-
 /// BLAKE3 keys of seal key commitments of a farm.
 ///
 /// Derived from the genesis root of the chain and the root of the shard membership commitments
 /// tree of the farm, see [`Self::derive()`]. The verifier computes that root from the solution
 /// before it recovers the public key of a seal, so it is available without sending anything else.
 ///
-/// The root differs between farms, so do the hash functions of their seal keys. With keys shared
+/// The root differs between farms with different shard membership commitments, so do the hash
+/// functions of their seal keys. Farms that share the root, such as farms of one operator created
+/// with one shard membership commitments seed, share these hash functions too. With keys shared
 /// by all farms, one search would target public keys and tree nodes of all farms at once, and a
 /// seal key forged for any farm could seal all of its solutions.
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
@@ -299,9 +208,6 @@ impl SealKeyHashingKeys {
 // Keys derived from the same key material are distinct only if their contexts are
 const {
     let contexts = [
-        FarmCommitmentsHashingKeys::SHARD_MEMBERSHIP_COMMITMENT_CHAIN_KEY_CONTEXT.as_bytes(),
-        FarmCommitmentsHashingKeys::SHARD_MEMBERSHIP_COMMITMENTS_TREE_KEY_CONTEXT.as_bytes(),
-        FarmCommitmentsHashingKeys::FARM_COMMITMENTS_ROOT_KEY_CONTEXT.as_bytes(),
         SealKeyHashingKeys::WOTS_PUBLIC_SEED_CONTEXT.as_bytes(),
         SealKeyHashingKeys::SEAL_KEY_COMMITMENTS_TREE_KEY_CONTEXT.as_bytes(),
     ];
@@ -312,8 +218,27 @@ const {
         while j < contexts.len() {
             assert!(
                 contexts[i] != contexts[j],
-                "Contexts of farm commitments hashing keys must be distinct"
+                "Contexts of seal key hashing keys must be distinct"
             );
+            j += 1;
+        }
+        i += 1;
+    }
+}
+
+// Fixed keys are hashes of distinct names
+const {
+    let keys = [
+        ShardMembershipCommitmentChain::STEP_KEY,
+        FarmCommitmentsRoot::KEY,
+        SectorId::KEY,
+    ];
+
+    let mut i = 0;
+    while i < keys.len() {
+        let mut j = i + 1;
+        while j < keys.len() {
+            assert!(keys[i] != keys[j], "Fixed keys must be distinct");
             j += 1;
         }
         i += 1;
@@ -323,15 +248,12 @@ const {
 /// Shard membership commitment chain of a farm.
 ///
 /// A chain is a BLAKE3 hash chain of [`ShardMembershipCommitment::CHAIN_LENGTH`] values followed by
-/// its chain end. Value 0 is the keyed hash of
-/// [`FarmCommitmentsHashingKeys::shard_membership_commitment_chain_key`] and the chain index with
-/// the [`ShardMembershipCommitmentsSeed`] of the farm, so it is bound to the chain like the rest of
-/// the chain. Every next value is the keyed hash of the chain index, the index of the step (the
-/// index of the previous value) and the previous value with
-/// [`FarmCommitmentsHashingKeys::shard_membership_commitment_chain_key`]. All of them are
-/// truncated to [`ShardMembershipCommitment::SIZE`] bytes. The value after the last one is the
-/// chain end, which is never revealed as a shard membership commitment and is a leaf of the shard
-/// membership commitments tree.
+/// its chain end. Value 0 is the hash of the chain index keyed with the
+/// [`ShardMembershipCommitmentsSeed`] of the farm. Every next value is the hash of the chain index,
+/// the index of the step (the index of the previous value) and the previous value, keyed with a
+/// fixed key. All of them are truncated to [`ShardMembershipCommitment::SIZE`] bytes. The value
+/// after the last one is the chain end, which is never revealed as a shard membership commitment
+/// and is a leaf of the shard membership commitments tree.
 ///
 /// Values are revealed as shard membership commitments, one per shard rotation and in reverse
 /// order: [`ShardRotationIndex::shard_membership_commitment_chain_index()`] is the chain of a
@@ -346,30 +268,35 @@ const {
 /// all values revealed by the farm at once, and two chains reaching the same value would merge from
 /// there on. This is the same idea as hash addresses in WOTS+ and SPHINCS+.
 ///
+/// The key of steps is the same for all farms, which reveal values at the same chain index and step
+/// index in a shard rotation, so a preimage search targets the values of all farms at once. A
+/// preimage only predicts the next shard of one farm, which the search doesn't choose, for one
+/// shard rotation, so this costs privacy of the shard assignment, not safety. Per-farm keys would
+/// need a per-farm value in every solution, since the root of the shard membership commitments
+/// tree is the first per-farm value a verifier computes.
+///
 /// As an iterator, it yields values in chain order from the current one up to value
 /// `CHAIN_LENGTH - 1` and stops right before the chain end, which [`Self::chain_end()`] returns.
 #[derive(Clone)]
-pub struct ShardMembershipCommitmentChain<'a> {
-    hashing_keys: &'a FarmCommitmentsHashingKeys,
+pub struct ShardMembershipCommitmentChain {
     chain_index: u8,
     /// Index of `next_value` in the chain, the chain end is at `CHAIN_LENGTH`
     next_value_index: u16,
     next_value: ShardMembershipCommitment,
 }
 
-impl fmt::Debug for ShardMembershipCommitmentChain<'_> {
+impl fmt::Debug for ShardMembershipCommitmentChain {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         // The next value is secret in a chain created from the seed, so it is redacted to not end
         // up in logs
         f.debug_struct("ShardMembershipCommitmentChain")
-            .field("hashing_keys", self.hashing_keys)
             .field("chain_index", &self.chain_index)
             .field("next_value_index", &self.next_value_index)
             .finish_non_exhaustive()
     }
 }
 
-impl Iterator for ShardMembershipCommitmentChain<'_> {
+impl Iterator for ShardMembershipCommitmentChain {
     type Item = ShardMembershipCommitment;
 
     #[inline]
@@ -394,31 +321,25 @@ impl Iterator for ShardMembershipCommitmentChain<'_> {
     }
 }
 
-impl ExactSizeIterator for ShardMembershipCommitmentChain<'_> {}
+impl ExactSizeIterator for ShardMembershipCommitmentChain {}
 
-impl FusedIterator for ShardMembershipCommitmentChain<'_> {}
+impl FusedIterator for ShardMembershipCommitmentChain {}
 
 // SAFETY: `size_hint()` returns the exact number of values left before the chain end
-unsafe impl TrustedLen for ShardMembershipCommitmentChain<'_> {}
+unsafe impl TrustedLen for ShardMembershipCommitmentChain {}
 
-impl<'a> ShardMembershipCommitmentChain<'a> {
-    /// Chain `chain_index` of the farm of `hashing_keys`, starting from value 0, which is derived
-    /// from `seed`
+impl ShardMembershipCommitmentChain {
+    /// Key of steps
+    const STEP_KEY: [u8; KEY_LEN] =
+        ab_blake3::const_hash(b"shard-membership-commitment-chain-step");
+
+    /// Chain `chain_index` of the farm with `seed`, starting from value 0
     #[inline]
-    pub fn new(
-        hashing_keys: &'a FarmCommitmentsHashingKeys,
-        seed: &ShardMembershipCommitmentsSeed,
-        chain_index: u8,
-    ) -> Self {
-        let mut input = [0; KEY_LEN + size_of::<u8>()];
-        input[..KEY_LEN].copy_from_slice(&hashing_keys.shard_membership_commitment_chain_key);
-        input[KEY_LEN] = chain_index;
-
-        let hash = single_block_keyed_hash(seed.as_bytes(), &input)
+    pub fn new(seed: &ShardMembershipCommitmentsSeed, chain_index: u8) -> Self {
+        let hash = single_block_keyed_hash(seed.as_bytes(), &[chain_index])
             .expect("Less than a single block worth of bytes; qed");
 
         Self {
-            hashing_keys,
             chain_index,
             next_value_index: 0,
             next_value: Self::truncate(&hash),
@@ -429,12 +350,10 @@ impl<'a> ShardMembershipCommitmentChain<'a> {
     /// `shard_rotation_index`
     #[inline]
     pub fn from_revealed(
-        hashing_keys: &'a FarmCommitmentsHashingKeys,
         shard_membership_commitment: ShardMembershipCommitment,
         shard_rotation_index: ShardRotationIndex,
     ) -> Self {
         Self {
-            hashing_keys,
             chain_index: shard_rotation_index.shard_membership_commitment_chain_index(),
             next_value_index: shard_rotation_index.shard_membership_commitment_index(),
             next_value: shard_membership_commitment,
@@ -461,11 +380,8 @@ impl<'a> ShardMembershipCommitmentChain<'a> {
             .copy_from_slice(&self.next_value_index.to_le_bytes());
         input[size_of::<u8>() + size_of::<u16>()..].copy_from_slice(self.next_value.as_bytes());
 
-        let hash = single_block_keyed_hash(
-            &self.hashing_keys.shard_membership_commitment_chain_key,
-            &input,
-        )
-        .expect("Less than a single block worth of bytes; qed");
+        let hash = single_block_keyed_hash(&Self::STEP_KEY, &input)
+            .expect("Less than a single block worth of bytes; qed");
 
         self.next_value = Self::truncate(&hash);
         self.next_value_index = self

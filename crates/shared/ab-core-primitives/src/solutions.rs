@@ -3,11 +3,9 @@
 #[cfg(all(test, feature = "alloc"))]
 mod tests;
 
-use crate::block::header::BlockHeaderSeal;
+use crate::block::header::{BlockHeaderSeal, BlockHeaderSealType};
 use crate::block::{BlockNumber, BlockRoot};
-use crate::farm_commitments::{
-    FarmCommitmentsHashingKeys, SealKeyHashingKeys, ShardMembershipCommitmentChain,
-};
+use crate::farm_commitments::{SealKeyHashingKeys, ShardMembershipCommitmentChain};
 use crate::hashes::Blake3Hash;
 use crate::pieces::{PieceOffset, Record, RecordChunk, RecordProof, RecordRoot, SegmentProof};
 use crate::pos::{PosProof, PosSeed};
@@ -21,7 +19,8 @@ use crate::segments::{
 };
 use crate::shard::{NumShards, RealShardKind, ShardIndex, ShardKind};
 use crate::trees::ShardMembershipCommitmentsMerkleTree;
-use ab_blake3::single_block_keyed_hash;
+use crate::wots_plus_c_seal::WotsPlusCSealPublicKey;
+use ab_blake3::{KEY_LEN, single_block_keyed_hash};
 use ab_io_type::trivial_type::TrivialType;
 use ab_merkle_tree::blake3::BalancedMerkleTree;
 use blake3::{Hash, OUT_LEN};
@@ -633,7 +632,7 @@ impl ShardMembershipEntropy {
 /// Every sector of the farm is bound to it through [`SectorId`], whatever history size it is
 /// plotted at, and it keys the derivation of the shard the farm is assigned to in every shard
 /// rotation. It commits to the shard membership commitments and seal key commitments of the farm,
-/// see [`FarmCommitmentsHashingKeys::farm_commitments_root()`].
+/// see [`Self::derive()`].
 #[derive(
     Default,
     Copy,
@@ -738,6 +737,37 @@ impl From<Hash> for FarmCommitmentsRoot {
 impl FarmCommitmentsRoot {
     /// Size in bytes
     pub const SIZE: usize = 32;
+    /// Key of the hash that derives farm commitments roots
+    pub(crate) const KEY: [u8; KEY_LEN] = ab_blake3::const_hash(b"farm-commitments-root");
+
+    /// Derive the farm commitments root from the roots of the shard membership commitments tree
+    /// and the seal key commitments tree of seal keys of `seal_type`.
+    ///
+    /// The farm commitments root commits to the shard membership commitments and seal key
+    /// commitments of the farm. The seal type is committed to as well, so a farm commitments root
+    /// can't be opened with seals of two different types.
+    #[inline]
+    pub fn derive(
+        shard_membership_commitments_root: &[u8; ShardMembershipCommitment::SIZE],
+        seal_key_commitments_root: &[u8; WotsPlusCSealPublicKey::SIZE],
+        seal_type: BlockHeaderSealType,
+    ) -> Self {
+        let mut input = [0; ShardMembershipCommitment::SIZE
+            + WotsPlusCSealPublicKey::SIZE
+            + size_of::<BlockHeaderSealType>()];
+        let (shard_membership_commitments_root_bytes, input_rest) =
+            input.split_at_mut(ShardMembershipCommitment::SIZE);
+        let (seal_key_commitments_root_bytes, seal_type_bytes) =
+            input_rest.split_at_mut(WotsPlusCSealPublicKey::SIZE);
+        shard_membership_commitments_root_bytes.copy_from_slice(shard_membership_commitments_root);
+        seal_key_commitments_root_bytes.copy_from_slice(seal_key_commitments_root);
+        seal_type_bytes.copy_from_slice(seal_type.as_bytes());
+
+        Self(
+            single_block_keyed_hash(&Self::KEY, &input)
+                .expect("Less than a single block worth of bytes; qed"),
+        )
+    }
 
     /// Create a new instance
     #[inline(always)]
@@ -1148,8 +1178,8 @@ impl Solution {
         }
     }
 
-    /// Root of the shard membership commitments tree the solution commits to with `hashing_keys`
-    /// in `shard_rotation_index`.
+    /// Root of the shard membership commitments tree the solution commits to in
+    /// `shard_rotation_index`.
     ///
     /// Recomputed from the shard membership commitment and its proof. It identifies the farm that
     /// created the solution, and the keys of its seal key commitments are derived from it, see
@@ -1157,18 +1187,16 @@ impl Solution {
     #[inline]
     pub fn shard_membership_commitments_root(
         &self,
-        hashing_keys: &FarmCommitmentsHashingKeys,
         shard_rotation_index: ShardRotationIndex,
     ) -> [u8; ShardMembershipCommitment::SIZE] {
         let chain_end = ShardMembershipCommitmentChain::from_revealed(
-            hashing_keys,
             self.shard_membership_commitment,
             shard_rotation_index,
         )
         .chain_end();
 
         ShardMembershipCommitmentsMerkleTree::root_from_proof(
-            &hashing_keys.shard_membership_commitments_tree_key,
+            (),
             &self.shard_membership_commitment_proof,
             usize::from(shard_rotation_index.shard_membership_commitment_chain_index()),
             chain_end,
@@ -1193,15 +1221,14 @@ impl Solution {
         seal: BlockHeaderSeal<'_>,
         pre_seal_hash: &Blake3Hash,
     ) -> Option<FarmCommitmentsRoot> {
-        let hashing_keys = FarmCommitmentsHashingKeys::derive(genesis_root);
         let shard_membership_commitments_root =
-            self.shard_membership_commitments_root(&hashing_keys, shard_rotation_index);
+            self.shard_membership_commitments_root(shard_rotation_index);
         let seal_key_commitments_root = seal.seal_key_commitments_root(
             &SealKeyHashingKeys::derive(genesis_root, &shard_membership_commitments_root),
             pre_seal_hash,
         )?;
 
-        Some(hashing_keys.farm_commitments_root(
+        Some(FarmCommitmentsRoot::derive(
             &shard_membership_commitments_root,
             &seal_key_commitments_root,
             seal.seal_type(),

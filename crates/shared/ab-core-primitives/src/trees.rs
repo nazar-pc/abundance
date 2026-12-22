@@ -19,7 +19,10 @@ use ab_merkle_tree::blake3::Blake3MerkleHasher;
 use ab_merkle_tree::mmr::MerkleMountainRange;
 use ab_merkle_tree::sparse::SparseMerkleTree;
 use ab_merkle_tree::unbalanced::UnbalancedMerkleTree;
-use hashers::{Blake3ContextKeyMerkleHasher, Blake3SizedMerkleHasher, Blake3StaticMerkleHasher};
+use hashers::{
+    Blake3ContextKeyMerkleHasher, Blake3SizedMerkleHasher, Blake3StaticMerkleHasher,
+    Blake3StaticTruncatedMerkleHasher,
+};
 
 type SegmentRootsMerkleHasher =
     Blake3SizedMerkleHasher<{ ab_blake3::const_hash(b"segment-roots-merkle-tree") }>;
@@ -59,10 +62,13 @@ type StateOwnerContractsSparseMerkleHasher = Blake3StaticMerkleHasher<
 >;
 type BlockMerkleMountainRangeHasher =
     Blake3StaticMerkleHasher<{ ab_blake3::const_hash(b"block-merkle-mountain-range") }>;
+type ShardMembershipCommitmentsMerkleHasher = Blake3StaticTruncatedMerkleHasher<
+    { ab_blake3::const_hash(b"shard-membership-commitments-merkle-tree") },
+    { ShardMembershipCommitment::SIZE },
+>;
 
-// Static keys of trees must be unique. The shard membership commitments and seal key commitments
-// trees are keyed at runtime with derived keys instead, contexts of such keys are checked in
-// `farm_commitments.rs`.
+// Static keys of trees must be unique. The seal key commitments tree is keyed at runtime with
+// derived keys instead, contexts of such keys are checked in `farm_commitments.rs`.
 const {
     let keys = [
         Blake3MerkleHasher::KEY,
@@ -84,6 +90,7 @@ const {
         StateOwnersSparseMerkleHasher::KEY,
         StateOwnerContractsSparseMerkleHasher::KEY,
         BlockMerkleMountainRangeHasher::KEY,
+        ShardMembershipCommitmentsMerkleHasher::KEY,
     ];
 
     let mut i = 0;
@@ -148,12 +155,11 @@ pub type StateOwnersSparseMerkleTree =
 /// State of one owner: hashes of contents of slots by the address of the managing contract
 pub type StateOwnerContractsSparseMerkleTree =
     SparseMerkleTree<ADDRESS_BITS, StateOwnerContractsSparseMerkleHasher>;
-/// Ends of shard membership commitment chains of a farm, keyed by the shard membership commitments
-/// tree key of that farm
-pub type ShardMembershipCommitmentsMerkleTree<'a, 'key> = BalancedMerkleTree<
+/// Ends of shard membership commitment chains of a farm
+pub type ShardMembershipCommitmentsMerkleTree<'a> = BalancedMerkleTree<
     'a,
     { ShardMembershipCommitment::NUM_CHAINS },
-    Blake3ContextKeyMerkleHasher<'key, { ShardMembershipCommitment::SIZE }>,
+    ShardMembershipCommitmentsMerkleHasher,
 >;
 /// Hasher of [`SealKeyCommitmentsMerkleTree`], for computing parts of the tree, such as subtrees
 /// and the levels above their roots, separately

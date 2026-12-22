@@ -168,9 +168,9 @@ impl<'a, const TRUNCATED_OUT_LEN: usize> MerkleHasher
 
     #[inline(always)]
     fn hash_pair(&self, pair: &[[u8; TRUNCATED_OUT_LEN]; 2]) -> [u8; TRUNCATED_OUT_LEN] {
-        let hash = ab_blake3::single_block_keyed_hash(self.key, &Self::padded_pair(pair))
+        let hash = ab_blake3::single_block_keyed_hash(self.key, &padded_pair(pair))
             .expect("Exactly one block worth of data; qed");
-        Self::truncate(&hash)
+        truncate(&hash)
     }
 
     #[inline(always)]
@@ -178,10 +178,10 @@ impl<'a, const TRUNCATED_OUT_LEN: usize> MerkleHasher
         &self,
         pairs: &[[[u8; TRUNCATED_OUT_LEN]; 2]; NUM_PAIRS],
     ) -> [[u8; TRUNCATED_OUT_LEN]; NUM_PAIRS] {
-        let blocks = pairs.each_ref().map(Self::padded_pair);
+        let blocks = pairs.each_ref().map(padded_pair);
         let mut hashes = [[0; _]; NUM_PAIRS];
         ab_blake3::single_block_keyed_hash_many_exact(self.key, &blocks, &mut hashes);
-        hashes.each_ref().map(Self::truncate)
+        hashes.each_ref().map(truncate)
     }
 }
 
@@ -201,30 +201,91 @@ const impl<const TRUNCATED_OUT_LEN: usize> SizeIndependentMerkleHasher
     }
 }
 
-impl<const TRUNCATED_OUT_LEN: usize> Blake3ContextKeyMerkleHasher<'_, TRUNCATED_OUT_LEN> {
-    /// A pair of nodes padded with zeroes to a full BLAKE3 block
-    // TODO: Hash pairs without padding once `ab-blake3` can hash many inputs shorter than a block
-    //  with SIMD
+/// Keyed BLAKE3 hasher of inner nodes with [`Self::KEY`] and nodes of `TRUNCATED_OUT_LEN` bytes,
+/// which doesn't depend on the tree size.
+///
+/// Nodes are hashed like in [`Blake3ContextKeyMerkleHasher`], with a key known at compile time
+/// instead of the context.
+#[derive(Debug, Copy, Clone, Ord, PartialOrd, Eq, PartialEq)]
+pub struct Blake3StaticTruncatedMerkleHasher<
+    const KEY: [u8; KEY_LEN],
+    const TRUNCATED_OUT_LEN: usize,
+>;
+
+impl<const KEY: [u8; KEY_LEN], const TRUNCATED_OUT_LEN: usize> MerkleHasher
+    for Blake3StaticTruncatedMerkleHasher<KEY, TRUNCATED_OUT_LEN>
+{
+    const OUT_LEN: usize = gca!(TRUNCATED_OUT_LEN);
+    const PARALLEL_PAIRS: usize = MAX_SIMD_DEGREE;
+
+    type Context = ();
+
     #[inline(always)]
-    fn padded_pair(pair: &[[u8; TRUNCATED_OUT_LEN]; 2]) -> [u8; BLOCK_LEN] {
-        let mut block = [0; BLOCK_LEN];
-        let (left, rest) = block
-            .split_first_chunk_mut::<TRUNCATED_OUT_LEN>()
-            .expect("Two nodes are shorter than two BLAKE3 outputs, which is one block; qed");
-        let (right, _padding) = rest
-            .split_first_chunk_mut::<TRUNCATED_OUT_LEN>()
-            .expect("Two nodes are shorter than two BLAKE3 outputs, which is one block; qed");
-        let [left_node, right_node] = pair;
-        *left = *left_node;
-        *right = *right_node;
-        block
+    fn hash_pair(&self, pair: &[[u8; TRUNCATED_OUT_LEN]; 2]) -> [u8; TRUNCATED_OUT_LEN] {
+        let hash = ab_blake3::single_block_keyed_hash(&KEY, &padded_pair(pair))
+            .expect("Exactly one block worth of data; qed");
+        truncate(&hash)
     }
 
-    /// The beginning of a hash, which is the node
     #[inline(always)]
-    fn truncate(hash: &[u8; OUT_LEN]) -> [u8; TRUNCATED_OUT_LEN] {
-        *hash
-            .first_chunk::<TRUNCATED_OUT_LEN>()
-            .expect("Node is shorter than the BLAKE3 output; qed")
+    fn hash_pairs<const NUM_PAIRS: usize>(
+        &self,
+        pairs: &[[[u8; TRUNCATED_OUT_LEN]; 2]; NUM_PAIRS],
+    ) -> [[u8; TRUNCATED_OUT_LEN]; NUM_PAIRS] {
+        let blocks = pairs.each_ref().map(padded_pair);
+        let mut hashes = [[0; _]; NUM_PAIRS];
+        ab_blake3::single_block_keyed_hash_many_exact(&KEY, &blocks, &mut hashes);
+        hashes.each_ref().map(truncate)
     }
+}
+
+const impl<const KEY: [u8; KEY_LEN], const TRUNCATED_OUT_LEN: usize> Default
+    for Blake3StaticTruncatedMerkleHasher<KEY, TRUNCATED_OUT_LEN>
+{
+    #[inline(always)]
+    fn default() -> Self {
+        const {
+            assert!(
+                TRUNCATED_OUT_LEN > 0 && TRUNCATED_OUT_LEN < OUT_LEN,
+                "Nodes must be non-empty and shorter than the BLAKE3 output"
+            );
+        }
+
+        Self
+    }
+}
+
+impl<const KEY: [u8; KEY_LEN], const TRUNCATED_OUT_LEN: usize>
+    Blake3StaticTruncatedMerkleHasher<KEY, TRUNCATED_OUT_LEN>
+{
+    /// Key of keyed BLAKE3 hash
+    pub const KEY: [u8; KEY_LEN] = KEY;
+}
+
+/// A pair of truncated nodes padded with zeroes to a full BLAKE3 block
+// TODO: Hash pairs without padding once `ab-blake3` can hash many inputs shorter than a block with
+//  SIMD
+#[inline(always)]
+fn padded_pair<const TRUNCATED_OUT_LEN: usize>(
+    pair: &[[u8; TRUNCATED_OUT_LEN]; 2],
+) -> [u8; BLOCK_LEN] {
+    let mut block = [0; BLOCK_LEN];
+    let (left, rest) = block
+        .split_first_chunk_mut::<TRUNCATED_OUT_LEN>()
+        .expect("Two nodes are shorter than two BLAKE3 outputs, which is one block; qed");
+    let (right, _padding) = rest
+        .split_first_chunk_mut::<TRUNCATED_OUT_LEN>()
+        .expect("Two nodes are shorter than two BLAKE3 outputs, which is one block; qed");
+    let [left_node, right_node] = pair;
+    *left = *left_node;
+    *right = *right_node;
+    block
+}
+
+/// The beginning of a hash, which is the truncated node
+#[inline(always)]
+fn truncate<const TRUNCATED_OUT_LEN: usize>(hash: &[u8; OUT_LEN]) -> [u8; TRUNCATED_OUT_LEN] {
+    *hash
+        .first_chunk::<TRUNCATED_OUT_LEN>()
+        .expect("Node is shorter than the BLAKE3 output; qed")
 }

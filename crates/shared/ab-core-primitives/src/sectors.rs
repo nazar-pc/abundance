@@ -168,7 +168,7 @@ impl SectorId {
     const SIZE: usize = Blake3Hash::SIZE;
 
     /// Key of the hash that derives sector IDs
-    const KEY: [u8; KEY_LEN] = ab_blake3::const_hash(b"sector-id");
+    pub(crate) const KEY: [u8; KEY_LEN] = ab_blake3::const_hash(b"sector-id");
 
     /// Create a new sector ID by deriving it from the farm commitments root of the farm, the sector
     /// index and the history size.

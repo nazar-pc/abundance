@@ -8,12 +8,11 @@ use ab_client_consensus_common::consensus_parameters::shard_membership_entropy_s
 use ab_client_proof_of_time::PotNextSlotInput;
 use ab_client_proof_of_time::source::{PotSlotInfo, PotSlotInfoStream};
 use ab_client_proof_of_time::verifier::PotVerifier;
+use ab_core_primitives::block::BlockNumber;
 use ab_core_primitives::block::header::{
     BeaconChainHeader, BlockHeaderConsensusInfo, OwnedBlockHeaderSeal,
 };
 use ab_core_primitives::block::owned::OwnedBeaconChainBlock;
-use ab_core_primitives::block::{BlockNumber, BlockRoot};
-use ab_core_primitives::farm_commitments::FarmCommitmentsHashingKeys;
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pot::{PotCheckpoints, PotOutput, PotParametersChange, SlotNumber};
 use ab_core_primitives::shard::NumShards;
@@ -95,8 +94,6 @@ pub struct SlotWorkerOptions<BP, BCI, CSS> {
     pub new_slot_notification_sender: mpsc::Sender<NewSlotNotification>,
     /// Sender for block sealing notifications
     pub block_sealing_notification_sender: mpsc::Sender<BlockSealNotification>,
-    /// Root of the genesis beacon chain block
-    pub genesis_root: BlockRoot,
     /// Consensus constants
     pub consensus_constants: ConsensusConstants,
     /// Proof of time verifier
@@ -117,8 +114,6 @@ pub struct SlotWorker<PosTable, BP, BCI, CSS> {
     pending_solutions: BTreeMap<SlotNumber, (SolutionParameters, mpsc::Receiver<Solution>)>,
     /// Collection of PoT slots that can be retrieved later if needed by block production
     pot_checkpoints: BTreeMap<SlotNumber, PotCheckpoints>,
-    /// Keys of farm commitments, used to find out which farm a solution belongs to
-    farm_commitments_hashing_keys: FarmCommitmentsHashingKeys,
     consensus_constants: ConsensusConstants,
     pot_verifier: PotVerifier,
     _pos_table: PhantomData<PosTable>,
@@ -140,7 +135,6 @@ where
             force_authoring,
             new_slot_notification_sender,
             block_sealing_notification_sender,
-            genesis_root,
             consensus_constants,
             pot_verifier,
         }: SlotWorkerOptions<BP, BCI, CSS>,
@@ -154,7 +148,6 @@ where
             block_sealing_notification_sender,
             pending_solutions: BTreeMap::new(),
             pot_checkpoints: BTreeMap::new(),
-            farm_commitments_hashing_keys: FarmCommitmentsHashingKeys::derive(&genesis_root),
             consensus_constants,
             pot_verifier,
             _pos_table: PhantomData,
@@ -307,10 +300,7 @@ where
                 let shard_membership_commitments_root = claimed_slot
                     .consensus_info
                     .solution
-                    .shard_membership_commitments_root(
-                        &self.farm_commitments_hashing_keys,
-                        solution_parameters.shard_rotation_index,
-                    );
+                    .shard_membership_commitments_root(solution_parameters.shard_rotation_index);
                 let block_sealing_notification_sender = &mut self.block_sealing_notification_sender;
 
                 move |pre_seal_hash| async move {

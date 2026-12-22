@@ -142,12 +142,13 @@ details, this is the intent behind them:
   index follows from the beacon chain block number, like the shard membership entropy, so it isn't in the solution
   either. Which shard membership commitment a farm reveals depends only on the rotation index, so farmers receive it in
   `SlotInfo` and don't need to know anything else about shards.
-- `FarmCommitmentsHashingKeys` are derived from the genesis root and `SealKeyHashingKeys` from the genesis root and the
-  shard membership commitments root, which binds farms to the chain so that nothing can be plotted before launch once
-  the genesis block commits to launch entropy. Proofs of space don't depend on segment contents, so the contents of
-  the genesis segment (zero padding included) play no part in this, and binding `SectorId` or the proof of space seed
-  to the chain directly was rejected as more invasive. The point is a common starting line and a known, zero amount of
-  space at launch that the initial solution range is chosen for, not stopping farmers who plot fast.
+- Shard membership commitments and the farm commitments root use fixed keys, while `SealKeyHashingKeys` are derived from
+  the genesis root and the shard membership commitments root, which binds farms to the chain so that nothing can be
+  plotted before launch once the genesis block commits to launch entropy. Proofs of space don't depend on segment
+  contents, so the contents of the genesis segment (zero padding included) play no part in this, and binding `SectorId`
+  or the proof of space seed to the chain directly was rejected as more invasive. The point is a common starting line
+  and a known, zero amount of space at launch that the initial solution range is chosen for, not stopping farmers who
+  plot fast.
 - `ab_core_primitives::wots_plus_c_seal` provides WOTS+C one-time signatures for block seals, the book's
   `Consensus/Primitives/One_time_signatures.md` explains the scheme and why it is used the way it is. Its parameters and
   BLAKE3 hasher are fixed and private, so callers only see seal-specific types. Hash layouts are consensus, pinned by

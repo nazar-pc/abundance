@@ -5,11 +5,12 @@ use crate::farm_commitments::{FarmCommitments, ShardMembershipCommitments};
 use ab_core_primitives::block::BlockRoot;
 use ab_core_primitives::block::header::BlockHeaderSealType;
 use ab_core_primitives::farm_commitments::{
-    FarmCommitmentsHashingKeys, SealKeyHashingKeys, ShardMembershipCommitmentChain,
-    ShardMembershipCommitmentsSeed,
+    SealKeyHashingKeys, ShardMembershipCommitmentChain, ShardMembershipCommitmentsSeed,
 };
 use ab_core_primitives::hashes::Blake3Hash;
-use ab_core_primitives::solutions::{ShardMembershipCommitment, ShardRotationIndex};
+use ab_core_primitives::solutions::{
+    FarmCommitmentsRoot, ShardMembershipCommitment, ShardRotationIndex,
+};
 use ab_core_primitives::trees::ShardMembershipCommitmentsMerkleTree;
 use ab_core_primitives::wots_plus_c_seal::WotsPlusCSealPublicKey;
 
@@ -38,7 +39,6 @@ fn farmer_and_verifier_compute_the_same_farm_commitments_root() {
         shard_membership_commitments_root
     );
 
-    let hashing_keys = FarmCommitmentsHashingKeys::derive(&GENESIS_ROOT);
     let mut shard_membership_commitments = Vec::new();
     for shard_rotation_index in [
         0,
@@ -58,14 +58,13 @@ fn farmer_and_verifier_compute_the_same_farm_commitments_root() {
 
         // Verifier side
         let chain_end = ShardMembershipCommitmentChain::from_revealed(
-            &hashing_keys,
             shard_membership_commitment,
             shard_rotation_index,
         )
         .chain_end();
         assert_eq!(
             ShardMembershipCommitmentsMerkleTree::root_from_proof(
-                &hashing_keys.shard_membership_commitments_tree_key,
+                (),
                 &proof,
                 usize::from(shard_rotation_index.shard_membership_commitment_chain_index()),
                 chain_end,
@@ -75,7 +74,7 @@ fn farmer_and_verifier_compute_the_same_farm_commitments_root() {
             "Shard rotation index {shard_rotation_index}"
         );
         assert_eq!(
-            hashing_keys.farm_commitments_root(
+            FarmCommitmentsRoot::derive(
                 &shard_membership_commitments_root,
                 &SEAL_KEY_COMMITMENTS_ROOT,
                 BlockHeaderSealType::WotsPlusC
@@ -88,14 +87,13 @@ fn farmer_and_verifier_compute_the_same_farm_commitments_root() {
         let other_shard_rotation_index =
             ShardRotationIndex::from(u64::from(shard_rotation_index) + 1);
         let other_chain_end = ShardMembershipCommitmentChain::from_revealed(
-            &hashing_keys,
             shard_membership_commitment,
             other_shard_rotation_index,
         )
         .chain_end();
         assert_ne!(
             ShardMembershipCommitmentsMerkleTree::root_from_proof(
-                &hashing_keys.shard_membership_commitments_tree_key,
+                (),
                 &proof,
                 usize::from(other_shard_rotation_index.shard_membership_commitment_chain_index()),
                 other_chain_end,
@@ -117,7 +115,21 @@ fn farmer_and_verifier_compute_the_same_farm_commitments_root() {
         shard_membership_commitments[1]
     );
 
-    // A different seed, genesis root or seal key commitments root results in a different root
+    // The genesis root binds seal keys to the chain, and through them the farm commitments root
+    let other_chain_shard_membership_commitments = ShardMembershipCommitments::new(
+        &SHARD_MEMBERSHIP_COMMITMENTS_SEED,
+        &BlockRoot::new(Blake3Hash::new([7; _])),
+    );
+    assert_eq!(
+        other_chain_shard_membership_commitments.root(),
+        shard_membership_commitments_root
+    );
+    assert_ne!(
+        other_chain_shard_membership_commitments.seal_key_hashing_keys(),
+        SealKeyHashingKeys::derive(&GENESIS_ROOT, &shard_membership_commitments_root)
+    );
+
+    // A different seed or seal key commitments root results in a different root
     for (shard_membership_commitments, seal_key_commitments_root, description) in [
         (
             ShardMembershipCommitments::new(
@@ -126,14 +138,6 @@ fn farmer_and_verifier_compute_the_same_farm_commitments_root() {
             ),
             SEAL_KEY_COMMITMENTS_ROOT,
             "Seed",
-        ),
-        (
-            ShardMembershipCommitments::new(
-                &SHARD_MEMBERSHIP_COMMITMENTS_SEED,
-                &BlockRoot::new(Blake3Hash::new([7; _])),
-            ),
-            SEAL_KEY_COMMITMENTS_ROOT,
-            "Genesis root",
         ),
         (
             ShardMembershipCommitments::new(&SHARD_MEMBERSHIP_COMMITMENTS_SEED, &GENESIS_ROOT),
