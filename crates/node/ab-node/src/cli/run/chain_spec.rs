@@ -7,7 +7,6 @@ use ab_core_primitives::block::owned::OwnedBeaconChainBlock;
 use ab_core_primitives::block::{BlockNumber, BlockRoot, BlockTimestamp};
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pot::{PotOutput, SlotDuration, SlotNumber};
-use ab_core_primitives::replot_schedule::ReplotSchedule;
 use ab_core_primitives::segments::HistorySize;
 use ab_core_primitives::shard::{NumShards, ShardIndex};
 use ab_core_primitives::solutions::{Solution, SolutionRange};
@@ -32,16 +31,6 @@ const CONSENSUS_CONSTANTS: ConsensusConstants = ConsensusConstants {
         HistorySize::new(NonZeroU64::new(1).expect("Not zero; qed")),
         HistorySize::new(NonZeroU64::new(5).expect("Not zero; qed")),
     ),
-    replot_schedule: match ReplotSchedule::new(
-        // TODO: Placeholder of about an hour with a block every 10 seconds on average, the real
-        //  value depends on plotting speed: it has to cover the random delay of up to 10 minutes
-        //  (about 60 blocks) before the farmer acts on a new super segment plus plotting of the
-        //  sectors that become due in one super segment
-        BlockNumber::from(360),
-    ) {
-        Ok(replot_schedule) => replot_schedule,
-        Err(_) => panic!("Grace is not zero; qed"),
-    },
     max_block_timestamp_drift: BlockTimestamp::from_millis(30_000),
     // TODO: Reduced values just for testing to hit potential bugs sooner
     // shard_rotation_interval: BlockNumber::from(360),

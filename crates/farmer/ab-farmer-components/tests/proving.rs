@@ -12,7 +12,6 @@ use ab_core_primitives::pieces::{
 };
 use ab_core_primitives::pos::PosSeed;
 use ab_core_primitives::pot::{PotOutput, SlotNumber};
-use ab_core_primitives::replot_schedule::ReplotSchedule;
 use ab_core_primitives::sectors::{SectorId, SectorIndex};
 use ab_core_primitives::segments::{
     HistorySize, RecordedHistorySegment, SegmentIndex, SegmentPosition, SegmentRoot,
@@ -145,7 +144,6 @@ fn farmer_protocol_info() -> FarmerProtocolInfo {
             HistorySize::new(NonZeroU64::new(1).unwrap()),
             HistorySize::new(NonZeroU64::new(5).unwrap()),
         ),
-        replot_schedule: ReplotSchedule::new(BlockNumber::from(360)).unwrap(),
     }
 }
 
@@ -384,13 +382,7 @@ fn proven_solution_passes_full_verification() {
             max_segment_index: SegmentIndex::ZERO,
             recent_segments: farmer_protocol_info.recent_segments,
             recent_history_fraction: farmer_protocol_info.recent_history_fraction,
-            replot_schedule: farmer_protocol_info.replot_schedule,
             current_history_size: farmer_protocol_info.history_size,
-            block_number: BlockNumber::ONE,
-            // No entropy and no replot points are needed at history size 1
-            period_entropy: None,
-            next_period_entropy: None,
-            replot_point_block_number: None,
         },
     };
 

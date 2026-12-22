@@ -2,7 +2,7 @@
 //! [`ab_client_proof_of_time`].
 
 use crate::{BlockProducer, ClaimedSlot};
-use ab_client_api::{ChainInfo, ChainSyncStatus};
+use ab_client_api::{BeaconChainInfo, ChainSyncStatus};
 use ab_client_consensus_common::ConsensusConstants;
 use ab_client_consensus_common::consensus_parameters::shard_membership_entropy_source;
 use ab_client_proof_of_time::PotNextSlotInput;
@@ -12,9 +12,9 @@ use ab_core_primitives::block::BlockNumber;
 use ab_core_primitives::block::header::{
     BeaconChainHeader, BlockHeaderConsensusInfo, OwnedBlockHeaderSeal,
 };
-use ab_core_primitives::block::owned::OwnedBeaconChainBlock;
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pot::{PotCheckpoints, PotOutput, PotParametersChange, SlotNumber};
+use ab_core_primitives::segments::HistorySize;
 use ab_core_primitives::shard::NumShards;
 use ab_core_primitives::solutions::{
     ShardMembershipCommitment, ShardMembershipEntropy, ShardRotationIndex, Solution, SolutionRange,
@@ -46,6 +46,8 @@ pub struct NewSlotInfo {
     pub shard_rotation_index: ShardRotationIndex,
     /// The number of shards in the network
     pub num_shards: NumShards,
+    /// History size of the block at this slot
+    pub history_size: HistorySize,
 }
 
 /// Parameters a solution depends on in addition to the slot and its proof of time, derived from the
@@ -123,7 +125,7 @@ impl<PosTable, BP, BCI, CSS> SlotWorker<PosTable, BP, BCI, CSS>
 where
     PosTable: Table,
     BP: BlockProducer,
-    BCI: ChainInfo<OwnedBeaconChainBlock>,
+    BCI: BeaconChainInfo,
     CSS: ChainSyncStatus,
 {
     /// Create a new slot worker
@@ -244,6 +246,20 @@ where
                 }
             };
 
+            // Farmers skip solutions of sectors that are not valid at this history size. It is not
+            // a solution parameter: history can grow with any block, so comparing it would drop
+            // slots whose parent changed before the claim even when their sectors stay valid. A
+            // sector that stops being valid in between is rare and gives a block that fails
+            // verification.
+            let history_size = self
+                .beacon_chain_info
+                .previous_super_segment_header(
+                    best_beacon_chain_header.prefix.number + BlockNumber::ONE,
+                )
+                .map_or(HistorySize::ONE, |super_segment_header| {
+                    HistorySize::from(super_segment_header.max_segment_index.as_inner())
+                });
+
             // Send slot notification to farmers
             {
                 let new_slot_info = NewSlotInfo {
@@ -252,6 +268,7 @@ where
                     solution_range: solution_parameters.solution_range,
                     shard_rotation_index: solution_parameters.shard_rotation_index,
                     num_shards: solution_parameters.num_shards,
+                    history_size,
                 };
                 let (solution_sender, solution_receiver) =
                     mpsc::channel(PENDING_SOLUTIONS_CHANNEL_CAPACITY);

@@ -13,6 +13,7 @@ use crate::single_disk_farm::Handlers;
 use crate::single_disk_farm::metrics::SingleDiskFarmMetrics;
 use ab_core_primitives::address::Address;
 use ab_core_primitives::pos::PosSeed;
+use ab_core_primitives::replot_schedule::ReplotPositionKey;
 use ab_core_primitives::sectors::SectorIndex;
 use ab_core_primitives::solutions::{Solution, SolutionDistance};
 use ab_erasure_coding::ErasureCoding;
@@ -244,6 +245,7 @@ where
     // TODO: Reuse global table generator (this comment is in many files)
     let table_generator = PosTable::generator();
     let span = Span::current();
+    let replot_position_key = ReplotPositionKey::derive(&farm_commitments.farm_commitments_root());
 
     let mut non_fatal_errors = 0;
 
@@ -278,6 +280,22 @@ where
                     })
                 })
                 .map_err(FarmingError::LowLevelAuditing)?;
+
+            // Sectors due for replotting are no longer valid, their solutions would be rejected
+            sectors_solutions.retain(|(sector_index, _sector_solutions)| {
+                sectors_metadata
+                    .get(usize::from(*sector_index))
+                    .and_then(Option::as_ref)
+                    .is_some_and(|sector_metadata| {
+                        replot_position_key
+                            .check_sector(
+                                *sector_index,
+                                sector_metadata.history_size,
+                                slot_info.history_size,
+                            )
+                            .is_ok()
+                    })
+            });
 
             sectors_solutions.sort_by(|a, b| {
                 let a_solution_distance =

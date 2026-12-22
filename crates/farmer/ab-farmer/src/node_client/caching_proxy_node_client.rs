@@ -462,7 +462,6 @@ where
 
         // Segments past the history size reported by the node don't exist yet, so the cache is only
         // synced for segments the node should already have, like those of pieces being validated
-        // and period entropies of the replot schedule
         let history_size = self
             .last_farmer_app_info
             .lock()

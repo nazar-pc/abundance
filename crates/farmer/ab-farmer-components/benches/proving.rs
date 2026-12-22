@@ -1,11 +1,10 @@
 use ab_aligned_buffer::{OwnedAlignedBuffer, SharedAlignedBuffer};
 use ab_archiving::archiver::{DeriveProgress, SegmentDeriver};
-use ab_core_primitives::block::{BlockNumber, BlockRoot};
+use ab_core_primitives::block::BlockRoot;
 use ab_core_primitives::farm_commitments::ShardMembershipCommitmentsSeed;
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pieces::SegmentProof;
 use ab_core_primitives::pos::PosSeed;
-use ab_core_primitives::replot_schedule::ReplotSchedule;
 use ab_core_primitives::sectors::{SectorId, SectorIndex};
 use ab_core_primitives::segments::{HistorySize, RecordedHistorySegment};
 use ab_core_primitives::shard::ShardIndex;
@@ -83,7 +82,6 @@ pub fn criterion_benchmark(c: &mut Criterion) {
             HistorySize::new(NonZeroU64::new(1).unwrap()),
             HistorySize::new(NonZeroU64::new(5).unwrap()),
         ),
-        replot_schedule: ReplotSchedule::new(BlockNumber::from(360)).unwrap(),
     };
     let solution_range = SolutionRange::MAX;
     // Proving doesn't seal, so the seal key commitments root is arbitrary

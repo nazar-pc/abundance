@@ -20,9 +20,6 @@ use ab_core_primitives::block::owned::OwnedBeaconChainBlock;
 use ab_core_primitives::block::{BlockNumber, BlockRoot, BlockTimestamp};
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pot::{PotCheckpoints, PotOutput, PotParametersChange, SlotNumber};
-use ab_core_primitives::replot_schedule::{
-    ReplotPeriodEntropy, ReplotPeriodIndex, ReplotPositionKey,
-};
 use ab_core_primitives::sectors::SectorId;
 use ab_core_primitives::segments::{HistorySize, SegmentIndex, SuperSegment, SuperSegmentRoot};
 use ab_core_primitives::shard::ShardIndex;
@@ -81,27 +78,6 @@ pub enum BeaconChainBlockVerificationError {
     #[error("Super segment of the solution's piece in segment {segment_index} not found")]
     SolutionSuperSegmentNotFound {
         /// Segment index of the piece the solution's sector requires
-        segment_index: SegmentIndex,
-    },
-    /// Super segment with the entropy of a replot period not found
-    #[error(
-        "Super segment with the entropy of replot period {period_index} (segment {segment_index}) \
-        not found"
-    )]
-    PeriodEntropyNotFound {
-        /// Index of the replot period
-        period_index: ReplotPeriodIndex,
-        /// Segment index whose super segment root is the entropy of the period
-        segment_index: SegmentIndex,
-    },
-    /// Super segment in which history reached the next replot point of the solution's sector not
-    /// found
-    #[error(
-        "Super segment in which history reached the next replot point (segment {segment_index}) \
-        not found"
-    )]
-    ReplotPointSuperSegmentNotFound {
-        /// Index of the segment before the next replot point
         segment_index: SegmentIndex,
     },
     /// Invalid super segment root
@@ -738,28 +714,16 @@ where
 
             let solution = &consensus_info.solution;
 
-            let (
-                current_history_size,
-                solution_super_segment_header,
-                period_entropy,
-                next_period_entropy,
-                replot_point_block_number,
-            ) = if block_number == BlockNumber::ONE {
+            let (current_history_size, solution_super_segment_header) = if block_number
+                == BlockNumber::ONE
+            {
                 // With history size one the piece is in the genesis segment, which is in the super
                 // segment this block creates
                 let latest_super_segment = maybe_super_segment
                     .as_ref()
                     .ok_or(BeaconChainBlockVerificationError::MissingSuperSegmentInFirstBlock)?;
 
-                // At current history size one the sector can only be at history size one, which
-                // is valid for every sector index without period entropies
-                (
-                    HistorySize::ONE,
-                    latest_super_segment.header,
-                    None,
-                    None,
-                    None,
-                )
+                (HistorySize::ONE, latest_super_segment.header)
             } else {
                 let max_segment_index = self
                     .chain_info
@@ -791,76 +755,7 @@ where
                         },
                     )?;
 
-                // Entropy segments of periods that have started are below the current history
-                // size, so their super segments must exist
-                let started_period_entropy = |period_index: ReplotPeriodIndex| -> Result<
-                    Option<ReplotPeriodEntropy>,
-                    BeaconChainBlockVerificationError,
-                > {
-                    if !period_index.has_started(current_history_size) {
-                        return Ok(None);
-                    }
-
-                    let segment_index = period_index.entropy_segment_index();
-                    let super_segment_header = self
-                        .chain_info
-                        .get_super_segment_header_for_segment_index(segment_index)
-                        .ok_or(BeaconChainBlockVerificationError::PeriodEntropyNotFound {
-                            period_index,
-                            segment_index,
-                        })?;
-
-                    Ok(Some(ReplotPeriodEntropy::from(super_segment_header.root)))
-                };
-                let period_index = ReplotPeriodIndex::from_history_size(solution.history_size);
-                let period_entropy = started_period_entropy(period_index)?;
-                let next_period_entropy =
-                    if let Some(next_period_index) = period_index.checked_next() {
-                        started_period_entropy(next_period_index)?
-                    } else {
-                        None
-                    };
-
-                // The grace is counted from the block that includes the super segment in which
-                // history reached the next replot point, which is below the current history size.
-                // If the next replot point can't be determined, the sector is invalid and piece
-                // verification rejects it with the same error, so it is ignored here.
-                let replot_point_block_number = if let Ok(Some(next_point)) =
-                    ReplotPositionKey::derive(&farm_commitments_root).next_replot_point(
-                        solution.sector_index,
-                        solution.history_size,
-                        current_history_size,
-                        period_entropy.as_ref(),
-                        next_period_entropy.as_ref(),
-                    )
-                    && next_point <= current_history_size
-                {
-                    let segment_index = next_point.segment_index();
-                    let super_segment_header = self
-                        .chain_info
-                        .get_super_segment_header_for_segment_index(segment_index)
-                        .ok_or(
-                            BeaconChainBlockVerificationError::ReplotPointSuperSegmentNotFound {
-                                segment_index,
-                            },
-                        )?;
-
-                    Some(
-                        super_segment_header
-                            .target_beacon_chain_block_number
-                            .as_inner(),
-                    )
-                } else {
-                    None
-                };
-
-                (
-                    current_history_size,
-                    solution_super_segment_header,
-                    period_entropy,
-                    next_period_entropy,
-                    replot_point_block_number,
-                )
+                (current_history_size, solution_super_segment_header)
             };
 
             solution
@@ -878,12 +773,7 @@ where
                             .as_inner(),
                         recent_segments: self.consensus_constants.recent_segments,
                         recent_history_fraction: self.consensus_constants.recent_history_fraction,
-                        replot_schedule: self.consensus_constants.replot_schedule,
                         current_history_size,
-                        block_number,
-                        period_entropy,
-                        next_period_entropy,
-                        replot_point_block_number,
                     },
                 )
                 .map_err(BeaconChainBlockVerificationError::from)?;

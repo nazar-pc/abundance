@@ -63,18 +63,10 @@ public key.
 Sectors don't expire at a random history size anymore, they follow a replot schedule instead (see
 `ab_core_primitives::replot_schedule`). History is divided into global periods whose length grows by a factor of 4, and
 every sector index of a farm has one replot point per period, a history size at a pseudorandom position within the
-period, uniform on a logarithmic scale, derived from the farm commitments root, the sector index, the period and the
-entropy of the period (the root of the super segment in which history reaches the period). A sector is only valid if it
-was plotted at the replot point of its index, or at history size 1, which is valid for every sector index until history
-reaches the first replot point of the index above 1, plus the grace. Once history reaches the next replot point of the
-index, the sector stays valid for a grace counted in beacon chain blocks, regardless of periods. Every index has a valid
-sector at its latest replot point and usually at most one more, the one at the replot point before within the grace.
-More than two are valid only if history crosses two or more replot points of the index within one grace window and the
-points in between were plotted, which an honest farmer doesn't do: in late history that needs points at the very end of
-one period and the very start of the next one, which is negligible, while in the earliest history periods are only a few
-to a few hundred segments long, so history can cross replot points of an index in several consecutive periods within one
-grace window, depending on how fast it grows, which consensus doesn't limit. So one farm commitments root can hold
-sectors of many history sizes without exceeding the size of one farm, and every farm replots about half of its plot per
+period, uniform on a logarithmic scale, derived from the farm commitments root, the sector index and the period. A
+sector is only valid while it is at the latest replot point of its index at or below the current history size, with
+history size 1 counting as that point until history reaches the first replot point of the index above 1. So one farm
+commitments root holds at most one valid sector per sector index, and every farm replots about half of its plot per
 doubling of history, evenly over time.
 
 ## Chunks

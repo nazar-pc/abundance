@@ -101,11 +101,7 @@ const RESERVED_FARM_INFO: u64 = 1024 * 1024;
 /// pieces time to spread over the network.
 ///
 /// A burst of super segments costs at most one extra delay, since the node client keeps only the
-/// newest one. The delay must be well below the wall time of the grace of the replot schedule
-/// ([`ReplotSchedule::grace_blocks`]), which also has to cover plotting of the sectors that become
-/// due.
-///
-/// [`ReplotSchedule::grace_blocks`]: ab_core_primitives::replot_schedule::ReplotSchedule::grace_blocks
+/// newest one. Sectors that become due for replotting are not farmed during the delay.
 const NEW_SEGMENT_PROCESSING_DELAY: Duration = Duration::from_mins(10);
 /// Maximum number of sector metadata entries read from the metadata file at once, about 1 MiB
 const SECTOR_METADATA_READ_BATCH: u16 = {
@@ -1073,7 +1069,6 @@ impl SingleDiskFarm {
             let farm_commitments = StdArc::clone(&farm_commitments);
             let sectors_metadata = StdArc::clone(&sectors_metadata);
             let handlers = Arc::clone(&handlers);
-            let node_client = node_client.clone();
             let plot_file = StdArc::clone(&plot_file);
             let plot_cache = plot_cache.clone();
             let error_sender = Arc::clone(&error_sender);
@@ -1085,7 +1080,6 @@ impl SingleDiskFarm {
                 let _span_guard = span.enter();
 
                 let plotting_options = PlottingOptions {
-                    node_client: &node_client,
                     replot_position_key,
                     new_segment_index_receiver,
                     sector_plotting_options: SectorPlottingOptions {
