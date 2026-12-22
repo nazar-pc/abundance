@@ -238,10 +238,12 @@ where
         parent_slot_iterations
     };
 
+    // The change is retained until it is included in `slot_iterations`, otherwise blocks after
+    // this one would lose the number of iterations of the change if its slot is after the slot
+    // right after the parent block's slot, but not after this block's slot
     let parameters_change = if let Some(change) = parent_parameters_change
-        && change.slot > slot
+        && change.slot > parent_slot.saturating_add(SlotNumber::ONE)
     {
-        // Retain previous PoT parameters change if it applies after the block's slot
         Some(change)
     } else {
         let lookback_in_blocks = BlockNumber::from(

@@ -1,18 +1,21 @@
+use crate::PotConsensusConstants;
 use crate::consensus_parameters::{
     CheckShardSegmentsError, DeriveConsensusParametersChainInfo,
-    DeriveConsensusParametersConsensusInfo, derive_solution_ranges, derive_super_segment_for_block,
-    shard_membership_entropy_source,
+    DeriveConsensusParametersConsensusInfo, derive_pot_info, derive_solution_ranges,
+    derive_super_segment_for_block, shard_membership_entropy_source,
 };
 use crate::test_utils::MockBeaconChain;
 use ab_client_api::{ChainInfo, ShardSegmentRoot};
 use ab_core_primitives::block::body::OwnSegments;
 use ab_core_primitives::block::{BlockNumber, BlockRoot};
+use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pieces::RecordChunk;
-use ab_core_primitives::pot::{PotOutput, SlotNumber};
+use ab_core_primitives::pot::{PotOutput, PotParametersChange, SlotNumber};
 use ab_core_primitives::segments::{LocalSegmentIndex, SegmentRoot, SuperSegmentRoot};
 use ab_core_primitives::shard::ShardIndex;
 use ab_core_primitives::solutions::{ShardRotationIndex, SolutionRange};
 use std::iter;
+use std::num::{NonZeroU8, NonZeroU32};
 use std::ops::Range;
 
 const BLOCK_CONFIRMATION_DEPTH: u64 = 5;
@@ -728,5 +731,64 @@ fn first_retarget_is_at_retarget_interval() {
             slot_probability,
             retarget_interval
         ))
+    );
+}
+
+#[test]
+fn pot_parameters_change_is_kept_until_included_in_slot_iterations() {
+    let pot_consensus_constants = PotConsensusConstants {
+        entropy_injection_interval: BlockNumber::from(50),
+        entropy_injection_lookback_depth: NonZeroU8::new(2).unwrap(),
+        entropy_injection_delay: SlotNumber::from(15),
+    };
+    let old_slot_iterations = NonZeroU32::new(256).unwrap();
+    let change = PotParametersChange {
+        slot: SlotNumber::from(13),
+        slot_iterations: NonZeroU32::new(512).unwrap(),
+        entropy: Blake3Hash::from([1; _]),
+    };
+    let derive = |parent_slot: u64,
+                  parent_slot_iterations: NonZeroU32,
+                  parent_parameters_change: Option<PotParametersChange>,
+                  slot: u64| {
+        let pot_info = derive_pot_info(
+            &pot_consensus_constants,
+            &EvenlySpacedChain,
+            &BlockRoot::default(),
+            SlotNumber::from(parent_slot),
+            parent_slot_iterations,
+            parent_parameters_change,
+            BlockNumber::from(2),
+            SlotNumber::from(slot),
+        )
+        .unwrap();
+
+        (pot_info.slot_iterations, pot_info.parameters_change)
+    };
+
+    // The change applies after the slot of the block
+    assert_eq!(
+        derive(10, old_slot_iterations, Some(change), 12),
+        (old_slot_iterations, Some(change))
+    );
+    // The change applies at or before the slot of the block, but after the slot right after the
+    // parent block's slot, so the slot iterations of the block don't include it yet
+    assert_eq!(
+        derive(10, old_slot_iterations, Some(change), 13),
+        (old_slot_iterations, Some(change))
+    );
+    assert_eq!(
+        derive(10, old_slot_iterations, Some(change), 15),
+        (old_slot_iterations, Some(change))
+    );
+    // The child of such a block includes the change in its slot iterations
+    assert_eq!(
+        derive(15, old_slot_iterations, Some(change), 16),
+        (change.slot_iterations, None)
+    );
+    // The change applies at the slot right after the parent block's slot
+    assert_eq!(
+        derive(12, old_slot_iterations, Some(change), 13),
+        (change.slot_iterations, None)
     );
 }

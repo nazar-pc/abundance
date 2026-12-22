@@ -522,15 +522,19 @@ impl PotCheckpoints {
 
 /// Change of parameters to apply to the proof of time chain.
 ///
-/// Corresponds to scheduled PoT parameters change, which is applied after the slot of this block.
-/// It is carried into the next blocks until it is applied on or before slot of the current block.
+/// Scheduled change of PoT parameters.
+///
+/// It is announced with a slot after the future slot of the block that announces it and carried
+/// into the next blocks until the slot iterations of a block include it, which happens in the
+/// first block whose parent block's slot is right before the slot of the change or later. So a
+/// block can carry a change whose slot is at or before the slot of the block itself.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "scale-codec", derive(Encode, Decode, MaxEncodedLen))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "camelCase"))]
 pub struct PotParametersChange {
-    // TODO: Reduce this to `u16` or even `u8` since it is always an offset relatively to current
-    //  block's slot number
+    // TODO: Reduce this to `u16` or even `u8` since it is always an offset relatively to the
+    //  parent block's slot number
     /// At which slot change of parameters takes effect
     pub slot: SlotNumber,
     /// New number of slot iterations
