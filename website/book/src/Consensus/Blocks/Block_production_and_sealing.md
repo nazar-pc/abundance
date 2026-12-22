@@ -26,10 +26,10 @@ node: Node
 farmer: Farmer
 
 timekeeper -> node: "output of slot s"
-node -> farmer: "slot s with its challenge and parameters"
-farmer -> node: "solution, after auditing and proving"
-timekeeper -> node: "output of slot s + block_authoring_delay, the block can be built"
-node -> farmer: "pre-seal hash of the block built for slot s"
+node -> farmer: "slot s with its challenge\nand parameters"
+farmer -> node: "solution,\nafter auditing and proving"
+timekeeper -> node: "output of slot s + block_authoring_delay,\nthe block can be built"
+node -> farmer: "pre-seal hash of the block\nbuilt for slot s"
 farmer -> node: "seal"
 ```
 
