@@ -184,24 +184,22 @@ where
         });
     }
 
-    let next_solution_range = if u64::from(block_number)
-        .is_multiple_of(u64::from(retarget_interval))
-        && block_number > retarget_interval
-    {
-        let interval_start_block = block_number.saturating_sub(retarget_interval);
-        let interval_start_slot = beacon_chain_info
-            .ancestor_header_consensus_info(interval_start_block, parent_block_root)
-            .ok_or(DeriveConsensusParametersError::GetAncestorHeader)?
-            .slot;
+    let next_solution_range =
+        if u64::from(block_number).is_multiple_of(u64::from(retarget_interval)) {
+            let interval_start_block = block_number.saturating_sub(retarget_interval);
+            let interval_start_slot = beacon_chain_info
+                .ancestor_header_consensus_info(interval_start_block, parent_block_root)
+                .ok_or(DeriveConsensusParametersError::GetAncestorHeader)?
+                .slot;
 
-        Some(solution_range.derive_next(
-            slot.saturating_sub(interval_start_slot),
-            slot_probability,
-            retarget_interval,
-        ))
-    } else {
-        None
-    };
+            Some(solution_range.derive_next(
+                slot.saturating_sub(interval_start_slot),
+                slot_probability,
+                retarget_interval,
+            ))
+        } else {
+            None
+        };
 
     Ok(SolutionRanges {
         current: solution_range,
@@ -240,10 +238,12 @@ where
         parent_slot_iterations
     };
 
+    // The change is retained until it is included in `slot_iterations`, otherwise blocks after
+    // this one would lose the number of iterations of the change if its slot is after the slot
+    // right after the parent block's slot, but not after this block's slot
     let parameters_change = if let Some(change) = parent_parameters_change
-        && change.slot > slot
+        && change.slot > parent_slot.saturating_add(SlotNumber::ONE)
     {
-        // Retain previous PoT parameters change if it applies after the block's slot
         Some(change)
     } else {
         let lookback_in_blocks = BlockNumber::from(

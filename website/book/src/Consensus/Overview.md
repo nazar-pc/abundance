@@ -220,7 +220,8 @@ The parts contain the following:
 The optional consensus parameters are present only in some beacon chain blocks:
 
 - the next solution range, in a block at a retarget;
-- a pending Proof-of-Time parameters change, from an entropy injection block until it takes effect;
+- a pending Proof-of-Time parameters change, from an entropy injection block until the slot iterations of a block
+  include it;
 - the super segment root, in a block that creates a super segment.
 
 Blocks are identified by their block root. It is a Merkle root over the hashes of the header parts, so one part can be
