@@ -24,6 +24,9 @@ the full hierarchy needs, and ask when that isn't clear.
 
 ## Why the commitment structure looks like this
 
+The book's `Consensus/Blocks.md` describes the header parts, the block root, the body and the encoding, and the other
+pages of that chapter describe production, verification and confirmation of blocks.
+
 The whole point of the structure is recursive verifiability: anyone must be able to prove, with a short proof, claims
 like "this leaf shard block didn't commit to this segment" or "this intermediate shard block included wrong data",
 against a header from the level above. Cross-shard communication will prove leaf shard transactions through the beacon
