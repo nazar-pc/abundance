@@ -10,9 +10,8 @@ of the book in `website/book/src/Consensus/` explains the protocol, read the cha
 on the items themselves is up to date and authoritative, so check it before assuming something is undocumented. Older
 background on why things look the way they do is in blog posts under `website/main/content/blog/` (for example
 `2025/2025-03-31-hierarchical-subspace-protocol.md`, `2025/2025-05-19-what-does-a-block-look-like.md`,
-`2025/2025-04-28-proving-blocks-and-segments.md` and the two super segments posts from 2026), and
-`specs/00-subspace-diff.md` lists differences from Subspace. The posts are historical, the code wins where they
-disagree.
+`2025/2025-04-28-proving-blocks-and-segments.md` and the two super segments posts from 2026). The posts are
+historical, the code wins where they disagree.
 
 ## The system is mostly not built yet
 
@@ -23,6 +22,9 @@ layout is overkill for current usage" is not an argument for removing or simplif
 the full hierarchy needs, and ask when that isn't clear.
 
 ## Why the commitment structure looks like this
+
+The book's `Consensus/Blocks.md` describes the header parts, the block root, the body and the encoding, and the other
+pages of that chapter describe production, verification and confirmation of blocks.
 
 The whole point of the structure is recursive verifiability: anyone must be able to prove, with a short proof, claims
 like "this leaf shard block didn't commit to this segment" or "this intermediate shard block included wrong data",
