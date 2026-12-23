@@ -12,19 +12,22 @@ use ab_core_primitives::shard::{NumShards, ShardIndex};
 use ab_core_primitives::solutions::{Solution, SolutionRange};
 use std::num::{NonZeroU8, NonZeroU16, NonZeroU32, NonZeroU64};
 
+// TODO: Review all values together before launch, many of them depend on each other
 const CONSENSUS_CONSTANTS: ConsensusConstants = ConsensusConstants {
-    block_confirmation_depth: BlockNumber::from(100),
+    // With at least 70% of all space being honest, forks this deep are expected less than once in
+    // 1000 years with up to 2.5 s of network delay at a block every 12 s
+    block_confirmation_depth: BlockNumber::from(200),
     // TODO: Reduced values just for testing to hit potential bugs sooner
-    // shard_confirmation_depth: BlockNumber::from(720),
-    shard_confirmation_depth: BlockNumber::from(72),
+    // shard_confirmation_depth: BlockNumber::from(1080),
+    shard_confirmation_depth: BlockNumber::from(108),
     block_authoring_delay: SlotNumber::from(4),
     pot: PotConsensusConstants {
         entropy_injection_interval: BlockNumber::from(50),
-        entropy_injection_lookback_depth: NonZeroU8::new(2).expect("Not zero; qed"),
+        entropy_injection_lookback_depth: NonZeroU8::new(4).expect("Not zero; qed"),
         entropy_injection_delay: SlotNumber::from(15),
     },
     retarget_interval: BlockNumber::from(180),
-    slot_probability: (1, 10),
+    slot_probability: (1, 12),
     slot_duration: SlotDuration::from_millis(1000),
     recent_segments: HistorySize::new(NonZeroU64::new(5).expect("Not zero; qed")),
     recent_history_fraction: (
@@ -54,6 +57,16 @@ const {
     assert!(
         u64::from(CONSENSUS_CONSTANTS.pot.entropy_injection_delay)
             > u64::from(CONSENSUS_CONSTANTS.block_authoring_delay) + 1
+    );
+    // The block that entropy is taken from must be confirmed by the injection block, such that all
+    // chains that can still be extended share it and forks can't choose their entropy
+    assert!(
+        u64::from(CONSENSUS_CONSTANTS.pot.entropy_injection_interval)
+            * CONSENSUS_CONSTANTS
+                .pot
+                .entropy_injection_lookback_depth
+                .get() as u64
+            >= u64::from(CONSENSUS_CONSTANTS.block_confirmation_depth)
     );
     // Zero disables solution range adjustment
     assert!(u64::from(CONSENSUS_CONSTANTS.retarget_interval) > 0);

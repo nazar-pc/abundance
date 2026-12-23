@@ -145,8 +145,8 @@ Shard rotations are counted by the [`ShardRotationIndex`]. For a beacon chain bl
 `(n - shard_rotation_delay) / shard_rotation_interval`, rounded down, where the subtraction stops at zero. All blocks
 before `shard_rotation_interval + shard_rotation_delay` are therefore in rotation 0. The delay separates the block that
 provides a rotation's `shard_membership_entropy` from the start of the rotation. It gives the node of a farm time to
-start following the farm's next shard (see [Shard assignment]). With the planned `shard_rotation_interval` of 360
-blocks and a block about every 10 s, a rotation lasts about an hour.
+start following the farm's next shard (see [Shard assignment]). With the planned `shard_rotation_interval` of 360 blocks
+and a block about every 12 s, a rotation lasts about 72 minutes.
 
 [`ShardRotationIndex`]: /rust-docs/ab_core_primitives/solutions/struct.ShardRotationIndex.html
 [Shard assignment]: ../Sharding/Shard_assignment.md
@@ -173,9 +173,9 @@ A farm that wins several times in one rotation reveals the same value every time
 value to its chain end depends only on the rotation index too. So it is the same for all farms, and no farm can make its
 blocks more expensive to verify than those of others.
 
-After \\(2^{18} \\) rotations, chain 0 is used again, and the values of the previous cycle are revealed again. At
-about an hour per rotation, that takes about 30 years. From then on, anyone who recorded a farm's earlier solutions
-can compute its shard as soon as a rotation's entropy is known, before the farm reveals anything. That affects only the
+After \\(2^{18} \\) rotations, chain 0 is used again, and the values of the previous cycle are revealed again. At about
+72 minutes per rotation, that takes about 36 years. From then on, anyone who recorded a farm's earlier solutions can
+compute its shard as soon as a rotation's entropy is known, before the farm reveals anything. That affects only the
 privacy of the assignment. Producing a block still needs a seal from the farm.
 
 ### Why chains and a tree

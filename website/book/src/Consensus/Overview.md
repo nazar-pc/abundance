@@ -90,7 +90,7 @@ Step by step:
 3. **Audit.** The farmer checks each of its sectors against the challenge. Each sector reads a small, challenge-chosen
    part of its plot. It looks for a chunk that is close enough to the challenge, within the solution range. The
    solution range is adjusted every `retarget_interval` blocks. The target is a block in about `slot_probability` of
-   slots: currently 1 in 10, so a block about every 10 s. See [Auditing].
+   slots: currently 1 in 12, so a block about every 12 s. See [Auditing].
 4. **Proving.** For a qualifying chunk, the farmer creates a solution. It contains a Proof-of-Space for the encoded
    record the chunk is in. It also contains proofs that the chunk belongs to a record of a segment of archived history.
    See [Proving].
@@ -104,7 +104,7 @@ Step by step:
    Verification covers Proof-of-Time and its checkpoints, consensus parameters, the solution, the seal and the body.
    Import also recomputes the state root and checks it. See [Block verification].
 7. **Confirmation.** When a block with block number `n` is added on top of the chain, block
-   `n - block_confirmation_depth` is confirmed. That is currently 100 blocks below. See [Confirmation].
+   `n - block_confirmation_depth` is confirmed. That is currently 200 blocks below. See [Confirmation].
 8. **Archiving.** Confirmed blocks are appended to the archived history and cut into recorded history segments of 128
    MiB. Each is erasure coded into an archived history segment of 256 pieces of a little over 1 MiB. The roots of new
    segments are included in the body of a later block. A segment whose last archived block is `n` appears in block

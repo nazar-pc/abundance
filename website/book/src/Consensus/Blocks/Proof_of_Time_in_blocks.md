@@ -46,8 +46,8 @@ slot, up to and including its own future slot. The last set ends in the block's 
 
 Both future slots are `block_authoring_delay` slots after their block's slot. So a block carries as many sets as there
 are slots between its parent's slot and its own. The first block carries `block_authoring_delay` sets more, because its
-checkpoints start at slot 1. Currently a block is produced in about one slot in 10 (`slot_probability`). So a block
-carries about 10 sets of 128 bytes on average, 1280 bytes.
+checkpoints start at slot 1. Currently a block is produced in about one slot in 12 (`slot_probability`). So a block
+carries about 12 sets of 128 bytes on average, 1536 bytes.
 
 ```d2
 ...@src/prelude
@@ -122,9 +122,9 @@ injection block:
 [`derive_pot_entropy()`]: /rust-docs/ab_core_primitives/pot/struct.PotOutput.html#method.derive_pot_entropy
 [`PotParametersChange`]: /rust-docs/ab_core_primitives/pot/struct.PotParametersChange.html
 
-Currently `entropy_injection_interval` is 50 blocks, `entropy_injection_lookback_depth` is 2 and
-`entropy_injection_delay` is 15 slots. So the first injection block is block 150, with entropy from block 50. Block 200
-injects entropy from block 100, and so on. With about 10 s per block, fresh entropy enters the chain about every 500 s.
+Currently `entropy_injection_interval` is 50 blocks, `entropy_injection_lookback_depth` is 4 and
+`entropy_injection_delay` is 15 slots. So the first injection block is block 250, with entropy from block 50. Block 300
+injects entropy from block 100, and so on. With about 12 s per block, fresh entropy enters the chain about every 600 s.
 
 ```d2
 ...@src/prelude
@@ -133,13 +133,14 @@ grid-rows: 1
 
 b50: "block 50"
 b100: "block 100"
-b150: "block 150\nat slot s"
-b200: "block 200"
+more: "..."
+b250: "block 250\nat slot s"
+b300: "block 300"
 slot: "slot s + 15"
 
-b150 -> slot: "mixed in at"
-b150 -> b50: "entropy from"
-b50 -> b100 -> b150 -> b200
+b250 -> slot: "mixed in at"
+b250 -> b50: "entropy from"
+b50 -> b100 -> more -> b250 -> b300
 ```
 
 The chunk comes from the plot of the farm that produced the source block. So the entropy depends on that block, not
@@ -158,18 +159,15 @@ expected change of every block from its parent and rejects a block header that d
 
 The source block is `entropy_injection_interval · entropy_injection_lookback_depth` blocks below the injection block.
 So the entropy is fixed long before the injection block is built, and the farm that builds it can't choose the entropy
-by choosing among its solutions. Currently the lookback is 100 blocks, the same as `block_confirmation_depth`. So the
-source block is the block that the injection block confirms, which all chains that can still be extended share (see
-[Confirmation]).
+by choosing among its solutions. The chain specification asserts at compile time that the lookback is at least
+`block_confirmation_depth`. Currently both are 200 blocks. So the source block is confirmed by the time the injection
+block is built, and all chains that can still be extended share it (see [Confirmation]).
 
 [Confirmation]: Confirmation.md
 
 Forks that share the source block inject the same entropy, but that doesn't make their Proof-of-Time chains the same.
 The entropy is mixed in at the slot of the injection block plus `entropy_injection_delay`. So forks whose injection
 blocks are at different slots have different Proof-of-Time chains from the earlier of the two injection slots on.
-
-<!-- TODO: no compile-time assertion ties the lookback to `block_confirmation_depth`, describe the relation as a rule
-     if one is added -->
 
 ### Why the delay
 

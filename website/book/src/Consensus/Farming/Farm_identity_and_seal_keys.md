@@ -104,10 +104,10 @@ The root of that tree is part of the farm commitments root, which is in every se
 of a farm are fixed before its first sector is plotted, and their number can't grow later.
 
 The number of keys is a trade-off. Each doubling adds one 16-byte node to the proof in every seal, and the farm has to
-generate twice as many public keys when it is created. With \\(2^{20} \\) keys the proof has 20 nodes. A farm uses
-one key per block it seals, so how long its keys last depends on its share of the space. For example, a farm with 1% of
-the space seals about one in a hundred blocks. With a block about every 10 s, as currently, that is about 86 blocks a
-day, and its keys last for decades. A farm that wins every block would use them up in about four months.
+generate twice as many public keys when it is created. With \\(2^{20} \\) keys the proof has 20 nodes. A farm uses one
+key per block it seals, so how long its keys last depends on its share of the space. For example, a farm with 1% of the
+space seals about one in a hundred blocks. With a block about every 12 s, as currently, that is about 72 blocks a day,
+and its keys last for decades. A farm that wins every block would use them up in about five months.
 
 When a farm runs out of seal keys, its sectors still find solutions, but it can't seal blocks with them anymore. More
 keys would mean another seal key commitments root, so another farm commitments root and other sector IDs. The farm
@@ -162,7 +162,7 @@ time, would reuse keys.
 >
 > Leaf shard blocks use up most seal keys, because a farm competes there only with the farms of its shard. For example,
 > a full farm of about 64 TiB on a leaf shard with 1 PiB assigned to it seals about one in sixteen of its blocks, about
-> 540 a day. Its keys last for about five years. See [Farming on many chains].
+> 450 a day. Its keys last for about six years. See [Farming on many chains].
 
 [Farming on many chains]: ../Sharding/Farming_on_many_chains.md
 
