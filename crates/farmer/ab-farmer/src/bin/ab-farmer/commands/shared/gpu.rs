@@ -43,6 +43,7 @@ pub(in super::super) struct GpuPlottingOptions {
 pub(in super::super) async fn init_gpu_plotter<PG>(
     gpu_plotting_options: GpuPlottingOptions,
     piece_getter: PG,
+    recovery_semaphore: StdArc<Semaphore>,
     global_mutex: Arc<AsyncMutex<()>>,
     erasure_coding: ErasureCoding,
     registry: &mut Registry,
@@ -169,6 +170,7 @@ where
         GpuPlotter::new(
             piece_getter,
             downloading_semaphore,
+            recovery_semaphore,
             used_gpu_devices
                 .into_iter()
                 .map(|device| device.instantiate(erasure_coding.clone(), Arc::clone(&global_mutex)))

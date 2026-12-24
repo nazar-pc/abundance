@@ -462,6 +462,8 @@ where
     let farming_thread_pool_size = farming_thread_pool_size
         .map_or_else(recommended_number_of_farming_threads, NonZeroUsize::get);
     let global_mutex = Arc::default();
+    // Recovering a segment takes a lot of memory, so at most one segment is recovered at a time
+    let recovery_semaphore = StdArc::new(Semaphore::new(1));
 
     let mut plotters = Vec::<Box<dyn Plotter + Send + Sync>>::new();
 
@@ -469,6 +471,7 @@ where
         let maybe_gpu_plotter = init_gpu_plotter(
             gpu_plotting_options,
             piece_getter.clone(),
+            StdArc::clone(&recovery_semaphore),
             Arc::clone(&global_mutex),
             erasure_coding.clone(),
             &mut registry,
@@ -484,6 +487,7 @@ where
         let maybe_cpu_plotter = init_cpu_plotter::<_, PosTable>(
             cpu_plotting_options,
             piece_getter.clone(),
+            recovery_semaphore,
             Arc::clone(&global_mutex),
             erasure_coding.clone(),
             &mut registry,
@@ -806,6 +810,7 @@ where
 fn init_cpu_plotter<PG, PosTable>(
     cpu_plotting_options: CpuPlottingOptions,
     piece_getter: PG,
+    recovery_semaphore: StdArc<Semaphore>,
     global_mutex: Arc<AsyncMutex<()>>,
     erasure_coding: ErasureCoding,
     registry: &mut Registry,
@@ -915,6 +920,7 @@ where
     let cpu_plotter = CpuPlotter::<_, PosTable>::new(
         piece_getter,
         cpu_downloading_semaphore,
+        recovery_semaphore,
         plotting_thread_pool_manager,
         cpu_record_encoding_concurrency,
         global_mutex,

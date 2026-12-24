@@ -535,6 +535,7 @@ dependencies = [
  "ab-proof-of-space",
  "anyhow",
  "async-lock",
+ "async-trait",
  "backon",
  "blake3",
  "chacha20",

@@ -1,11 +1,12 @@
 use ab_archiving::piece_reconstructor::{PiecesReconstructor, ReconstructorError};
-use ab_core_primitives::pieces::{Piece, PieceIndex};
+use ab_core_primitives::segments::{ArchivedHistorySegment, SegmentIndex};
 use ab_data_retrieval::piece_getter::PieceGetter;
 use ab_data_retrieval::segment_downloading::{
     SEGMENT_DOWNLOAD_RETRIES, SEGMENT_DOWNLOAD_RETRY_DELAY, SegmentDownloadingError,
     download_segment_pieces,
 };
 use ab_erasure_coding::ErasureCoding;
+use async_lock::SemaphoreGuardArc;
 use thiserror::Error;
 use tokio::task::JoinError;
 use tracing::info;
@@ -25,22 +26,24 @@ pub(crate) enum SegmentReconstructionError {
     JoinError(#[from] JoinError),
 }
 
-/// Recovers a missing piece from other pieces of its segment.
+/// Recovers all pieces of a segment from any half of them.
 ///
 /// Pieces are not checked here: `piece_getter` only returns pieces from trusted sources (the
 /// farmer's own cache and its node) or pieces it has checked against segment roots, so the
-/// recovered piece is not checked against the segment root either.
-pub(crate) async fn recover_missing_piece<PG>(
+/// recovered pieces are not checked against the segment root either.
+///
+/// `permit` is moved into the job that reconstructs the segment and returned with the segment, so
+/// it is held as long as the segment is being reconstructed, even if this future is dropped.
+pub(crate) async fn recover_segment<PG>(
     piece_getter: &PG,
     erasure_coding: ErasureCoding,
-    missing_piece_index: PieceIndex,
-) -> Result<Piece, SegmentReconstructionError>
+    segment_index: SegmentIndex,
+    permit: SemaphoreGuardArc,
+) -> Result<(ArchivedHistorySegment, SemaphoreGuardArc), SegmentReconstructionError>
 where
     PG: PieceGetter + Send + Sync,
 {
-    info!(%missing_piece_index, "Recovering missing piece...");
-    let segment_index = missing_piece_index.segment_index();
-    let position = missing_piece_index.position();
+    info!(%segment_index, "Recovering segment...");
 
     let segment_pieces = download_segment_pieces(
         segment_index,
@@ -53,11 +56,13 @@ where
     let result = tokio::task::spawn_blocking(move || {
         let reconstructor = PiecesReconstructor::new(erasure_coding);
 
-        reconstructor.reconstruct_piece(segment_pieces.as_slice(), position)
+        reconstructor
+            .reconstruct_segment(segment_pieces.as_slice())
+            .map(|segment| (segment, permit))
     })
     .await??;
 
-    info!(%missing_piece_index, "Recovering missing piece succeeded.");
+    info!(%segment_index, "Recovering segment succeeded.");
 
     Ok(result)
 }

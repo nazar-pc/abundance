@@ -12,33 +12,32 @@ use crate::sector::{
     SectorMetadataChecksummed, sector_padding_size, sector_record_chunks_size,
     sector_record_metadata_size, sector_size,
 };
-use crate::segment_reconstruction::recover_missing_piece;
+use crate::segment_reconstruction::recover_segment;
 use ab_aligned_buffer::alignment::Align4096;
 use ab_aligned_buffer::{AllocationError, OwnedAlignedBuffer};
 use ab_core_primitives::hashes::Blake3Hash;
-use ab_core_primitives::pieces::{Piece, PieceIndex, PieceOffset, Record, RecordChunk};
+use ab_core_primitives::pieces::{InnerPiece, PieceIndex, PieceOffset, Record, RecordChunk};
 use ab_core_primitives::pos::PosSeed;
 use ab_core_primitives::sectors::{SBucket, SectorId, SectorIndex};
-use ab_core_primitives::segments::HistorySize;
+use ab_core_primitives::segments::{ArchivedHistorySegment, HistorySize, SegmentIndex};
 use ab_core_primitives::solutions::FarmCommitmentsRoot;
 use ab_data_retrieval::piece_getter::PieceGetter;
 use ab_erasure_coding::ErasureCoding;
+use ab_io_type::trivial_type::TrivialType;
 use ab_proof_of_space::{Table, TableGenerator};
-use async_lock::{Mutex as AsyncMutex, Semaphore};
+use async_lock::{Mutex as AsyncMutex, Semaphore, SemaphoreGuardArc};
 use backon::{ExponentialBuilder, Retryable};
 use futures::stream::FuturesUnordered;
 use futures::{StreamExt, select};
 use parity_scale_codec::{Decode, Encode};
 use parking_lot::Mutex;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::simd::Simd;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use thiserror::Error;
 use tracing::{debug, trace, warn};
-
-const RECONSTRUCTION_CONCURRENCY_LIMIT: usize = 1;
 
 /// Information about sector that was plotted
 #[derive(Debug, Clone, Encode, Decode)]
@@ -182,6 +181,9 @@ pub struct PlotSectorOptions<'a, RE, PG> {
     /// Semaphore for part of the plotting when farmer downloads new sector, allows to limit memory
     /// usage of the plotting process, permit will be held until the end of the plotting process
     pub downloading_semaphore: Option<Arc<Semaphore>>,
+    /// Semaphore for recovering segments with pieces that can't be downloaded, see
+    /// [`DownloadSectorOptions::recovery_semaphore`]
+    pub recovery_semaphore: &'a Arc<Semaphore>,
     /// Semaphore for part of the plotting when farmer encodes downloaded sector, should typically
     /// allow one permit at a time for efficient CPU utilization
     pub encoding_semaphore: Option<&'a Semaphore>,
@@ -213,6 +215,7 @@ where
         pieces_in_sector,
         sector_output,
         downloading_semaphore,
+        recovery_semaphore,
         encoding_semaphore,
         records_encoder,
         abort_early,
@@ -230,6 +233,7 @@ where
         farmer_protocol_info,
         erasure_coding,
         pieces_in_sector,
+        recovery_semaphore,
     });
 
     let _encoding_permit = match encoding_semaphore {
@@ -275,6 +279,12 @@ pub struct DownloadSectorOptions<'a, PG> {
     pub erasure_coding: &'a ErasureCoding,
     /// How many pieces should sector contain
     pub pieces_in_sector: u16,
+    /// Semaphore for recovering segments with pieces that can't be downloaded.
+    ///
+    /// Recovering a segment takes a lot of memory, so it is typically shared by all sectors that
+    /// are downloaded concurrently and has one permit. A permit is held until the recovered
+    /// segment is freed.
+    pub recovery_semaphore: &'a Arc<Semaphore>,
 }
 
 /// Download sector for plotting.
@@ -294,6 +304,7 @@ where
         farmer_protocol_info,
         erasure_coding,
         pieces_in_sector,
+        recovery_semaphore,
     } = options;
 
     let sector_id = SectorId::new(
@@ -335,9 +346,13 @@ where
         (|| async {
             let mut pieces_to_download = pieces_to_download.lock().await;
 
-            if let Err(error) =
-                download_sector_internal(&mut pieces_to_download, piece_getter, erasure_coding)
-                    .await
+            if let Err(error) = download_sector_internal(
+                &mut pieces_to_download,
+                piece_getter,
+                erasure_coding,
+                recovery_semaphore,
+            )
+            .await
             {
                 warn!(
                     %sector_index,
@@ -786,14 +801,11 @@ async fn download_sector_internal<PG>(
     pieces_to_download: &mut HashMap<PieceIndex, Vec<(&mut Record, &mut RecordMetadata)>>,
     piece_getter: &PG,
     erasure_coding: &ErasureCoding,
+    recovery_semaphore: &Arc<Semaphore>,
 ) -> Result<(), PlottingError>
 where
     PG: PieceGetter + Send + Sync,
 {
-    // TODO: Make configurable, likely allowing user to specify RAM usage expectations and inferring
-    //  concurrency from there
-    let recovery_semaphore = &Semaphore::new(RECONSTRUCTION_CONCURRENCY_LIMIT);
-
     // Allocate to decouple lifetime from `pieces_to_download` that will be modified below
     let piece_indices = pieces_to_download.keys().copied().collect::<Vec<_>>();
     let mut downloaded_pieces = piece_getter
@@ -801,25 +813,27 @@ where
         .await
         .map_err(|error| PlottingError::FailedToRetrievePieces { error })?
         .fuse();
-    let mut reconstructed_pieces = FuturesUnordered::new();
+    // A recovered segment provides all pieces of the sector that are in it, so each segment is
+    // recovered at most once per attempt
+    let mut recovering_segments = HashSet::<SegmentIndex>::new();
+    let mut recovered_segments = FuturesUnordered::new();
 
     let mut final_result = Ok(());
 
-    loop {
-        let (piece_index, result) = select! {
+    // Pieces that are still being downloaded may have been recovered already, so there is no need
+    // to wait for them
+    while !pieces_to_download.is_empty() {
+        select! {
             (piece_index, result) = downloaded_pieces.select_next_some() => {
                 match result {
-                    Ok(Some(piece)) => (piece_index, Ok(piece)),
+                    Ok(Some(piece)) => {
+                        if let Some(records) = pieces_to_download.remove(&piece_index) {
+                            write_piece(&piece, records);
+                        }
+                        continue;
+                    }
                     Ok(None) => {
                         trace!(%piece_index, "Piece was not found, trying reconstruction");
-
-                        reconstructed_pieces.push(reconstruct_piece(
-                            piece_index,
-                            recovery_semaphore,
-                            piece_getter,
-                            erasure_coding,
-                        ));
-                        continue;
                     }
                     Err(error) => {
                         trace!(
@@ -827,35 +841,44 @@ where
                             %piece_index,
                             "Failed to download piece, trying reconstruction"
                         );
+                    }
+                }
 
-                        reconstructed_pieces.push(reconstruct_piece(
-                            piece_index,
-                            recovery_semaphore,
-                            piece_getter,
-                            erasure_coding,
-                        ));
-                        continue;
+                if recovering_segments.insert(piece_index.segment_index()) {
+                    recovered_segments.push(reconstruct_segment(
+                        piece_index,
+                        piece_getter,
+                        erasure_coding,
+                        recovery_semaphore,
+                    ));
+                }
+            },
+            (piece_index, result) = recovered_segments.select_next_some() => {
+                match result {
+                    Ok((segment, permit)) => {
+                        let segment_index = piece_index.segment_index();
+                        for (piece_index, records) in pieces_to_download.extract_if(
+                            |piece_index, _records| piece_index.segment_index() == segment_index,
+                        ) {
+                            write_piece(&segment[piece_index.position()], records);
+                        }
+
+                        // The segment is freed before the permit is released, such that only one
+                        // recovered segment is in memory at a time
+                        drop(segment);
+                        drop(permit);
+                    }
+                    Err(error) => {
+                        trace!(%error, %piece_index, "Failed to recover piece");
+
+                        if final_result.is_ok() {
+                            final_result = Err(error);
+                        }
                     }
                 }
             },
-            (piece_index, result) = reconstructed_pieces.select_next_some() => {
-                (piece_index, result)
-            },
             complete => {
                 break;
-            }
-        };
-
-        match result {
-            Ok(piece) => {
-                process_piece(piece_index, piece, pieces_to_download);
-            }
-            Err(error) => {
-                trace!(%error, %piece_index, "Failed to download piece");
-
-                if final_result.is_ok() {
-                    final_result = Err(error);
-                }
             }
         }
     }
@@ -872,39 +895,44 @@ where
     final_result
 }
 
-async fn reconstruct_piece<PG>(
+/// Recover the segment of `piece_index`, which couldn't be downloaded.
+///
+/// Returns the recovered segment together with the permit of `recovery_semaphore`.
+async fn reconstruct_segment<PG>(
     piece_index: PieceIndex,
-    recovery_semaphore: &Semaphore,
     piece_getter: &PG,
     erasure_coding: &ErasureCoding,
-) -> (PieceIndex, Result<Piece, PlottingError>)
+    recovery_semaphore: &Arc<Semaphore>,
+) -> (
+    PieceIndex,
+    Result<(ArchivedHistorySegment, SemaphoreGuardArc), PlottingError>,
+)
 where
     PG: PieceGetter + Send + Sync,
 {
-    let _permit = recovery_semaphore.acquire().await;
-    let recovered_piece_fut =
-        recover_missing_piece(piece_getter, erasure_coding.clone(), piece_index);
-
-    (
-        piece_index,
-        recovered_piece_fut
-            .await
-            .map_err(|error| PlottingError::PieceRecoveryFailed {
-                piece_index,
-                error: error.into(),
-            }),
+    let permit = recovery_semaphore.acquire_arc().await;
+    let result = recover_segment(
+        piece_getter,
+        erasure_coding.clone(),
+        piece_index.segment_index(),
+        permit,
     )
+    .await
+    .map_err(|error| PlottingError::PieceRecoveryFailed {
+        piece_index,
+        error: error.into(),
+    });
+
+    (piece_index, result)
 }
 
-fn process_piece(
-    piece_index: PieceIndex,
-    piece: Piece,
-    pieces_to_download: &mut HashMap<PieceIndex, Vec<(&mut Record, &mut RecordMetadata)>>,
-) {
-    for (record, metadata) in pieces_to_download.remove(&piece_index).unwrap_or_default() {
+/// Write `piece` into the records of the sector that hold it
+fn write_piece(piece: &InnerPiece, records: Vec<(&mut Record, &mut RecordMetadata)>) {
+    let piece_checksum = blake3::hash(piece.as_bytes()).into();
+    for (record, metadata) in records {
         *metadata = RecordMetadata {
             piece_header: piece.header,
-            piece_checksum: blake3::hash(piece.as_ref()).into(),
+            piece_checksum,
         };
         // Fancy way to insert value to avoid going through stack (if naive dereferencing is used)
         // and potentially causing stack overflow as the result

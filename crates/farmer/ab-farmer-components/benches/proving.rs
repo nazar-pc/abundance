@@ -23,7 +23,7 @@ use ab_farmer_components::sector::{
 };
 use ab_proof_of_space::chia::ChiaTable;
 use ab_proof_of_space::{Table, TableGenerator};
-use async_lock::Mutex as AsyncMutex;
+use async_lock::{Mutex as AsyncMutex, Semaphore};
 use chacha20::ChaCha8Rng;
 use chacha20::rand_core::{Rng, SeedableRng};
 use criterion::{BatchSize, Criterion, Throughput, criterion_group, criterion_main};
@@ -32,6 +32,7 @@ use std::fs::OpenOptions;
 use std::hint::black_box;
 use std::io::Write;
 use std::num::NonZeroU64;
+use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::{env, fs, iter, slice};
 
@@ -141,6 +142,7 @@ pub fn criterion_benchmark(c: &mut Criterion) {
             pieces_in_sector,
             sector_output: &mut plotted_sector_bytes,
             downloading_semaphore: black_box(None),
+            recovery_semaphore: &Arc::new(Semaphore::new(1)),
             encoding_semaphore: black_box(None),
             records_encoder: &mut CpuRecordsEncoder::<PosTable>::new(
                 slice::from_ref(&table_generator),
