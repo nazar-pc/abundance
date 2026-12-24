@@ -29,10 +29,13 @@ pieces from the history of that time. The schedule is shaped by these requiremen
 ## Farms of fixed size
 
 The sector ID is derived from the farm commitments root, the sector index and the history size (see [Plotting]). The
-sector index is a 16-bit number ([`SectorIndex`]), so a farm has at most \\(2^{16} \\) sector indices. A sector takes
-about 1 GiB, so \\(2^{16} \\) sectors take about 64 TiB.
+sector index is a 16-bit number ([`SectorIndex`]), so a farm has at most \\(2^{16} \\) sector indices, and its size is
+bounded by \\(2^{16} \\) times `max_pieces_in_sector` records. A sector of 1000 records takes about 1 GiB, so
+\\(2^{16} \\) sectors take about 64 TiB. A farm that stores more chunks per record than plotting prescribes has larger
+sectors, up to about 123 TiB in all (see [Choosing among proofs]).
 
 [`SectorIndex`]: /rust-docs/ab_core_primitives/sectors/struct.SectorIndex.html
+[Choosing among proofs]: ../Putting_it_together/Security.md#choosing-among-proofs
 
 Without a rule, the same sector index could be plotted at many history sizes, and every one of these sectors would be
 valid. The space behind one farm commitments root would then grow with history. The schedule allows one history size
@@ -215,8 +218,8 @@ before the slot is claimed, a sector can stop being valid in between, but that i
 > **With shards**
 >
 > The shard draw of a farm is keyed by its farm commitments root. The history size is an input of the sector ID but
-> not of the draw. So the schedule is what bounds the space behind one draw to about 64 TiB (see
-> [Farming on many chains] and [Shard assignment]).
+> not of the draw. So the schedule is what bounds the space behind one draw to about 64 TiB, or 123 TiB with more
+> chunks per record (see [Farming on many chains] and [Shard assignment]).
 
 [Farming on many chains]: ../Sharding/Farming_on_many_chains.md
 [Shard assignment]: ../Sharding/Shard_assignment.md

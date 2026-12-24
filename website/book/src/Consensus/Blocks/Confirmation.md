@@ -63,12 +63,13 @@ are enough. The same reasoning gives a fixed depth here, with a fork choice rule
 more resources to build. Here the resource is plotted space over time. To replace blocks, a fork has to win more of the
 same slots than the chain, and Proof-of-Time stops anyone from creating slots faster. So a fork needs more plotted space
 than the farms that built the chain had during those slots. With less space, the chance of a fork shrinks exponentially
-with its depth, and `block_confirmation_depth` is large enough for a fork that deep to be negligible (see [Security]).
+with its depth, and `block_confirmation_depth` makes a fork that deep very rare for an attacker with up to 30% of all
+space (see [How much space has to be honest]).
 
-[Security]: ../Putting_it_together/Security.md
+[How much space has to be honest]: ../Putting_it_together/Security.md#how-much-space-has-to-be-honest
 
-<!-- TODO: link the fork choice rule once it is decided, this argument assumes that it prefers the chain whose blocks
-     won more of the same slots, for example by summing `BlockWeight` -->
+<!-- TODO: link the fork choice rule once it is decided, this argument assumes that it prefers the chain that took more
+     plotted space to build, which counting blocks doesn't do once forks retarget to different solution ranges -->
 
 A fork can't be built later from far back either. Its first blocks claim slots whose challenges are already public.
 But at most `entropy_injection_interval` blocks after the fork branched off, it has an injection block of its own,
