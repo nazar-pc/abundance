@@ -39,7 +39,7 @@ use ab_farmer_components::sector::SectorMetadataChecksummed;
 use ab_merkle_tree::blake3::BalancedMerkleTree;
 use ab_proof_of_space::shim::{ShimTable, ShimTableGenerator};
 use ab_proof_of_space::{Table, TableGenerator};
-use async_lock::Mutex as AsyncMutex;
+use async_lock::{Mutex as AsyncMutex, Semaphore};
 use futures::executor::block_on;
 use futures::join;
 use std::num::{NonZeroU16, NonZeroU64};
@@ -182,6 +182,7 @@ fn plot_test_sector(
         pieces_in_sector: PIECES_IN_SECTOR,
         sector_output: &mut sector,
         downloading_semaphore: None,
+        recovery_semaphore: &Semaphore::new(1),
         encoding_semaphore: None,
         records_encoder: &mut CpuRecordsEncoder::<ShimTable>::new(
             slice::from_ref(table_generator),

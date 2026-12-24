@@ -14,7 +14,7 @@ use ab_farmer_components::plotting::{CpuRecordsEncoder, PlotSectorOptions, plot_
 use ab_farmer_components::sector::sector_size;
 use ab_proof_of_space::Table;
 use ab_proof_of_space::chia::ChiaTable;
-use async_lock::Mutex as AsyncMutex;
+use async_lock::{Mutex as AsyncMutex, Semaphore};
 use chacha20::ChaCha8Rng;
 use chacha20::rand_core::{Rng, SeedableRng};
 use criterion::{Criterion, Throughput, criterion_group, criterion_main};
@@ -86,6 +86,7 @@ fn criterion_benchmark(c: &mut Criterion) {
                 pieces_in_sector: black_box(pieces_in_sector),
                 sector_output: black_box(&mut sector_bytes),
                 downloading_semaphore: black_box(None),
+                recovery_semaphore: &Semaphore::new(1),
                 encoding_semaphore: black_box(None),
                 records_encoder: black_box(&mut CpuRecordsEncoder::<PosTable>::new(
                     &table_generators,

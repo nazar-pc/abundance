@@ -52,6 +52,7 @@ struct Handlers {
 pub struct CpuPlotter<PG, PosTable> {
     piece_getter: PG,
     downloading_semaphore: StdArc<Semaphore>,
+    recovery_semaphore: Arc<Semaphore>,
     plotting_thread_pool_manager: PlottingThreadPoolManager,
     record_encoding_concurrency: NonZeroUsize,
     global_mutex: Arc<AsyncMutex<()>>,
@@ -154,9 +155,14 @@ where
     PosTable: Table,
 {
     /// Create a new instance
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Resources shared with other plotters are created by the caller"
+    )]
     pub fn new(
         piece_getter: PG,
         downloading_semaphore: StdArc<Semaphore>,
+        recovery_semaphore: Arc<Semaphore>,
         plotting_thread_pool_manager: PlottingThreadPoolManager,
         record_encoding_concurrency: NonZeroUsize,
         global_mutex: Arc<AsyncMutex<()>>,
@@ -203,6 +209,7 @@ where
         Self {
             piece_getter,
             downloading_semaphore,
+            recovery_semaphore,
             plotting_thread_pool_manager,
             record_encoding_concurrency,
             global_mutex,
@@ -251,6 +258,7 @@ where
 
         let plotting_fut = {
             let piece_getter = self.piece_getter.clone();
+            let recovery_semaphore = Arc::clone(&self.recovery_semaphore);
             let plotting_thread_pool_manager = self.plotting_thread_pool_manager.clone();
             let record_encoding_concurrency = self.record_encoding_concurrency;
             let global_mutex = Arc::clone(&self.global_mutex);
@@ -283,6 +291,7 @@ where
                         farmer_protocol_info,
                         erasure_coding: &erasure_coding,
                         pieces_in_sector,
+                        recovery_semaphore: &recovery_semaphore,
                     });
 
                     let downloaded_sector = match downloaded_sector_fut.await {
