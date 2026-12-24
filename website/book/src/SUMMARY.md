@@ -46,8 +46,8 @@
     * [Shard assignment](Consensus/Sharding/Shard_assignment.md)
     * [Farming on many chains](Consensus/Sharding/Farming_on_many_chains.md)
     * [Sharded history](Consensus/Sharding/Sharded_history.md)
-* [Parameters]()
-* [Glossary]()
+* [Parameters](Consensus/Parameters.md)
+* [Glossary](Consensus/Glossary.md)
 
 ---
 
