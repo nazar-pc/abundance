@@ -29,10 +29,13 @@ pieces from the history of that time. The schedule is shaped by these requiremen
 ## Farms of fixed size
 
 The sector ID is derived from the farm commitments root, the sector index and the history size (see [Plotting]). The
-sector index is a 16-bit number ([`SectorIndex`]), so a farm has at most \\(2^{16} \\) sector indices. A sector takes
-about 1 GiB, so \\(2^{16} \\) sectors take about 64 TiB.
+sector index is a 16-bit number ([`SectorIndex`]), so a farm has at most \\(2^{16} \\) sector indices, and its size is
+bounded by \\(2^{16} \\) times `max_pieces_in_sector` records. A sector of 1000 records takes about 1 GiB, so
+\\(2^{16} \\) sectors take about 64 TiB. A farm that stores more chunks per record than plotting prescribes has larger
+sectors, up to about 123 TiB in all (see [Choosing among proofs]).
 
 [`SectorIndex`]: /rust-docs/ab_core_primitives/sectors/struct.SectorIndex.html
+[Choosing among proofs]: ../Putting_it_together/Security.md#choosing-among-proofs
 
 Without a rule, the same sector index could be plotted at many history sizes, and every one of these sectors would be
 valid. The space behind one farm commitments root would then grow with history. The schedule allows one history size
@@ -170,6 +173,30 @@ sector comes from the newest segments below its history size (see [Plotting]).
 When history grows by many segments at once, the sectors whose replot points lie in between are still plotted at those
 points, not at the new history size. So the segments in between also get their share of recent pieces.
 
+The share is half of every sector, the most that the odd piece offsets allow. Even so, new history is in fewer plots
+than old history for a long time, because a segment is only in sectors plotted after it was archived. History survives
+only if every segment does, so the minimum replication factor has to hold for the least replicated segment, and a
+smaller share would need more space in total for the same safety.
+
+<details>
+<summary>How the share of recent history was chosen</summary>
+
+With a replot point every time history grows 4 times, the newest segments are in about `recent_history_fraction / ln 4`
+times the average number of copies. This is the number of copies of segments of different ages relative to the
+average, simulated for sectors that follow the replot schedule at a history of 4096 segments:
+
+| `recent_history_fraction` | 5 to 100 segments old | 25% of history old | Oldest segment |
+|---------------------------|-----------------------|--------------------|----------------|
+| 1/5                       | 0.14 to 0.16          | 0.37               | 1.73           |
+| 1/3                       | 0.23 to 0.26          | 0.46               | 1.44           |
+| 1/2                       | 0.34 to 0.38          | 0.57               | 1.08           |
+
+So with 1/2, the average number of copies has to be about 3 times the minimum replication factor, and about 8 times
+with 1/5. The copies move from the oldest history to the newest, the total stays the same. The cost is that new sectors
+take half of their pieces from the newest segments, which are requested more often right after they are archived.
+
+</details>
+
 ## Following the schedule
 
 When its node reports a new super segment, the farmer checks every sector and replots those whose history size is no
@@ -191,8 +218,8 @@ before the slot is claimed, a sector can stop being valid in between, but that i
 > **With shards**
 >
 > The shard draw of a farm is keyed by its farm commitments root. The history size is an input of the sector ID but
-> not of the draw. So the schedule is what bounds the space behind one draw to about 64 TiB (see
-> [Farming on many chains] and [Shard assignment]).
+> not of the draw. So the schedule is what bounds the space behind one draw to about 64 TiB, or 123 TiB with more
+> chunks per record (see [Farming on many chains] and [Shard assignment]).
 
 [Farming on many chains]: ../Sharding/Farming_on_many_chains.md
 [Shard assignment]: ../Sharding/Shard_assignment.md

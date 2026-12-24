@@ -12,32 +12,45 @@ use ab_core_primitives::shard::{NumShards, ShardIndex};
 use ab_core_primitives::solutions::{Solution, SolutionRange};
 use std::num::{NonZeroU8, NonZeroU16, NonZeroU32, NonZeroU64};
 
+// TODO: Review all values together before launch, many of them depend on each other
 const CONSENSUS_CONSTANTS: ConsensusConstants = ConsensusConstants {
-    block_confirmation_depth: BlockNumber::from(100),
     // TODO: Reduced values just for testing to hit potential bugs sooner
-    // shard_confirmation_depth: BlockNumber::from(720),
-    shard_confirmation_depth: BlockNumber::from(72),
+    // With at least 70% of all space being honest, forks this deep are expected less than once in
+    // 1000 years with up to 2.8 s of network delay at a block every 12 s
+    // block_confirmation_depth: BlockNumber::from(200),
+    block_confirmation_depth: BlockNumber::from(20),
+    // TODO: Reduced values just for testing to hit potential bugs sooner
+    // shard_confirmation_depth: BlockNumber::from(1080),
+    shard_confirmation_depth: BlockNumber::from(108),
     block_authoring_delay: SlotNumber::from(4),
     pot: PotConsensusConstants {
-        entropy_injection_interval: BlockNumber::from(50),
-        entropy_injection_lookback_depth: NonZeroU8::new(2).expect("Not zero; qed"),
+        // TODO: Reduced values just for testing to hit potential bugs sooner
+        // entropy_injection_interval: BlockNumber::from(100),
+        // entropy_injection_lookback_depth: NonZeroU8::new(2).expect("Not zero; qed"),
+        entropy_injection_interval: BlockNumber::from(20),
+        entropy_injection_lookback_depth: NonZeroU8::new(1).expect("Not zero; qed"),
         entropy_injection_delay: SlotNumber::from(15),
     },
     retarget_interval: BlockNumber::from(180),
-    slot_probability: (1, 10),
+    slot_probability: (1, 12),
     slot_duration: SlotDuration::from_millis(1000),
     recent_segments: HistorySize::new(NonZeroU64::new(5).expect("Not zero; qed")),
+    // Half of every sector, the most that odd piece offsets allow, which keeps the newest history
+    // in as many plots as possible
     recent_history_fraction: (
         HistorySize::new(NonZeroU64::new(1).expect("Not zero; qed")),
-        HistorySize::new(NonZeroU64::new(5).expect("Not zero; qed")),
+        HistorySize::new(NonZeroU64::new(2).expect("Not zero; qed")),
     ),
+    // TODO: Reduced value just for testing, smaller sectors are plotted faster
+    // max_pieces_in_sector: NonZeroU16::new(1000).expect("Not zero; qed"),
+    max_pieces_in_sector: NonZeroU16::new(100).expect("Not zero; qed"),
     max_block_timestamp_drift: BlockTimestamp::from_millis(30_000),
     // TODO: Reduced values just for testing to hit potential bugs sooner
     // shard_rotation_interval: BlockNumber::from(360),
     shard_rotation_interval: BlockNumber::from(36),
     // TODO: Reduced values just for testing to hit potential bugs sooner
-    // shard_rotation_delay: BlockNumber::from(180),
-    shard_rotation_delay: BlockNumber::from(18),
+    // shard_rotation_delay: BlockNumber::from(200),
+    shard_rotation_delay: BlockNumber::from(20),
 };
 
 const {
@@ -55,6 +68,16 @@ const {
         u64::from(CONSENSUS_CONSTANTS.pot.entropy_injection_delay)
             > u64::from(CONSENSUS_CONSTANTS.block_authoring_delay) + 1
     );
+    // The block that entropy is taken from must be confirmed by the injection block, such that all
+    // chains that can still be extended share it and forks can't choose their entropy
+    assert!(
+        u64::from(CONSENSUS_CONSTANTS.pot.entropy_injection_interval)
+            * CONSENSUS_CONSTANTS
+                .pot
+                .entropy_injection_lookback_depth
+                .get() as u64
+            >= u64::from(CONSENSUS_CONSTANTS.block_confirmation_depth)
+    );
     // Zero disables solution range adjustment
     assert!(u64::from(CONSENSUS_CONSTANTS.retarget_interval) > 0);
     assert!(u64::from(CONSENSUS_CONSTANTS.shard_rotation_interval) > 0);
@@ -62,6 +85,13 @@ const {
     // number is a multiple of the interval is that block itself, which isn't on the chain of its
     // parent
     assert!(u64::from(CONSENSUS_CONSTANTS.shard_rotation_delay) > 0);
+    // The block that shard membership entropy is taken from must be confirmed when the rotation
+    // starts, such that all chains that can still be extended agree on shard assignments and forks
+    // can't choose them
+    assert!(
+        u64::from(CONSENSUS_CONSTANTS.shard_rotation_delay)
+            >= u64::from(CONSENSUS_CONSTANTS.block_confirmation_depth)
+    );
     // There must be at least two sets of farmers producing shard blocks before confirmation
     assert!(
         u64::from(CONSENSUS_CONSTANTS.shard_confirmation_depth)

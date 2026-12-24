@@ -206,10 +206,12 @@ impl SectorId {
     ) -> PieceIndex {
         let recent_segments_in_pieces = recent_segments.in_pieces().get();
         // Recent history must be at most `recent_history_fraction` of all history to use separate
-        // policy for recent pieces
-        let min_history_size_in_pieces = recent_segments_in_pieces
+        // policy for recent pieces, and history must be larger than recent history itself, which
+        // fractions above one would otherwise allow
+        let min_history_size_in_pieces = (recent_segments_in_pieces
             * recent_history_fraction.1.in_pieces().get()
-            / recent_history_fraction.0.in_pieces();
+            / recent_history_fraction.0.in_pieces())
+        .max(recent_segments_in_pieces);
         // The same hash is used as the evaluation seed, see `Self::derive_evaluation_seed()`
         let input_hash = {
             let mut bytes_to_hash = [0; Self::SIZE + PieceOffset::SIZE];

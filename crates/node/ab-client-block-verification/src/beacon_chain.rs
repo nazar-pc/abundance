@@ -689,9 +689,6 @@ where
 
         // Verify that the solution is valid (piece verification half)
         {
-            // TODO: Query it from an actual chain
-            let max_pieces_in_sector = 1000;
-
             let shard_rotation_index = ShardRotationIndex::from_block_number(
                 block_number,
                 self.consensus_constants.shard_rotation_interval,
@@ -741,7 +738,7 @@ where
                 .derive_piece_index(
                     solution.piece_offset,
                     solution.history_size,
-                    max_pieces_in_sector,
+                    self.consensus_constants.max_pieces_in_sector.get(),
                     self.consensus_constants.recent_segments,
                     self.consensus_constants.recent_history_fraction,
                 )
@@ -765,7 +762,7 @@ where
                     header.seal,
                     &pre_seal_hash,
                     &SolutionVerifyPieceParams {
-                        max_pieces_in_sector,
+                        max_pieces_in_sector: self.consensus_constants.max_pieces_in_sector.get(),
                         super_segment_root: solution_super_segment_header.root,
                         num_segments: solution_super_segment_header.num_segments,
                         max_segment_index: solution_super_segment_header

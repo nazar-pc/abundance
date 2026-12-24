@@ -139,16 +139,14 @@ no root if it creates no super segment (see [Global history]).
 ### Solution piece
 
 The second half of the solution check follows: steps 5 to 9 of [How a solution is checked]
-([`Solution::verify_piece()`]). They check the history size and piece offset of the solution, the validity of its
-sector under the [Replot schedule], and the proofs of its piece against global history. `max_pieces_in_sector` is
-currently 1000. The current history size of the block comes from the latest super segment that blocks before it created
-(see [History size]).
+([`Solution::verify_piece()`]). They check the history size and piece offset of the solution, the validity of its sector
+under the [Replot schedule], and the proofs of its piece against global history. `max_pieces_in_sector` is a consensus
+constant, planned to be 1000. The current history size of the block comes from the latest super segment that blocks
+before it created (see [History size]).
 
 [`Solution::verify_piece()`]: /rust-docs/ab_core_primitives/solutions/struct.Solution.html#method.verify_piece
 [Replot schedule]: ../Farming/Replot_schedule.md
 [History size]: ../Archival_history/Global_history.md#history-size
-
-<!-- TODO: `max_pieces_in_sector` will be read from the chain state -->
 
 ### Own segments
 

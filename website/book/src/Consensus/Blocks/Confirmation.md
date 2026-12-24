@@ -18,8 +18,8 @@ at a fixed depth below the tip of its chain, `block_confirmation_depth` ([`Conse
 ## The confirmation depth
 
 When block `n` is added to a chain, block `n - block_confirmation_depth` of that chain is confirmed. It enters the
-recorded history, as described in [Segments]. `block_confirmation_depth` is currently 100 blocks, about 1000 s at a
-block every 10 s.
+recorded history, as described in [Segments]. The planned `block_confirmation_depth` is 200 blocks, about 40 minutes at
+a block every 12 s.
 
 The archiving point is the block number that the next best block confirms: `best_number + 1 - block_confirmation_depth`,
 where `best_number` is the block number of the best block. A block at or below the archiving point would compete with a
@@ -63,12 +63,13 @@ are enough. The same reasoning gives a fixed depth here, with a fork choice rule
 more resources to build. Here the resource is plotted space over time. To replace blocks, a fork has to win more of the
 same slots than the chain, and Proof-of-Time stops anyone from creating slots faster. So a fork needs more plotted space
 than the farms that built the chain had during those slots. With less space, the chance of a fork shrinks exponentially
-with its depth, and `block_confirmation_depth` is large enough for a fork that deep to be negligible (see [Security]).
+with its depth, and `block_confirmation_depth` makes a fork that deep very rare for an attacker with up to 30% of all
+space (see [How much space has to be honest]).
 
-[Security]: ../Putting_it_together/Security.md
+[How much space has to be honest]: ../Putting_it_together/Security.md#how-much-space-has-to-be-honest
 
-<!-- TODO: link the fork choice rule once it is decided, this argument assumes that it prefers the chain whose blocks
-     won more of the same slots, for example by summing `BlockWeight` -->
+<!-- TODO: link the fork choice rule once it is decided, this argument assumes that it prefers the chain that took more
+     plotted space to build, which counting blocks doesn't do once forks retarget to different solution ranges -->
 
 A fork can't be built later from far back either. Its first blocks claim slots whose challenges are already public.
 But at most `entropy_injection_interval` blocks after the fork branched off, it has an injection block of its own,

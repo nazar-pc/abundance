@@ -25,10 +25,10 @@ decide its shard, the seal keys that seal its blocks and the farm commitments th
 fixed before the farm plots anything.
 
 A farm keeps its data in plots on disk. A plot is divided into sectors of the same size. Each sector has room for
-`max_pieces_in_sector` encoded pieces of archived history, currently 1000, so a full sector takes about 1 GiB. A sector
-has a sector index within its farm. The sector index is 16 bits, so a farm has at most \\(2^{16} \\) sectors, about 64
-TiB. A farmer with more space than that runs more farms. With less space, there is little reason to. Every farm is
-assigned to a shard on its own, so with more farms the farmer's node has to follow more shards at the same time (see
+`max_pieces_in_sector` encoded pieces of archived history, planned to be 1000, so a full sector takes about 1 GiB. A
+sector has a sector index within its farm. The sector index is 16 bits, so a farm has at most \\(2^{16} \\) sectors,
+about 64 TiB. A farmer with more space than that runs more farms. With less space, there is little reason to. Every farm
+is assigned to a shard on its own, so with more farms the farmer's node has to follow more shards at the same time (see
 [Shard assignment]).
 
 [Shard assignment]: Sharding/Shard_assignment.md

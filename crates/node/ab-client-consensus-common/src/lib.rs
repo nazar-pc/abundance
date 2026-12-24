@@ -7,7 +7,7 @@ use ab_core_primitives::block::{BlockNumber, BlockTimestamp};
 use ab_core_primitives::pot::{SlotDuration, SlotNumber};
 use ab_core_primitives::segments::HistorySize;
 use futures::channel::mpsc;
-use std::num::NonZeroU8;
+use std::num::{NonZeroU8, NonZeroU16};
 
 /// Proof-of-time consensus constants
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
@@ -75,12 +75,18 @@ pub struct ConsensusConstants {
     /// The slot duration in milliseconds
     pub slot_duration: SlotDuration,
     // TODO: Count super segments rather than segments, which represents the passage of time more
-    //  correctly, and sample it from the state together with `max_pieces_in_sector`, since larger
-    //  blocks create segments faster and farmers need to be prepared for that
+    //  correctly, and sample it from the state, since larger blocks create segments faster and
+    //  farmers need to be prepared for that
     /// Number of latest archived segments that are considered "recent history"
     pub recent_segments: HistorySize,
     /// Fraction of pieces from the "recent history" (`recent_segments`) in each sector
     pub recent_history_fraction: (HistorySize, HistorySize),
+    /// Maximum number of pieces in a sector.
+    ///
+    /// A farm has at most `2^16` sector indices, so this bounds the size of a farm. It never
+    /// changes on a chain: the piece offsets that hold recent pieces depend on it, so sectors
+    /// plotted with another value would not pass verification.
+    pub max_pieces_in_sector: NonZeroU16,
     /// Max block timestamp drift allowed
     pub max_block_timestamp_drift: BlockTimestamp,
     // TODO: Non-zero block number would be nice

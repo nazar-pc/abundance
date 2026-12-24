@@ -716,7 +716,9 @@ impl<'a> Block<'a> {
 
 /// BlockWeight type for fork choice rule.
 ///
-/// The smaller the solution range is, the heavier is the block.
+/// Weight is proportional to the plotted space that the solution range corresponds to: the smaller
+/// the solution range is, the heavier is the block. This way the total weight of a chain measures
+/// the space that was used to build it, rather than the number of its blocks.
 #[derive(
     Debug,
     Display,
@@ -757,15 +759,29 @@ impl BlockWeight {
     pub const SIZE: usize = size_of::<u128>();
     /// Zero block weight
     pub const ZERO: BlockWeight = BlockWeight(0);
-    /// Max block wright
+    /// Max block weight
     pub const MAX: BlockWeight = BlockWeight(u128::MAX);
 
     /// Derive block weight from provided solution range
     pub const fn from_solution_range(solution_range: SolutionRange) -> Self {
-        Self::from(u128::from(
-            u64::from(SolutionRange::MAX) - u64::from(solution_range),
-        ))
+        // Solution range of zero has the same weight as the smallest non-zero one
+        let weight = u64::from(SolutionRange::MAX)
+            .checked_div(u64::from(solution_range))
+            .unwrap_or(u64::MAX);
+
+        Self::from(u128::from(weight))
     }
+}
+
+// Quick test to ensure weight is proportional to the plotted space
+const {
+    let weight = u128::from(BlockWeight::from_solution_range(
+        SolutionRange::from_pieces(1_000_000, (1, 10)),
+    ));
+    let weight_10x = u128::from(BlockWeight::from_solution_range(
+        SolutionRange::from_pieces(10_000_000, (1, 10)),
+    ));
+    assert!(weight_10x / weight == 10);
 }
 
 /// Aligns bytes to `alignment` and ensures that all padding bytes (if any) are zero.

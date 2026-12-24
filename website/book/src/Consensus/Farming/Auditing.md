@@ -105,7 +105,7 @@ proof for the s-bucket, which proving finds out.
 ## The solution range
 
 The solution range sets how often blocks are produced. The target is a block in about `slot_probability` of slots,
-currently 1 in 10. So a block is produced about every 10 s.
+currently 1 in 12. So a block is produced about every 12 s.
 
 Consider all pieces plotted by all farms, `pieces` of them. In one slot, one s-bucket of each sector is audited. A
 record has [`Record::NUM_CHUNKS`] (\\(2^{15} \\)) chunks in [`Record::NUM_S_BUCKETS`] (\\(2^{16} \\)) s-buckets. So on
@@ -163,7 +163,7 @@ a farm audits with the range that applies to the next block.
 A farm audits every sector in every slot, so an audit has to cost far less than a slot. It does:
 
 - **One s-bucket per sector.** An audit reads one s-bucket of each sector and nothing else. A sector with
-  `max_pieces_in_sector` records (currently 1000, about 1 GiB) has on average 500 chunks in an s-bucket. That is about
+  `max_pieces_in_sector` records (planned 1000, about 1 GiB) has on average 500 chunks in an s-bucket. That is about
   16 KB. A plot of 1 TiB has about 1000 such sectors, so an audit reads about 16 MB from it.
 - **One read per sector.** Plotting stores the chunks of an s-bucket next to each other (see [Plotting]). So each
   sector is one contiguous read. The reads of different sectors don't depend on each other, so they run in parallel.

@@ -57,8 +57,8 @@ use tracing::{Span, debug, error, info, warn};
 use triomphe::Arc;
 
 // TODO: Get rid of this, make verifier clean up cache based on slots of confirmed blocks
-/// This is over 15 minutes of slots assuming there are no forks, should be both sufficient and not
-/// too large to handle
+/// One entry per slot, so this is over 8 hours of slots, several times the slots of the blocks that
+/// are not confirmed yet on a few forks, while still small enough to handle
 const POT_VERIFIER_CACHE_SIZE: u32 = 30_000;
 const INFORMER_INTERVAL: Duration = Duration::from_secs(5);
 /// Number of segments up to the one the archiver resumes from whose blocks are kept in the
@@ -814,8 +814,6 @@ impl Run {
             listen_on: farmer_rpc_listen_on,
             genesis_root,
             consensus_constants,
-            // TODO: Query it from an actual chain
-            max_pieces_in_sector: 1000,
             new_slot_notification_receiver,
             block_sealing_notification_receiver,
             new_super_segment_notification_receiver: super_segments_receiver,
