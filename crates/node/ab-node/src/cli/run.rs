@@ -57,8 +57,8 @@ use tracing::{Span, debug, error, info, warn};
 use triomphe::Arc;
 
 // TODO: Get rid of this, make verifier clean up cache based on slots of confirmed blocks
-/// This is over 15 minutes of slots assuming there are no forks, should be both sufficient and not
-/// too large to handle
+/// One entry per slot, so this is over 8 hours of slots, several times the slots of the blocks that
+/// are not confirmed yet on a few forks, while still small enough to handle
 const POT_VERIFIER_CACHE_SIZE: u32 = 30_000;
 const INFORMER_INTERVAL: Duration = Duration::from_secs(5);
 /// Number of segments up to the one the archiver resumes from whose blocks are kept in the
