@@ -165,10 +165,11 @@ details. On top of that:
   `soft_confirmation_depth` on the database side, which only controls when blocks are written to disk). The database and
   other client crates take the individual values they need instead of the whole `ConsensusConstants`, to make mocking
   easier and keep arguments minimal.
-- `ConsensusConstants` is for parameters that are not expected to change once the chain is running. The maximum block
-  size and `max_pieces_in_sector` (as storage gets cheaper) are expected to rise over time, so they belong to chain
-  state, which doesn't exist yet. That is why `max_pieces_in_sector` is a literal `1000` with a `TODO` where it is
-  needed and there is no maximum block size yet. Don't move either into `ConsensusConstants`.
-- Several values in `ab-node`'s chain spec are reduced 10x for testing, with the production value in a `TODO` comment
+- `ConsensusConstants` is for parameters that never change on a chain. The maximum block size is expected to rise over
+  time, so it belongs to chain state, which doesn't exist yet. Don't move it into `ConsensusConstants`.
+- The book's `Consensus/Parameters.md` has all planned values and how they depend on each other. The reasoning behind the
+  ones that decide security is in `Consensus/Putting_it_together/Security.md`, with the models used to compute them.
+  Don't propose other values without redoing these computations.
+- Several values in `ab-node`'s chain spec are reduced for testing, with the production value in a `TODO` comment
   next to them. Reason about relationships between constants (such as whether one depth exceeds another) with both sets
   in mind, and don't call the test values bugs.
