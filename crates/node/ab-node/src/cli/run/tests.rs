@@ -22,14 +22,14 @@ fn min_database_size_of_presets() {
     };
 
     // Golden values with the dev chain's consensus constants and `RETAINED_SEGMENTS` of other
-    // chains: 82 page groups of 256 MiB by default
+    // chains: 70 page groups of 256 MiB by default
     let options = ClientDatabaseOptions {
         retained_segments: RETAINED_SEGMENTS,
         ..database_size_options.client_database_options(ChainKind::Dev, (), ())
     };
-    assert_eq!(min_size(&options, PAGE_GROUP_SIZE), ByteSize::mib(20992));
-    // 87 page groups of 64 MiB in `--dev` mode on the dev chain
+    assert_eq!(min_size(&options, PAGE_GROUP_SIZE), ByteSize::mib(17920));
+    // 35 page groups of 64 MiB in `--dev` mode on the dev chain
     database_size_options.set_dev_defaults();
     let options = database_size_options.client_database_options(ChainKind::Dev, (), ());
-    assert_eq!(min_size(&options, DEV_PAGE_GROUP_SIZE), ByteSize::mib(5568));
+    assert_eq!(min_size(&options, DEV_PAGE_GROUP_SIZE), ByteSize::mib(2240));
 }

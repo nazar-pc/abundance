@@ -104,7 +104,7 @@ Step by step:
    Verification covers Proof-of-Time and its checkpoints, consensus parameters, the solution, the seal and the body.
    Import also recomputes the state root and checks it. See [Block verification].
 7. **Confirmation.** When a block with block number `n` is added on top of the chain, block
-   `n - block_confirmation_depth` is confirmed. That is currently 200 blocks below. See [Confirmation].
+   `n - block_confirmation_depth` is confirmed. With the planned value, that is 200 blocks below. See [Confirmation].
 8. **Archiving.** Confirmed blocks are appended to the archived history and cut into recorded history segments of 128
    MiB. Each is erasure coded into an archived history segment of 256 pieces of a little over 1 MiB. The roots of new
    segments are included in the body of a later block. A segment whose last archived block is `n` appears in block

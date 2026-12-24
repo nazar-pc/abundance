@@ -131,10 +131,10 @@ injection block:
 [`derive_pot_entropy()`]: /rust-docs/ab_core_primitives/pot/struct.PotOutput.html#method.derive_pot_entropy
 [`PotParametersChange`]: /rust-docs/ab_core_primitives/pot/struct.PotParametersChange.html
 
-Currently `entropy_injection_interval` is 100 blocks, `entropy_injection_lookback_depth` is 2 and
-`entropy_injection_delay` is 15 slots. So the first injection block is block 300, with entropy from block 100. Block 400
-injects entropy from block 200, and so on. With about 12 s per block, fresh entropy enters the chain about every 20
-minutes.
+The planned `entropy_injection_interval` is 100 blocks and the planned `entropy_injection_lookback_depth` is 2.
+`entropy_injection_delay` is currently 15 slots. So the first injection block is block 300, with entropy from block 100.
+Block 400 injects entropy from block 200, and so on. With about 12 s per block, fresh entropy enters the chain about
+every 20 minutes.
 
 ```d2
 ...@src/prelude
@@ -166,11 +166,11 @@ expected change of every block from its parent and rejects a block header that d
 
 ### Why the lookback
 
-The source block is `entropy_injection_interval · entropy_injection_lookback_depth` blocks below the injection block.
-So the entropy is fixed long before the injection block is built, and the farm that builds it can't choose the entropy
-by choosing among its solutions. The chain specification asserts at compile time that the lookback is at least
-`block_confirmation_depth`. Currently both are 200 blocks. So the source block is confirmed by the time the injection
-block is built, and all chains that can still be extended share it (see [Confirmation]).
+The source block is `entropy_injection_interval · entropy_injection_lookback_depth` blocks below the injection block. So
+the entropy is fixed long before the injection block is built, and the farm that builds it can't choose the entropy by
+choosing among its solutions. The chain specification asserts at compile time that the lookback is at least
+`block_confirmation_depth`. With the planned values, both are 200 blocks. So the source block is confirmed by the time
+the injection block is built, and all chains that can still be extended share it (see [Confirmation]).
 
 [Confirmation]: Confirmation.md
 

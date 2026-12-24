@@ -145,8 +145,10 @@ Shard rotations are counted by the [`ShardRotationIndex`]. For a beacon chain bl
 `(n - shard_rotation_delay) / shard_rotation_interval`, rounded down, where the subtraction stops at zero. All blocks
 before `shard_rotation_interval + shard_rotation_delay` are therefore in rotation 0. The delay separates the block that
 provides a rotation's `shard_membership_entropy` from the start of the rotation. It gives the node of a farm time to
-start following the farm's next shard (see [Shard assignment]). With the planned `shard_rotation_interval` of 360 blocks
-and a block about every 12 s, a rotation lasts about 72 minutes.
+start following the farm's next shard (see [Shard assignment]). It is also at least `block_confirmation_depth`, which
+the chain specification asserts at compile time. So the block that provides the entropy is confirmed when the rotation
+starts, all chains that can still be extended agree on the assignments, and a fork can't choose them. With the planned
+`shard_rotation_interval` of 360 blocks and a block about every 12 s, a rotation lasts about 72 minutes.
 
 [`ShardRotationIndex`]: /rust-docs/ab_core_primitives/solutions/struct.ShardRotationIndex.html
 [Shard assignment]: ../Sharding/Shard_assignment.md

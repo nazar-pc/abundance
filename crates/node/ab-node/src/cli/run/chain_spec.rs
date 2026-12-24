@@ -14,16 +14,21 @@ use std::num::{NonZeroU8, NonZeroU16, NonZeroU32, NonZeroU64};
 
 // TODO: Review all values together before launch, many of them depend on each other
 const CONSENSUS_CONSTANTS: ConsensusConstants = ConsensusConstants {
+    // TODO: Reduced values just for testing to hit potential bugs sooner
     // With at least 70% of all space being honest, forks this deep are expected less than once in
     // 1000 years with up to 2.8 s of network delay at a block every 12 s
-    block_confirmation_depth: BlockNumber::from(200),
+    // block_confirmation_depth: BlockNumber::from(200),
+    block_confirmation_depth: BlockNumber::from(20),
     // TODO: Reduced values just for testing to hit potential bugs sooner
     // shard_confirmation_depth: BlockNumber::from(1080),
     shard_confirmation_depth: BlockNumber::from(108),
     block_authoring_delay: SlotNumber::from(4),
     pot: PotConsensusConstants {
-        entropy_injection_interval: BlockNumber::from(100),
-        entropy_injection_lookback_depth: NonZeroU8::new(2).expect("Not zero; qed"),
+        // TODO: Reduced values just for testing to hit potential bugs sooner
+        // entropy_injection_interval: BlockNumber::from(100),
+        // entropy_injection_lookback_depth: NonZeroU8::new(2).expect("Not zero; qed"),
+        entropy_injection_interval: BlockNumber::from(20),
+        entropy_injection_lookback_depth: NonZeroU8::new(1).expect("Not zero; qed"),
         entropy_injection_delay: SlotNumber::from(15),
     },
     retarget_interval: BlockNumber::from(180),
@@ -39,8 +44,8 @@ const CONSENSUS_CONSTANTS: ConsensusConstants = ConsensusConstants {
     // shard_rotation_interval: BlockNumber::from(360),
     shard_rotation_interval: BlockNumber::from(36),
     // TODO: Reduced values just for testing to hit potential bugs sooner
-    // shard_rotation_delay: BlockNumber::from(180),
-    shard_rotation_delay: BlockNumber::from(18),
+    // shard_rotation_delay: BlockNumber::from(200),
+    shard_rotation_delay: BlockNumber::from(20),
 };
 
 const {
@@ -75,6 +80,13 @@ const {
     // number is a multiple of the interval is that block itself, which isn't on the chain of its
     // parent
     assert!(u64::from(CONSENSUS_CONSTANTS.shard_rotation_delay) > 0);
+    // The block that shard membership entropy is taken from must be confirmed when the rotation
+    // starts, such that all chains that can still be extended agree on shard assignments and forks
+    // can't choose them
+    assert!(
+        u64::from(CONSENSUS_CONSTANTS.shard_rotation_delay)
+            >= u64::from(CONSENSUS_CONSTANTS.block_confirmation_depth)
+    );
     // There must be at least two sets of farmers producing shard blocks before confirmation
     assert!(
         u64::from(CONSENSUS_CONSTANTS.shard_confirmation_depth)

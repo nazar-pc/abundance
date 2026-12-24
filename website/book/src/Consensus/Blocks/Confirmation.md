@@ -18,8 +18,8 @@ at a fixed depth below the tip of its chain, `block_confirmation_depth` ([`Conse
 ## The confirmation depth
 
 When block `n` is added to a chain, block `n - block_confirmation_depth` of that chain is confirmed. It enters the
-recorded history, as described in [Segments]. `block_confirmation_depth` is currently 200 blocks, about 40 minutes at a
-block every 12 s.
+recorded history, as described in [Segments]. The planned `block_confirmation_depth` is 200 blocks, about 40 minutes at
+a block every 12 s.
 
 The archiving point is the block number that the next best block confirms: `best_number + 1 - block_confirmation_depth`,
 where `best_number` is the block number of the best block. A block at or below the archiving point would compete with a
