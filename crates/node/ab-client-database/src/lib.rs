@@ -601,6 +601,12 @@ pub enum InvalidStorageItemError {
     /// Failed to decode block body
     #[error("Failed to decode block body")]
     BlockBodyDecoding,
+    /// The number of bits for new shard segments doesn't match the block body
+    #[error("{num_bytes} bytes with bits for new shard segments don't match the block body")]
+    NewShardSegmentsBits {
+        /// The number of bytes in the storage item
+        num_bytes: usize,
+    },
     /// Block is already known, a known block is never written again
     #[error("Block {block_root} is already known")]
     BlockAlreadyKnown {
@@ -1241,6 +1247,7 @@ where
             header: _,
             body,
             mmr_with_block: _,
+            new_shard_segments_bits: _,
             system_contract_states: _,
         } = storage_item_block;
 

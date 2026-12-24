@@ -10,6 +10,7 @@ use crate::page_group::temporary::block::StorageItemTemporaryBlock;
 use crate::page_group::temporary::segments::StorageItemTemporarySegments;
 use crate::page_group::temporary::shard_max_local_segment_indices::ShardMaxLocalSegmentIndex;
 use crate::state::State;
+use crate::state::block_tree::BeaconChainBlockDetails;
 use crate::storage_backend::ClientDatabaseStorageBackend;
 use crate::storage_backend_adapter::{Logs, StorageBackendAdapter, WriteLocation};
 use ab_client_api::BlockDetails;
@@ -48,6 +49,7 @@ impl BlockToWrite {
     pub(crate) fn new<Block>(
         block: &Block,
         block_details: &BlockDetails,
+        beacon_chain_block_details: Option<&BeaconChainBlockDetails>,
         best_number: BlockNumber,
     ) -> Self
     where
@@ -63,6 +65,8 @@ impl BlockToWrite {
                 header: header.buffer().clone(),
                 body: block.body().buffer().clone(),
                 mmr_with_block: Arc::clone(&block_details.mmr_with_block),
+                new_shard_segments_bits: beacon_chain_block_details
+                    .map_or_default(BeaconChainBlockDetails::new_shard_segments_bits),
                 system_contract_states: Arc::clone(&block_details.system_contract_states),
             },
             num_orphaned_pages: 0,

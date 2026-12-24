@@ -57,7 +57,7 @@ pub struct ConsensusConstants {
     /// Segment roots included in the beacon chain block at
     /// `n - block_confirmation_depth - shard_confirmation_depth` become a part of the super
     /// segment of block `n` unless later beacon chain blocks up to `n - block_confirmation_depth`
-    /// show that their shard reorged them (see the diagram on `block_confirmation_depth`).
+    /// show that their shard replaced them (see the diagram on `block_confirmation_depth`).
     ///
     /// This is separate from the block confirmation on the corresponding shard itself, which
     /// happens much sooner (see `block_confirmation_depth`), but can't be immediately trusted by

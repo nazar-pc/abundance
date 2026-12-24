@@ -65,6 +65,14 @@ pub struct ShardSegmentRoot {
     pub segment_index: LocalSegmentIndex,
     /// Segment root
     pub segment_root: SegmentRoot,
+    /// Whether the segment is new in the beacon chain block, `false` if it is repeated.
+    ///
+    /// Blocks of different forks of a shard include the same segments as long as the forks share
+    /// confirmed blocks, so several beacon chain blocks may include the same segment. It is
+    /// repeated if an ancestor of the beacon chain block already included it with the same root
+    /// and nothing replaced it since: neither the segment itself nor a segment of the shard before
+    /// it, since each segment contains the header of the previous one.
+    pub is_new: bool,
 }
 
 /// Error for [`ChainInfo::block()`]

@@ -11,11 +11,13 @@ use ab_core_primitives::block::header::GenericBlockHeader;
 use ab_core_primitives::block::header::owned::GenericOwnedBlockHeader;
 use ab_core_primitives::block::owned::{GenericOwnedBlock, OwnedBeaconChainBlock};
 use ab_core_primitives::block::{BlockNumber, BlockRoot};
+use ab_core_primitives::segments::LocalSegmentIndex;
+use ab_core_primitives::shard::ShardIndex;
 use ab_core_primitives::trees::BlockMerkleMountainRange;
 use replace_with::replace_with_or_abort;
 use smallvec::{SmallVec, smallvec};
 use std::any::Any;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::hash::{BuildHasherDefault, Hasher};
 use std::ops::Range;
 use tracing::error;
@@ -74,9 +76,118 @@ pub(crate) struct BeaconChainBlockDetails {
 }
 
 impl BeaconChainBlockDetails {
-    pub(crate) fn from_body(body: &BeaconChainBody<'_>) -> Self {
-        let shard_segment_roots = body
-            .intermediate_shard_blocks()
+    /// Details of a block with `body`. `ancestors` are details of its ancestors from the parent
+    /// block on.
+    ///
+    /// Ancestors up to the shard confirmation depth are sufficient to find repeated shard segments
+    /// (see [`ShardSegmentRoot::is_new`]), older ones are either replaced or confirmed and can't be
+    /// included again.
+    pub(crate) fn new<'a, Ancestors>(body: &BeaconChainBody<'_>, ancestors: Ancestors) -> Self
+    where
+        Ancestors: IntoIterator<Item = &'a Self>,
+    {
+        let mut shard_segment_roots = Self::shard_segment_roots(body);
+
+        // Segments for which the most recent segment that is the same or replaces it wasn't found
+        // yet
+        let mut remaining_segments =
+            HashMap::<ShardIndex, BTreeMap<LocalSegmentIndex, &mut ShardSegmentRoot>>::new();
+        for shard_segment_root in &mut shard_segment_roots {
+            remaining_segments
+                .entry(shard_segment_root.shard_index)
+                .or_default()
+                .insert(shard_segment_root.segment_index, shard_segment_root);
+        }
+
+        for ancestor in ancestors {
+            if remaining_segments.is_empty() {
+                break;
+            }
+
+            for ancestor_segment in ancestor.shard_segment_roots.iter().rev() {
+                let Some(shard_segments) =
+                    remaining_segments.get_mut(&ancestor_segment.shard_index)
+                else {
+                    continue;
+                };
+
+                if let Some(segment) = shard_segments.remove(&ancestor_segment.segment_index) {
+                    segment.is_new = segment.segment_root != ancestor_segment.segment_root;
+                }
+                // Segments after a new one were replaced, so they are new
+                while ancestor_segment.is_new
+                    && let Some(last_segment) = shard_segments.last_entry()
+                    && *last_segment.key() > ancestor_segment.segment_index
+                {
+                    last_segment.remove();
+                }
+                if shard_segments.is_empty() {
+                    remaining_segments.remove(&ancestor_segment.shard_index);
+                }
+            }
+        }
+
+        // A new segment also replaces segments after it in the same block
+        let mut shards_with_new_segments = HashSet::new();
+        for shard_segment_root in &mut shard_segment_roots {
+            if shard_segment_root.is_new {
+                shards_with_new_segments.insert(shard_segment_root.shard_index);
+            } else {
+                shard_segment_root.is_new =
+                    shards_with_new_segments.contains(&shard_segment_root.shard_index);
+            }
+        }
+
+        Self {
+            shard_segment_roots: Arc::from(shard_segment_roots),
+        }
+    }
+
+    /// Details of a block with `body` that were stored with [`Self::new_shard_segments_bits()`].
+    ///
+    /// Returns `None` if the number of bits doesn't match the body.
+    pub(crate) fn from_stored(
+        body: &BeaconChainBody<'_>,
+        new_shard_segments_bits: &[u8],
+    ) -> Option<Self> {
+        let mut shard_segment_roots = Self::shard_segment_roots(body);
+        if new_shard_segments_bits.len() != shard_segment_roots.len().div_ceil(8) {
+            return None;
+        }
+
+        for (shard_segment_roots, bits) in shard_segment_roots
+            .chunks_mut(8)
+            .zip(new_shard_segments_bits)
+        {
+            for (offset, shard_segment_root) in shard_segment_roots.iter_mut().enumerate() {
+                shard_segment_root.is_new = bits & (1 << offset) != 0;
+            }
+        }
+
+        Some(Self {
+            shard_segment_roots: Arc::from(shard_segment_roots),
+        })
+    }
+
+    /// [`ShardSegmentRoot::is_new`] of each shard segment root, starting with the least significant
+    /// bit of each byte
+    pub(crate) fn new_shard_segments_bits(&self) -> Vec<u8> {
+        self.shard_segment_roots
+            .chunks(8)
+            .map(|shard_segment_roots| {
+                shard_segment_roots
+                    .iter()
+                    .rev()
+                    .fold(0, |bits, shard_segment_root| {
+                        (bits << 1) | u8::from(shard_segment_root.is_new)
+                    })
+            })
+            .collect()
+    }
+
+    /// Shard segment roots in `body`, all of them marked as new
+    fn shard_segment_roots(body: &BeaconChainBody<'_>) -> Vec<ShardSegmentRoot> {
+        body.intermediate_shard_blocks()
             .iter()
             .flat_map(|intermediate_shard_block_info| {
                 let own_segments = intermediate_shard_block_info
@@ -92,6 +203,7 @@ impl BeaconChainBlockDetails {
                                     shard_index,
                                     segment_index,
                                     segment_root,
+                                    is_new: true,
                                 })
                         }
                     });
@@ -104,16 +216,13 @@ impl BeaconChainBlockDetails {
                                 shard_index,
                                 segment_index,
                                 segment_root,
+                                is_new: true,
                             })
                     });
 
                 own_segments.chain(child_shard_segment_roots)
             })
-            .collect();
-
-        Self {
-            shard_segment_roots,
-        }
+            .collect()
     }
 }
 
@@ -512,7 +621,7 @@ where
         self.replayed_best_number = BlockNumber::ZERO;
         self.referenced_block_below_horizon = None;
         let beacon_chain_block_details = <dyn Any>::downcast_ref::<OwnedBeaconChainBlock>(&block)
-            .map(|block| BeaconChainBlockDetails::from_body(block.body.body()));
+            .map(|block| BeaconChainBlockDetails::new(block.body.body(), []));
         self.blocks.push_front(BlocksAtHeight::new(smallvec![
             ClientDatabaseBlock::InMemory {
                 block,
@@ -543,6 +652,9 @@ where
             return Err(PersistBlockError::MissingParent);
         }
 
+        let beacon_chain_block_details =
+            self.new_beacon_chain_block_details(&block, options.shard_confirmation_depth);
+
         // Store new block in the state
         {
             for (index, fork_tip) in self.fork_tips.iter_mut().enumerate() {
@@ -558,9 +670,6 @@ where
                 root: block_root,
             });
             self.block_roots.insert(block_root, block_number);
-            let beacon_chain_block_details =
-                <dyn Any>::downcast_ref::<OwnedBeaconChainBlock>(&block)
-                    .map(|block| BeaconChainBlockDetails::from_body(block.body.body()));
             self.blocks.push_front(BlocksAtHeight::new(smallvec![
                 ClientDatabaseBlock::InMemory {
                     block,
@@ -614,6 +723,9 @@ where
             return Err(PersistBlockError::MissingParent);
         }
 
+        let beacon_chain_block_details =
+            self.new_beacon_chain_block_details(&block, options.shard_confirmation_depth);
+
         let blocks_at_height = self.blocks.get_mut(block_offset).ok_or_else(|| {
             error!(
                 %block_number,
@@ -643,8 +755,6 @@ where
             },
         );
         self.block_roots.insert(block_root, block_number);
-        let beacon_chain_block_details = <dyn Any>::downcast_ref::<OwnedBeaconChainBlock>(&block)
-            .map(|block| BeaconChainBlockDetails::from_body(block.body.body()));
         blocks_at_height.forks.push(ClientDatabaseBlock::InMemory {
             block,
             block_details,
@@ -658,6 +768,39 @@ where
         self.prune_outdated_fork_tips(best_number, options);
 
         Ok(())
+    }
+
+    /// Beacon chain block details of `block` that is about to be inserted, `None` for blocks of
+    /// other shards. Must be called before anything is changed for `block`.
+    fn new_beacon_chain_block_details(
+        &self,
+        block: &Block,
+        shard_confirmation_depth: BlockNumber,
+    ) -> Option<BeaconChainBlockDetails> {
+        let block = <dyn Any>::downcast_ref::<OwnedBeaconChainBlock>(block)?;
+
+        let mut ancestor_root = block.header.header().prefix.parent_root;
+        let parent_block_offset = self
+            .block_roots
+            .get(&ancestor_root)
+            .and_then(|&parent_number| self.best_tip().number.checked_sub(parent_number))
+            .map_or(usize::MAX, |block_offset| u64::from(block_offset) as usize);
+        let ancestors = self
+            .blocks
+            .iter()
+            .skip(parent_block_offset)
+            .take(u64::from(shard_confirmation_depth) as usize)
+            .map_while(|blocks_at_height| {
+                let ancestor_block = blocks_at_height
+                    .forks
+                    .iter()
+                    .find(|fork_block| *fork_block.header().root() == ancestor_root)?;
+                ancestor_root = ancestor_block.header().header().prefix.parent_root;
+
+                ancestor_block.beacon_chain_block_details()
+            });
+
+        Some(BeaconChainBlockDetails::new(block.body.body(), ancestors))
     }
 
     /// Adjust the relative order of forks to ensure the first index always corresponds to
@@ -1320,7 +1463,12 @@ where
                         return fork_block;
                     };
 
-                    blocks_to_write.push(BlockToWrite::new(&block, &block_details, best_number));
+                    blocks_to_write.push(BlockToWrite::new(
+                        &block,
+                        &block_details,
+                        beacon_chain_block_details.as_ref(),
+                        best_number,
+                    ));
                     ClientDatabaseBlock::Writing {
                         block,
                         block_details,
@@ -1381,17 +1529,18 @@ where
             for fork_block in blocks_at_height.forks.iter().rev() {
                 // `num_pages()` is `None` only for a storage item too large to write, which takes
                 // no space. The best block number doesn't change the number of pages.
-                #[expect(
-                    clippy::rest_pattern_accessible_field,
-                    reason = "Do not need other fields"
-                )]
                 if let ClientDatabaseBlock::InMemory {
                     block,
                     block_details,
-                    ..
+                    beacon_chain_block_details,
                 } = fork_block
-                    && let Some(num_pages) =
-                        BlockToWrite::new(block, block_details, BlockNumber::ZERO).num_pages()
+                    && let Some(num_pages) = BlockToWrite::new(
+                        block,
+                        block_details,
+                        beacon_chain_block_details.as_ref(),
+                        BlockNumber::ZERO,
+                    )
+                    .num_pages()
                 {
                     // Saturates far beyond any budget
                     num_orphaned_pages =

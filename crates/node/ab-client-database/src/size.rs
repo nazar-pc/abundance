@@ -38,8 +38,11 @@ const SUPER_SEGMENT_PAGES: u64 = 2;
 /// That block is either the smallest one or the smallest one whose storage item takes one more
 /// page. Between these sizes, pages per byte only decrease.
 fn max_pages_per_byte(min_block_size: u32, num_extra_pages: u64) -> (u64, u64) {
+    // Bits for new shard segments grow with the block size, blocks considered here take less than
+    // two pages
     let block_storage_item_overhead =
-        StorageItemTemporaryBlock::max_size_without_system_contract_states(0);
+        StorageItemTemporaryBlock::max_size_without_system_contract_states(2 * OwnedPages::ALIGN)
+            - 2 * PAGE_SIZE;
     let min_block_size = u64::from(min_block_size);
     let num_min_block_pages = (block_storage_item_overhead + min_block_size).div_ceil(PAGE_SIZE);
     // The smallest block whose storage item takes one page more than the storage item of the

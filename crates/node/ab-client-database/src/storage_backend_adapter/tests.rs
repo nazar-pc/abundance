@@ -1273,6 +1273,7 @@ fn write_block(storage_backend_adapter: &mut AdapterWithLogs) -> WriteLocation {
                 header: SharedAlignedBuffer::EMPTY,
                 body: SharedAlignedBuffer::EMPTY,
                 mmr_with_block: Arc::new(BlockMerkleMountainRange::new()),
+                new_shard_segments_bits: Vec::new(),
                 system_contract_states: [].into_iter().collect(),
             },
         )),
