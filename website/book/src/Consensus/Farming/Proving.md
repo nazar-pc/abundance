@@ -219,8 +219,8 @@ the part that can run for many blocks at once, and steps 5 to 9 once the parent 
 > [!TIP]
 > **With shards**
 >
-> For a block of an intermediate or leaf shard, step 2 is preceded by a shard check. The shard drawn for the farm from
-> its farm commitments root and revealed shard membership commitment must be that leaf shard, or a leaf shard below
+> For a block of an intermediate or leaf shard, step 2 is preceded by a shard check. The shard derived from the
+> farm commitments root and the revealed shard membership commitment must be that leaf shard, or a leaf shard below
 > that intermediate shard. The solution range is multiplied by the number of intermediate shards or by the total number
 > of leaf shards (see [Shard assignment]).
 

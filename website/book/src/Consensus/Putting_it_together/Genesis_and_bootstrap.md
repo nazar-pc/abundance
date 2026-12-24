@@ -148,8 +148,8 @@ those that plot faster hold a larger share than they will once the others finish
 > [!TIP]
 > **With shards**
 >
-> In rotation 0, the shard of every farm is drawn with the `shard_membership_entropy` derived from the Proof-of-Time
-> output of the genesis block, and so from the external entropy. See [Shard hierarchy] and [Shard assignment].
+> In rotation 0, the shard of every farm is derived with the `shard_membership_entropy` from the Proof-of-Time output
+> of the genesis block, and so from the external entropy. See [Shard hierarchy] and [Shard assignment].
 
 [Shard hierarchy]: ../Sharding/Shard_hierarchy.md
 [Shard assignment]: ../Sharding/Shard_assignment.md

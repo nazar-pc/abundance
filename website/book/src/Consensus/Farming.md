@@ -123,7 +123,7 @@ seal key, so a node that asks for many seals can't make its farmer reuse a key.
 The pages of this chapter use these terms:
 
 - **Farm:** an identity together with its plots and seal keys ([Farm identity and seal keys]). A farm is assigned to a
-  leaf shard as a whole: all its sectors share one shard draw, whatever their history sizes. [Farming on many chains]
+  leaf shard as a whole: all its sectors are on the same shard, whatever their history sizes. [Farming on many chains]
   explains why the size of a farm is limited.
 - **Plot:** the disk space of a farm, divided into sectors ([Plotting]).
 - **Sector:** up to `max_pieces_in_sector` pieces of archived history, encoded for one farm at one history size

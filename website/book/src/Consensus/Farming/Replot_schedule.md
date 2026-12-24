@@ -217,9 +217,9 @@ before the slot is claimed, a sector can stop being valid in between, but that i
 > [!TIP]
 > **With shards**
 >
-> The shard draw of a farm is keyed by its farm commitments root. The history size is an input of the sector ID but
-> not of the draw. So the schedule is what bounds the space behind one draw to about 64 TiB, or 123 TiB with more
-> chunks per record (see [Farming on many chains] and [Shard assignment]).
+> The shard of a farm depends on its farm commitments root. The history size is an input of the sector ID, but it
+> doesn't change the shard. So the schedule is what bounds the space that is assigned to a shard together to about 64
+> TiB, or 123 TiB with more chunks per record (see [Farming on many chains] and [Shard assignment]).
 
 [Farming on many chains]: ../Sharding/Farming_on_many_chains.md
 [Shard assignment]: ../Sharding/Shard_assignment.md

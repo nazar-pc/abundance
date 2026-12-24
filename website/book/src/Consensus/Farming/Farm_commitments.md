@@ -207,7 +207,7 @@ value, also on the beacon chain, because the verifier recomputes the farm commit
 >
 > The revealed value, `shard_membership_entropy` and the farm commitments root decide the farm's leaf shard for the
 > rotation. Blocks of that leaf shard and of its intermediate shard check it. A farm doesn't register or apply for a
-> shard, so shard assignment is permissionless. [Shard assignment] describes the draw.
+> shard, so shard assignment is permissionless. See [Shard assignment].
 
 ## Seal key commitments
 
@@ -260,18 +260,18 @@ The root determines three things:
   [Plotting]).
 - **Replot points.** The key that positions the replot points of the farm's sectors is derived from the root (see
   [Replot schedule]).
-- **Shard assignment.** The draw of the farm's leaf shard is a hash keyed with the root (see [Shard assignment]).
+- **Shard assignment.** The farm's leaf shard is derived with a hash keyed with the root (see [Shard assignment]).
 
 [`SectorId::new()`]: /rust-docs/ab_core_primitives/sectors/struct.SectorId.html#method.new
 [Plotting]: Plotting.md
 [Replot schedule]: Replot_schedule.md
 
 All three use the same root, so none of them can change without the others. A farm that wants other seal keys, other
-shard membership commitments or another shard draw needs a new root. A new root gives new sector IDs, so the whole farm
-has to be replotted. The reverse matters too. All sectors with the same farm commitments root share one shard draw.
+shard membership commitments or another shard needs a new root. A new root gives new sector IDs, so the whole farm
+has to be replotted. The reverse matters too. All sectors with the same farm commitments root are on the same shard.
 The sector IDs under one root differ only in the sector index and the history size. There are only \\(2^{16} \\)
 sector indices, and the replot schedule limits the history sizes at which a sector index is valid. So the space that
-one draw assigns to a shard is bounded (see [Farming on many chains]).
+is assigned to a shard together is bounded (see [Farming on many chains]).
 
 [Farming on many chains]: ../Sharding/Farming_on_many_chains.md
 
@@ -309,7 +309,7 @@ signature whose message digest doesn't have the required digit sum, because no p
 [Block verification]: ../Blocks/Block_verification.md
 
 This is why the roots cost no bytes in the block header. The seal has to carry a signature and a proof of its key in
-any case. The solution has to reveal the shard membership commitment for the shard draw. Sending the roots as well
+any case. The solution has to reveal the shard membership commitment to prove the shard. Sending the roots as well
 would add bytes and a check that they match what the seal and the solution open. Recomputing them leaves nothing to
 mismatch.
 

@@ -88,7 +88,7 @@ sequential part checks it.
 The verifier derives the shard rotation index of the block from its block number ([`ShardRotationIndex`]). The index
 selects the shard membership commitment that the solution must reveal (see [Farm commitments]). It also selects the
 earlier beacon chain block whose Proof-of-Time output provides `shard_membership_entropy`. That block must be an
-ancestor of the block being verified. On the beacon chain, the shard drawn with this entropy has no effect.
+ancestor of the block being verified. On the beacon chain, the shard derived with this entropy has no effect.
 
 [`ShardRotationIndex`]: /rust-docs/ab_core_primitives/solutions/struct.ShardRotationIndex.html
 [Farm commitments]: ../Farming/Farm_commitments.md
@@ -186,7 +186,7 @@ Block 1 is the only block whose parent is the genesis block, so two checks diffe
 | Solution range and next solution range   | Concurrent | Target rate of blocks ([The solution range])             |
 | Slot iterations, Proof-of-Time change    | Concurrent | One Proof-of-Time chain ([Proof-of-Time in blocks])      |
 | Number of shards                         | Concurrent | Every node uses the same shard layout                    |
-| Shard rotation index and entropy         | Concurrent | Inputs of the shard draw ([Shard assignment])            |
+| Shard rotation index and entropy         | Concurrent | Inputs of the farm's shard ([Shard assignment])          |
 | Seal and sector ID                       | Concurrent | Only the farm can seal its solution ([Farm commitments]) |
 | Proof-of-Space proof                     | Concurrent | The chunk comes from a plotted sector ([Proving])        |
 | Solution distance                        | Concurrent | The chunk is close enough to the challenge ([Auditing])  |
@@ -214,7 +214,7 @@ Block 1 is the only block whose parent is the genesis block, so two checks diffe
 > **With shards**
 >
 > Intermediate and leaf shard blocks are checked against a solution range wider than that of the beacon chain. The
-> shard drawn for the farm must be that leaf shard, or a leaf shard below that intermediate shard. A beacon chain block
+> shard of the farm must be that leaf shard, or a leaf shard below that intermediate shard. A beacon chain block
 > also checks that the shard segments in its body are not confirmed already and continue those included before. See
 > [Shard blocks].
 

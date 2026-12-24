@@ -435,19 +435,20 @@ same number of farms.
    chain grows in proportion to `honest_share / (1 + slot_probability · delay · honest_share)`. With 2 s of delay, an
    attacker with 48% of the space of the shard is as fast. All forks of a shard use the challenges of the beacon chain,
    so many forks don't help.
-2. **How often it is drawn.** 1024 leaf shards with 7305 rotations a year are about 7.5 million random draws. For at
-   most 0.001 failures a year, a single draw may fail with a chance of about \\( 10^{-10} \\).
-3. **The chance of one draw.** The numbers of farms of both sides in a leaf shard are random (Poisson distributions),
-   with averages of `farms_per_leaf_shard · attacker_share` and `farms_per_leaf_shard · honest_share`. The chance is the
-   sum over all combinations where the attacker has at least 48% of the farms.
+2. **How often shards change.** 1024 leaf shards with 7305 rotations a year get about 7.5 million random sets of farms.
+   For at most 0.001 failures a year, a single one may fail with a chance of about \\( 10^{-10} \\).
+3. **The chance for one shard in one rotation.** The numbers of farms of both sides in a leaf shard are random (Poisson
+   distributions), with averages of `farms_per_leaf_shard · attacker_share` and `farms_per_leaf_shard · honest_share`.
+   The chance is the sum over all combinations where the attacker has at least 48% of the farms.
 4. **The result** is the smallest `farms_per_leaf_shard` for which the chance is low enough.
 
 The honest share matters most. At 70%, allowing one failure in 100 years instead of 1000 takes 260 farms instead of 290,
 and 64 leaf shards instead of 1024 take 250.
 
-For the fork that has to stay ahead for the whole `shard_confirmation_depth`, the attacker's share is the average of one
-draw per rotation, and the number of blocks of both sides is random too. With 70% honest space and 290 farms per leaf
-shard, this succeeds less than once in 1000 years over two rotations, and less than once in a million years over three.
+For the fork that has to stay ahead for the whole `shard_confirmation_depth`, the attacker's share is the average of its
+shares in all rotations, and the number of blocks of both sides is random too. With 70% honest space and 290 farms per
+leaf shard, this succeeds less than once in 1000 years over two rotations, and less than once in a million years over
+three.
 
 </details>
 
@@ -509,8 +510,8 @@ chain the farm has no value to reveal and can't produce blocks. Each further cho
 So the search buys little: a choice between two shards for one farm, which holds at most about 123 TiB, during
 \\( 2^{10} \\) rotations. It costs about \\( 2^{65} \\) hashes and the rotations of another chain. The keys of this
 tree are fixed, so the search can start before launch, and any farm can reuse a collision found in it (see
-[Node sizes]). On a single chain none of this has an effect, because the beacon chain doesn't use the shard draw (see
-[Shard assignment]).
+[Node sizes]). On a single chain none of this has an effect, because the beacon chain accepts farms of all
+shards (see [Shard assignment]).
 
 [The farm commitments root]: ../Farming/Farm_commitments.md#the-farm-commitments-root
 [Node sizes]: ../Primitives/Hashing_and_Merkle_trees.md#node-sizes
