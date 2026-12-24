@@ -74,17 +74,17 @@ Most offsets select a piece uniformly from the whole history of the sector, with
 
 With uniform selection alone, a new segment would get the same small share of each sector as any old segment, and only
 in sectors plotted after it was archived. The replot schedule replots fewer sectors per new segment as history grows, so
-new history would stay in few plots for a long time. So a fifth of every sector comes from recent history instead: the
+new history would stay in few plots for a long time. So half of every sector comes from recent history instead: the
 newest `recent_segments` segments (currently 5) of the sector's history, `recent_segments_in_pieces` pieces. Each new
 segment then ends up in many plots soon after it is archived.
 
 `piece_index = history_size_in_pieces - recent_segments_in_pieces + (input_hash mod recent_segments_in_pieces)`
 
 Recent history is used for odd piece offsets below twice `recent_history_fraction` of `max_pieces_in_sector`. With
-`recent_history_fraction` currently 1/5, that is offsets 1, 3, 5 up to 399, so 200 of 1000 pieces with the planned
-`max_pieces_in_sector`. They are at the front of the sector, so that the rule doesn't depend on how many pieces a farm
-plots per sector. The rule applies only once the sector's history size is larger than `recent_segments` divided by
-`recent_history_fraction`, currently 25 segments. Below that, uniform selection already gives the newest segments at
+`recent_history_fraction` currently 1/2, that is every odd offset, so half of the pieces of a sector. Smaller fractions
+use the odd offsets at the front of the sector, so that the rule doesn't depend on how many pieces a farm plots per
+sector. The rule applies only once the sector's history size is larger than `recent_segments` divided by
+`recent_history_fraction`, currently 10 segments. Below that, uniform selection already gives the newest segments at
 least that share.
 
 <!-- TODO: update if recent_segments starts counting super segments or comes from chain state -->

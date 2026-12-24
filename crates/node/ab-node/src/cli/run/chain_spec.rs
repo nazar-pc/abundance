@@ -35,9 +35,11 @@ const CONSENSUS_CONSTANTS: ConsensusConstants = ConsensusConstants {
     slot_probability: (1, 12),
     slot_duration: SlotDuration::from_millis(1000),
     recent_segments: HistorySize::new(NonZeroU64::new(5).expect("Not zero; qed")),
+    // Half of every sector, the most that odd piece offsets allow, which keeps the newest history
+    // in as many plots as possible
     recent_history_fraction: (
         HistorySize::new(NonZeroU64::new(1).expect("Not zero; qed")),
-        HistorySize::new(NonZeroU64::new(5).expect("Not zero; qed")),
+        HistorySize::new(NonZeroU64::new(2).expect("Not zero; qed")),
     ),
     // TODO: Reduced value just for testing, smaller sectors are plotted faster
     // max_pieces_in_sector: NonZeroU16::new(1000).expect("Not zero; qed"),
