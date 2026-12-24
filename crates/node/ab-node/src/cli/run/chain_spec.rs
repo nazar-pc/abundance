@@ -15,15 +15,15 @@ use std::num::{NonZeroU8, NonZeroU16, NonZeroU32, NonZeroU64};
 // TODO: Review all values together before launch, many of them depend on each other
 const CONSENSUS_CONSTANTS: ConsensusConstants = ConsensusConstants {
     // With at least 70% of all space being honest, forks this deep are expected less than once in
-    // 1000 years with up to 2.5 s of network delay at a block every 12 s
+    // 1000 years with up to 2.8 s of network delay at a block every 12 s
     block_confirmation_depth: BlockNumber::from(200),
     // TODO: Reduced values just for testing to hit potential bugs sooner
     // shard_confirmation_depth: BlockNumber::from(1080),
     shard_confirmation_depth: BlockNumber::from(108),
     block_authoring_delay: SlotNumber::from(4),
     pot: PotConsensusConstants {
-        entropy_injection_interval: BlockNumber::from(50),
-        entropy_injection_lookback_depth: NonZeroU8::new(4).expect("Not zero; qed"),
+        entropy_injection_interval: BlockNumber::from(100),
+        entropy_injection_lookback_depth: NonZeroU8::new(2).expect("Not zero; qed"),
         entropy_injection_delay: SlotNumber::from(15),
     },
     retarget_interval: BlockNumber::from(180),

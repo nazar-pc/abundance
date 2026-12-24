@@ -122,25 +122,25 @@ injection block:
 [`derive_pot_entropy()`]: /rust-docs/ab_core_primitives/pot/struct.PotOutput.html#method.derive_pot_entropy
 [`PotParametersChange`]: /rust-docs/ab_core_primitives/pot/struct.PotParametersChange.html
 
-Currently `entropy_injection_interval` is 50 blocks, `entropy_injection_lookback_depth` is 4 and
-`entropy_injection_delay` is 15 slots. So the first injection block is block 250, with entropy from block 50. Block 300
-injects entropy from block 100, and so on. With about 12 s per block, fresh entropy enters the chain about every 600 s.
+Currently `entropy_injection_interval` is 100 blocks, `entropy_injection_lookback_depth` is 2 and
+`entropy_injection_delay` is 15 slots. So the first injection block is block 300, with entropy from block 100. Block 400
+injects entropy from block 200, and so on. With about 12 s per block, fresh entropy enters the chain about every 20
+minutes.
 
 ```d2
 ...@src/prelude
 
 grid-rows: 1
 
-b50: "block 50"
 b100: "block 100"
-more: "..."
-b250: "block 250\nat slot s"
-b300: "block 300"
+b200: "block 200"
+b300: "block 300\nat slot s"
+b400: "block 400"
 slot: "slot s + 15"
 
-b250 -> slot: "mixed in at"
-b250 -> b50: "entropy from"
-b50 -> b100 -> more -> b250 -> b300
+b300 -> slot: "mixed in at"
+b300 -> b100: "entropy from"
+b100 -> b200 -> b300 -> b400
 ```
 
 The chunk comes from the plot of the farm that produced the source block. So the entropy depends on that block, not
