@@ -187,6 +187,7 @@ where
             header,
             body,
             mmr_with_block,
+            new_shard_segments_bits,
             mut system_contract_states,
         } = storage_item;
 
@@ -217,7 +218,18 @@ where
         }
 
         let beacon_chain_block_details = <dyn Any>::downcast_ref::<OwnedBeaconChainBody>(&body)
-            .map(|body| BeaconChainBlockDetails::from_body(body.body()));
+            .map(|body| {
+                BeaconChainBlockDetails::from_stored(body.body(), &new_shard_segments_bits).ok_or(
+                    ClientDatabaseError::InvalidStorageItem {
+                        storage_item: "block",
+                        page_offset,
+                        error: InvalidStorageItemError::NewShardSegmentsBits {
+                            num_bytes: new_shard_segments_bits.len(),
+                        },
+                    },
+                )
+            })
+            .transpose()?;
 
         self.count_block(header.header().prefix.number, page_offset, num_pages);
         self.block_tree.add_replayed_block(

@@ -15,7 +15,7 @@ historical, the code wins where they disagree.
 
 ## The system is mostly not built yet
 
-The design is a hierarchy of the beacon chain, intermediate shards and leaf shards, see the book's consensus overview.
+The design is a hierarchy of the beacon chain, intermediate shards and leaf shards, see the book's `Consensus/Sharding`.
 Only the beacon chain is implemented, and only partially. Intermediate and leaf shard blocks have formats, parsers and
 builders, but nothing produces or imports them yet. So "nothing uses this field", "this check can't fail today" or "this
 layout is overkill for current usage" is not an argument for removing or simplifying something. Judge a design by what
@@ -106,19 +106,10 @@ extra stack as possible:
 
 ## Super segments and shard segments
 
-Rustdoc of `derive_super_segment_for_block()` and `check_shard_segments()` in `ab-client-consensus-common` has the
-details, this is the intent behind them:
+The book's `Consensus/Sharding/Sharded_history.md` describes how segments of shards are confirmed on the beacon chain,
+and rustdoc of `derive_super_segment_for_block()` and `check_shard_segments()` in `ab-client-consensus-common` has the
+details. On top of that:
 
-- Beacon chain blocks list shard segments: own segments of intermediate shard blocks and segments of their leaf
-  shards. Those listed in the base block `n - block_confirmation_depth - shard_confirmation_depth` are candidates for
-  the super segment of block `n`. Listing a segment of a shard again in one of the `shard_confirmation_depth` blocks
-  after the base means that shard reorged, which postpones the candidate at the lowest index listed again and every
-  candidate of that shard above it. The rest are confirmed and go into the super segment.
-- A confirmed shard segment can't be listed again, otherwise it would end up in super segments twice. Indices of each
-  shard are gap-free: the first segments of a shard in a block continue its most recent listing on the block's own fork
-  or go back to list segments again after a shard reorg, but never below the confirmed ones, and later segments of the
-  same shard in that block continue exactly. Going back within one block isn't allowed, the builder puts such a reorg
-  into the next block.
 - Recent blocks may differ between forks, so they are always read through the ancestry of the block being verified
   (`shard_segment_roots()` takes a descendant root), never by number on the best chain. Super segments themselves don't
   depend on the fork, their base block and the blocks after it are confirmed.

@@ -445,6 +445,7 @@ fn temporary_storage_items_are_read_back() {
             header: SharedAlignedBuffer::from_bytes(&[2; 17]),
             body: SharedAlignedBuffer::from_bytes(&vec![3; body_len]),
             mmr_with_block: Arc::new(mmr_with_block),
+            new_shard_segments_bits: vec![6; body_len / 10],
             system_contract_states: contents_lens
                 .iter()
                 .zip(0..)
@@ -462,6 +463,7 @@ fn temporary_storage_items_are_read_back() {
                 header: block.header.clone(),
                 body: block.body.clone(),
                 mmr_with_block: Arc::clone(&block.mmr_with_block),
+                new_shard_segments_bits: block.new_shard_segments_bits.clone(),
                 system_contract_states: Arc::clone(&block.system_contract_states),
             }));
         let StorageItemTemporary::Block(read_block) = storage_item else {
@@ -482,6 +484,10 @@ fn temporary_storage_items_are_read_back() {
         assert_eq!(
             read_block.mmr_with_block.as_bytes().as_slice(),
             block.mmr_with_block.as_bytes().as_slice()
+        );
+        assert_eq!(
+            read_block.new_shard_segments_bits,
+            block.new_shard_segments_bits
         );
         assert_eq!(
             read_block.system_contract_states.len(),

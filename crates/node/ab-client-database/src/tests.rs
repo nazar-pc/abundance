@@ -1242,14 +1242,18 @@ fn assert_shard_segment_roots(database: &Database, shard_segment_roots: &[&[Shar
 
 #[test]
 fn shard_segment_roots_are_read_through_ancestry_of_forks() {
-    // genesis -+- c1 - c2 - c3 (best block)
-    //          \- a1 - a2 (with different segments in `a1`)
+    // genesis -+- c1 -+- c2 - c3 (best block)
+    //          |      \- b2
+    //          \- a1 - a2
+    //
+    // `a1`, `a2` and `b2` include the same segment, which is only repeated in `a2`. `c1` has
+    // another one with the same local segment index.
     let storage_backend = MemoryStorageBackend::new();
     let database = open_database(&storage_backend);
     let shard_index = ShardIndex::new(1).unwrap();
-    let block_with_segment = |parent_root, root| {
+    let block_with_segment = |number, parent_root, root| {
         beacon_chain_block_with_shard_segments(
-            1,
+            number,
             parent_root,
             &[IntermediateShardBlockSegments {
                 shard_index,
@@ -1258,19 +1262,21 @@ fn shard_segment_roots_are_read_through_ancestry_of_forks() {
             }],
         )
     };
-    let shard_segment_roots = |root| {
+    let shard_segment_roots = |root, is_new| {
         [ShardSegmentRoot {
             shard_index,
             segment_index: LocalSegmentIndex::ZERO,
             segment_root: SegmentRoot::from([root; _]),
+            is_new,
         }]
     };
 
     let genesis_root = database.best_root();
-    let c1 = persist_owned_block(&database, block_with_segment(genesis_root, 1)).unwrap();
+    let c1 = persist_owned_block(&database, block_with_segment(1, genesis_root, 1)).unwrap();
     let c3 = *persist_chain(&database, c1, 2..=3, 0).last().unwrap();
-    let a1 = persist_owned_block(&database, block_with_segment(genesis_root, 2)).unwrap();
-    let a2 = persist_block(&database, 2, a1, 1).unwrap();
+    let a1 = persist_owned_block(&database, block_with_segment(1, genesis_root, 2)).unwrap();
+    let a2 = persist_owned_block(&database, block_with_segment(2, a1, 2)).unwrap();
+    let b2 = persist_owned_block(&database, block_with_segment(2, c1, 2)).unwrap();
     assert_eq!(database.best_root(), c3);
 
     for (descendant_block_root, root) in [(c3, 1), (c1, 1), (a2, 2), (a1, 2)] {
@@ -1278,7 +1284,15 @@ fn shard_segment_roots_are_read_through_ancestry_of_forks() {
             *database
                 .shard_segment_roots(BlockNumber::ONE, &descendant_block_root)
                 .unwrap(),
-            shard_segment_roots(root),
+            shard_segment_roots(root, true),
+        );
+    }
+    for (block_root, is_new) in [(a2, false), (b2, true)] {
+        assert_eq!(
+            *database
+                .shard_segment_roots(BlockNumber::from(2), &block_root)
+                .unwrap(),
+            shard_segment_roots(2, is_new),
         );
     }
     assert_matches!(
@@ -1288,11 +1302,89 @@ fn shard_segment_roots_are_read_through_ancestry_of_forks() {
 }
 
 #[test]
+fn repeated_shard_segments_are_not_new() {
+    /// Local segment index, root and whether the segment is new
+    type Segment = (u64, u8, bool);
+
+    // Segments of each block
+    let test_cases: [&[&[Segment]]; _] = [
+        // Repeated with the same root, also from more than one block back and out of a longer list
+        &[
+            &[(7, 1, true), (8, 1, true)],
+            &[(8, 1, false), (9, 1, true)],
+            &[(7, 1, false), (8, 1, false), (9, 1, false)],
+        ],
+        // Segment 7 is repeated before segment 8 is
+        &[
+            &[(7, 1, true), (8, 1, true)],
+            &[(7, 1, false)],
+            &[(8, 1, false)],
+        ],
+        // Replaced, then repeated with the new root
+        &[
+            &[(7, 1, true)],
+            &[(7, 2, true), (8, 2, true)],
+            &[(7, 2, false), (8, 2, false)],
+        ],
+        // Segment 8 has the same root as before, but segment 7 was replaced since
+        &[
+            &[(7, 1, true), (8, 1, true)],
+            &[(7, 2, true)],
+            &[(8, 1, true)],
+        ],
+        // The same, but segment 7 is replaced in the same block
+        &[&[(7, 1, true), (8, 1, true)], &[(7, 2, true), (8, 1, true)]],
+    ];
+
+    for blocks in test_cases {
+        let database = open_database(&MemoryStorageBackend::new());
+        let shard_index = ShardIndex::new(1).unwrap();
+        let mut parent_root = database.best_root();
+        for (number, segments) in (1..).zip(blocks) {
+            let own_segments = segments
+                .iter()
+                .map(|&(local_segment_index, root, _is_new)| {
+                    (
+                        LocalSegmentIndex::from(local_segment_index),
+                        SegmentRoot::from([root; _]),
+                    )
+                })
+                .collect::<Vec<_>>();
+            parent_root = persist_owned_block(
+                &database,
+                beacon_chain_block_with_shard_segments(
+                    number,
+                    parent_root,
+                    &[IntermediateShardBlockSegments {
+                        shard_index,
+                        own_segments: &own_segments,
+                        leaf_shard_blocks: &[],
+                    }],
+                ),
+            )
+            .unwrap();
+
+            let is_new = database
+                .shard_segment_roots(BlockNumber::from(number), &parent_root)
+                .unwrap()
+                .iter()
+                .map(|shard_segment_root| shard_segment_root.is_new)
+                .collect::<Vec<_>>();
+            let expected_is_new = segments
+                .iter()
+                .map(|&(_local_segment_index, _root, is_new)| is_new)
+                .collect::<Vec<_>>();
+            assert_eq!(is_new, expected_is_new, "{number} {blocks:?}");
+        }
+    }
+}
+
+#[test]
 #[cfg_attr(miri, ignore = "Reopening is safe code, too slow under Miri")]
 fn shard_segment_roots_survive_persisting_and_reopen() {
     // genesis - c1 (segments of intermediate and leaf shards) - c2 (no segments) - c3 (segments of
-    // an intermediate shard) - c4 .. c6 (`c3` is written at soft confirmation depth, `c1` is
-    // confirmed, `c4 .. c6` are not persisted)
+    // an intermediate shard, the first one is in `c1` already) - c4 .. c6 (`c3` is written at soft
+    // confirmation depth, `c1` is confirmed, `c4 .. c6` are not persisted)
     let storage_backend = MemoryStorageBackend::new();
     let database = open_database(&storage_backend);
     let intermediate_shard_1 = ShardIndex::new(1).unwrap();
@@ -1307,10 +1399,11 @@ fn shard_segment_roots_survive_persisting_and_reopen() {
             SegmentRoot::from([root; _]),
         )
     };
-    let shard_segment_root = |shard_index, local_segment_index, root| ShardSegmentRoot {
+    let shard_segment_root = |shard_index, local_segment_index, root, is_new| ShardSegmentRoot {
         shard_index,
         segment_index: LocalSegmentIndex::from(local_segment_index),
         segment_root: SegmentRoot::from([root; _]),
+        is_new,
     };
 
     let mut chain = vec![database.best_root()];
@@ -1354,7 +1447,7 @@ fn shard_segment_roots_survive_persisting_and_reopen() {
                 chain[2],
                 &[IntermediateShardBlockSegments {
                     shard_index: intermediate_shard_1,
-                    own_segments: &[segment(2, 7)],
+                    own_segments: &[segment(1, 5), segment(2, 7)],
                     leaf_shard_blocks: &[],
                 }],
             ),
@@ -1365,15 +1458,18 @@ fn shard_segment_roots_survive_persisting_and_reopen() {
     let shard_segment_roots = [
         &[][..],
         &[
-            shard_segment_root(intermediate_shard_1, 0, 1),
-            shard_segment_root(leaf_shard_1_1, 0, 2),
-            shard_segment_root(leaf_shard_1_1, 1, 3),
-            shard_segment_root(leaf_shard_1_2, 5, 4),
-            shard_segment_root(intermediate_shard_1, 1, 5),
-            shard_segment_root(leaf_shard_2_1, 0, 6),
+            shard_segment_root(intermediate_shard_1, 0, 1, true),
+            shard_segment_root(leaf_shard_1_1, 0, 2, true),
+            shard_segment_root(leaf_shard_1_1, 1, 3, true),
+            shard_segment_root(leaf_shard_1_2, 5, 4, true),
+            shard_segment_root(intermediate_shard_1, 1, 5, true),
+            shard_segment_root(leaf_shard_2_1, 0, 6, true),
         ],
         &[],
-        &[shard_segment_root(intermediate_shard_1, 2, 7)],
+        &[
+            shard_segment_root(intermediate_shard_1, 1, 5, false),
+            shard_segment_root(intermediate_shard_1, 2, 7, true),
+        ],
     ];
     assert_shard_segment_roots(&database, &shard_segment_roots);
 
@@ -2734,8 +2830,7 @@ fn blocks_not_written_yet_are_retained() {
             mmr_with_block: Arc::new(BlockMerkleMountainRange::new()),
             system_contract_states: [].into_iter().collect(),
         };
-        let beacon_chain_block_details =
-            Some(BeaconChainBlockDetails::from_body(block.body.body()));
+        let beacon_chain_block_details = Some(BeaconChainBlockDetails::new(block.body.body(), []));
         *c1_block = if writing {
             ClientDatabaseBlock::Writing {
                 block,
@@ -4953,6 +5048,7 @@ fn block_written_twice_is_an_error() {
             header: genesis_block.header.buffer().clone(),
             body: genesis_block.body.buffer().clone(),
             mmr_with_block: Arc::new(BlockMerkleMountainRange::new()),
+            new_shard_segments_bits: Vec::new(),
             system_contract_states,
         }),
     )
@@ -5263,6 +5359,7 @@ fn write_blocks(
                     header: block.header.buffer().clone(),
                     body: block.body.buffer().clone(),
                     mmr_with_block: Arc::new(BlockMerkleMountainRange::new()),
+                    new_shard_segments_bits: Vec::new(),
                     system_contract_states: [].into_iter().collect(),
                 }),
             ))

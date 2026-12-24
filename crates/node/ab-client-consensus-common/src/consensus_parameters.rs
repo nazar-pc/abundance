@@ -447,6 +447,7 @@ where
                 shard_index: ShardIndex::BEACON_CHAIN,
                 segment_index: segment_header.index.as_inner(),
                 segment_root: segment_header.root,
+                is_new: true,
             })
     }
 
@@ -468,34 +469,35 @@ where
     }
 }
 
-/// Shard segment roots included in a base block that the blocks of its shard confirmation window
-/// didn't postpone due to a shard reorg, in the order of the base block.
+/// New shard segment roots of a base block that were not replaced in its shard confirmation window,
+/// in the order of the base block.
 ///
 /// `shard_segment_roots` are included in the base block, `window_shard_segment_roots` in each block
-/// of its shard confirmation window.
+/// of its shard confirmation window. Segments that are not new are ignored in both, they have an
+/// earlier base block.
 fn surviving_shard_segment_roots<'a>(
     shard_segment_roots: &'a [ShardSegmentRoot],
     window_shard_segment_roots: &[Arc<[ShardSegmentRoot]>],
 ) -> impl Iterator<Item = ShardSegmentRoot> + use<'a> {
-    // A shard segment listed again means a shard reorg, which postpones that segment and every
-    // segment of the shard above it
-    let mut min_listed_again_local_segment_indices =
-        HashMap::<ShardIndex, LocalSegmentIndex>::new();
+    // A new shard segment replaces the one with the same local segment index and every segment of
+    // the shard above it, which means a shard reorg
+    let mut min_new_local_segment_indices = HashMap::<ShardIndex, LocalSegmentIndex>::new();
     for shard_segment_root in window_shard_segment_roots
         .iter()
         .flat_map(|roots| roots.iter())
+        .filter(|shard_segment_root| shard_segment_root.is_new)
     {
-        let min_local_segment_index = min_listed_again_local_segment_indices
+        let min_local_segment_index = min_new_local_segment_indices
             .entry(shard_segment_root.shard_index)
             .or_insert(shard_segment_root.segment_index);
         *min_local_segment_index = (*min_local_segment_index).min(shard_segment_root.segment_index);
     }
 
-    // Keep anything that was not reorged
     shard_segment_roots
         .iter()
+        .filter(|shard_segment_root| shard_segment_root.is_new)
         .filter(move |shard_segment_root| {
-            min_listed_again_local_segment_indices
+            min_new_local_segment_indices
                 .get(&shard_segment_root.shard_index)
                 .is_none_or(|&min_local_segment_index| {
                     shard_segment_root.segment_index < min_local_segment_index
@@ -681,12 +683,12 @@ where
 ///
 /// Shard segments of a base block that survive its shard confirmation window (see
 /// [`ConsensusConstants::shard_confirmation_depth`]) are confirmed and will be included in a super
-/// segment, a shard can't reorg them anymore. Such a segment listed again would be included in
-/// super segments twice. Local segment indices of each shard must also continue its most recent
-/// listing without gaps. The first [`OwnSegments`] of a shard in the block may start below that
-/// to list segments again after a shard reorg, later ones must continue the previous one. Shard
-/// segments of base blocks whose super segments are not persisted yet are read through the
-/// ancestry of `parent_block_root`, see [`ConsensusConstants::block_confirmation_depth`].
+/// segment, a shard can't reorg them anymore, so they can't be listed again. Local segment indices
+/// of each shard must also continue its most recent listing without gaps. The first
+/// [`OwnSegments`] of a shard in the block may start below that to list segments again after a
+/// shard reorg, later ones must continue the previous one. Shard segments of base blocks whose
+/// super segments are not persisted yet are read through the ancestry of `parent_block_root`, see
+/// [`ConsensusConstants::block_confirmation_depth`].
 ///
 /// `shard_segments` are segments of intermediate and leaf shards listed in the block.
 pub fn check_shard_segments<'a, BCI, Iter>(

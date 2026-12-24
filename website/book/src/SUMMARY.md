@@ -5,7 +5,7 @@
 # How?
 
 * [Consensus](How/Consensus.md)
-* [Sharding]()
+* [Sharding](How/Sharding.md)
 * [Execution Environment]()
 
 ---
@@ -40,12 +40,12 @@
 * [Putting it together](Consensus/Putting_it_together.md)
     * [Genesis and bootstrap](Consensus/Putting_it_together/Genesis_and_bootstrap.md)
     * [Security](Consensus/Putting_it_together/Security.md)
-* [Sharding]()
-    * [Shard hierarchy]()
-    * [Shard blocks]()
-    * [Shard assignment]()
-    * [Farming on many chains]()
-    * [Sharded history]()
+* [Sharding](Consensus/Sharding.md)
+    * [Shard hierarchy](Consensus/Sharding/Shard_hierarchy.md)
+    * [Shard blocks](Consensus/Sharding/Shard_blocks.md)
+    * [Shard assignment](Consensus/Sharding/Shard_assignment.md)
+    * [Farming on many chains](Consensus/Sharding/Farming_on_many_chains.md)
+    * [Sharded history](Consensus/Sharding/Sharded_history.md)
 * [Parameters]()
 * [Glossary]()
 

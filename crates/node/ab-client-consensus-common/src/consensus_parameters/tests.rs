@@ -29,6 +29,18 @@ fn shard_segment_roots(segment_indices: &[u64], salt: u8) -> Vec<ShardSegmentRoo
             shard_index: ShardIndex::new(1).unwrap(),
             segment_index: LocalSegmentIndex::from(segment_index),
             segment_root: SegmentRoot::from([u8::try_from(segment_index).unwrap() ^ salt; _]),
+            is_new: true,
+        })
+        .collect()
+}
+
+/// The same as [`shard_segment_roots()`], but repeated
+fn repeated_shard_segment_roots(segment_indices: &[u64]) -> Vec<ShardSegmentRoot> {
+    shard_segment_roots(segment_indices, 0)
+        .into_iter()
+        .map(|shard_segment_root| ShardSegmentRoot {
+            is_new: false,
+            ..shard_segment_root
         })
         .collect()
 }
@@ -255,6 +267,33 @@ fn shard_reorg_below_first_segment_postpones_all_segments() {
 }
 
 #[test]
+fn repeated_shard_segments_are_added_once() {
+    // genesis - c1 .. c10 (best block)
+    //
+    // `c3` repeats segments `7` and `8` of `c2`, which is not a shard reorg, so they are only in
+    // the super segment for `c2`
+    let mut chain = MockBeaconChain::new();
+    let genesis_root = chain.best_root();
+    let c2 = add_chain(&mut chain, genesis_root, &[&[], &[7, 8]], 0)[1];
+    let c3 = chain.add_block(
+        c2,
+        [
+            repeated_shard_segment_roots(&[7, 8]),
+            shard_segment_roots(&[9], 0),
+        ]
+        .concat(),
+    );
+    let c10 = add_chain(&mut chain, c3, &[[].as_slice(); 7], 0)[6];
+    chain.set_best(c10);
+
+    let segment_indices = |parent_number| {
+        derive(&chain, parent_number).map(|(_root, segment_indices)| segment_indices)
+    };
+    assert_eq!(segment_indices(8), Some(vec![7, 8]));
+    assert_eq!(segment_indices(9), Some(vec![9]));
+}
+
+#[test]
 fn non_contiguous_shard_segments_are_kept() {
     // genesis - c1 .. c8 (best block)
     //
@@ -474,6 +513,27 @@ fn postponed_shard_segment_is_not_confirmed() {
     assert_eq!(
         check_shard_segment(&chain, &blocks, 14, shard_index, 9),
         Some(Rejected::AlreadyConfirmed(9))
+    );
+}
+
+#[test]
+fn repeated_shard_segment_is_confirmed_by_its_first_block() {
+    // Block 11 repeats segment `7` of block 10, so it is confirmed for block 13, like without block
+    // 11
+    let shard_index = ShardIndex::new(1).unwrap();
+    let mut segment_indices = [[].as_slice(); 10];
+    segment_indices[9] = &[7];
+    let (mut chain, mut blocks) = chain_with_blocks(&segment_indices);
+    blocks.push(chain.add_block(blocks[10], repeated_shard_segment_roots(&[7])));
+    blocks.extend(add_chain(&mut chain, blocks[11], &[&[]], 0));
+
+    assert_eq!(
+        check_shard_segment(&chain, &blocks, 12, shard_index, 7),
+        None
+    );
+    assert_eq!(
+        check_shard_segment(&chain, &blocks, 13, shard_index, 7),
+        Some(Rejected::AlreadyConfirmed(7))
     );
 }
 
