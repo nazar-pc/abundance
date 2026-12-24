@@ -80,6 +80,15 @@ future slot of the last block is in exactly one block. A node that imports the b
 When a block arrives, the slots up to its parent's future slot have been checked already, with the checkpoints of its
 ancestors. The block adds only the slots after that.
 
+Checkpoints count toward the size of a block. So a block can follow its parent by at most about 40,960 slots: that many
+sets fill the 5 MiB that a beacon chain block may have. At a block every 12 s on average, such a gap takes block
+production stopping entirely, for example because of a bug in the software. No block can then be added at a later
+slot. Nodes that restart initialize their Proof-of-Time state from the best block (see [Following the best block]), so
+the slots after it are computed and audited again. Slot numbers follow the Proof-of-Time chain, not the time that has
+passed, so blocks for these slots are valid and the chain continues.
+
+[Following the best block]: ../Slots.md#following-the-best-block
+
 ### Checking the checkpoints
 
 To check the Proof-of-Time of a block for slot `s` whose parent is at slot `parent_slot`:
