@@ -446,6 +446,7 @@ pub(crate) fn consensus_constants(block_confirmation_depth: BlockNumber) -> Cons
             HistorySize::new(NonZeroU64::new(1).unwrap()),
             HistorySize::new(NonZeroU64::new(5).unwrap()),
         ),
+        max_pieces_in_sector: NonZeroU16::new(1000).unwrap(),
         max_block_timestamp_drift: BlockTimestamp::from_millis(30_000),
         shard_rotation_interval: BlockNumber::from(36),
         shard_rotation_delay: BlockNumber::from(18),

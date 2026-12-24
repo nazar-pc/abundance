@@ -163,7 +163,7 @@ a farm audits with the range that applies to the next block.
 A farm audits every sector in every slot, so an audit has to cost far less than a slot. It does:
 
 - **One s-bucket per sector.** An audit reads one s-bucket of each sector and nothing else. A sector with
-  `max_pieces_in_sector` records (currently 1000, about 1 GiB) has on average 500 chunks in an s-bucket. That is about
+  `max_pieces_in_sector` records (planned 1000, about 1 GiB) has on average 500 chunks in an s-bucket. That is about
   16 KB. A plot of 1 TiB has about 1000 such sectors, so an audit reads about 16 MB from it.
 - **One read per sector.** Plotting stores the chunks of an s-bucket next to each other (see [Plotting]). So each
   sector is one contiguous read. The reads of different sectors don't depend on each other, so they run in parallel.

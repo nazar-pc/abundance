@@ -39,6 +39,9 @@ const CONSENSUS_CONSTANTS: ConsensusConstants = ConsensusConstants {
         HistorySize::new(NonZeroU64::new(1).expect("Not zero; qed")),
         HistorySize::new(NonZeroU64::new(5).expect("Not zero; qed")),
     ),
+    // TODO: Reduced value just for testing, smaller sectors are plotted faster
+    // max_pieces_in_sector: NonZeroU16::new(1000).expect("Not zero; qed"),
+    max_pieces_in_sector: NonZeroU16::new(100).expect("Not zero; qed"),
     max_block_timestamp_drift: BlockTimestamp::from_millis(30_000),
     // TODO: Reduced values just for testing to hit potential bugs sooner
     // shard_rotation_interval: BlockNumber::from(360),

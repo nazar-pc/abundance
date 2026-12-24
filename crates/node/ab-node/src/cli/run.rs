@@ -814,8 +814,6 @@ impl Run {
             listen_on: farmer_rpc_listen_on,
             genesis_root,
             consensus_constants,
-            // TODO: Query it from an actual chain
-            max_pieces_in_sector: 1000,
             new_slot_notification_receiver,
             block_sealing_notification_receiver,
             new_super_segment_notification_receiver: super_segments_receiver,

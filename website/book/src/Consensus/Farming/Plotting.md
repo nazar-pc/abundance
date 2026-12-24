@@ -59,11 +59,9 @@ and the challenge the sector is audited with in each slot. Each input has a reas
 
 ## Piece selection
 
-A sector has room for `max_pieces_in_sector` pieces, currently 1000, at piece offsets 0, 1, 2 and so on. A farm may
-plot fewer pieces per sector, but the piece at each offset is the same either way. A solution is rejected if its piece
-offset is not below `max_pieces_in_sector`.
-
-<!-- TODO: say where max_pieces_in_sector comes from once it is part of chain state -->
+A sector has room for `max_pieces_in_sector` pieces, a consensus constant planned to be 1000, at piece offsets 0, 1, 2
+and so on. A farm may plot fewer pieces per sector, but the piece at each offset is the same either way. A solution is
+rejected if its piece offset is not below `max_pieces_in_sector`.
 
 The piece at each offset is derived from the sector ID ([`SectorId::derive_piece_index()`]). `input_hash` is the BLAKE3
 hash of the sector ID followed by the piece offset (2 bytes, little-endian), read as a 256-bit little-endian integer.
@@ -83,10 +81,11 @@ segment then ends up in many plots soon after it is archived.
 `piece_index = history_size_in_pieces - recent_segments_in_pieces + (input_hash mod recent_segments_in_pieces)`
 
 Recent history is used for odd piece offsets below twice `recent_history_fraction` of `max_pieces_in_sector`. With
-`recent_history_fraction` currently 1/5, that is offsets 1, 3, 5 up to 399, so 200 of 1000 pieces. They are at the front
-of the sector, so that the rule doesn't depend on how many pieces a farm plots per sector. The rule applies only once
-the sector's history size is larger than `recent_segments` divided by `recent_history_fraction`, currently 25 segments.
-Below that, uniform selection already gives the newest segments at least that share.
+`recent_history_fraction` currently 1/5, that is offsets 1, 3, 5 up to 399, so 200 of 1000 pieces with the planned
+`max_pieces_in_sector`. They are at the front of the sector, so that the rule doesn't depend on how many pieces a farm
+plots per sector. The rule applies only once the sector's history size is larger than `recent_segments` divided by
+`recent_history_fraction`, currently 25 segments. Below that, uniform selection already gives the newest segments at
+least that share.
 
 <!-- TODO: update if recent_segments starts counting super segments or comes from chain state -->
 

@@ -289,8 +289,6 @@ pub struct FarmerRpcConfig<BCI, CSS> {
     pub genesis_root: BlockRoot,
     /// Consensus constants
     pub consensus_constants: ConsensusConstants,
-    /// Max pieces in a sector
-    pub max_pieces_in_sector: u16,
     /// New slot notifications
     pub new_slot_notification_receiver: mpsc::Receiver<NewSlotNotification>,
     /// Block sealing notifications
@@ -377,7 +375,6 @@ where
             beacon_chain_info: config.beacon_chain_info.clone(),
             chain_sync_status: config.chain_sync_status,
             consensus_constants: config.consensus_constants,
-            max_pieces_in_sector: config.max_pieces_in_sector,
             slot_info_subscriptions: Arc::clone(&slot_info_subscriptions),
             block_sealing_subscriptions: Arc::clone(&block_sealing_subscriptions),
             new_super_segment_header_subscriptions: Arc::clone(
@@ -610,7 +607,6 @@ where
     beacon_chain_info: BCI,
     chain_sync_status: CSS,
     consensus_constants: ConsensusConstants,
-    max_pieces_in_sector: u16,
     slot_info_subscriptions: Arc<Mutex<Vec<SubscriptionSink>>>,
     block_sealing_subscriptions: Arc<Mutex<Vec<SubscriptionSink>>>,
     new_super_segment_header_subscriptions: Arc<Mutex<Vec<SubscriptionSink>>>,
@@ -638,7 +634,7 @@ where
         let consensus_constants = &self.consensus_constants;
         let protocol_info = FarmerProtocolInfo {
             history_size: HistorySize::from(max_segment_index),
-            max_pieces_in_sector: self.max_pieces_in_sector,
+            max_pieces_in_sector: consensus_constants.max_pieces_in_sector.get(),
             recent_segments: consensus_constants.recent_segments,
             recent_history_fraction: consensus_constants.recent_history_fraction,
         };
