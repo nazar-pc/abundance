@@ -6,6 +6,7 @@ use ab_data_retrieval::segment_downloading::{
     download_segment_pieces,
 };
 use ab_erasure_coding::ErasureCoding;
+use async_lock::SemaphoreGuardArc;
 use thiserror::Error;
 use tokio::task::JoinError;
 use tracing::info;
@@ -30,11 +31,15 @@ pub(crate) enum SegmentReconstructionError {
 /// Pieces are not checked here: `piece_getter` only returns pieces from trusted sources (the
 /// farmer's own cache and its node) or pieces it has checked against segment roots, so the
 /// recovered pieces are not checked against the segment root either.
+///
+/// `permit` is moved into the job that reconstructs the segment and returned with the segment, so
+/// it is held as long as the segment is being reconstructed, even if this future is dropped.
 pub(crate) async fn recover_segment<PG>(
     piece_getter: &PG,
     erasure_coding: ErasureCoding,
     segment_index: SegmentIndex,
-) -> Result<ArchivedHistorySegment, SegmentReconstructionError>
+    permit: SemaphoreGuardArc,
+) -> Result<(ArchivedHistorySegment, SemaphoreGuardArc), SegmentReconstructionError>
 where
     PG: PieceGetter + Send + Sync,
 {
@@ -51,7 +56,9 @@ where
     let result = tokio::task::spawn_blocking(move || {
         let reconstructor = PiecesReconstructor::new(erasure_coding);
 
-        reconstructor.reconstruct_segment(segment_pieces.as_slice())
+        reconstructor
+            .reconstruct_segment(segment_pieces.as_slice())
+            .map(|segment| (segment, permit))
     })
     .await??;
 

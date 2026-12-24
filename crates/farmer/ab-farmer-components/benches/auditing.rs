@@ -31,6 +31,7 @@ use std::fs::OpenOptions;
 use std::hint::black_box;
 use std::io::Write;
 use std::num::NonZeroU64;
+use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::{env, fs, iter, slice};
 
@@ -141,7 +142,7 @@ pub fn criterion_benchmark(c: &mut Criterion) {
             pieces_in_sector,
             sector_output: &mut plotted_sector_bytes,
             downloading_semaphore: black_box(None),
-            recovery_semaphore: &Semaphore::new(1),
+            recovery_semaphore: &Arc::new(Semaphore::new(1)),
             encoding_semaphore: black_box(None),
             records_encoder: &mut CpuRecordsEncoder::<PosTable>::new(
                 slice::from_ref(&table_generator),

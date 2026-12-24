@@ -43,7 +43,7 @@ pub(in super::super) struct GpuPlottingOptions {
 pub(in super::super) async fn init_gpu_plotter<PG>(
     gpu_plotting_options: GpuPlottingOptions,
     piece_getter: PG,
-    recovery_semaphore: Arc<Semaphore>,
+    recovery_semaphore: StdArc<Semaphore>,
     global_mutex: Arc<AsyncMutex<()>>,
     erasure_coding: ErasureCoding,
     registry: &mut Registry,

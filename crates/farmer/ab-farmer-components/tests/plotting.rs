@@ -25,8 +25,12 @@ use async_trait::async_trait;
 use futures::Stream;
 use futures::executor::block_on;
 use std::assert_matches;
+use std::future::pending;
 use std::num::NonZeroU64;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::Duration;
+use tokio::time::timeout;
 
 const PIECES_IN_SECTOR: u16 = 2;
 
@@ -67,6 +71,53 @@ impl PieceGetter for ParityPieceGetter {
         Box<dyn Stream<Item = (PieceIndex, anyhow::Result<Option<Piece>>)> + Send + Unpin + 'a>,
     > {
         get_pieces_individually(|piece_index| self.get_piece(piece_index), piece_indices)
+    }
+}
+
+/// Serves only the parity pieces of segment 0. In the first request of pieces, which is the one of
+/// the sector, the first source piece is not found and other source pieces are never returned.
+#[derive(Debug, Default)]
+struct StuckSourcePieceGetter {
+    requests_of_pieces: AtomicUsize,
+    source_piece_not_found: AtomicBool,
+}
+
+impl StuckSourcePieceGetter {
+    async fn get_piece(
+        &self,
+        piece_index: PieceIndex,
+        stuck: bool,
+    ) -> anyhow::Result<Option<Piece>> {
+        if usize::from(piece_index.position()) >= RecordedHistorySegment::NUM_RAW_RECORDS {
+            return Ok(Some(Piece::default()));
+        }
+
+        if stuck && self.source_piece_not_found.swap(true, Ordering::Relaxed) {
+            pending::<()>().await;
+        }
+
+        Ok(None)
+    }
+}
+
+#[async_trait]
+impl PieceGetter for StuckSourcePieceGetter {
+    async fn get_piece(&self, piece_index: PieceIndex) -> anyhow::Result<Option<Piece>> {
+        self.get_piece(piece_index, false).await
+    }
+
+    async fn get_pieces<'a>(
+        &'a self,
+        piece_indices: Vec<PieceIndex>,
+    ) -> anyhow::Result<
+        Box<dyn Stream<Item = (PieceIndex, anyhow::Result<Option<Piece>>)> + Send + Unpin + 'a>,
+    > {
+        let stuck = self.requests_of_pieces.fetch_add(1, Ordering::Relaxed) == 0;
+
+        get_pieces_individually(
+            move |piece_index| Box::pin(self.get_piece(piece_index, stuck)),
+            piece_indices,
+        )
     }
 }
 
@@ -130,7 +181,7 @@ where
         farmer_protocol_info: farmer_protocol_info(pieces_in_sector),
         erasure_coding,
         pieces_in_sector,
-        recovery_semaphore: &Semaphore::new(1),
+        recovery_semaphore: &Arc::new(Semaphore::new(1)),
     })
     .await
     .unwrap()
@@ -213,6 +264,19 @@ async fn download_sector_recovers_each_segment_once() {
         requests <= piece_indices.len() + ArchivedHistorySegment::NUM_PIECES,
         "{requests}"
     );
+}
+
+/// Downloading finishes once all pieces were recovered, without waiting for downloads of pieces
+/// that are no longer needed
+#[tokio::test]
+async fn download_sector_does_not_wait_for_recovered_pieces() {
+    let erasure_coding = &ErasureCoding::new();
+    let pieces_in_sector = 32;
+
+    let piece_getter = StuckSourcePieceGetter::default();
+    let download_fut = download_test_sector_with(erasure_coding, &piece_getter, pieces_in_sector);
+    // Downloading succeeds only if all pieces were recovered
+    let _downloaded_sector = timeout(Duration::from_mins(1), download_fut).await.unwrap();
 }
 
 #[test]

@@ -52,7 +52,7 @@ struct Handlers {
 pub struct CpuPlotter<PG, PosTable> {
     piece_getter: PG,
     downloading_semaphore: StdArc<Semaphore>,
-    recovery_semaphore: Arc<Semaphore>,
+    recovery_semaphore: StdArc<Semaphore>,
     plotting_thread_pool_manager: PlottingThreadPoolManager,
     record_encoding_concurrency: NonZeroUsize,
     global_mutex: Arc<AsyncMutex<()>>,
@@ -162,7 +162,7 @@ where
     pub fn new(
         piece_getter: PG,
         downloading_semaphore: StdArc<Semaphore>,
-        recovery_semaphore: Arc<Semaphore>,
+        recovery_semaphore: StdArc<Semaphore>,
         plotting_thread_pool_manager: PlottingThreadPoolManager,
         record_encoding_concurrency: NonZeroUsize,
         global_mutex: Arc<AsyncMutex<()>>,
@@ -258,7 +258,7 @@ where
 
         let plotting_fut = {
             let piece_getter = self.piece_getter.clone();
-            let recovery_semaphore = Arc::clone(&self.recovery_semaphore);
+            let recovery_semaphore = StdArc::clone(&self.recovery_semaphore);
             let plotting_thread_pool_manager = self.plotting_thread_pool_manager.clone();
             let record_encoding_concurrency = self.record_encoding_concurrency;
             let global_mutex = Arc::clone(&self.global_mutex);

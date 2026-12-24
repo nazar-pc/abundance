@@ -21,6 +21,7 @@ use criterion::{Criterion, Throughput, criterion_group, criterion_main};
 use futures::executor::block_on;
 use std::hint::black_box;
 use std::num::NonZeroU64;
+use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::{array, env};
 
@@ -86,7 +87,7 @@ fn criterion_benchmark(c: &mut Criterion) {
                 pieces_in_sector: black_box(pieces_in_sector),
                 sector_output: black_box(&mut sector_bytes),
                 downloading_semaphore: black_box(None),
-                recovery_semaphore: &Semaphore::new(1),
+                recovery_semaphore: &Arc::new(Semaphore::new(1)),
                 encoding_semaphore: black_box(None),
                 records_encoder: black_box(&mut CpuRecordsEncoder::<PosTable>::new(
                     &table_generators,

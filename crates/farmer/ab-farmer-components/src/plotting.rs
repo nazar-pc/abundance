@@ -25,7 +25,7 @@ use ab_data_retrieval::piece_getter::PieceGetter;
 use ab_erasure_coding::ErasureCoding;
 use ab_io_type::trivial_type::TrivialType;
 use ab_proof_of_space::{Table, TableGenerator};
-use async_lock::{Mutex as AsyncMutex, Semaphore, SemaphoreGuard};
+use async_lock::{Mutex as AsyncMutex, Semaphore, SemaphoreGuardArc};
 use backon::{ExponentialBuilder, Retryable};
 use futures::stream::FuturesUnordered;
 use futures::{StreamExt, select};
@@ -183,7 +183,7 @@ pub struct PlotSectorOptions<'a, RE, PG> {
     pub downloading_semaphore: Option<Arc<Semaphore>>,
     /// Semaphore for recovering segments with pieces that can't be downloaded, see
     /// [`DownloadSectorOptions::recovery_semaphore`]
-    pub recovery_semaphore: &'a Semaphore,
+    pub recovery_semaphore: &'a Arc<Semaphore>,
     /// Semaphore for part of the plotting when farmer encodes downloaded sector, should typically
     /// allow one permit at a time for efficient CPU utilization
     pub encoding_semaphore: Option<&'a Semaphore>,
@@ -284,7 +284,7 @@ pub struct DownloadSectorOptions<'a, PG> {
     /// Recovering a segment takes a lot of memory, so it is typically shared by all sectors that
     /// are downloaded concurrently and has one permit. A permit is held until the recovered
     /// segment is freed.
-    pub recovery_semaphore: &'a Semaphore,
+    pub recovery_semaphore: &'a Arc<Semaphore>,
 }
 
 /// Download sector for plotting.
@@ -801,7 +801,7 @@ async fn download_sector_internal<PG>(
     pieces_to_download: &mut HashMap<PieceIndex, Vec<(&mut Record, &mut RecordMetadata)>>,
     piece_getter: &PG,
     erasure_coding: &ErasureCoding,
-    recovery_semaphore: &Semaphore,
+    recovery_semaphore: &Arc<Semaphore>,
 ) -> Result<(), PlottingError>
 where
     PG: PieceGetter + Send + Sync,
@@ -820,7 +820,9 @@ where
 
     let mut final_result = Ok(());
 
-    loop {
+    // Pieces that are still being downloaded may have been recovered already, so there is no need
+    // to wait for them
+    while !pieces_to_download.is_empty() {
         select! {
             (piece_index, result) = downloaded_pieces.select_next_some() => {
                 match result {
@@ -896,26 +898,26 @@ where
 /// Recover the segment of `piece_index`, which couldn't be downloaded.
 ///
 /// Returns the recovered segment together with the permit of `recovery_semaphore`.
-async fn reconstruct_segment<'a, PG>(
+async fn reconstruct_segment<PG>(
     piece_index: PieceIndex,
     piece_getter: &PG,
     erasure_coding: &ErasureCoding,
-    recovery_semaphore: &'a Semaphore,
+    recovery_semaphore: &Arc<Semaphore>,
 ) -> (
     PieceIndex,
-    Result<(ArchivedHistorySegment, SemaphoreGuard<'a>), PlottingError>,
+    Result<(ArchivedHistorySegment, SemaphoreGuardArc), PlottingError>,
 )
 where
     PG: PieceGetter + Send + Sync,
 {
-    let permit = recovery_semaphore.acquire().await;
+    let permit = recovery_semaphore.acquire_arc().await;
     let result = recover_segment(
         piece_getter,
         erasure_coding.clone(),
         piece_index.segment_index(),
+        permit,
     )
     .await
-    .map(|segment| (segment, permit))
     .map_err(|error| PlottingError::PieceRecoveryFailed {
         piece_index,
         error: error.into(),

@@ -51,7 +51,7 @@ struct Handlers {
 pub struct GpuPlotter<PG> {
     piece_getter: PG,
     downloading_semaphore: StdArc<Semaphore>,
-    recovery_semaphore: Arc<Semaphore>,
+    recovery_semaphore: StdArc<Semaphore>,
     gpu_records_encoders_manager: GpuRecordsEncoderManager,
     global_mutex: Arc<AsyncMutex<()>>,
     erasure_coding: ErasureCoding,
@@ -153,7 +153,7 @@ where
     pub fn new(
         piece_getter: PG,
         downloading_semaphore: StdArc<Semaphore>,
-        recovery_semaphore: Arc<Semaphore>,
+        recovery_semaphore: StdArc<Semaphore>,
         gpu_records_encoders: Vec<GpuRecordsEncoder>,
         global_mutex: Arc<AsyncMutex<()>>,
         erasure_coding: ErasureCoding,
@@ -245,7 +245,7 @@ where
 
         let plotting_fut = {
             let piece_getter = self.piece_getter.clone();
-            let recovery_semaphore = Arc::clone(&self.recovery_semaphore);
+            let recovery_semaphore = StdArc::clone(&self.recovery_semaphore);
             let gpu_records_encoders_manager = self.gpu_records_encoders_manager.clone();
             let global_mutex = Arc::clone(&self.global_mutex);
             let erasure_coding = self.erasure_coding.clone();

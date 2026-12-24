@@ -182,7 +182,7 @@ fn plot_test_sector(
         pieces_in_sector: PIECES_IN_SECTOR,
         sector_output: &mut sector,
         downloading_semaphore: None,
-        recovery_semaphore: &Semaphore::new(1),
+        recovery_semaphore: &Arc::new(Semaphore::new(1)),
         encoding_semaphore: None,
         records_encoder: &mut CpuRecordsEncoder::<ShimTable>::new(
             slice::from_ref(table_generator),
