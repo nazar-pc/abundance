@@ -122,8 +122,7 @@ Two signatures of different messages with the same key reveal, in each chain, th
 position above it can be computed from there. In every chain where the two digits differ, the forger can now choose any
 digit from the lower one upwards. It can raise a digit in one chain and compensate with a lower digit in another, taken
 from the other message. That keeps the checksum or the digit sum intact. Finding a digest that fits takes little work,
-so a key that signed two different messages is practically broken. With `w = 256` every chain has many positions, which
-makes this cheaper than with a smaller `w`.
+so a key that signed two different messages is practically broken.
 
 Signing the same message twice is harmless. Signing is deterministic and gives the same signature again.
 

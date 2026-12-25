@@ -67,9 +67,9 @@ for a few interesting side effects:
 * Blockchain effectively becomes a Distributed Storage Network since any piece of data uploaded to the network can later
   be retrieved from the network of farmers
 
-To make pools even more interesting to farmers [Autonomys Network] was deployed with a voting mechanism built-in that
-increases the frequency of rewards 10x comparing to just having block rewards, making it possible to receive weekly
-rewards for even relatively small farmers.
+To make pools less necessary, [Autonomys Network] was deployed with a voting mechanism built-in that increases the
+frequency of rewards 10x comparing to just having block rewards, making it possible to receive weekly rewards for even
+relatively small farmers.
 
 [Autonomys Network]: https://www.autonomys.xyz/
 

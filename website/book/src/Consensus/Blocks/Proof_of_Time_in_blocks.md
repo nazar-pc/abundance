@@ -10,9 +10,9 @@ and not only on the output of slot 0.
 > [!TIP]
 > **From Subspace**
 >
-> The future Proof-of-Time output, the checkpoint coverage and the injection schedule come from Subspace, with the
-> same current values. Subspace carries the checkpoints in a block justification, which the block hash doesn't cover.
-> Abundance puts them in the block body, so the block root commits to them.
+> The future Proof-of-Time output, the checkpoint coverage and the injection schedule come from Subspace. Subspace
+> carries the checkpoints in a block justification, which the block hash doesn't cover. Abundance puts them in the block
+> body, so the block root commits to them.
 
 ## Future Proof-of-Time
 
@@ -96,7 +96,8 @@ To check the Proof-of-Time of a block for slot `s` whose parent is at slot `pare
 1. The number of checkpoint sets must be the block's future slot minus the parent's future slot.
 2. The last checkpoint of the last set must be the block's `future_proof_of_time`.
 3. The first set is for the slot after the parent's future slot. Derive its input from the parent's future output with
-   the rule in [Finding the next slot input]. Use the parameters change that the parent's block header carries, if any.
+   the rule in [Finding the next slot input]. Use the `slot_iterations` and the parameters change, if any, of the
+   parent's block header.
 4. The input of each following set is derived the same way from the output of the set before it, its last checkpoint.
 5. Verify every set against its input (see [Proof-of-Time]).
 6. Start from the parent's `proof_of_time` and follow the chain for `s - parent_slot` slots. The output reached must be

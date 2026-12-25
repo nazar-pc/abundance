@@ -37,13 +37,13 @@ known. And the stored data has to be history that the network needs.
 is known.
 
 The audited s-bucket of a sector follows from the global challenge, which nobody knows before the slot's Proof-of-Time
-output. To answer an audit of a sector it doesn't store, a farm needs the pieces of the sector and the Proof-of-Space
-tables of every record (see [Why an audit is cheap]). Even a farm that plotted the sector once and kept only its sector
+output. To answer an audit of a sector it doesn't store, a farm needs pieces of the sector and the Proof-of-Space tables
+of their records (see [Why an audit is cheap]). Even a farm that plotted the sector once and kept only its sector
 contents map, 8 KiB per record, knows only which records have a chunk in the audited s-bucket (see [Plotting]). Averaged
 over all s-buckets that is exactly half of the records, because each keeps \\( 2^{15} \\) of its \\( 2^{16} \\) chunks.
 It doesn't need the tables of all of them, though. A table gives every proof of the audited s-bucket, not only the one
-that plotting uses, and verification accepts any of them (see [Choosing among proofs]). An s-bucket with a proof has
-1.5 of them on average. So the tables of about a third of the records give as many chances as the stored sector has.
+that plotting uses, and verification accepts any of them (see [Choosing among proofs]). An s-bucket with a proof has 1.5
+of them on average. So the tables of about a third of the records give as many chances as the stored sector has.
 
 [Why an audit is cheap]: ../Farming/Auditing.md#why-an-audit-is-cheap
 [Plotting]: ../Farming/Plotting.md
@@ -105,9 +105,9 @@ It has two effects that the protocol accounts for:
   its \\( 2^{16} \\) chunks. A farm that stores all of them keeps 0.565 times as many pieces in the same space. The
   solution range measures space, not pieces, so the minimum replication factor has to assume this density.
 - **Farm size.** A farm has at most \\( 2^{16} \\) sectors of `max_pieces_in_sector` records each, so storing more
-  chunks per record makes it larger: up to about 113 TiB with the reference table builder, and about 123 TiB with one
-  that keeps all candidates, instead of about 64 TiB. The space that one shard assignment moves into a shard grows
-  accordingly (see [How much space has to be honest]).
+  chunks per record makes it larger: up to about 123 TiB with a table builder that keeps all candidates, instead of
+  about 64 TiB. The space that one shard assignment moves into a shard grows accordingly (see
+  [How much space has to be honest]).
 
 <!-- TODO: decide whether to define a canonical proof for each s-bucket and reject blocks whose chunks are masked with
      another one. Nodes that follow the chain could check it by building the tables of the winning record, which takes
@@ -286,8 +286,8 @@ attacker can try again and again, so what counts is how often one of the forks s
 [How much space has to be honest]: #how-much-space-has-to-be-honest
 
 A fork built later from far in the past can't catch up without a faster timekeeper, which counts like extra space (see
-[A faster timekeeper]). And nodes that follow the chain reject any fork that branches off at or below the archiving
-point, however it was built (see [Why a fixed depth is safe]).
+[A faster timekeeper]). And nodes that follow the chain reject any fork that branches off below the archiving point,
+however it was built (see [Why a fixed depth is safe]).
 
 <!-- TODO: describe how a node that joins the network tells the chain from a long-range fork once sync is decided -->
 

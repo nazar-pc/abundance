@@ -213,9 +213,9 @@ Block 1 is the only block whose parent is the genesis block, so two checks diffe
 > [!TIP]
 > **With shards**
 >
-> Intermediate and leaf shard blocks are checked against a solution range wider than that of the beacon chain. The
-> shard of the farm must be that leaf shard, or a leaf shard below that intermediate shard. A beacon chain block
-> also checks that the shard segments in its body are not confirmed already and continue those included before. See
-> [Shard blocks].
+> Intermediate and leaf shard blocks are checked against a wider solution range (see [Farming on many chains]), and the
+> farm must be assigned to the shard (see [Shard assignment]). A beacon chain block also has to follow rules for the
+> segments of shards that it includes (see [Sharded history]).
 
-[Shard blocks]: ../Sharding/Shard_blocks.md
+[Farming on many chains]: ../Sharding/Farming_on_many_chains.md
+[Sharded history]: ../Sharding/Sharded_history.md

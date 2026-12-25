@@ -21,8 +21,8 @@ rejects a block header that differs. The other values are inputs of checks. Dist
 `entropy_injection_lookback_depth` of 2, `shard_rotation_interval` of 360 blocks and `shard_rotation_delay` of 200
 blocks, and the current values of the others.
 
-Consensus deliberately uses no state: every value comes from block headers and slots. So a light client that downloads
-only block headers can check all of them, except that segments and super segments need block bodies.
+Consensus deliberately uses no state. A light client that downloads only block headers can check all of these values,
+except the super segment root and the history size, which need block bodies.
 
 | Value                        | Derived from                                                              | Distance           | See                       |
 |------------------------------|---------------------------------------------------------------------------|--------------------|---------------------------|

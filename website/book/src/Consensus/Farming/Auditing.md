@@ -181,11 +181,11 @@ changes from slot to slot and can't be known in advance. Over many slots, every 
 farm that keeps only part of a sector loses the chances of the rest.
 
 A farm that didn't store a sector would have to produce the encoded chunks of the audited s-bucket after the global
-challenge is known. Each of them is masked with a proof for its own record's seed. Which records have a chunk in the
-s-bucket is also known only once their proofs exist. So it would need all pieces of the sector and the Proof-of-Space
-tables of every record, instead of one small read (see [Why generating costs more than storing]).
+challenge is known. Each of them is masked with a proof for its own record's seed. So it would need pieces of the sector
+and the Proof-of-Space tables of a large part of its records in every slot, instead of one small read (see
+[Plotting on demand]).
 
-[Why generating costs more than storing]: ../Primitives/Proof_of_Space.md#why-generating-costs-more-than-storing
+[Plotting on demand]: ../Putting_it_together/Security.md#plotting-on-demand
 
 ## Which sectors are audited
 

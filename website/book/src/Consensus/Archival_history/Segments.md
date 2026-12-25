@@ -172,8 +172,8 @@ how the segment root commits to them, and how each record becomes a piece.
 > [!TIP]
 > **With shards**
 >
-> Every shard archives its own history into segments numbered by its own [`LocalSegmentIndex`] and includes them in
-> its own blocks. Only the genesis segment of the beacon chain is padded. The segment roots of other shards reach the
-> beacon chain through the shard hierarchy (see [Sharded history]).
+> Every shard archives its own history into segments numbered by its own [`LocalSegmentIndex`] and includes them in its
+> own blocks. Only the beacon chain completes its first segment right after the genesis block. The segment roots of
+> other shards reach the beacon chain through the shard hierarchy (see [Sharded history]).
 
 [Sharded history]: ../Sharding/Sharded_history.md

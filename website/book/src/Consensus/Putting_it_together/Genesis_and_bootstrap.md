@@ -89,7 +89,7 @@ history size 1 and finds a solution in it. Three things about block 1 are specia
 
 ## The first periodic events
 
-Three rules repeat every fixed number of blocks. With the current values, their first occurrences are:
+Three rules repeat every fixed number of blocks. With the planned values, their first occurrences are:
 
 ```d2
 ...@src/prelude
@@ -100,8 +100,9 @@ b0: "block 0\ngenesis"
 b1: "block 1\nsuper segment 0"
 b180: "block 180\nfirst retarget"
 b300: "block 300\nfirst injection"
+b560: "block 560\nrotation 1"
 
-b0 -> b1 -> b180 -> b300
+b0 -> b1 -> b180 -> b300 -> b560
 ```
 
 **Solution range retarget.** Every block whose block number is a multiple of `retarget_interval` (currently 180)

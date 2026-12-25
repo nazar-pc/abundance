@@ -98,11 +98,11 @@ space that keeps the history of the chain.
 ## The farmer and its node
 
 A farmer learns about the chain only from its node. In every slot, the node gives it the global challenge, the solution
-range and the shard rotation index, which determines the shard membership commitment a solution reveals (see
-[Farm commitments]). The node also provides super segment headers and the pieces of new segments, which the farmer
-needs for plotting. The farmer sends its solutions back. When the node builds a block with one of them, it sends the
-pre-seal hash of the block together with the shard membership commitments root that identifies the farm, and the farmer
-seals it.
+range, the history size and the shard rotation index, which determines the shard membership commitment a solution
+reveals (see [Farm commitments]). The node also provides super segment headers and the pieces of new segments, which the
+farmer needs for plotting. The farmer sends its solutions back. When the node builds a block with one of them, it sends
+the pre-seal hash of the block together with the shard membership commitments root that identifies the farm, and the
+farmer seals it.
 
 [Farm commitments]: Farming/Farm_commitments.md
 

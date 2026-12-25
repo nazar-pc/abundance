@@ -347,12 +347,12 @@ analyzes the general limits of such trade-offs for constructions of this kind. C
 [Beyond Hellman's Time-Memory Trade-Offs with Applications to Proofs of Space]: https://eprint.iacr.org/2017/893
 
 Each record has its own seed, so the cost applies per record. Consider a farm that wanted to answer audits without its
-plot. It would need to build tables for every record it claims to store, within `block_authoring_delay` slots (currently
-4). An honest farm, once it has plotted, builds tables only for the record of a winning chunk. Together
-with the requirement that plotted data is real archived history, this asymmetry makes a plot a proof that storage is
-used. Chia's plots prove that too, but what they store is useless. Here plots store the history of the blockchain,
-including transactions with data uploaded by users, so the storage that secures consensus also keeps that data
-available. [Auditing] and [Security] build the argument on top of it.
+plot. It would need to build tables for a large part of the records it claims to store in every slot, within
+`block_authoring_delay` slots (currently 4). An honest farm, once it has plotted, builds tables only for the record of a
+winning chunk. Together with the requirement that plotted data is real archived history, this asymmetry makes a plot a
+proof that storage is used. Chia's plots prove that too, but what they store is useless. Here plots store the history of
+the blockchain, including transactions with data uploaded by users, so the storage that secures consensus also keeps
+that data available. [Auditing] and [Security] build the argument on top of it.
 
 [Auditing]: ../Farming/Auditing.md
 [Security]: ../Putting_it_together/Security.md

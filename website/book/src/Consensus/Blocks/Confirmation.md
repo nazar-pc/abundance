@@ -93,8 +93,8 @@ Every chain that can still be extended contains the same blocks up to the confir
 referred to by its block number alone, without its block root. Archived history relies on this. For example, a segment
 header records the number of the last archived block, not its root (see [Segments]).
 
-A fork can't branch off a confirmed block: its first block would be at or below the archiving point. So a node can
-drop the blocks of forks that branched off at or below the archiving point.
+A fork can't branch off a confirmed block: its first block would be at or below the archiving point. So a node can drop
+all blocks at or below the archiving point that are not on its chain, together with their descendants.
 
 > [!TIP]
 > **With shards**

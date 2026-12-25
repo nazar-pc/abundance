@@ -177,7 +177,7 @@ piece_index: "Piece index"
 
 source_root: "Source chunks root"
 record_root: "Record root"
-segment_root: "Segment root (as in the block header)"
+segment_root: "Segment root (piece header)"
 leaf: "Super segment leaf"
 super_segment_root: "Super segment root (beacon chain header)"
 

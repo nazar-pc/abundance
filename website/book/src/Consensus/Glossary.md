@@ -107,7 +107,8 @@ rules about which words to use.
 - **Proving:** turning a winning chunk into a solution ([Proving]).
 - **Replot point:** the history size at which a sector has to be plotted again ([Replot points]).
 - **Retarget:** the adjustment of the solution range every `retarget_interval` blocks ([The solution range]).
-- **S-bucket:** the chunks of a sector that are audited together ([Sector layout]).
+- **S-bucket:** one of the \\( 2^{16} \\) positions in an extended record. A sector stores the chunks of all its records
+  at the same position together, and an audit reads them ([Sector layout]).
 - **Seal key:** one of the one-time keys of a farm ([Farm identity and seal keys]).
 - **Seal key commitments:** the Merkle tree over all seal keys of a farm, whose root is fixed before plotting
   ([Farm commitments]).

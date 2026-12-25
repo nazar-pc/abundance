@@ -272,7 +272,7 @@ This part of the book is ordered so that each chapter only depends on the ones b
   [Proving].
 - **[Blocks]**: block structure, [Proof-of-Time in blocks], [Block production and sealing], [Block verification] and
   [Confirmation].
-- **[Putting it together]**: the whole loop end to end, [Genesis and bootstrap], and [Security].
+- **[Putting it together]**: where derived values come from, [Genesis and bootstrap], and [Security].
 - **[Sharding]**: the [Shard hierarchy], [Shard blocks], [Shard assignment], [Farming on many chains] and
   [Sharded history], on top of the single-chain chapters.
 - **[Parameters]** and **[Glossary]**: reference, to look things up as needed.
@@ -309,6 +309,6 @@ The pages of this part use the names from the code and a few fixed terms:
 - "Block number" for height only, and `block_offset` and `fork_offset` as defined above.
 - "Root" and "proof" for Merkle trees, not "commitment" and "witness". "Commitment" is reserved for farm commitments:
   the shard membership and seal key commitments of a farm.
-- Parameters and other values by their names in the code, such as `block_authoring_delay` or
-  `shard_rotation_interval`. Values are given only where they help, labelled "currently" for the dev chain and
-  "planned" for intended production values. All of them are in [Parameters].
+- Parameters and other values by their names in the code, such as `block_authoring_delay` or `shard_rotation_interval`.
+  Values are given only where they help, labelled "planned" where development chains use a different one, and
+  "currently" where they may still change. All of them are in [Parameters].

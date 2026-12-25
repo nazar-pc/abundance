@@ -60,10 +60,10 @@ record.
 
 Masking is what ties storage to plotting. The audit hash is computed from encoded chunks, which only exist in the plot.
 The verifier recomputes the encoded chunk from the plain chunk and the proof, and checks that the proof is valid for the
-seed of this record. A farm that kept no plot would have to build tables for every record of its sectors in every slot
-to answer the same challenges (see [Why generating costs more than storing]).
+seed of this record. A farm that kept no plot would have to build tables again in every slot to answer the same
+challenges (see [Plotting on demand]).
 
-[Why generating costs more than storing]: ../Primitives/Proof_of_Space.md#why-generating-costs-more-than-storing
+[Plotting on demand]: ../Putting_it_together/Security.md#plotting-on-demand
 
 Step 4 recovers the chunks that plotting dropped. The chunk proof is a proof in the tree over the whole extended record,
 so building it needs every chunk, whichever half the winning chunk is in. The record root comes out of the same tree.
@@ -152,10 +152,10 @@ history size and the super segment headers (see [Piece indices that are not carr
 ## From solution to sealed block
 
 The farmer sends the solution to its node. When Proof-of-Time reaches slot `s + block_authoring_delay`, the node can
-build a block for slot `s`, the slot of the challenge, with the solution in its block header (see [Block production and
-sealing]). The node then asks the farm to seal the block, identifying it by the shard membership commitments root that
-it recomputes from the solution. It sends the pre-seal hash, the hash of the block header without its seal. The solution
-is part of the block header, so the pre-seal hash covers it.
+build a block for slot `s`, the slot of the challenge, with the solution in its block header (see
+[Block production and sealing]). The node then asks the farm to seal the block, identifying it by the shard membership
+commitments root that it recomputes from the solution. It sends the pre-seal hash, the hash of the block header without
+its seal. The solution is part of the block header, so the pre-seal hash covers it.
 
 [Block production and sealing]: ../Blocks/Block_production_and_sealing.md
 
@@ -228,16 +228,16 @@ the part that can run for many blocks at once, and steps 5 to 9 once the parent 
 
 ## Time budget
 
-Proving has to finish within the `block_authoring_delay` slots between the challenge and the block (see [Time budget of
-auditing]). Most of it goes into building the Proof-of-Space tables for the seed of the winning record (see
-[Proof-of-Space]). That is the same work as for one record during plotting, and it can use several cores in parallel, so
-most farms are expected to finish within a single slot. Proving also reads all stored chunks of that record. A sector
-stores its chunks grouped by s-bucket, so these are \\(2^{15} \\) separate reads of 32 bytes, one in every s-bucket that
-holds a chunk of the record (see [Plotting]).
+Proving has to finish within the `block_authoring_delay` slots between the challenge and the block (see
+[Time budget of auditing]). Most of it goes into building the Proof-of-Space tables for the seed of the winning record
+(see [Proof-of-Space]). That is the same work as for one record during plotting, and it can use several cores in
+parallel, so most farms are expected to finish within a single slot. Proving also reads all stored chunks of that
+record. A sector stores its chunks grouped by s-bucket, so these are \\(2^{15} \\) separate reads of 32 bytes, one in
+every s-bucket that holds a chunk of the record (see [Plotting]).
 
 [Time budget of auditing]: Auditing.md#time-budget
 
-The [`ab_farmer_components::proving`] module implements the steps above. It proves the candidates of a sector best
-first, in order of their distance.
+The [`ab_farmer_components::proving`] module implements the steps above. It proves the candidates of a sector in order
+of quality, highest first.
 
 [`ab_farmer_components::proving`]: /rust-docs/ab_farmer_components/proving/index.html
