@@ -9,8 +9,9 @@ shards, and how data is proven across levels. It builds on [Blocks], which descr
 
 [Blocks]: ../Blocks.md
 
-The exact layouts are in the rustdoc of [`BeaconChainHeader`], [`IntermediateShardHeader`], [`LeafShardHeader`] and the
-corresponding bodies:
+The three kinds of blocks share most of their structure. The table shows which parts each of them has. The exact layouts
+are in the rustdoc of [`BeaconChainHeader`], [`IntermediateShardHeader`], [`LeafShardHeader`] and the corresponding
+bodies.
 
 | Part                 | Beacon chain                                                       | Intermediate shard              | Leaf shard                 |
 |----------------------|--------------------------------------------------------------------|---------------------------------|----------------------------|
@@ -115,12 +116,10 @@ The third one is in the intermediate shard block header, and the other two are c
 body. The tree of segments of leaf shard blocks has one leaf for each leaf shard block, 32 zero bytes if the block has
 no segments.
 
-Most trees hash the parts of a block in the way they are stored. This one doesn't. A leaf shard block doesn't store its
-shard index next to its segments, because its header has it already, and so its own body root doesn't cover it. The
-intermediate shard block adds the shard index of the leaf shard to the hash of its segments. The beacon chain needs
-that: it doesn't have leaf shard block headers, so without the shard index in the hash, nothing would prove which shard
-a segment came from. This way, each level can check everything it stores against the headers it has, and no level stores
-anything only for the sake of a proof.
+This tree doesn't follow the way the parts of a block are stored. Each leaf also covers the shard index of the leaf
+shard, which the leaf shard block doesn't store next to its segments, because its header has it already. The beacon
+chain doesn't have leaf shard block headers, so without the shard index in the tree, nothing would prove which shard a
+segment came from.
 
 ## Rules for included blocks
 

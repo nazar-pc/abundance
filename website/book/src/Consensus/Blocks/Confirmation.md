@@ -51,10 +51,9 @@ b5 -> rejected
 b4 -> accepted
 ```
 
-Block `n - 5` was confirmed when block `n` was added. Block `n - 4` is confirmed by the next block `n + 1`, whichever
-fork that block is added to. So no fork can replace block `n - 4` either. The deepest point where a fork can branch off
-is block `n - 4`. Such a fork replaces blocks `n - 3` to `n`. So the largest possible reorg is
-`block_confirmation_depth - 1` blocks.
+Block `n - 5` was confirmed when block `n` was added. Block `n - 4` is at the archiving point: the next best block
+confirms it, so it can't be replaced anymore either. The deepest fork that is still accepted branches off block `n - 4`
+and replaces blocks `n - 3` to `n`. So the largest possible reorg is `block_confirmation_depth - 1` blocks.
 
 ## Why a fixed depth is safe
 
@@ -71,15 +70,12 @@ space (see [How much space has to be honest]).
 <!-- TODO: link the fork choice rule once it is decided, this argument assumes that it prefers the chain that took more
      plotted space to build, which counting blocks doesn't do once forks retarget to different solution ranges -->
 
-A fork can't be built later from far back either. Its first blocks claim slots whose challenges are already public.
-But at most `entropy_injection_interval` blocks after the fork branched off, it has an injection block of its own,
-which mixes entropy in `entropy_injection_delay` slots after its own slot (see [Entropy injection]). Unless that block
-is at the same slot as the chain's block with the same block number, the entropy is mixed in at another slot. At the
-latest `entropy_injection_interval · (entropy_injection_lookback_depth + 1)` blocks after the fork branched off, the
-entropy itself comes from the fork's own blocks. Either way, the fork's Proof-of-Time chain then differs from the
-chain's, and every slot has to be computed one after another, which takes as long as the slots took. A fork that
-starts later can't catch up without a faster Proof-of-Time. So a deep fork has to be built at about the same time as
-the chain it replaces, with more space for its whole length.
+A fork can't be built later from far back either. Its first blocks can claim slots whose challenges are already public,
+but only until the fork has a Proof-of-Time chain of its own. That happens at its first injection block, unless this
+block is at the same slot as the chain's (see [Entropy injection]). At the latest it happens when the injected entropy
+comes from the fork's own blocks, `entropy_injection_lookback_depth` injections later. From then on, every slot of the
+fork has to be computed one after another, which takes as long as it took the chain. So without a faster Proof-of-Time,
+a deep fork has to be built at about the same time as the chain it replaces, with more space for its whole length.
 
 [Entropy injection]: Proof_of_Time_in_blocks.md#entropy-injection
 

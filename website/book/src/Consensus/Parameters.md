@@ -140,8 +140,12 @@ above:
 [Including new segments in blocks]: Archival_history/Segments.md#including-new-segments-in-blocks
 
 Forks can differ in everything that comes from the last `block_confirmation_depth` blocks: the solution ranges, slot
-iterations and a pending Proof-of-Time parameters change. Injected entropy, history and shard membership entropy come
-from confirmed blocks, which all chains that can still be extended share.
+iterations and a pending Proof-of-Time parameters change. Injected entropy and shard membership entropy come from
+confirmed blocks, which all chains that can still be extended share. So does the history size, because super segments
+contain only segments that were confirmed before.
+
+Block 1 is an exception for the history size and own segments, and rotation 0 for shard membership entropy (see
+[Genesis and bootstrap] and [Rotations]).
 
 Consensus deliberately uses no state. A light client that downloads only block headers can check all of these values,
 except the segments and the history size, which need block bodies.

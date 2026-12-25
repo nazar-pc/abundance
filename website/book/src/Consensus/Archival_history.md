@@ -54,10 +54,9 @@ global history.
 
 [Global history]: Archival_history/Global_history.md
 
-Super segments also make history cheap to verify. A super segment header takes less than 100 bytes, and its root commits
-to every segment in the super segment, each with 128 MiB of recorded history. With the super segment headers alone, any
-piece of the history can be checked. There is one super segment header per super segment, so even light clients can
-store all of them while the global history grows to a planetary scale.
+Super segments also make history cheap to verify. A super segment header takes less than 100 bytes and covers at least
+one segment, 128 MiB of recorded history. So even light clients can store all of them while the global history grows to
+a planetary scale.
 
 Nodes and farmers don't keep all of history. [Retrieval and storage] describes who stores which parts and how any piece
 is found and checked.

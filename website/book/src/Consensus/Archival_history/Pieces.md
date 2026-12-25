@@ -27,18 +27,12 @@ consensus proves: a solution proves one chunk of one record.
 
 [`Record`]: /rust-docs/ab_core_primitives/pieces/struct.Record.html
 
-A recorded history segment holds 128 MiB, which is 128 records ([`RecordedHistorySegment::NUM_RAW_RECORDS`]). Once a
-segment is complete, the archiver cuts its bytes into records in order. Record 0 holds the first MiB of the segment,
-record 1 the second, and so on up to record 127. These are the source records.
-
-[`RecordedHistorySegment::NUM_RAW_RECORDS`]: /rust-docs/ab_core_primitives/segments/struct.RecordedHistorySegment.html
-
 ## From a segment to roots
 
-The archiver erasure codes a complete recorded history segment at two levels and computes a root at each level. In its
-simple reference form, the archiver does the following for each of them:
+The archiver turns each complete recorded history segment into 256 records and their roots. In its simple reference
+form, it takes these steps:
 
-1. Cut the recorded history segment into 128 source records, as above.
+1. Cut the recorded history segment into 128 source records of 1 MiB, in order.
 2. **Segment-level coding.** Extend the 128 source records with 128 parity records. The records are laid out source
    first: positions 0 to 127 hold the source records, and positions 128 to 255 hold the parity records.
 3. **Record-level coding.** For each of the 256 records, source and parity alike, extend its \\(2^{15} \\) chunks
@@ -73,17 +67,12 @@ segment: "256 records × 2¹⁶ chunks" {
 }
 ```
 
- The segment root commits to all \\(2^{24} \\) chunks. Pieces carry the source chunks of all 256 records, and the root
- of the parity chunks of each record.
+The segment root commits to all \\(2^{24} \\) chunks. Pieces carry the source chunks of all 256 records, and the root of
+the parity chunks of each record.
 
-The two levels serve different purposes:
+[Two levels] describes what each level is for.
 
-- **Segment-level coding** protects history against loss. Any 128 of the 256 pieces of an archived history segment
-  recover all of them (see [Retrieval and storage]).
-- **Record-level coding** serves plotting and proving. S-buckets are 16-bit, so an extended record has one chunk for
-  each of the \\(2^{16} \\) s-buckets. A solution may prove any of them, parity chunks included.
-
-[Retrieval and storage]: Retrieval_and_storage.md
+[Two levels]: ../Primitives/Erasure_coding.md#two-levels
 
 The archiver does record-level coding only so that the record root commits to the parity chunks, which solutions can
 prove. It keeps nothing but their root, and pieces carry it as described below. Farmers redo the same coding when they
@@ -110,16 +99,11 @@ proof of the segment in its super segment. The exact layout is in the rustdoc of
 [`Piece`]: /rust-docs/ab_core_primitives/pieces/struct.Piece.html
 [`PieceHeader`]: /rust-docs/ab_core_primitives/pieces/struct.PieceHeader.html
 
-The piece header takes less than 0.1% of the piece. Every field has a fixed size, so a piece is a fixed number of
-bytes with no lengths or encoding inside. Any sequence of bytes of that size reads as a piece. Whether it is a correct
-piece is decided only by checking its proofs.
+The piece header takes less than 0.1% of the piece, and every field has a fixed size, so all pieces have the same size.
+The record proof always has 8 nodes, one per level of the tree over 256 record roots. The length of the segment proof
+depends on the super segment, so its field has room for the largest one, and a shorter proof is followed by zero nodes
+(see [Fixed-size proofs]).
 
-The record proof always has 8 nodes, one per level of the tree over 256 record roots. The segment proof is a proof in
-an unbalanced tree, so its length depends on the super segment. The field has room for the proof in the largest super
-segment, of \\(2^{20} - 1 \\) segments ([`SuperSegmentRoot::MAX_SEGMENTS`]). A shorter proof is followed by zero
-nodes, as described in [Fixed-size proofs].
-
-[`SuperSegmentRoot::MAX_SEGMENTS`]: /rust-docs/ab_core_primitives/segments/struct.SuperSegmentRoot.html
 [Fixed-size proofs]: ../Primitives/Hashing_and_Merkle_trees.md#fixed-size-proofs
 
 The parity chunks root could be recomputed from the record, by erasure coding it again. Carrying it in the piece header
@@ -128,22 +112,16 @@ carried, because hashing the record is part of checking it anyway.
 
 ### When a piece is complete
 
-The segment proof depends on the other segments in the same super segment. That super segment is created by the beacon
-chain block that includes the segment, and this block is built only after the segment is complete (see [Segments] and
-[Global history]). So when a segment is complete, everything in its pieces except the segment proof is known. At that
-point archiving yields only the segment header.
+The segment proof depends on the other segments in the same super segment, which exists only once a beacon chain block
+includes the segment (see [Global history]). So archiving a segment yields only its segment header. Once the super
+segment exists, complete pieces are derived from the blocks of the segment, by archiving that one segment again from its
+parent segment header ([`SegmentDeriver`]).
+
+The super segment of the genesis segment contains no other segment, so the segment proof in its pieces is empty and the
+field holds only zeros.
 
 [Global history]: Global_history.md
-
-A piece is complete once the super segment containing its segment exists. From then on, the pieces of the segment can be
-derived from its blocks with all piece header fields filled in ([`SegmentDeriver`]). This repeats the archiving of that
-one segment, starting from its parent segment header. Archiving is deterministic, so the records and roots are the same
-as the ones the archiver committed to.
-
 [`SegmentDeriver`]: /rust-docs/ab_archiving/archiver/struct.SegmentDeriver.html
-
-The genesis segment is the simplest case. Its super segment contains only that segment, so the segment proof in its
-pieces is empty and the field holds only zeros.
 
 <!-- TODO: describe when pieces of non-beacon shards are derived once shard block production exists -->
 
@@ -209,13 +187,10 @@ about one hash per proof node.
 
 ### Piece indices that are not carried
 
-A piece doesn't carry its piece index, its segment index, its position in the segment, the index of its super segment or
-the position of its segment in that super segment. All of them follow from the piece index that the verifier already
-knows and from the super segment headers that the verifier has access to. A field that can be derived would have to be
-checked against the derivation anyway. Leaving it out removes a check that every verifier would have to remember and a
-value that the sender could get wrong. The positions enter the proof checks, so a piece is accepted only as the piece at
-its own index.
+A piece doesn't carry its piece index, or anything that follows from it, such as its position in the segment. The
+verifier knows which piece index it asked for and derives the rest from super segment headers. A carried index would
+only be one more value to check. The proofs are checked at the derived positions, so a piece is accepted only as the
+piece at its own index.
 
-The shard index and local segment index are carried because they can't be derived from the piece index. On a single
-chain, the shard index is always 0, the beacon chain, and the local segment index equals the global segment index.
-
+The shard index and local segment index can't be derived from the piece index, so the piece header carries them. On a
+single chain, the shard index is always 0 and the local segment index equals the global one.

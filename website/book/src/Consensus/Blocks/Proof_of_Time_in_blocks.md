@@ -44,10 +44,10 @@ slot, up to and including its own future slot. The last set ends in the block's 
 [`BeaconChainBody`]: /rust-docs/ab_core_primitives/block/body/struct.BeaconChainBody.html
 [`PotCheckpoints`]: /rust-docs/ab_core_primitives/pot/struct.PotCheckpoints.html
 
-Both future slots are `block_authoring_delay` slots after their block's slot. So a block carries as many sets as there
-are slots between its parent's slot and its own. The first block carries `block_authoring_delay` sets more, because its
-checkpoints start at slot 1. A block is planned to be produced in about one slot in 12 (`slot_probability`). So a block
-carries about 12 sets of 128 bytes on average, 1536 bytes.
+Both future slots are `block_authoring_delay` slots after their block's slot. So the number of sets is the difference
+between the block's slot and its parent's: 8 in the example below. Block 1 carries `block_authoring_delay` sets more,
+because its checkpoints start at slot 1. With a block planned in about one slot in 12, that is about 12 sets of 128
+bytes on average, 1536 bytes.
 
 ```d2
 ...@src/prelude
@@ -80,38 +80,14 @@ future slot of the last block is in exactly one block. A node that imports the b
 When a block arrives, the slots up to its parent's future slot have been checked already, with the checkpoints of its
 ancestors. The block adds only the slots after that.
 
-Checkpoints count toward the size of a block. So a block can follow its parent by at most about 40,960 slots: that many
-sets fill the 5 MiB that a beacon chain block may have. At a block every 12 s on average, such a gap takes block
-production stopping entirely, for example because of a bug in the software. No block can then be added at a later
-slot. Nodes that restart initialize their Proof-of-Time state from the best block (see [Following the best block]), so
-the slots after it are computed and audited again. Slot numbers follow the Proof-of-Time chain, not the time that has
-passed, so blocks for these slots are valid and the chain continues.
+Checkpoints count toward the size of a block. A beacon chain block may have 5 MiB, so it can follow its parent by at
+most about 40,960 slots. The gap only gets that long if block production stops for more than 11 hours, for example
+because of a software bug. The chain can still continue after that. A node that restarts takes its Proof-of-Time state
+from the best block (see [Following the best block]), so it computes the slots after that block again and farms audit
+them again. Slot numbers count Proof-of-Time evaluations, not the time that has passed, so blocks for these slots are
+valid.
 
 [Following the best block]: ../Slots.md#following-the-best-block
-
-### Checking the checkpoints
-
-To check the Proof-of-Time of a block for slot `s` whose parent is at slot `parent_slot`:
-
-1. The number of checkpoint sets must be the block's future slot minus the parent's future slot.
-2. The last checkpoint of the last set must be the block's `future_proof_of_time`.
-3. The first set is for the slot after the parent's future slot. Derive its input from the parent's future output with
-   the rule in [Finding the next slot input]. Use the `slot_iterations` and the parameters change, if any, of the
-   parent's block header.
-4. The input of each following set is derived the same way from the output of the set before it, its last checkpoint.
-5. Verify every set against its input (see [Proof-of-Time]).
-6. Start from the parent's `proof_of_time` and follow the chain for `s - parent_slot` slots. The output reached must be
-   the block's `proof_of_time`. Every slot on the way was checked in step 5 or with the checkpoints of an ancestor.
-
-[Proof-of-Time]: ../Primitives/Proof_of_Time.md
-
-Steps 3 and 4 take each input from the claimed output of the previous slot. So the inputs of all sets are known before
-any of them is verified, and all sets can be verified at the same time. If any claimed output is wrong, the set of that
-slot fails to verify.
-
-The inputs in steps 3 and 4 use the parameters change of the parent block, not one that the block itself announces.
-The next block starts after this block's future slot. So a change announced by a block must take effect after its
-future slot, or it would never be mixed in.
 
 ## Entropy injection
 
@@ -158,12 +134,11 @@ only on the Proof-of-Time output of its slot. The genesis block is never a sourc
 
 <!-- TODO: describe how `slot_iterations` increases once the mechanism is decided, only an increase is planned -->
 
-The announced change stays in the block header of every following block until the slot iterations of a block include
-it. Slot iterations are the number of iterations right after the parent's slot. So the first block whose parent is at
-most one slot before the change's slot drops the change. A block whose parent is earlier still carries it, even if its
-own slot reached the change's slot, because otherwise its children would lose the new number of iterations. So the
-block header of any block has everything needed to continue the chain from its future slot. Verification derives the
-expected change of every block from its parent and rejects a block header that differs.
+A block header carries the pending change until its own `slot_iterations` includes it. `slot_iterations` is the number
+of iterations of the slot right after the parent's slot. So a block still carries the change if it takes effect more
+than one slot after the parent's slot, even when the block's own slot is past it. Otherwise, the block's children
+wouldn't learn the new number of iterations. This way, a block header always has everything needed to continue the chain
+from its future slot.
 
 ### Why the lookback
 
@@ -181,23 +156,23 @@ blocks are at different slots have different Proof-of-Time chains from the earli
 
 ### Why the delay
 
-The delay has two lower bounds. First, a change must take effect after the future slot of the block that announces it,
-as described in [Checking the checkpoints]. Second, that block is built only once the chain has reached its future
-slot. Other nodes receive it a little later, and by then they may already be computing the slot after the future slot.
-If the change applied to that slot, they would have to discard it and compute it again with the entropy, a
-Proof-of-Time reorg (see [Proof-of-Time reorgs]). So a change takes effect at the earliest two slots after the future
-slot. The chain specification asserts this at compile time: `entropy_injection_delay > block_authoring_delay + 1`.
+The delay has two lower bounds. First, a change must take effect after the future slot of the block that announces it.
+The checkpoints of a block are derived with the change that its parent carries, and the next block starts after this
+block's future slot. So an earlier change would never be mixed in. Second, that block is built only once the chain has
+reached its future slot. Other nodes receive it a little later, and by then they may already be computing the slot after
+the future slot. If the change applied to that slot, they would have to discard it and compute it again with the
+entropy, a Proof-of-Time reorg (see [Proof-of-Time reorgs]). So a change takes effect at the earliest two slots after
+the future slot. The chain specification asserts this at compile time:
+`entropy_injection_delay > block_authoring_delay + 1`.
 
-[Checking the checkpoints]: #checking-the-checkpoints
 [Proof-of-Time reorgs]: ../Slots.md#proof-of-time-reorgs
 
 ### Why injections don't overlap
 
-An injection block whose parent still carries a pending change keeps that change and skips its own injection. The
-chain specification rules this out with the assertion `entropy_injection_interval > entropy_injection_delay`, which also
-rules out an interval of zero. Each block is at least one slot after its parent. So the parent of the next injection
-block is at least `entropy_injection_interval - 1` slots after the previous injection block, which is not before the
-slot of the previous change. The next injection block therefore drops the previous change.
+The chain specification asserts at compile time that `entropy_injection_interval` is larger than
+`entropy_injection_delay`. Every block is at least one slot after its parent. So by the next injection block, even if
+every slot had a block, the previous change has taken effect and isn't in the block header anymore. A block header never
+has to carry two changes.
 
 ## Finding the next slot input
 
@@ -218,6 +193,26 @@ iterations in effect, and the parameters change that is pending, if any:
 A node's local Proof-of-Time state follows its best block (see [Following the best block]). When the best block changes,
 the node applies the rule to the block's future slot, its future output and the change in its block header, and
 continues from there.
+
+## Checking the checkpoints
+
+To check the Proof-of-Time of a block for slot `s` whose parent is at slot `parent_slot`:
+
+1. The number of checkpoint sets must be the block's future slot minus the parent's future slot.
+2. The last checkpoint of the last set must be the block's `future_proof_of_time`.
+3. The first set is for the slot after the parent's future slot. Derive its input from the parent's future output with
+   the rule in [Finding the next slot input]. Use the `slot_iterations` and the parameters change, if any, of the
+   parent's block header.
+4. The input of each following set is derived the same way from the output of the set before it, its last checkpoint.
+5. Verify every set against its input (see [Proof-of-Time]).
+6. Start from the parent's `proof_of_time` and follow the chain for `s - parent_slot` slots. The output reached must be
+   the block's `proof_of_time`. Every slot on the way was checked in step 5 or with the checkpoints of an ancestor.
+
+[Proof-of-Time]: ../Primitives/Proof_of_Time.md
+
+Steps 3 and 4 take each input from the claimed output of the previous slot. So the inputs of all sets are known before
+any of them is verified, and all sets can be verified at the same time. If any claimed output is wrong, the set of that
+slot fails to verify.
 
 > [!TIP]
 > **With shards**

@@ -39,8 +39,8 @@ A few terms are used on all pages:
 - **Chain and shard:** every chain is a shard. The beacon chain is the shard with index 0.
 - **Block number:** the height of a block in its chain. The genesis block has block number 0.
 - **Best block:** the block a node treats as the tip of its chain and builds on.
-- **Confirmed:** a block that can't be replaced anymore, because it is `block_confirmation_depth` blocks below the best
-  block. All chains that can still be extended contain the same confirmed blocks.
+- **Confirmed:** a block that can't be replaced anymore, because it is at least `block_confirmation_depth` blocks below
+  the best block. All chains that can still be extended contain the same confirmed blocks.
 - **Parameters** have the same names as in the code, such as `block_authoring_delay`. Values are labelled "planned"
   where development chains use a different one, and "currently" where they may still change.
 

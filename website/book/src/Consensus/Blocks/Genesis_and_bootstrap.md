@@ -58,10 +58,8 @@ range is chosen for a chain that starts from zero plotted space (see [The initia
 
 Without plotted space no block can be produced, and without blocks there would be no history to plot. So the genesis
 block is archived at once, without waiting for confirmation. It fills only a small part of the first recorded history
-segment of 128 MiB, so zero bytes follow it up to the end, which completes the segment (see
-[Archiving confirmed blocks]). This genesis segment gives farms history to plot from the first moment.
-
-[Archiving confirmed blocks]: ../Archival_history/Segments.md#archiving-confirmed-blocks
+segment of 128 MiB, so zero bytes follow it up to the end, which completes the segment. This genesis segment gives farms
+history to plot from the first moment.
 
 History size 1 is the genesis segment alone, 256 pieces (see [History size]). Until blocks fill the next recorded
 history segment and a block includes it, every sector is plotted at history size 1 and selects all its pieces from these
@@ -86,26 +84,20 @@ history size 1 and finds a solution in it. Three things about block 1 are specia
 
 ## The first periodic events
 
-Three rules repeat every fixed number of blocks. With the planned values, the first retarget is at block 180, the first
-entropy injection at block 300, and rotation 1 starts at block 560.
+Retargets and entropy injections repeat every fixed number of blocks. With the planned values, the first retarget is at
+block 180 and the first entropy injection at block 300.
 
-**Solution range retarget.** Every block whose block number is a multiple of `retarget_interval` (currently 180)
-carries the next solution range. The first is block 180. It measures the slots from the genesis block, at slot 0, to
-its own slot, and the new range applies from block 181 on (see [The solution range]). These slots include those before
-block 1, while the first sectors were plotted, so the first retarget sees slower blocks than the plotted space
-produces.
+**Solution range retarget.** Every block whose block number is a multiple of `retarget_interval` (currently 180) carries
+the next solution range. The first is block 180. It measures the slots from the genesis block, at slot 0, to its own
+slot, and the new range applies from block 181 on (see [The solution range]). These slots include the time before block
+1, when the first sectors were still being plotted, so the first retarget sets a wider range than the plotted space
+alone would.
 
 [The solution range]: ../Farming/Auditing.md#the-solution-range
 
 **Entropy injection.** With the planned values, block 300 is the first injection block, with entropy from block 100:
 earlier blocks have no source block, or the genesis block would be the source (see [Entropy injection]). Until
 `entropy_injection_delay` slots after block 300, the Proof-of-Time chain follows from the external entropy alone.
-
-**Shard rotation.** Rotation 0 takes its entropy from the genesis block, which exists from the start. So it needs no
-delay and lasts until block `shard_rotation_interval + shard_rotation_delay`, where rotation 1 starts with entropy from
-block `shard_rotation_interval` (see [Rotations]).
-
-[Rotations]: ../Sharding/Shard_assignment.md#rotations
 
 ## The initial solution range
 
@@ -124,12 +116,10 @@ Once more than about 1 TiB is plotted, blocks come in more than `slot_probabilit
 that came faster narrows the range by up to a factor of 4. The range for 1024 times as much space, 1 PiB, is at least
 five retargets away (\\( 4^5 = 1024 \\)).
 
-A farm's chance to produce a block is proportional to its share of all plotted space. While farms are still plotting,
-those that plot faster hold a larger share than they will once the others finish plotting.
-
 > [!TIP]
 > **With shards**
 >
-> In rotation 0, the shard of every farm depends on the external entropy of the genesis block (see [Shard assignment]).
+> Shard rotations are periodic too. Rotation 0 takes its entropy from the genesis block. With the planned values,
+> rotation 1 starts at block 560, and each following one 360 blocks after the previous one (see [Rotations]).
 
-[Shard assignment]: ../Sharding/Shard_assignment.md
+[Rotations]: ../Sharding/Shard_assignment.md#rotations

@@ -9,32 +9,28 @@ segment becomes an archived history segment of pieces.
 
 ## Archiving confirmed blocks
 
-A node's archiver appends the blocks of a chain to the archived history of that chain, one block at a time, in order of
-block number. A block is archived once it is confirmed. When a block with block number `n` is imported, block
-`n - block_confirmation_depth` is confirmed, and the archiver adds it to archived history. Importing block `n` doesn't
-complete until the archiver has processed that block. If the block completes a segment, the segment is
-therefore known before any block on top of block `n` is built or verified. This matters because such a block must
-include the new segment, as described in [Including new segments in blocks].
+The archiver of a node appends confirmed blocks to the archived history of their chain, in order of block number.
+Importing block `n` confirms block `n - block_confirmation_depth`, and the archiver processes that confirmed block as
+part of the import. So if it completes a segment, the segment is known before any block on top of block `n` is built or
+verified. This matters because such a block must include the new segment (see [Including new segments in blocks]).
 
 [Including new segments in blocks]: #including-new-segments-in-blocks
 
-The genesis block is archived right away, without waiting for confirmation. On the beacon chain it is followed by
-padding up to the end of the first segment, which completes that segment. Farms therefore have history to plot from
-the start (see [Genesis and bootstrap]).
+The genesis block is archived right away. On the beacon chain, it also completes the first segment (see
+[The genesis segment]).
 
-[Genesis and bootstrap]: ../Blocks/Genesis_and_bootstrap.md
+[The genesis segment]: ../Blocks/Genesis_and_bootstrap.md#the-genesis-segment
 
-The archiver never undoes its work. Segment roots end up in blocks and super segments, and farms plot pieces derived
-from them. If archived history could change, those roots and plots would become invalid. Confirmation guarantees that
-it doesn't. A confirmed block can't be replaced, so every chain that can still be extended contains every archived
-block. Each block to archive is a child of the last archived block, and archived history is append-only.
+The archiver never undoes its work: blocks include the segment roots, and farms plot pieces derived from the segments.
+This is safe because a confirmed block can't be replaced (see [Confirmation]).
+
+[Confirmation]: ../Blocks/Confirmation.md
 
 ## Segment items
 
-A recorded history segment holds 128 MiB of data ([`RecordedHistorySegment::SIZE`]), which is 128 records of 1 MiB. The
-size is the same for every segment, so every segment yields the same number of pieces. A piece index therefore
-determines the segment of the piece and its position in it (see [Global history]). Block boundaries don't line up with
-segment boundaries. So a block can start in one segment and continue in the next.
+A recorded history segment holds 128 MiB of data ([`RecordedHistorySegment::SIZE`]). The size is the same for every
+segment, so that the position of any piece can be computed from its index (see [Global history]). Blocks don't line up
+with segments, so a block can start in one segment and continue in the next.
 
 [Global history]: Global_history.md
 [`RecordedHistorySegment::SIZE`]: /rust-docs/ab_core_primitives/segments/struct.RecordedHistorySegment.html
@@ -59,19 +55,19 @@ documentation.
 
 The archiver keeps one segment open and writes each block into it:
 
-1. If the open segment can hold a block item with the whole block, write one.
-2. Otherwise, write a block start item with as many bytes of the block as fit, and complete the segment. Write the rest
-   of the block into the following segments, one block continuation item per segment. Each holds as many of the
-   remaining bytes as fit, and each segment it fills is completed.
-3. Whenever the space left in the open segment is too small for a block item with at least one byte of a block,
-   complete the segment.
+1. If the whole block fits into the open segment, write a block item.
+2. Otherwise, fill the segment with a block start item, complete it and open the next one. Write the rest of the block
+   there as a block continuation item. If the rest doesn't fit either, fill and complete that segment too, and continue
+   in the next one.
+3. After every item, if the space left is too small for a block item with at least one byte of a block, complete the
+   segment.
 
-Completing a segment fills the rest of it with zero bytes. A zero byte where the next item would start is the kind of a
-padding item, so this filler reads as a padding item. Every segment except the first starts with a parent segment
-header item, which holds the header of the segment completed before it.
+Completing a segment fills the rest of it with zero bytes. Zero is also the kind of a padding item, so they read as
+padding. Every segment except the first starts with a parent segment header item, which holds the header of the segment
+completed before it.
 
-As a result, a block start always holds at least one byte of its block, but never the whole block. A segment holds at
-most one block start, at its end. It holds at most one block continuation, right after the parent segment header.
+As a result, a segment has at most one block continuation, right after the parent segment header, and at most one block
+start, at its end.
 
 Two consecutive segments look like this:
 
@@ -95,12 +91,10 @@ b44: "Block 44"
 more: "…"
 ```
 
-History contains blocks, and blocks contain transactions. So users can store data in history with ordinary
-transactions, and retrieve it later from the Distributed Storage Network (see [Retrieval and storage]). For that, the
-archiver maps objects inside blocks, such as data in a transaction, to where each of them starts in archived history:
+The archiver also maps objects inside blocks, such as data in a transaction, to where they start in archived history:
 the position of a piece in its segment and an offset in the record of that piece ([`GlobalObject`]). Once a super
-segment gives the segment its global index, the position becomes a piece index. These mappings are what turns archived
-history into storage that users can retrieve data from.
+segment gives the segment its global index, the position becomes a piece index. This is how users find data that they
+stored with a transaction (see [Retrieval and storage]).
 
 [Retrieval and storage]: Retrieval_and_storage.md
 [`GlobalObject`]: /rust-docs/ab_archiving/objects/struct.GlobalObject.html
@@ -126,7 +120,7 @@ segment. This has two effects:
 
 - **The segment root commits to all earlier history.** The segment root commits to every byte of the segment, including
   the previous segment header. That segment header contains the previous segment root, which in turn commits to the
-  segment header before it, and so on back to the first segment.
+  segment header before it, and so on.
 - **A segment can be decoded on its own.** The parent segment header tells a reader the index of the segment: one more
   than the parent's. Its last archived block gives the number of the first block that starts in the segment, and
   whether the segment begins with the continuation of a block. [`Reconstructor`] uses this to recover blocks from the
@@ -134,9 +128,7 @@ segment. This has two effects:
 
 [`Reconstructor`]: /rust-docs/ab_archiving/reconstructor/struct.Reconstructor.html
 
-A segment header and its last archived block are all the state the archiver needs. To continue from them, the archiver
-starts the next segment with that segment header and writes the rest of the last archived block, if any. Archiving then
-goes on with the next block. No earlier blocks are needed.
+The last segment header and its last archived block are all the archiver needs to continue, for example after a restart.
 
 ## Including new segments in blocks
 
@@ -147,20 +139,13 @@ them.
 [`OwnSegments`]: /rust-docs/ab_core_primitives/block/body/struct.OwnSegments.html
 
 Take a segment whose last archived block is `n`. Block `n` is archived when block `n + block_confirmation_depth` is
-imported, so that is when the segment is completed. The next block, `n + block_confirmation_depth + 1`, must include
-it. A large block can complete several segments. All of them have `n` as their last archived block and are included
-together in that block. Every node derives the same segments from its own archived history. Verification rejects a
-block that includes different segments, including a block that includes segments when there are none to include or
-leaves out segments it must include.
+imported, so the next block, `n + block_confirmation_depth + 1`, must include the segment. A large block can complete
+several segments, which are then included together. Every node derives the same segments from its own archived history,
+and a block must include exactly those, or none if there are none.
 
 The genesis segment of the beacon chain is the exception. It is included in block 1. The beacon chain block that
 includes new segments of the beacon chain also immediately adds their roots to a new super segment (see
 [Global history]). Segments of other shards take a longer way into the global history.
-
-## From segments to pieces
-
-When a segment is complete, its bytes are split into records. [Pieces] describes how the records are erasure coded,
-how the segment root commits to them, and how each record becomes a piece.
 
 > [!TIP]
 > **From Subspace**

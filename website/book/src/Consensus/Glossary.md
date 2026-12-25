@@ -4,7 +4,7 @@ A short definition of each term, with a link to the page that explains it.
 
 ## Chains and blocks
 
-- **Archiving point:** the block number that the next block confirms, blocks at or below it are not accepted anymore
+- **Archiving point:** the block number that the next best block confirms. Other blocks at or below it are rejected
   ([Confirmation]).
 - **Beacon chain:** the chain at the top of the hierarchy, the shard with index 0 ([Shard hierarchy]).
 - **Best block:** the block a node builds on ([Overview]).
@@ -91,6 +91,8 @@ A short definition of each term, with a link to the page that explains it.
 
 - **Auditing:** checking in every slot whether a farm has a chunk close enough to the challenge ([Auditing]).
 - **Candidate:** an audited chunk within the solution range, before it is turned into a solution ([Auditing]).
+- **Encoded chunk:** a chunk of an extended record masked with the hash of a Proof-of-Space proof, as plots store it
+  ([Plotting]).
 - **Farm:** an identity with its plots and seal keys, at most \\( 2^{16} \\) sectors ([Farming]).
 - **Farm commitments:** the shard membership commitments and the seal key commitments of a farm ([Farm commitments]).
 - **Farm commitments root:** the root of everything a farm commits to before plotting, a part of every sector ID
@@ -140,8 +142,8 @@ A short definition of each term, with a link to the page that explains it.
 - **Shard:** any chain of the hierarchy ([Sharding]).
 - **Shard confirmation window:** the blocks after a base block in which a shard can still replace its segments
   ([Sharded history]).
-- **Shard membership commitment:** a value that a farm reveals for each rotation and that decides its shard together
-  with shard membership entropy. It is secret until then ([Farm commitments]).
+- **Shard membership commitment:** a secret value that a farm reveals in its solutions, a new one for each rotation.
+  Together with shard membership entropy, it decides the shard of the farm ([Farm commitments]).
 - **Shard membership entropy:** the random value that all farms share in a rotation ([Shard assignment]).
 - **Shard rotation:** the period for which farms stay on the same shards ([Rotations]).
 

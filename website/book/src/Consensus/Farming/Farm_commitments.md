@@ -46,54 +46,13 @@ farm_root -> sector_id
 sector -> sector_id
 ```
 
-## Keys bound to the chain and the farm
-
-Every hash of farm commitments is keyed, with one key per purpose:
-
-- The steps of shard membership commitment chains, the shard membership commitments tree and the farm commitments root
-  use fixed keys, the same on every chain. The farm's secret seed keys only value 0 of each chain.
-- The WOTS+C public seed of the farm's seal keys and the seal key commitments tree use keys derived with BLAKE3's
-  `derive_key` from the genesis root and the farm's shard membership commitments root ([`SealKeyHashingKeys`]). They
-  are different for every chain, and for every farm with its own shard membership commitments.
-
-[`SealKeyHashingKeys`]: /rust-docs/ab_core_primitives/farm_commitments/struct.SealKeyHashingKeys.html
-
-All inputs are public, so anyone can derive these keys. Each purpose has its own key (see [Keys as domain separators]).
-The farm commitments root commits to the seal keys, so another chain gives another farm commitments root, and plots
-made for one chain are useless on any other.
-
-[Keys as domain separators]: ../Primitives/Hashing_and_Merkle_trees.md#keys-as-domain-separators
-
-The genesis root matters for launch. It becomes known only shortly before launch, and without it no farm can compute its
-seal key commitments. So nothing can be plotted before the chain starts (see [Genesis and bootstrap]).
-
-[Genesis and bootstrap]: ../Blocks/Genesis_and_bootstrap.md
-
-### Why only seal keys depend on the farm and the chain
-
-Keys that differ between farms make the hash functions of different farms different. Without them, a single search for
-a preimage or a second preimage targets the values of all farms at once, so each attempt is more likely to hit one of
-them. With about \\(2^{20} \\) farms, an attack that costs \\(2^{128} \\) hashes against one farm costs about
-\\(2^{108} \\) against some farm.
-
-For seal keys this would be fatal. An attacker could build a path from a key of their own and vary its last node until
-it matches the seal key commitments root of any farm. That key would then seal every solution of that farm. So the keys
-of seal keys depend on the farm.
-
-The keys of shard membership commitments can't depend on the farm without a per-farm value in every solution. Their root
-is the first per-farm value a verifier computes, and the keys of seal keys are derived from it. Sharing them costs only
-privacy, so they are fixed. Deriving them from the genesis root would only stop a search from starting before launch,
-which is short compared to the life of the chain. All farms reveal values at the same chain and position in a rotation,
-so a preimage search for the next value targets all of them at once. A hit after about \\(2^{108} \\) hashes reveals the
-next shard of one farm, which the search can't choose, for one rotation, and the search has to finish before the farm
-reveals the value itself.
-
 ## Shard membership commitments
 
 A shard membership commitment is a 16-byte value. A farm reveals one of them in every solution, and the value depends
-only on the shard rotation of the block. Together with `shard_membership_entropy`, it decides which leaf shard the farm
-is assigned to in that rotation. The value must be secret until it is revealed, so that nobody can tell a farm's next
-shard in advance. Yet every revealed value must be checkable against a root that the farm fixed before plotting.
+only on the shard rotation of the block. Together with `shard_membership_entropy`, a random value that all farms share
+in a rotation (see [Shard assignment]), it decides which leaf shard the farm is assigned to in that rotation. The value
+must be secret until it is revealed, so that nobody can tell a farm's next shard in advance. Yet every revealed value
+must be checkable against a root that the farm fixed before plotting.
 
 ### Hash chains
 
@@ -154,19 +113,16 @@ value_index = CHAIN_LENGTH - 1 - rotation_index % CHAIN_LENGTH
 ```
 
 Each chain serves \\(2^{10} \\) consecutive rotations, and its values are revealed backwards. Rotation 0 reveals value
-1023 of chain 0, one step before its chain end. Rotation 1 reveals value 1022, and rotation 1023 reveals value 0. Then
-rotation 1024 reveals value 1023 of chain 1, and so on.
+1023 of chain 0, one step before its chain end, and rotation 1023 reveals value 0. Then rotation 1024 reveals value 1023
+of chain 1, and so on.
 
-Revealing backwards is what keeps the next value secret. A verifier hashes the revealed value forward to the chain end
-and checks the chain end against the root. Hashing forward from a revealed value only gives the values of earlier
-rotations, which are already public. The value of the next rotation is a preimage of the current one. Computing it from
-public data means inverting the hash. So after a reveal, outsiders know which chain and position come next, but not the
-value, and so not the next shard.
+Revealing backwards keeps the next value secret. A verifier hashes the revealed value forward to the chain end and
+checks it against the root. The values it passes on the way belong to earlier rotations and are already public. The
+value of the next rotation is a preimage of the revealed one, so computing it means inverting the hash.
 
-The revealed value depends only on the rotation index. It doesn't depend on when the farm plotted or how often it wins.
-A farm that wins several times in one rotation reveals the same value every time. The number of steps from the revealed
-value to its chain end depends only on the rotation index too. So it is the same for all farms, and no farm can make its
-blocks more expensive to verify than those of others.
+The revealed value depends only on the rotation index, not on when the farm plotted or how often it wins. The number of
+steps to the chain end is therefore the same for all farms, and no farm can make its blocks more expensive to verify
+than those of others.
 
 After \\(2^{18} \\) rotations, chain 0 is used again, and the values of the previous cycle are revealed again. At about
 72 minutes per rotation, that takes about 36 years. From then on, anyone who recorded a farm's earlier solutions can
@@ -197,11 +153,12 @@ value, also on the beacon chain, because the verifier recomputes the farm commit
 
 ## Seal key commitments
 
-A farm has [`WotsPlusCSealKeyIndex::NUM_KEYS`] WOTS+C seal keys, \\(2^{20} \\) of them, and seals every block with a
-new one ([Farm identity and seal keys] describes how they are derived and used). The seal key commitments tree
+A farm has [`WotsPlusCSealKeyIndex::NUM_KEYS`] WOTS+C seal keys, \\(2^{20} \\) of them, and seals every block with a new
+one ([Farm identity and seal keys] describes how they are derived and used). The seal key commitments tree
 ([`SealKeyCommitmentsMerkleTree`]) has one leaf per seal key. The leaf at index `k` is the compressed 16-byte WOTS+C
-public key of the seal key with index `k`. The tree is balanced, with 16-byte nodes, and keyed with the farm's own seal
-key commitments tree key. Its 16-byte root is the seal key commitments root.
+public key of the seal key with index `k`. The tree is balanced, with 16-byte nodes, and keyed with a key of the farm's
+own (see [Keys bound to the chain and the farm](#keys-bound-to-the-chain-and-the-farm)). Its 16-byte root is the seal
+key commitments root.
 
 [`WotsPlusCSealKeyIndex::NUM_KEYS`]: /rust-docs/ab_core_primitives/wots_plus_c_seal/struct.WotsPlusCSealKeyIndex.html#associatedconstant.NUM_KEYS
 [`SealKeyCommitmentsMerkleTree`]: /rust-docs/ab_core_primitives/trees/type.SealKeyCommitmentsMerkleTree.html
@@ -225,17 +182,15 @@ farm_commitments_root = keyed_hash(
 
 [`FarmCommitmentsRoot::derive()`]: /rust-docs/ab_core_primitives/solutions/struct.FarmCommitmentsRoot.html#method.derive
 
-The input is 33 bytes, one BLAKE3 block. The seal type ([`BlockHeaderSealType`]) is an input, so one root can't be
-opened with seals of two different types.
+The seal type ([`BlockHeaderSealType`]) is an input, so one root can't be opened with seals of two different types.
 
 [`BlockHeaderSealType`]: /rust-docs/ab_core_primitives/block/header/enum.BlockHeaderSealType.html
 
-The root is 32 bytes, while the nodes of both trees are 16 bytes. The root is never sent, so its size costs no header
-bytes. Two sets of commitments with the same root would let a farm choose between two shards. With 32 bytes, a collision
-of the root itself is out of reach. The 16-byte shard membership commitments tree beneath it is the weaker point. A
-collision inside it gives one root two valid shard membership commitments in each rotation of one chain, so during those
-rotations the farm can reveal either and choose between two shards. [Security] compares the cost of attacks
-on all of these hashes.
+The root is 32 bytes, because two sets of commitments with the same root would let a farm choose between two shards. It
+is never sent, so its size costs no header bytes. [Grinding farm commitments] describes what a collision in the 16-byte
+tree beneath it takes and gives.
+
+[Grinding farm commitments]: ../Security.md#grinding-farm-commitments
 
 [Security]: ../Security.md
 
@@ -259,8 +214,46 @@ replotted. The reverse matters too: all sectors with the same root are on the sa
 
 [Why the size of a farm is limited]: ../Sharding/Farming_on_many_chains.md#why-the-size-of-a-farm-is-limited
 
-The farmer derives a farm's commitments from its identity secret, so a farm has one farm commitments root per chain.
-Sectors of every history size share it.
+## Keys bound to the chain and the farm
+
+Every hash of farm commitments is keyed, with one key per purpose:
+
+- The steps of shard membership commitment chains, the shard membership commitments tree and the farm commitments root
+  use fixed keys, the same on every chain. The farm's secret seed keys only value 0 of each chain.
+- The WOTS+C public seed of the farm's seal keys and the seal key commitments tree use keys derived with BLAKE3's
+  `derive_key` from the genesis root and the farm's shard membership commitments root ([`SealKeyHashingKeys`]). They are
+  different for every chain, and for every farm with its own shard membership commitments.
+
+[`SealKeyHashingKeys`]: /rust-docs/ab_core_primitives/farm_commitments/struct.SealKeyHashingKeys.html
+
+All inputs are public, so anyone can derive these keys. Each purpose has its own key (see [Keys as domain separators]).
+The farm commitments root commits to the seal keys, so another chain gives another farm commitments root, and plots made
+for one chain are useless on any other.
+
+[Keys as domain separators]: ../Primitives/Hashing_and_Merkle_trees.md#keys-as-domain-separators
+
+The genesis root matters for launch. It becomes known only shortly before launch, and without it no farm can compute its
+seal key commitments. So nothing can be plotted before the chain starts (see [Genesis and bootstrap]).
+
+[Genesis and bootstrap]: ../Blocks/Genesis_and_bootstrap.md
+
+### Why only seal keys depend on the farm and the chain
+
+If all farms used the same hash functions, a single search for a preimage or a second preimage would target the values
+of all of them at once, and each attempt would be more likely to hit one. With about \\(2^{20} \\) farms, an attack that
+costs \\(2^{128} \\) hashes against one farm costs about \\(2^{108} \\) against some farm. Keys that differ between
+farms prevent that.
+
+For seal keys, such a search would be fatal. An attacker could build a path from a key of their own and vary its last
+node until it matches the seal key commitments root of any farm. That key would then seal every solution of that farm.
+So the keys of seal keys depend on the farm.
+
+Shard membership commitments can't have keys of their own per farm. Their root is the first value of the farm that a
+verifier computes, so there is nothing to derive such keys from, and every solution would have to carry another value.
+Sharing the keys costs little. A preimage search for the next value targets all farms at once, but about \\(2^{108} \\)
+hashes only reveal the next shard of one farm, which the search can't choose, for one rotation, and only if the search
+ends before the farm reveals the value itself. [Security] also covers collisions in the tree. Deriving the keys from the
+genesis root would only stop a search from starting before launch, which is short compared to the life of the chain.
 
 ## How verifiers get the roots
 
@@ -278,24 +271,19 @@ commitments root from them ([`Solution::farm_commitments_root()`]):
 [`Solution::farm_commitments_root()`]: /rust-docs/ab_core_primitives/solutions/struct.Solution.html#method.farm_commitments_root
 [`Solution::shard_membership_commitments_root()`]: /rust-docs/ab_core_primitives/solutions/struct.Solution.html#method.shard_membership_commitments_root
 
-With that root it derives the sector ID and verifies the rest of the solution. There is no separate check of the
-revealed value, of either proof or of the recovered public key. A seal made with a key the farm didn't commit to gives a
-different farm commitments root. The sector ID and the Proof-of-Space seed then differ from those the sector was plotted
-with, and the Proof-of-Space check fails. On an intermediate or leaf shard block, the shard is checked first, so a wrong
-root usually fails there as a wrong shard. A wrong value or proof gives a different shard membership commitments root,
-and with it different keys for the seal. Under different keys, the message digest of the signature has the required
-digit sum only about once in 748 cases, as often as a signing attempt succeeds (see [One-time signatures]). So the seal
-almost always recovers no public key at all. In the remaining cases it recovers a different root, which fails like any
-other wrong root. Only two things are rejected on their own: a key index out of range, when the header is parsed, and a
-signature whose message digest doesn't have the required digit sum, because no public key can be recovered from it.
-[Block verification] describes the order of all checks.
+With that root, the verifier derives the sector ID and checks the rest of the solution. The revealed value, both proofs
+and the recovered public key have no checks of their own. If any of them is wrong, the root is different, and with it
+the sector ID and the Proof-of-Space seed, so the Proof-of-Space check fails. On an intermediate or leaf shard block, a
+wrong root usually fails earlier, because it gives another shard.
+
+Only two things are rejected directly: a key index out of range, when the header is parsed, and a signature whose
+message digest doesn't have the required digit sum, because no public key can be recovered from it (see
+[One-time signatures]). The latter is also what usually happens if the revealed value or its proof is wrong, because the
+seal is then checked with other keys. [Block verification] describes the order of all checks.
 
 [Block verification]: ../Blocks/Block_verification.md
 
-This is why the roots cost no bytes in the block header. The seal has to carry a signature and a proof of its key in
-any case. The solution has to reveal the shard membership commitment to prove the shard. Sending the roots as well
-would add bytes and a check that they match what the seal and the solution open. Recomputing them leaves nothing to
-mismatch.
+Sending the roots would only add bytes, and a check that they match what the seal and the solution prove anyway.
 
 ## Implementation notes
 

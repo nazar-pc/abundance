@@ -66,14 +66,13 @@ Two rules limit it:
 - A sector index has 16 bits, so a farm has at most \\( 2^{16} \\) sectors with different indices. With the planned
   `max_pieces_in_sector` of 1000, that is about 64 TiB, or up to about 123 TiB if a farm stores as many chunks per
   record as it can (see [Choosing among proofs]).
-- For each sector index, only one history size is valid at a time (see [Replot schedule]). Without this rule, a farm
-  could plot the same index at many history sizes. Each of them would be another sector, and all of them would be on the
-  same shard.
+- For each sector index, only one history size is valid at a time, so sectors plotted at other history sizes don't add
+  to the farm (see [Farms of fixed size]).
 
 Everything else that goes into a sector ID also decides the shard, through the farm commitments root. So there is no way
 to get more sectors on the same shard.
 
-[Replot schedule]: ../Farming/Replot_schedule.md
+[Farms of fixed size]: ../Farming/Replot_schedule.md#farms-of-fixed-size
 [Choosing among proofs]: ../Security.md#choosing-among-proofs
 
 The limit is a compromise. The amount of space a leaf shard needs to be safe is proportional to the size of the largest

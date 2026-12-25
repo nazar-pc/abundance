@@ -45,23 +45,17 @@ time, the sector selects its pieces from the history of that time.
 [Plotting]: ../Farming/Plotting.md
 [replot schedule]: ../Farming/Replot_schedule.md
 
-A plot doesn't store pieces as they are. For each record, it keeps half of the chunks of the extended record, masked
-with hashes of [Proof-of-Space] proofs. It also keeps the piece header of each piece. To recover a piece, the farm
-generates the Proof-of-Space proofs of the record again and unmasks the chunks. Then it recovers the source chunks with
-erasure coding (see [Erasure coding]). This costs far more than reading a stored piece.
+A plot doesn't store pieces as they are. To recover one, the farm has to generate the Proof-of-Space proofs of its
+record again, unmask the chunks and decode them (see [Recovering a piece]). This costs far more than reading a stored
+piece. So a farmer can also keep a piece cache: pieces stored as they are, small compared to its plots. That is what
+makes serving pieces to others sustainable, so that farmers have no reason to modify their software to stop serving
+them.
 
-[Proof-of-Space]: ../Primitives/Proof_of_Space.md
-[Erasure coding]: ../Primitives/Erasure_coding.md
+[Recovering a piece]: ../Farming/Plotting.md#recovering-a-piece
 
-A farmer can therefore also keep a piece cache: pieces stored as they are, not encoded. The cache is small compared to
-plots, and serving a piece from it costs no more than reading it from disk. That is what makes serving pieces to
-others sustainable for farmers, so that they have no reason to modify their software to stop serving them.
-
-Which pieces a farmer caches follows from its network identity: it keeps the pieces whose piece indices are closest to
-it, by XOR distance. When its node reports a new super segment, the farmer gets the pieces of the new segments that its
-cache should hold from its node. With shards, a node only has the segments of the shards it follows. The farmer
-retrieves every other piece its cache should hold once from the DSN. Pieces need time to spread this way, which is why
-farmers start replotting with a delay after new history appears.
+A farmer caches the pieces whose piece indices are closest to its network identity, by XOR distance. After a new super
+segment, it adds the new pieces that belong in its cache. Its node provides those of the shards it follows, and the DSN
+all others. Pieces need time to spread this way, so farmers wait before they replot (see [replot schedule]).
 
 <!-- TODO: describe how farmers find each other's pieces once networking is decided -->
 
@@ -95,15 +89,15 @@ other valid piece of history (see [Verifying a piece]).
 [Verifying a piece]: Pieces.md#verifying-a-piece
 
 A farmer checks every piece it receives from other farms. It doesn't check pieces from its own node, which it trusts by
-design (see [Overview]). A piece that fails the checks is discarded.
+design (see [The farmer and its node]). A piece that fails the checks is discarded.
 
-[Overview]: ../Overview.md
+[The farmer and its node]: ../Farming.md#the-farmer-and-its-node
 
 ## Recovering a missing piece
 
 A piece that no one provides is recovered from other pieces of its segment. Any 128 of the 256 pieces of an archived
-history segment recover all of them, in any mix of source and parity pieces (see [Erasure coding]). In its simple
-reference form, recovery takes these steps:
+history segment recover all of them, in any mix of source and parity pieces. In its simple reference form, recovery
+takes these steps:
 
 1. Obtain pieces of the same segment until 128 are present. Check each of them.
 2. Recover the records of all 256 pieces from the records of these 128 pieces.
@@ -128,12 +122,11 @@ The checks in step 1 matter, because erasure coding can't tell a wrong record fr
 Archived history also gives back the blocks. Confirmed blocks are copied into segments unchanged (see [Segments]), and
 the source records of a segment are the bytes of its recorded history segment. To recover the blocks of a segment:
 
-1. Obtain any 128 pieces of the segment and check them.
-2. Recover the 128 source records. If all source pieces are present, there is nothing to decode. Parity records are
-   only inputs here.
-3. Read the segment items in order. In every segment except the first, the parent segment header at its start gives
-   the index of the segment and the number of the first block that starts in it.
-4. Complete a block that continues past the end of the segment with the block continuations at the start of the
+1. Obtain any 128 pieces of the segment and check them. If they aren't the 128 source pieces, recover the records of the
+   missing source pieces with erasure coding.
+2. Read the segment items in order. In every segment except the first, the parent segment header at its start gives the
+   index of the segment and the number of the first block that starts in it.
+3. Complete a block that continues past the end of the segment with the block continuations at the start of the
    following segments.
 
 Segments are processed in consecutive order, and processing can start at any segment. A block that started before the

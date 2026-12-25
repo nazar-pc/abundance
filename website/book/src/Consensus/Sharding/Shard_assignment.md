@@ -98,13 +98,12 @@ The farm commitments root fixes the shard membership commitments of all rotation
 (see [The farm commitments root]). So a farm that wants another shard has to plot again from the beginning, and it gets
 a random shard in every rotation again.
 
-An attacker can create many identities without plotting them, and look for one that will be in the right shard. This
-only works for a rotation whose entropy is already known, and from the next rotation on the shard of that farm is random
-like any other. With the planned values, the entropy becomes known 560 blocks before the rotation ends, less than two
-hours. In that time, the attacker has to plot the selected farms. For a majority in the leaf shard, they have to make up
-the difference between the attacker's space and the space of honest farms there. With 35 PiB in a leaf shard, 70% of it
-honest (see [How much space a leaf shard needs]), that is about \\( 0.7 \cdot 35 - 0.3 \cdot 35 = 14 \\) PiB, and the
-next rotation needs as much again.
+An attacker can create identities without plotting them, and look for one that will be in the right shard. This only
+works once the entropy of a rotation is known, 560 blocks before the rotation ends with the planned values, less than
+two hours. In that time, it has to plot enough farms to outweigh the honest space of the shard. With 35 PiB in a leaf
+shard, 70% of it honest (see [How much space a leaf shard needs]), that is about
+\\( 0.7 \cdot 35 - 0.3 \cdot 35 = 14 \\) PiB. In the next rotation these farms are in random shards, so the attacker has
+to plot as much again.
 
 [The farm commitments root]: ../Farming/Farm_commitments.md#the-farm-commitments-root
 [How much space a leaf shard needs]: ../Security.md#how-much-space-a-leaf-shard-needs

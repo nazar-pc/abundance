@@ -137,9 +137,10 @@ Seal randomizers are therefore derived with a hash keyed with the farm's secret 
 the message, the key index and part of the public seed. Nobody without the secret seed can predict the randomizers. The
 signatures of one key reveal nothing about the randomizers of another.
 
-Randomizers must also be long enough that an attacker can't guess which of the randomizers giving valid digests the
-signer will use. [`MIN_RANDOMIZER_BITS`] computes the minimum length from the parameters, so that such attacks don't get
-below the security level of the scheme. For the block seal parameters it is 69 bits, rounded up to 9 bytes.
+Being unpredictable only helps if there are enough randomizers. Only some of them give a valid digest of a message. If
+there were few, an attacker who found a collision for one of them would have a good chance that the signer uses exactly
+that one. [`MIN_RANDOMIZER_BITS`] computes the length from which this is no cheaper than breaking the signature itself.
+For the block seal parameters it is 69 bits, rounded up to 9 bytes.
 
 [`MIN_RANDOMIZER_BITS`]: /rust-docs/ab_wots/wots_plus_c/constant.MIN_RANDOMIZER_BITS.html
 

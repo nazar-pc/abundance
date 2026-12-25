@@ -6,6 +6,13 @@ keeps only half of each extended record it plots. Abundance therefore extends da
 
 This page describes the code and at which levels consensus uses it.
 
+> [!TIP]
+> **From Subspace**
+>
+> Extending segments and records 1:2 comes from Subspace. Its code works over the BLS12-381 scalar field to match its
+> KZG commitments, which limits chunks to 31 bytes in practice, and it interleaves source and parity. Abundance uses a
+> binary-field code with 32-byte chunks and puts source before parity.
+
 ## The code
 
 The code is a systematic Reed-Solomon code over the binary field \\(GF(2^{16}) \\). It is implemented by the
@@ -45,9 +52,7 @@ time:
   are inputs only. This is what reading data back needs.
 - **Recover all:** fill in missing source and parity units.
 
-Recovery fails if fewer than half of the units are present in total. Each operation has a variant for units stored
-contiguously. It also has a "scattered" variant for units spread across memory, such as the records inside pieces, so
-they don't have to be copied first.
+Recovery fails if fewer than half of the units are present in total.
 
 [`ErasureCoding`]: /rust-docs/ab_erasure_coding/struct.ErasureCoding.html
 

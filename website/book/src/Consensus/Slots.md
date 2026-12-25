@@ -49,28 +49,25 @@ s0 -> s1 -> s2 -> dots
 
 Each arrow that ends at a slot output is one Proof-of-Time evaluation of `slot_iterations` iterations.
 
-Step 2 has one exception. Every `entropy_injection_interval` blocks, a block schedules entropy to be mixed into the
-chain at a later slot. The entropy is derived from an earlier block, including its solution. The slot is a fixed number
-of slots after the slot of the block that schedules it. At that slot the seed is the BLAKE3 hash of the entropy and the
-previous output, truncated to 16 bytes.
+Step 2 has one exception, entropy injection. Every `entropy_injection_interval` blocks, a block schedules entropy for a
+slot that is a fixed number of slots after its own. At that slot, the seed is the BLAKE3 hash of the entropy and the
+previous output, truncated to 16 bytes. The entropy is derived from an earlier block, including its solution.
 
-Without injection, the whole chain would follow from the output of slot 0. A timekeeper with a faster CPU than everyone
-else would then get further ahead the longer the chain runs. With injection, the chain depends on blocks. Nobody knows
-at which slot the entropy enters before the block that schedules it exists. So nobody can compute the chain past that
-slot in advance. [Proof-of-Time in blocks] describes the schedule.
+Without injection, the whole chain would follow from the output of slot 0, and a timekeeper with a faster CPU than
+everyone else would get further and further ahead. With it, nobody can compute the chain past the injection slot before
+the block that schedules the injection exists. [Proof-of-Time in blocks] describes the schedule.
 
-The output of a slot can't be known before the slot is computed. That makes it a source of randomness. The output and
-the slot number are hashed into the slot's global challenge: the BLAKE3 hash of the output followed by the slot number
-as 8 little-endian bytes ([`derive_global_challenge()`]). Farms audit their sectors against it (see [Auditing]).
+The output of a slot can't be known before the slot is computed, which makes it a source of randomness. The global
+challenge of the slot is the BLAKE3 hash of the output followed by the slot number as 8 little-endian bytes
+([`derive_global_challenge()`]). Farms audit their sectors against it (see [Auditing]).
 
 [`derive_global_challenge()`]: /rust-docs/ab_core_primitives/pot/struct.PotOutput.html#method.derive_global_challenge
 [Auditing]: Farming/Auditing.md
 
 ## Slot numbers
 
-Slot numbers ([`SlotNumber`]) are 64-bit integers that count Proof-of-Time evaluations. The genesis block has slot 0.
-Its output is not evaluated, it comes from external entropy. The first evaluation, from the output of slot 0, is slot 1.
-Slot `s + 1` is always computed from the output of slot `s`.
+Slot numbers ([`SlotNumber`]) are 64-bit integers that count Proof-of-Time evaluations. The genesis block has slot 0,
+whose output comes from external entropy instead of an evaluation.
 
 [`SlotNumber`]: /rust-docs/ab_core_primitives/pot/struct.SlotNumber.html
 
@@ -115,13 +112,11 @@ first slots would follow from values known long in advance, and someone could co
 
 ## Timekeepers
 
-A timekeeper computes the chain: it evaluates one slot after another, without pause. Each step depends on the previous
-one, so it needs one CPU core with the highest possible clock frequency, dedicated to this work.
+A timekeeper computes the chain, one slot after another without pause. This needs one CPU core with the highest possible
+clock frequency, dedicated to this work.
 
-The output depends only on the seed and `slot_iterations`. Nothing secret is involved, and nothing is signed. Two
-timekeepers that start from the same seed compute exactly the same outputs. So timekeepers don't compete with each
-other, and a proof is equally valid whoever computed it. A timekeeper with a faster CPU sees outputs earlier than
-others. [Security] analyzes how much that matters.
+The output depends only on the seed and `slot_iterations`. Nothing is signed, so a proof is equally valid whoever
+computed it, and timekeepers don't compete with each other. [Security] analyzes how much a faster timekeeper matters.
 
 [Security]: Security.md
 
@@ -130,38 +125,27 @@ ones are still useful as backups: without slots the protocol stalls, so the chai
 timekeepers stop.
 
 Other nodes don't need to compute the chain. They check checkpoints instead, which takes a fraction of the time (see
-[Proof-of-Time]). Checkpoints a node has checked are as good as ones it computed: the node can move its view of the
-chain forward with them. Beacon chain blocks carry the checkpoints of all slots up to their future slot. So a node that
-imports blocks can always check the chain up to the future slot of its best block.
+[Proof-of-Time]). Beacon chain blocks carry checkpoints, so a node that imports blocks can always check the chain up to
+the future slot of its best block.
 
 ## Following the best block
 
-A node keeps a local Proof-of-Time state: the inputs of the next slot it expects. These are the slot number,
-`slot_iterations` and the seed. A timekeeper proves from this state. A checked output for the expected slot moves it
-forward.
+A node keeps a local Proof-of-Time state: the slot number, `slot_iterations` and seed of the next slot it expects. A
+checked output for exactly that slot moves the state forward, whether it comes from the node's own timekeeper or from
+others.
 
-Forks can schedule injections at different slots, so their chains can differ after an injection slot. The local state
-therefore follows the node's best block. Each block carries the output of its future slot. When the best block changes,
-the state is re-anchored to this output and to any parameter change the block schedules. If the node followed a
-different chain, it switches to the block's chain, and proofs for the old chain are no longer used.
-[Proof-of-Time in blocks] describes this in detail.
-
-When a node starts, it initializes the state from its best block. On a new chain that is the genesis block, and the
-next slot is slot 1, whose seed is the output of slot 0.
+Only a new best block moves the state to a different chain. Forks can schedule injections at different slots, so their
+chains can differ after an injection slot. When the best block changes, the state continues from the block's future
+slot, its future output and any parameter change it carries (see [Proof-of-Time in blocks]). A node that starts
+initializes the state from its best block in the same way.
 
 ### Proof-of-Time reorgs
 
-The local state can be on a different chain than the one the best block carries. The best block may have changed to a
-fork with a different injection slot. Or the node may have been behind the rest of the network, after a restart for
-example. Blocks decide which chain a node follows: only a new best block moves the local state to a different chain.
-Any other output, such as one from the node's own timekeeper, moves the state forward only if it is for exactly the
-next slot the state expects.
-
-A timekeeper that finds out it is on the wrong chain loses the slot it is computing. To keep that loss small, it starts
-proving on the new chain right away, before the outputs that lead to it are checked, and keeps proving the current
-chain at the same time. Once the check succeeds, the new chain becomes the active one, and the old one is dropped. If
-the check fails, the work on the new chain is discarded. This needs at least two proving engines running at the same
-time. Being slower than the rest of the network can't be fixed this way: such a timekeeper falls behind again.
+When the new best block is on a different Proof-of-Time chain, the node's timekeeper loses the slot it is computing. To
+keep that loss small, a timekeeper that learns about another chain starts proving on it right away, before the outputs
+that lead to it are checked, and keeps proving the current chain at the same time. Once the check succeeds, the new
+chain becomes the active one, and the old one is dropped. If the check fails, the work on the new chain is discarded.
+This needs at least two proving engines running at the same time.
 
 <!-- TODO: describe how timekeepers learn about other chains once networking is decided, optimistic reorgs are planned
      but not implemented yet -->

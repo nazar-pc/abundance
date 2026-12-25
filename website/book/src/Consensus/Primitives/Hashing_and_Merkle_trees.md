@@ -8,9 +8,8 @@ rules that keep the trees of different purposes apart. The pages where a tree is
 
 ### Why a single hash function
 
-Consensus uses [BLAKE3] for every hash it computes. That covers hashing headers and bodies, inner nodes of all Merkle
-trees, key derivation, auditing, the step functions of one-time signatures and the tables of Proof-of-Space. There are
-three reasons for this.
+Consensus uses [BLAKE3] for every hash it computes, so there is one set of assumptions to rely on. It fits for three
+reasons.
 
 [BLAKE3]: https://github.com/BLAKE3-team/BLAKE3-specs/blob/ac784c9f22a48327782f042ec2f4d8126b3b1744/blake3.pdf
 
@@ -24,8 +23,8 @@ Second, BLAKE3 is fast in the shape that consensus needs. Its compression functi
 exactly two 32-byte hashes. So an inner node of a Merkle tree costs one compression. Implementations hash several
 independent blocks at once with SIMD instructions. The trees are written to hand them many pairs of nodes in one call.
 
-Third, BLAKE3 has keyed hashing and key derivation built in, at no extra cost. This makes domain separation cheap
-enough to use everywhere, as described below. One function also means one set of assumptions to rely on.
+Third, BLAKE3 has keyed hashing and key derivation built in, at no extra cost. This makes domain separation cheap enough
+to use everywhere, as described below.
 
 ### Three modes
 
@@ -56,16 +55,15 @@ Keys come from two sources:
   example, inner nodes of the beacon chain header tree are hashed with the key
   `hash("beacon-chain-header-merkle-tree")`.
 - **Derived keys** come from `derive_key`. The context names the application, a date and the purpose. This is the format
-  BLAKE3's documentation recommends for contexts that must be globally unique. For example, the keys of a farm's seal
-  keys are derived from the genesis root of the chain and the farm's shard membership commitments root with contexts
-  like `"abundance 2026-12-22 WOTS+C public seed"` (see [`SealKeyHashingKeys`]).
+  BLAKE3's documentation recommends for contexts that must be globally unique. For example, the public seed that keys
+  the hashes of a farm's one-time signatures is derived with the context `"abundance 2026-12-22 WOTS+C public seed"`
+  (see [`SealKeyHashingKeys`]).
 
 [`ab_blake3::const_hash()`]: /rust-docs/ab_blake3/fn.const_hash.html
 [`SealKeyHashingKeys`]: /rust-docs/ab_core_primitives/farm_commitments/struct.SealKeyHashingKeys.html
 
 The fixed keys of trees, and the contexts of the keys of seal keys, are checked for uniqueness when the code compiles.
-BLAKE3 runs key derivation in its own mode, so a derived key is not the output of the function that makes fixed keys.
-The two kinds don't collide either.
+The two kinds of keys can't collide with each other, because BLAKE3 runs key derivation in a mode of its own.
 
 ### Keys as bindings
 
@@ -73,21 +71,6 @@ The key is also a free 32-byte input. Where a hash must be bound to a 32-byte va
 For example, the leaf shard of a farm in a rotation is the keyed hash of its shard membership commitment and the
 rotation's entropy, with the farm commitments root as the key. An audit hashes a chunk with the sector's slot challenge
 as the key. When the rest of the input fits into one block, such a hash costs a single compression.
-
-### The `ab-blake3` crate
-
-Most hashing goes through [`ab-blake3`]. It produces the same outputs as the reference [`blake3`] crate. It adds
-interfaces that consensus code needs:
-
-- `single_block_*` and `single_chunk_*` functions for inputs of at most 64 and 1024 bytes, which skip the general tree
-  logic of BLAKE3;
-- `single_block_keyed_hash_many_exact()` and similar, which hash many one-block inputs at once with SIMD, used by the
-  Merkle trees;
-- `const fn` versions, used to compute fixed keys at compile time;
-- a portable interface on 32-bit words, used by the GPU plotter.
-
-[`ab-blake3`]: /rust-docs/ab_blake3/index.html
-[`blake3`]: https://docs.rs/blake3
 
 ## Merkle trees
 
@@ -144,19 +127,15 @@ leaves that is a power of two, the unbalanced and the balanced tree give the sam
 
 ### Committing to the number of leaves
 
-Take a hasher that ignores the size of the tree. The root of the unbalanced tree `[a, b]` is then also the root of a
-tree with the single leaf `keyed_hash(key, a ‖ b)`. So the root alone doesn't say how many leaves there are. Where the
-number of leaves is fixed by the format, this doesn't matter. Where it varies, such as the number of segment roots in a
-block body, the tree commits to it. An empty tree has no root.
+With a fixed key, the root of a tree doesn't say how many leaves it has. The root of the tree `[a, b]` is also the root
+of a tree with the single leaf `keyed_hash(key, a ‖ b)`. Where the number of leaves is fixed by the format, this doesn't
+matter: such trees use their key as it is, and a single leaf is the root.
 
-So trees with a fixed key come in two kinds:
+Trees whose number of leaves varies, such as the segment roots in a block body, commit to it. The key of their inner
+nodes is the hash of the number of leaves, keyed with a base key. A single leaf is hashed with this key too, so even the
+smallest tree commits to its size. An empty tree has no root.
 
-- Trees whose number of leaves is known at compile time use their key as is, and a single leaf is the root.
-- Trees with a varying number of leaves hash the number of leaves with their base key. The result is the key of all
-  inner nodes. A tree with a single leaf hashes that leaf with this key too, so even the smallest tree commits to its
-  size.
-
-The size is committed to only where it varies. A key that depends on the size breaks the composability described next.
+Only trees that need it do this, because a key that depends on the size breaks the composability described next.
 
 ### Composability
 
@@ -169,8 +148,7 @@ is the proof of the leaf in the whole tree. For example:
   segment root is a tree of 256 record roots. All three levels use the same key. So a segment root is the root of one
   tree over all \\(2^{24} \\) chunks of the segment. The proof of a chunk in its record has 16 nodes, the proof of the
   record in its segment has 8, and together they prove the chunk against the segment root (see [Pieces]).
-
-- **Seal key commitments.** That tree has a leaf for each of a farm's \\(2^{20} \\) seal keys. Verifiers only recompute
+- **Seal key commitments.** Their tree has a leaf for each of a farm's \\(2^{20} \\) seal keys. Verifiers only recompute
   its root from a proof. A farmer computes it in parts, from the roots of subtrees and the levels above them.
 
 [Pieces]: ../Archival_history/Pieces.md
@@ -216,9 +194,9 @@ zeros in practice, so no real proof is cut short.
 
 ## Node sizes
 
-A BLAKE3 output is 32 bytes, and that is the node size of almost every tree. Some trees use 16-byte nodes instead. Their
-leaves are already 16-byte values and their proofs travel in every block, so halving the node size halves the proofs.
-The trees of a farm's commitments are an example (see [Farm commitments]). A node is then
+A BLAKE3 output is 32 bytes, and that is the node size of almost every tree. Only the two trees of a farm's commitments
+use 16-byte nodes (see [Farm commitments]). Their leaves are 16-byte values and their proofs are in every block header,
+so smaller nodes halve the proofs. A node is then
 
 `first 16 bytes of keyed_hash(tree_key, left ‖ right ‖ 32 zero bytes)`
 
@@ -234,3 +212,11 @@ enough in each of these places and what attacks against 16-byte nodes cost.
 [Proof-of-Time]: Proof_of_Time.md
 [One-time signatures]: One_time_signatures.md
 [Security]: ../Security.md
+
+## Implementation notes
+
+Most hashing goes through [`ab-blake3`]. It gives the same outputs as the reference [`blake3`] crate and adds faster
+functions for short inputs, for many inputs at once and for hashing at compile time.
+
+[`ab-blake3`]: /rust-docs/ab_blake3/index.html
+[`blake3`]: https://docs.rs/blake3

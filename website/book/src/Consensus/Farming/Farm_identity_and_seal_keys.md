@@ -88,14 +88,12 @@ seal is parsed. It is also the position of the key's public key in the seal key 
 
 [`WotsPlusCSealKeyIndex::NUM_KEYS`]: /rust-docs/ab_core_primitives/wots_plus_c_seal/struct.WotsPlusCSealKeyIndex.html#associatedconstant.NUM_KEYS
 
-The root of that tree is part of the farm commitments root, which is in every sector ID of the farm. So all seal keys
-of a farm are fixed before its first sector is plotted, and their number can't grow later.
-
-The number of keys is a trade-off. Each doubling adds one 16-byte node to the proof in every seal, and the farm has to
-generate twice as many public keys when it is created. With \\(2^{20} \\) keys the proof has 20 nodes. A farm uses one
-key per block it seals, so how long its keys last depends on its share of the space. For example, a farm with 1% of the
-space seals about one in a hundred blocks. With a block about every 12 s, as planned, that is about 72 blocks a day, and
-its keys last for decades. A farm that wins every block would use them up in about five months.
+The root of that tree is part of the farm commitments root, which is in every sector ID of the farm. So the number of
+keys can't grow later, and it is a trade-off. Each doubling adds one 16-byte node to the proof in every seal, and the
+farm has to generate twice as many public keys when it is created. With \\(2^{20} \\) keys the proof has 20 nodes. A
+farm uses one key per block it seals, so how long its keys last depends on its share of the space. For example, a farm
+with 1% of the space seals about one in a hundred blocks. With a block about every 12 s, as planned, that is about 72
+blocks a day, and its keys last for decades. A farm that wins every block would use them up in about five months.
 
 When a farm runs out of seal keys, its sectors still find solutions, but it can't seal blocks with them anymore. More
 keys would mean another seal key commitments root, so another farm commitments root and other sector IDs. The farm
@@ -119,31 +117,25 @@ durable. Only then is the key used. So a key that was handed out once is never h
 A crash can only skip keys. The farmer keeps three keys prepared ahead of use, so a restart skips at most three.
 
 Every seal request takes a new key, even when the node asks to seal the same pre-seal hash again. Two different keys
-signing the same message are harmless. So the farmer doesn't limit seals to one per solution. It couldn't anyway,
-because a seal request carries only the pre-seal hash and the shard membership commitments root of the farm.
-
-The counter is stored in two copies, each with a sequence number under a checksum. Writes alternate between the copies.
-The valid copy with the higher sequence number is the latest one, so a write torn by a crash leaves the previous copy
-intact. Storage is expected to keep bytes intact once they are written durably. If the latest copy is corrupted later,
-the previous copy is used, and the key handed out with the latest write is handed out once more.
+signing the same message are harmless. So the farmer doesn't have to remember what it signed.
 
 ### When the counter is lost
 
-If the counter is missing, or neither copy is valid, the farm doesn't open. This is a hard error with no recovery. The
-farm has to be wiped, which means a new identity and a full replot.
+If the counter is missing or damaged, the farm doesn't open. This is a hard error with no recovery. The farm has to be
+wiped, which means a new identity and a full replot.
 
 There is nothing safe to fall back to. Starting the counter from zero again would reuse keys, because any key of the
 farm may have been used. The highest key index seen on chain is only a lower bound, because seals of blocks that were
-not included are not visible. Treating all keys as used would keep the farm auditing, but it could never seal a block,
-so its solutions would be worthless. Either way, the only way out is a new identity.
+not included are not visible. Treating all keys as used would leave the farm unable to seal any block.
 
 The counter must never go backwards either. Restoring an old backup of a farm, or using copies of one farm at the same
 time, would reuse keys.
 
 > [!TIP]
 > **With shards**
-> One solution can seal up to three blocks in the same slot, each with its own seal key, which is why the farmer keeps
-> three keys prepared. Leaf shard blocks use up most seal keys (see [Farming on many chains]).
+>
+> One solution can be used in up to three blocks in the same slot, each sealed with its own seal key, which is why the
+> farmer keeps three keys prepared. Leaf shard blocks use up most seal keys (see [Farming on many chains]).
 
 [Farming on many chains]: ../Sharding/Farming_on_many_chains.md
 
@@ -154,9 +146,11 @@ The identity secret and its derivations are in [`IdentitySecret`]. The farmer st
 [`IdentitySecret`]: /rust-docs/ab_farmer_components/identity_secret/struct.IdentitySecret.html
 [`Identity`]: /rust-docs/ab_farmer/single_disk_farm/identity/struct.Identity.html
 
-Seal keys are in the [`seal_keys`] module. [`SealKeys`] seals pre-seal hashes. [`SealKeysWorker`] prepares the next
-keys and writes the counter before it hands out a key. The counter and the seal key commitments described in
-[Farm commitments] are kept in [`SealKeysStorage`]. The module documentation describes the layout.
+Seal keys are in the [`seal_keys`] module. [`SealKeys`] seals pre-seal hashes. [`SealKeysWorker`] prepares the next keys
+and writes the counter before it hands out a key. The counter and the seal key commitments described in
+[Farm commitments] are kept in [`SealKeysStorage`]. The counter is stored in two copies that are written alternately, so
+a crash during a write doesn't lose it. If the latest copy is damaged later, the previous one is used, and the last key
+is handed out once more. So storage is expected to keep bytes intact once they are written durably.
 
 [`seal_keys`]: /rust-docs/ab_farmer_components/seal_keys/index.html
 [`SealKeys`]: /rust-docs/ab_farmer_components/seal_keys/struct.SealKeys.html

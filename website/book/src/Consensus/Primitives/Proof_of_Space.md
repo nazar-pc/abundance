@@ -201,8 +201,7 @@ the hash, so every `y` depends on all `x` values below it. The extra bits make s
 expensive than building the tables honestly.
 
 Because every entry after the first table points to two entries of the table before it, every entry of table 7 is the
-root of a binary tree with 64 leaves in the first table. Which 64 `x` values those are is found by building the tables.
-No way is known to tell from an `x` which entries of the last table it will end up under.
+root of a binary tree with 64 leaves in the first table.
 
 ## Proofs
 
@@ -338,11 +337,11 @@ needed. That is the case here:
   tables for that record's seed: \\(2^K \\) values of \\(f_1 \\), six rounds of matching and hashing of about
   \\(2^K \\) entries each, and tens of MiB of memory for the positions kept to trace proofs back.
 
-No shortcut is known that finds the proof for one s-bucket at a fraction of that cost. Which 64 values sit under a
-table-7 entry, and which s-bucket it lands in, is only known once all matches below it have been found. Trading memory
-for time in the other direction gains nothing either. Storing tables instead of masked data doesn't help, because the
-tables are much larger than the record. [Beyond Hellman's Time-Memory Trade-Offs with Applications to Proofs of Space]
-analyzes the general limits of such trade-offs for constructions of this kind. Chia's construction builds on it.
+No shortcut is known that finds the proof for one s-bucket at a fraction of that cost. Which 64 values are under a
+table-7 entry, and which s-bucket it belongs to, is only known once all matches below it have been found. Storing the
+tables instead of the masked record doesn't help, because they are much larger.
+[Beyond Hellman's Time-Memory Trade-Offs with Applications to Proofs of Space], which Chia's construction builds on,
+analyzes the limits of such trade-offs.
 
 [Beyond Hellman's Time-Memory Trade-Offs with Applications to Proofs of Space]: https://eprint.iacr.org/2017/893
 

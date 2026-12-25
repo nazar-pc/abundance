@@ -75,28 +75,26 @@ solutions are still valid on top of its current best block. It claims slot `s` o
    number of iterations and any entropy injection that the parent determines. Forks can differ after an injection slot
    (see [Following the best block]). If the node announced slot `s` with an output from a different fork, the challenge
    and with it every solution belong to that fork.
-3. **The solution parameters are unchanged.** A solution depends on parameters other than the slot, for example the
-   solution range and the shard rotation index. They must be the same for a block on top of the current best block as in
-   the announcement. They change only at boundaries: the solution range at a retarget, the shard rotation index at the
-   start of a rotation. If the best block changed across such a boundary, a solution may be outside the new solution
-   range or reveal the shard membership commitment of another rotation. The node then drops the solutions of the slot
-   rather than build a block that fails verification.
+3. **The solution parameters are unchanged.** The parameters a solution depends on, such as the solution range and the
+   shard rotation index, must be the same for a block on the current best block as in the announcement. They change at a
+   retarget and at the start of a shard rotation. After such a change, a solution may be outside the new solution range
+   or reveal the shard membership commitment of another rotation, and a block with it would fail verification.
 
 [Slots]: ../Slots.md#slot-numbers
 [Following the best block]: ../Slots.md#following-the-best-block
 
-The history size is deliberately not one of the solution parameters. History can grow with any block, so comparing it
-would drop slots whose sectors stay valid. A sector can stop being valid in between, when the new best block takes
-history to the next replot point of its index (see [Replot schedule]). A block with a solution from that sector fails
-verification. This race is rare and accepted.
+The history size may differ from the announced one, because history can grow with any block and most sectors stay valid.
+In the rare case that the sector of a solution isn't valid anymore (see [Replot schedule]), the block fails
+verification.
 
 [Replot schedule]: ../Farming/Replot_schedule.md
 
 ## Building the block
 
 The node fills in every part of the block except the seal. [Blocks] describes the parts. Most of them follow from the
-parent and earlier blocks, so every node would fill in the same values. The node adds the solution, a timestamp from its
-clock that is above the parent's (see [Block timestamps]), and the contents of the body.
+claimed slot, the parent and earlier blocks, so every node would fill in the same values, including the own segments and
+Proof-of-Time checkpoints in the body. What differs is the solution, and the timestamp, which comes from the node's
+clock and is above the parent's (see [Block timestamps]).
 
 [Block timestamps]: ../Slots.md#block-timestamps
 
@@ -109,9 +107,8 @@ The node computes the pre-seal hash of the block, which covers everything except
 [The pre-seal hash]: ../Blocks.md#the-pre-seal-hash
 
 The node asks the farm that produced the solution to seal the pre-seal hash. It identifies the farm by its shard
-membership commitments root, which it recomputes from the solution and the shard rotation index of the block. The farm
-commitments root can't serve here. It depends on the seal key commitments root, which only a seal opens, and the seal
-doesn't exist yet. Only the farm with that root seals the block.
+membership commitments root, recomputed from the solution and the shard rotation index of the block. The farm
+commitments root can't be used, because recomputing it takes the seal, which doesn't exist yet.
 
 The farm signs the pre-seal hash with its next unused seal key (see [Farm identity and seal keys]). The node adds the
 seal to the block header. The block root covers the seal too, so it is known only now.

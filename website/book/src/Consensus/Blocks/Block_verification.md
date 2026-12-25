@@ -68,9 +68,8 @@ earlier ancestors. The header must carry exactly those values ([`derive_consensu
   follows from the slots of the last `retarget_interval` blocks (see [The solution range]).
 - **Slot iterations.** The number of iterations that applies right after the parent's slot. It is the parent's value,
   unless a Proof-of-Time parameters change in the parent takes effect by then.
-- **Proof-of-Time parameters change.** The parent's pending change, as long as the block's slot iterations don't
-  include it. Otherwise, a new change in a block where entropy is injected, and none in other blocks (see
-  [Proof-of-Time in blocks]).
+- **Proof-of-Time parameters change.** The parent's pending change until it takes effect, or a new change in an
+  injection block (see [Proof-of-Time in blocks]).
 - **Number of shards.** The parent's number of shards, so that every node uses the same hierarchy of shards.
 
 [`derive_consensus_parameters()`]: /rust-docs/ab_client_consensus_common/consensus_parameters/fn.derive_consensus_parameters.html
@@ -82,10 +81,11 @@ sequential part checks it.
 
 ### Shard rotation and shard membership entropy
 
-The verifier derives the shard rotation index of the block from its block number ([`ShardRotationIndex`]). The index
-selects the shard membership commitment that the solution must reveal (see [Farm commitments]). It also selects the
-earlier beacon chain block whose Proof-of-Time output provides `shard_membership_entropy`. That block must be an
-ancestor of the block being verified. On the beacon chain, the shard derived with this entropy has no effect.
+The block number determines the shard rotation index ([`ShardRotationIndex`]), which selects the shard membership
+commitment that the solution must reveal (see [Farm commitments]). It also selects the earlier beacon chain block, on
+the same chain, whose Proof-of-Time output is `shard_membership_entropy`. That entropy assigns the farm to a leaf shard
+(see [Shard assignment]). The beacon chain accepts solutions of farms from every shard, so nothing is checked with it
+here.
 
 [`ShardRotationIndex`]: /rust-docs/ab_core_primitives/solutions/struct.ShardRotationIndex.html
 [Farm commitments]: ../Farming/Farm_commitments.md

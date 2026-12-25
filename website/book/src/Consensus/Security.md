@@ -28,23 +28,22 @@ known. And the stored data has to be history that the network needs.
 **Threat:** a farm answers challenges for sectors it never stored, by creating their encoded chunks once the challenge
 is known.
 
-The audited s-bucket of a sector follows from the global challenge, which nobody knows before the slot's Proof-of-Time
-output. To answer an audit of a sector it doesn't store, a farm needs pieces of the sector and the Proof-of-Space tables
-of their records (see [Why an audit is cheap]). Even a farm that plotted the sector once and kept only its sector
-contents map, 8 KiB per record, knows only which records have a chunk in the audited s-bucket (see [Plotting]). Averaged
-over all s-buckets that is exactly half of the records, because each keeps \\( 2^{15} \\) of its \\( 2^{16} \\) chunks.
-It doesn't need the tables of all of them, though. A table gives every proof of the audited s-bucket, not only the one
-that plotting uses, and verification accepts any of them (see [Choosing among proofs]). An s-bucket with a proof has 1.5
-of them on average. So the tables of about a third of the records give as many chances as the stored sector has.
+To answer an audit of a sector it doesn't store, a farm has to build Proof-of-Space tables of its records again (see
+[Why an audit is cheap]). It can't do that in advance. The audited s-bucket follows from the global challenge, which
+nobody knows before the slot's Proof-of-Time output, and keeping the results for all s-buckets is plotting.
+
+The farm doesn't need the tables of all records, though. If it plotted the sector once and kept its sector contents map
+(see [Plotting]), it knows which half of the records has a chunk in the audited s-bucket. Verification accepts any valid
+proof, not only the one that plotting uses (see [Choosing among proofs]). An s-bucket with a proof has 1.5 of them on
+average, so the tables of such a record give 1.5 chances instead of one. So a third of the records give as many chances
+as the stored sector.
+
+That is a third of the table building of plotting the sector, in every slot, for as long as the farm wants to win with
+it. Storing the sector costs that table building once (see [Why generating costs more than storing]).
 
 [Why an audit is cheap]: Farming/Auditing.md#why-an-audit-is-cheap
 [Plotting]: Farming/Plotting.md
 [Choosing among proofs]: #choosing-among-proofs
-
-The tables depend only on the seed of a record, not on the slot. But keeping what they produce is plotting, so a farm
-that doesn't store the sector builds them again for the s-bucket of the next slot, a second later. Simulating a sector
-thus takes about a third of the table building of plotting it, in every slot, for as long as the farm wants to win with
-it. Storing the sector costs that table building once (see [Why generating costs more than storing]).
 
 [Why generating costs more than storing]: Primitives/Proof_of_Space.md#why-generating-costs-more-than-storing
 
@@ -73,33 +72,28 @@ records.
 Verification only checks that the proof of a solution is valid for the audited s-bucket. Which valid proofs mask which
 chunks is a convention of the farmer (see [Which proofs are used]). So a farm can also store:
 
-- The chunks of s-buckets that have a proof candidate but come after the first \\( 2^{15} \\), about 5,700 per record.
+- The chunks of s-buckets that have a proof candidate but come after the first \\( 2^{15} \\).
 - Copies of a chunk masked with other valid proofs of its s-bucket. An s-bucket with a proof candidate has 1.5 of them
-  on average, so about 19,600 copies per record.
+  on average.
+
+With the reference table builder, that is up to 1.77 times the chunks of a record. A builder that doesn't drop any proof
+candidates finds up to 1.96 times the chunks, but takes about 1.57 times as long. Each extra chunk takes as much space
+as a chunk of another record and gives the same chance, so the farm wins no more per byte. Copies can't be compressed
+either: deriving one from another needs both proofs, which is plotting on demand. The farm only saves table building,
+downloading pieces and erasure coding, about 43% per byte with the reference table builder (\\( 1 - 1 / 1.77 \\)). That
+is a one-time cost of a sector, small compared to storing and auditing it until history has grown about four times (see
+[Replot schedule]).
 
 [Which proofs are used]: Primitives/Proof_of_Space.md#which-proofs-are-used
-
-That is up to 1.77 times the chunks of a record. Each of them takes as much space as a chunk of another record and gives
-the same chance, so the farm wins no more per byte. Copies can't be compressed either: deriving one from another needs
-both proofs, which is plotting on demand. The reference table builder drops some proof candidates to build tables faster
-(see [Which proofs are used]). A builder that keeps all of them takes about 1.57 times as long and finds up to 1.96
-times the chunks.
-
-What the farm saves is the cost of records: table building, downloading pieces and erasure coding, up to 43% per byte.
-Plotting is a one-time cost of a sector, though, while storing and auditing it cost for its whole lifetime, until
-history grows about four times (see [Replot schedule]). So the saving is a small part of what farming costs.
-
 [Replot schedule]: Farming/Replot_schedule.md
 
-It has two effects that the protocol accounts for:
+The protocol accounts for two effects:
 
-- **History density.** None of the extra chunks store new history: a record can be recovered from any \\( 2^{15} \\) of
-  its \\( 2^{16} \\) chunks. A farm that stores all of them keeps 0.565 times as many pieces in the same space. The
-  solution range measures space, not pieces, so the minimum replication factor has to assume this density.
-- **Farm size.** A farm has at most \\( 2^{16} \\) sectors of `max_pieces_in_sector` records each, so storing more
-  chunks per record makes it larger: up to about 123 TiB with a table builder that keeps all candidates, instead of
-  about 64 TiB. The space that one shard assignment moves into a shard grows accordingly (see
-  [How much space a leaf shard needs]).
+- **History density.** Extra chunks store no new history, because any \\( 2^{15} \\) chunks recover the record. A farm
+  that stores all of them holds about half as many pieces in the same space. The solution range measures space, not
+  pieces, so the space it shows can hold as little as about half as many copies of history.
+- **Farm size.** With more chunks per record, a farm can take up to about 123 TiB instead of about 64 TiB. The space
+  that one shard assignment moves into a shard grows accordingly (see [How much space a leaf shard needs]).
 
 [How much space a leaf shard needs]: #how-much-space-a-leaf-shard-needs
 
@@ -129,15 +123,13 @@ piece from other pieces of its segment instead, which also repairs history that 
 
 [Recovering a missing piece]: Archival_history/Retrieval_and_storage.md#recovering-a-missing-piece
 
-Leaving out records doesn't remove copies of history, it moves them: the records that take their place hold pieces
-chosen by the hash as well. The damage grows in proportion to the space of farms that do it, and anyone can measure it
-from block headers. A solution contains the piece offset and the history size of its sector, so it shows whether the
-winning record holds a piece of the newest segments. Farms that leave out such records win fewer blocks with them than
-their share of sectors predicts.
+Leaving out records doesn't remove copies of history, it moves them, because the records that take their place hold
+pieces chosen by the hash as well. If farms leave out new pieces that are hard to get, anyone can see it in block
+headers: a solution shows whether its piece is from recent history, and about `recent_history_fraction` of all solutions
+should be.
 
-The replot schedule stops farms from keeping old sectors forever. A sector is valid only while its history size is the
-latest replot point of its index, so each sector index is replotted once per period. A farm that chooses which indices
-to use still doesn't replot less (see [How the schedule spreads replotting]).
+The replot schedule stops farms from keeping old sectors forever: each sector index has to be replotted once per period.
+A farm that chooses which indices to use still doesn't replot less (see [How the schedule spreads replotting]).
 
 [How the schedule spreads replotting]: Farming/Replot_schedule.md#how-the-schedule-spreads-replotting
 
@@ -167,17 +159,14 @@ Block contents and the choice of a solution don't enter it.
 Blocks influence the Proof-of-Time chain only through entropy injection (see [Entropy injection]). Two rules keep that
 from being ground:
 
-- **The entropy is fixed in advance.** It comes from the block
-  `entropy_injection_interval · entropy_injection_lookback_depth` blocks below the injection block (see
-  [Why the lookback]). The producer of the injection block can't change it. The producer of that earlier block could
-  choose among its own solutions. But the entropy enters at a slot that only the injection block fixes, about 2400 slots
-  later with the planned values. To see its effect, the producer would have to know that slot and compute Proof-of-Time
-  that far ahead of everyone.
-- **The effect comes too late to be seen.** The producer of the injection block decides the injection slot by the slot
-  it claims, or by withholding the block. The entropy enters `entropy_injection_delay` slots after that slot. When the
-  block is built, Proof-of-Time is `block_authoring_delay` slots after the block's slot. So the first changed output is
-  `entropy_injection_delay - block_authoring_delay` slots (currently 11) ahead of the chain. A producer chooses blind,
-  unless it computes Proof-of-Time that far ahead of everyone else, and does so for every alternative.
+- **The entropy is fixed in advance.** It comes from a block that is already confirmed, so the producer of the injection
+  block can't change it (see [Why the lookback]). The producer of the source block could choose among its own solutions.
+  But to see what a choice does, it would have to know the injection slot, about 2400 slots later with the planned
+  values, and compute Proof-of-Time up to there.
+- **The effect comes too late to be seen.** The producer of the injection block can change the injection slot, by
+  claiming another slot or by withholding the block. But when it builds the block, the first output that changes is
+  still `entropy_injection_delay - block_authoring_delay` slots (currently 11) ahead. So it chooses blind, unless it
+  computes Proof-of-Time that far ahead of everyone, for every alternative.
 
 [Entropy injection]: Blocks/Proof_of_Time_in_blocks.md#entropy-injection
 [Why the lookback]: Blocks/Proof_of_Time_in_blocks.md#why-the-lookback
@@ -198,14 +187,14 @@ lead does give is more time to plot on demand, on top of `block_authoring_delay`
 
 [Following the best block]: Slots.md#following-the-best-block
 
-Entropy injection limits that lead. Nobody knows the injection slot before the injection block exists, and outputs from
-that slot on must be computed with the entropy. The public chain's injection block for slot `s` is built when the public
-chain reaches `s + block_authoring_delay`. By then, the private timekeeper can have outputs up to the slot before
-`s + entropy_injection_delay`, and anything it computed beyond that is lost. So after each injection its lead is at most
+Entropy injection limits that lead. Outputs from the injection slot on need the injected entropy, and nobody knows the
+injection slot before the injection block exists. A block for slot `s` is built when the public chain reaches slot
+`s + block_authoring_delay`, and its entropy is mixed in at slot `s + entropy_injection_delay`. So whatever the private
+timekeeper computed from the injection slot on is lost, and its lead shrinks to at most
 `entropy_injection_delay - block_authoring_delay - 1` slots, currently 10, unless its own farm produced the injection
-block. Until the next injection the lead grows by its speed advantage over one injection interval, about 1200 slots with
-the planned values. Keeping the lead across an injection would take one chain for every slot the injection block might
-claim, each computed on its own core as fast as the first.
+block. Until the next injection, about 1200 slots later with the planned values, the lead grows again by its speed
+advantage. To keep it across an injection, a timekeeper would need one chain for every slot the injection block might
+claim, each on its own core as fast as the first.
 
 A private fork is different, because it has injection blocks of its own, which the attacker knows at once. There a
 faster timekeeper counts like space. A timekeeper twice as fast gives the fork twice as many slots in the same time, and
@@ -493,21 +482,18 @@ that farm: a forged seal leads only to its own farm commitments root, and the ke
 properties.
 
 The farm commitments root has 32 bytes, so two sets of commitments with the same root cost about \\( 2^{128} \\) hashes.
-The 16-byte shard membership commitments tree beneath it is the weaker point (see [The farm commitments root]). The farm
-takes two ends of chains for the same chain index. It pairs each with random 16-byte values as the neighbouring node in
-the tree, until both pairs hash to the same parent node: about \\( 2^{64} \\) hashes on each side, about \\( 2^{65} \\)
-BLAKE3 compressions in all. Its tree then has two valid paths for that chain, so in each of the \\( 2^{10} \\) rotations
-that reveal a value of the chain, the farm can reveal either and choose between two shards. The random neighbouring node
-stands in the tree where the end of another chain would be. No chain is behind it, so in the rotations of that other
-chain the farm has no value to reveal and can't produce blocks. Each further choice costs roughly as much again.
+The shard membership commitments tree beneath it has 16-byte nodes, so a collision inside it costs only about
+\\( 2^{65} \\) hashes. The farm needs two chain ends for the same chain index that lead to the same root. It tries many
+values for the neighbouring node of each of them, until both pairs have the same parent node.
 
-So the search buys little: a choice between two shards for one farm, which holds at most about 123 TiB, during
-\\( 2^{10} \\) rotations. It costs about \\( 2^{65} \\) hashes and the rotations of another chain. The keys of this
-tree are fixed, so the search can start before launch, and any farm can reuse a collision found in it (see
-[Node sizes]). On a single chain none of this has an effect, because the beacon chain accepts farms of all
-shards (see [Shard assignment]).
+With such a tree, the farm has two values for each of the \\( 2^{10} \\) rotations of the chain, and can choose between
+two shards. But the neighbouring node came from the search, so it isn't the end of a real chain. In the \\( 2^{10} \\)
+rotations of that other chain, the farm has no value to reveal and can't produce blocks.
 
-[The farm commitments root]: Farming/Farm_commitments.md#the-farm-commitments-root
+So the search buys little: a choice between two shards for one farm, paid for with as many rotations without blocks. The
+keys of this tree are fixed, so the search can start before launch, and any farm can reuse a collision found in it. On
+the beacon chain it has no effect, because it accepts farms of all shards.
+
 [Node sizes]: Primitives/Hashing_and_Merkle_trees.md#node-sizes
 
 Trying many roots doesn't make sectors win more often. A root fixes the farm's sector IDs, which decide pieces, seeds

@@ -5,9 +5,8 @@ Proving turns the candidate into a [`Solution`]. A solution holds the chunk, the
 the plot, and the proofs that place it in global history. Anyone can check it with the block that carries it and the
 super segment headers of the chain, without access to the plot.
 
-This page describes proving step by step, what a solution contains and what it leaves out, how it ends up in a sealed
-block, and what a verifier checks. It assumes [Proof-of-Space], [Pieces], [Farm commitments], [Plotting] and
-[Auditing].
+This page describes proving step by step, what a solution proves, what it contains and leaves out, and what a verifier
+checks. It assumes [Proof-of-Space], [Pieces], [Farm commitments], [Plotting] and [Auditing].
 
 [`Solution`]: /rust-docs/ab_core_primitives/solutions/struct.Solution.html
 [Proof-of-Space]: ../Primitives/Proof_of_Space.md
@@ -103,22 +102,17 @@ record_root -> segment_root: "record proof"
 segment_root -> super_segment_root: "segment proof"
 ```
 
-The chain from the chunk to the super segment root is the chain of a piece with one more level. A piece carries its
-record, so the verifier computes the source chunks root and then the record root from it. A solution carries only one
-chunk. It proves the chunk in the tree over all \\(2^{16} \\) chunks of the extended record, so it carries the record
-root itself. From the record root up, the proofs are the same as in the piece (see [Verifying a piece]).
+The chain from the chunk to the super segment root is that of a piece, one level deeper: instead of the whole record, a
+solution carries one chunk with its proof in the extended record (see [Verifying a piece]). The other chain starts from
+the seal and the revealed shard membership commitment. The sector ID also takes the sector index and the history size,
+and the seed also takes the piece offset. The two chains meet in the chunk: masked with the Proof-of-Space proof, it is
+the encoded chunk that won the audit.
 
 [Verifying a piece]: ../Archival_history/Pieces.md#verifying-a-piece
 
-The other chain starts from the block. The seal and the revealed shard membership commitment give the farm commitments
-root. With the sector index and history size it gives the sector ID. The sector ID and the piece offset
-give the seed that the Proof-of-Space proof must be valid for. The hash of that proof masks the chunk, and the distance
-is computed from the encoded chunk.
-
 ## What a solution contains
 
-The exact layout is in the rustdoc of [`Solution`]. Every field has a fixed size, so a solution has a fixed size too.
-Its contents fall into four groups:
+Every field of a [`Solution`] has a fixed size. Its contents fall into four groups:
 
 - **The chunk and its history proofs.** The chunk, its chunk proof, the record root and record proof, the segment root
   and segment proof, and the shard index and local segment index of the segment.
@@ -130,8 +124,7 @@ Its contents fall into four groups:
 [`PosProof`]: /rust-docs/ab_core_primitives/pos/struct.PosProof.html
 
 The chunk is carried unmasked. The chunk proof, the record root and everything above them commit to history as it was
-archived, which is the same for every farm. The encoded chunk is different in every plot. The verifier computes it from
-the chunk and the proof.
+archived, which is the same for every farm. The encoded chunk is different in every plot.
 
 ### What is not in a solution
 
