@@ -1,4 +1,4 @@
-use crate::shader::constants::{K, MAX_BUCKET_SIZE, NUM_BUCKETS, y_size_bits};
+use crate::shader::constants::{K, MAX_BUCKET_SIZE, NUM_BUCKETS, REDUCED_BUCKET_SIZE, y_size_bits};
 use crate::shader::select_shader_features_limits;
 use crate::shader::types::{Position, PositionExt, PositionR, Y};
 use chacha20::ChaCha8Rng;
@@ -36,7 +36,8 @@ fn sort_buckets_gpu() {
 
     buckets.as_flattened_mut().shuffle(&mut rng);
 
-    let reduced_last_bucket_size = MAX_BUCKET_SIZE as u32 - 10;
+    // Less than the number of elements written after sorting, so that some of them are sentinels
+    let reduced_last_bucket_size = REDUCED_BUCKET_SIZE as u32 - 10;
     let mut bucket_sizes = Box::new([MAX_BUCKET_SIZE as u32; NUM_BUCKETS]);
     *bucket_sizes.last_mut().unwrap() = reduced_last_bucket_size;
 
@@ -55,7 +56,13 @@ fn sort_buckets_gpu() {
     for (bucket_index, (expected, actual)) in
         expected_output.iter().zip(actual_output.iter()).enumerate()
     {
-        for (index, (expected, actual)) in expected.iter().zip(actual.iter()).enumerate() {
+        for (index, (expected, actual)) in expected
+            .iter()
+            .zip(actual.iter())
+            // The rest of the elements are not written
+            .take(REDUCED_BUCKET_SIZE)
+            .enumerate()
+        {
             assert_eq!(
                 expected, actual,
                 "bucket_index={bucket_index}, index={index}"

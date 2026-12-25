@@ -1,7 +1,7 @@
 #[cfg(all(test, not(miri), not(target_arch = "spirv")))]
 mod gpu_tests;
 
-use crate::shader::constants::{MAX_BUCKET_SIZE, NUM_BUCKETS};
+use crate::shader::constants::{MAX_BUCKET_SIZE, NUM_BUCKETS, REDUCED_BUCKET_SIZE};
 #[cfg(target_arch = "spirv")]
 use crate::shader::polyfills::ArrayIndexingPolyfill;
 use crate::shader::types::PositionR;
@@ -125,10 +125,16 @@ fn store_from_shared_bucket(
     bucket: &mut [PositionR; MAX_BUCKET_SIZE],
     shared_bucket: &[PositionR; MAX_BUCKET_SIZE],
 ) {
+    const {
+        assert!(REDUCED_BUCKET_SIZE <= MAX_BUCKET_SIZE);
+    }
+
+    // The rest of the elements are never used
     for bucket_offset in
-        (local_invocation_id as usize..MAX_BUCKET_SIZE).step_by(WORKGROUP_SIZE as usize)
+        (local_invocation_id as usize..REDUCED_BUCKET_SIZE).step_by(WORKGROUP_SIZE as usize)
     {
-        // SAFETY: `bucket_offset` is within `0..MAX_BUCKET_SIZE` range
+        // SAFETY: `bucket_offset` is within `0..REDUCED_BUCKET_SIZE` range, which is not larger
+        // than `0..MAX_BUCKET_SIZE`
         *unsafe { bucket.get_unchecked_mut(bucket_offset) } =
             *unsafe { shared_bucket.get_unchecked(bucket_offset) };
     }
@@ -166,7 +172,8 @@ unsafe fn sort_bucket_impl(
 /// written into the same `buckets`. Its elements are written in random order, which is faster if
 /// the destination was used recently and is still in the cache of the GPU.
 ///
-/// NOTE: bucket sizes are zeroed after use
+/// NOTE: bucket sizes are zeroed after use, only the first `REDUCED_BUCKET_SIZE` elements of sorted
+/// buckets are written
 ///
 /// # Safety
 /// Must be called from [`WORKGROUP_SIZE`] threads.
