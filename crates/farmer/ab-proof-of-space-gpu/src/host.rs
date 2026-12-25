@@ -511,19 +511,28 @@ impl GpuRecordsEncoderInstance {
         // Reuse the same buffer as `bucket_sizes_gpu`, they are not overlapping in use
         let table_6_proof_targets_sizes_gpu = bucket_sizes_gpu.clone();
 
+        let buckets_gpu_buffer_size =
+            size_of::<[[PositionR; MAX_BUCKET_SIZE]; NUM_BUCKETS]>() as BufferAddress;
+        let proofs_gpu_buffer_size =
+            size_of::<[[u32; PROOF_U32_WORDS]; NUM_CHUNKS]>() as BufferAddress;
         let buckets_gpu = device.create_buffer(&BufferDescriptor {
             label: Some("buckets_gpu"),
-            size: size_of::<[[PositionR; MAX_BUCKET_SIZE]; NUM_BUCKETS]>() as BufferAddress,
+            size: buckets_gpu_buffer_size.max(proofs_gpu_buffer_size),
             usage: BufferUsages::STORAGE,
             mapped_at_creation: false,
         });
+        // Reuse the same buffer as `buckets_gpu`, they are not overlapping in use
+        let proofs_gpu = buckets_gpu.clone();
 
+        let proof_hashes_gpu_buffer_size = size_of::<[Blake3Hash; NUM_CHUNKS]>() as BufferAddress;
         let sorted_buckets_gpu = device.create_buffer(&BufferDescriptor {
             label: Some("sorted_buckets_gpu"),
-            size: buckets_gpu.size(),
-            usage: BufferUsages::STORAGE,
+            size: buckets_gpu_buffer_size.max(proof_hashes_gpu_buffer_size),
+            usage: BufferUsages::STORAGE | BufferUsages::COPY_SRC,
             mapped_at_creation: false,
         });
+        // Reuse the same buffer as `sorted_buckets_gpu`, they are not overlapping in use
+        let proof_hashes_gpu = sorted_buckets_gpu.clone();
 
         let positions_f2_gpu = device.create_buffer(&BufferDescriptor {
             label: Some("positions_f2_gpu"),
@@ -582,23 +591,9 @@ impl GpuRecordsEncoderInstance {
             mapped_at_creation: false,
         });
 
-        let proofs_gpu = device.create_buffer(&BufferDescriptor {
-            label: Some("proofs_gpu"),
-            size: size_of::<[[u32; PROOF_U32_WORDS]; NUM_CHUNKS]>() as BufferAddress,
-            usage: BufferUsages::STORAGE,
-            mapped_at_creation: false,
-        });
-
         let found_proofs_gpu = device.create_buffer(&BufferDescriptor {
             label: Some("found_proofs_gpu"),
             size: size_of::<FoundProofs>() as BufferAddress,
-            usage: BufferUsages::STORAGE | BufferUsages::COPY_SRC,
-            mapped_at_creation: false,
-        });
-
-        let proof_hashes_gpu = device.create_buffer(&BufferDescriptor {
-            label: Some("proof_hashes_gpu"),
-            size: size_of::<[Blake3Hash; NUM_CHUNKS]>() as BufferAddress,
             usage: BufferUsages::STORAGE | BufferUsages::COPY_SRC,
             mapped_at_creation: false,
         });
@@ -696,6 +691,8 @@ impl GpuRecordsEncoderInstance {
                 &table_6_proof_targets_gpu,
             );
 
+        // Can't reuse other buffers, elements that are not overwritten must still have valid
+        // positions
         let proof_targets_gpu = device.create_buffer(&BufferDescriptor {
             label: Some("proof_targets_gpu"),
             size: size_of::<[[Position; 2]; NUM_CHUNKS]>() as BufferAddress,
@@ -907,7 +904,7 @@ impl GpuRecordsEncoderInstance {
             0,
             &self.proof_hashes_host,
             offset_of!(ProofHashes, hashes) as BufferAddress,
-            self.proof_hashes_gpu.size(),
+            size_of::<[Blake3Hash; NUM_CHUNKS]>() as BufferAddress,
         );
 
         // Map initial state for writes for the next iteration
