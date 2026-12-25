@@ -151,6 +151,16 @@ async fn sort_buckets_adapter(
                 ty: BindingType::Buffer {
                     has_dynamic_offset: false,
                     min_binding_size: None,
+                    ty: BufferBindingType::Storage { read_only: true },
+                },
+            },
+            BindGroupLayoutEntry {
+                binding: 2,
+                count: None,
+                visibility: ShaderStages::COMPUTE,
+                ty: BindingType::Buffer {
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
                     ty: BufferBindingType::Storage { read_only: false },
                 },
             },
@@ -200,7 +210,14 @@ async fn sort_buckets_adapter(
         contents: unsafe {
             slice::from_raw_parts(buckets.as_ptr().cast::<u8>(), size_of_val(buckets))
         },
+        usage: BufferUsages::STORAGE,
+    });
+
+    let sorted_buckets_gpu = device.create_buffer(&BufferDescriptor {
+        label: None,
+        size: buckets_gpu.size(),
         usage: BufferUsages::STORAGE | BufferUsages::COPY_SRC,
+        mapped_at_creation: false,
     });
 
     let bind_group = device.create_bind_group(&BindGroupDescriptor {
@@ -215,6 +232,10 @@ async fn sort_buckets_adapter(
                 binding: 1,
                 resource: buckets_gpu.as_entire_binding(),
             },
+            BindGroupEntry {
+                binding: 2,
+                resource: sorted_buckets_gpu.as_entire_binding(),
+            },
         ],
     });
 
@@ -227,7 +248,13 @@ async fn sort_buckets_adapter(
         cpass.dispatch_workgroups(NUM_BUCKETS as u32, 1, 1);
     }
 
-    encoder.copy_buffer_to_buffer(&buckets_gpu, 0, &buckets_host, 0, buckets_host.size());
+    encoder.copy_buffer_to_buffer(
+        &sorted_buckets_gpu,
+        0,
+        &buckets_host,
+        0,
+        buckets_host.size(),
+    );
 
     encoder.map_buffer_on_submit(&buckets_host, MapMode::Read, .., |r| r.unwrap());
 

@@ -141,7 +141,8 @@ fn store_from_shared_bucket(
 unsafe fn sort_bucket_impl(
     local_invocation_id: u32,
     bucket_size: u32,
-    bucket: &mut [PositionR; MAX_BUCKET_SIZE],
+    bucket: &[PositionR; MAX_BUCKET_SIZE],
+    sorted_bucket: &mut [PositionR; MAX_BUCKET_SIZE],
     shared_bucket: &mut [PositionR; MAX_BUCKET_SIZE],
 ) {
     load_into_shared_bucket(local_invocation_id, bucket_size, bucket, shared_bucket);
@@ -158,9 +159,13 @@ unsafe fn sort_bucket_impl(
         );
     }
 
-    store_from_shared_bucket(local_invocation_id, bucket, shared_bucket);
+    store_from_shared_bucket(local_invocation_id, sorted_bucket, shared_bucket);
 }
 
+/// Sorted buckets are written separately from the original ones, so that the next table can be
+/// written into the same `buckets`. Its elements are written in random order, which is faster if
+/// the destination was used recently and is still in the cache of the GPU.
+///
 /// NOTE: bucket sizes are zeroed after use
 ///
 /// # Safety
@@ -170,7 +175,9 @@ pub unsafe fn sort_buckets(
     #[spirv(workgroup_id)] workgroup_id: UVec3,
     #[spirv(local_invocation_id)] local_invocation_id: UVec3,
     #[spirv(storage_buffer, descriptor_set = 0, binding = 0)] bucket_sizes: &mut [u32; NUM_BUCKETS],
-    #[spirv(storage_buffer, descriptor_set = 0, binding = 1)] buckets: &mut [[PositionR; MAX_BUCKET_SIZE];
+    #[spirv(storage_buffer, descriptor_set = 0, binding = 1)] buckets: &[[PositionR; MAX_BUCKET_SIZE];
+         NUM_BUCKETS],
+    #[spirv(storage_buffer, descriptor_set = 0, binding = 2)] sorted_buckets: &mut [[PositionR; MAX_BUCKET_SIZE];
              NUM_BUCKETS],
     #[spirv(workgroup)] shared_bucket: &mut [PositionR; MAX_BUCKET_SIZE],
 ) {
@@ -181,11 +188,18 @@ pub unsafe fn sort_buckets(
     // TODO: More idiomatic version currently doesn't compile:
     //  https://github.com/Rust-GPU/rust-gpu/issues/241#issuecomment-3005693043
     let bucket_size = bucket_sizes[workgroup_id as usize];
-    let bucket = &mut buckets[workgroup_id as usize];
+    let bucket = &buckets[workgroup_id as usize];
+    let sorted_bucket = &mut sorted_buckets[workgroup_id as usize];
 
     // SAFETY: Guaranteed by function contract
     unsafe {
-        sort_bucket_impl(local_invocation_id, bucket_size, bucket, shared_bucket);
+        sort_bucket_impl(
+            local_invocation_id,
+            bucket_size,
+            bucket,
+            sorted_bucket,
+            shared_bucket,
+        );
     }
 
     if local_invocation_id == 0 {
