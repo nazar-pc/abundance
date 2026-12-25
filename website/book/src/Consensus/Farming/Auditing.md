@@ -105,7 +105,7 @@ proof for the s-bucket, which proving finds out.
 ## The solution range
 
 The solution range sets how often blocks are produced. The target is a block in about `slot_probability` of slots,
-currently 1 in 12. So a block is produced about every 12 s.
+planned to be 1 in 12. So a block is produced about every 12 s.
 
 Consider all pieces plotted by all farms, `pieces` of them. In one slot, one s-bucket of each sector is audited. A
 record has [`Record::NUM_CHUNKS`] (\\(2^{15} \\)) chunks in [`Record::NUM_S_BUCKETS`] (\\(2^{16} \\)) s-buckets. So on

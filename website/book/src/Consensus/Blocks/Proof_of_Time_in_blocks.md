@@ -46,7 +46,7 @@ slot, up to and including its own future slot. The last set ends in the block's 
 
 Both future slots are `block_authoring_delay` slots after their block's slot. So a block carries as many sets as there
 are slots between its parent's slot and its own. The first block carries `block_authoring_delay` sets more, because its
-checkpoints start at slot 1. Currently a block is produced in about one slot in 12 (`slot_probability`). So a block
+checkpoints start at slot 1. A block is planned to be produced in about one slot in 12 (`slot_probability`). So a block
 carries about 12 sets of 128 bytes on average, 1536 bytes.
 
 ```d2

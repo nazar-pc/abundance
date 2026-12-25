@@ -1,8 +1,8 @@
 # Parameters
 
 This page lists the values that shape the protocol. Other pages use them by name and explain what they do. All values
-here are the ones planned for production. Chains for development and testing use smaller values for some of them, so
-that things that normally take long happen sooner.
+here are the ones planned for production. Chains for development and testing use other values for some of them, so that
+things that normally take long happen sooner.
 
 Parameters fall into three groups: constants that never change on a chain, values that a chain carries and can change,
 and numbers that are fixed by data formats.

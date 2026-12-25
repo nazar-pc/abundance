@@ -88,9 +88,9 @@ Step by step:
    sends the challenge to its farmers together with the current solution range. Nobody can know the challenge before
    the Proof-of-Time output of that slot is computed.
 3. **Audit.** The farmer checks each of its sectors against the challenge. Each sector reads a small, challenge-chosen
-   part of its plot. It looks for a chunk that is close enough to the challenge, within the solution range. The
-   solution range is adjusted every `retarget_interval` blocks. The target is a block in about `slot_probability` of
-   slots: currently 1 in 12, so a block about every 12 s. See [Auditing].
+   part of its plot. It looks for a chunk that is close enough to the challenge, within the solution range. The solution
+   range is adjusted every `retarget_interval` blocks. The target is a block in about `slot_probability` of slots,
+   planned to be 1 in 12, so a block about every 12 s. See [Auditing].
 4. **Proving.** For a qualifying chunk, the farmer creates a solution. It contains a Proof-of-Space for the encoded
    record the chunk is in. It also contains proofs that the chunk belongs to a record of a segment of archived history.
    See [Proving].

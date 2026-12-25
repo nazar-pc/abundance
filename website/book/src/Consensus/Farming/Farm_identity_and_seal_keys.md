@@ -106,8 +106,8 @@ of a farm are fixed before its first sector is plotted, and their number can't g
 The number of keys is a trade-off. Each doubling adds one 16-byte node to the proof in every seal, and the farm has to
 generate twice as many public keys when it is created. With \\(2^{20} \\) keys the proof has 20 nodes. A farm uses one
 key per block it seals, so how long its keys last depends on its share of the space. For example, a farm with 1% of the
-space seals about one in a hundred blocks. With a block about every 12 s, as currently, that is about 72 blocks a day,
-and its keys last for decades. A farm that wins every block would use them up in about five months.
+space seals about one in a hundred blocks. With a block about every 12 s, as planned, that is about 72 blocks a day, and
+its keys last for decades. A farm that wins every block would use them up in about five months.
 
 When a farm runs out of seal keys, its sectors still find solutions, but it can't seal blocks with them anymore. More
 keys would mean another seal key commitments root, so another farm commitments root and other sector IDs. The farm
