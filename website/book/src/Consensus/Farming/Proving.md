@@ -67,7 +67,7 @@ The verifier recomputes the encoded chunk from the plain chunk and the proof, an
 seed of this record. A farm that kept no plot would have to build tables again in every slot to answer the same
 challenges (see [Plotting on demand]).
 
-[Plotting on demand]: ../Putting_it_together/Security.md#plotting-on-demand
+[Plotting on demand]: ../Security.md#plotting-on-demand
 
 Step 4 recovers the chunks that plotting dropped. The chunk proof is a proof in the tree over the whole extended record,
 so building it needs every chunk, whichever half the winning chunk is in. The record root comes out of the same tree.

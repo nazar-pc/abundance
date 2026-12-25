@@ -103,11 +103,11 @@ only works for a rotation whose entropy is already known, and from the next rota
 like any other. With the planned values, the entropy becomes known 560 blocks before the rotation ends, less than two
 hours. In that time, the attacker has to plot the selected farms. For a majority in the leaf shard, they have to make up
 the difference between the attacker's space and the space of honest farms there. With 35 PiB in a leaf shard, 70% of it
-honest (see [How much space has to be honest]), that is about \\( 0.7 \cdot 35 - 0.3 \cdot 35 = 14 \\) PiB, and the next
-rotation needs as much again.
+honest (see [How much space a leaf shard needs]), that is about \\( 0.7 \cdot 35 - 0.3 \cdot 35 = 14 \\) PiB, and the
+next rotation needs as much again.
 
 [The farm commitments root]: ../Farming/Farm_commitments.md#the-farm-commitments-root
-[How much space has to be honest]: ../Putting_it_together/Security.md#how-much-space-has-to-be-honest
+[How much space a leaf shard needs]: ../Security.md#how-much-space-a-leaf-shard-needs
 
 In rotation 0, there is no time limit. Its entropy is known before the first farm is plotted, so every farm can select
 its shard for rotation 0. From rotation 1 on, assignments are random.

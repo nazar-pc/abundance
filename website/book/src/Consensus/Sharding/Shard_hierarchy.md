@@ -72,10 +72,10 @@ block whose header has another value than its parent is rejected.
 
 The number of shards doesn't follow plotted space automatically. It only ever increases, by a decision of the community.
 An increase spreads the same space over more shards, so each shard gets less, and a shard with too little space is easy
-to attack. [How much space has to be honest] derives how much space a leaf shard needs. With about 35 PiB for each, 1
+to attack. [How much space a leaf shard needs] derives how much space a leaf shard needs. With about 35 PiB for each, 1
 EiB of plotted space is enough for \\( 1024 / 35 \approx 29 \\) leaf shards.
 
-[How much space has to be honest]: ../Putting_it_together/Security.md#how-much-space-has-to-be-honest
+[How much space a leaf shard needs]: ../Security.md#how-much-space-a-leaf-shard-needs
 
 <!-- TODO: describe how an increase of the number of shards gets into beacon chain headers, and how new shards start,
      once it is decided -->

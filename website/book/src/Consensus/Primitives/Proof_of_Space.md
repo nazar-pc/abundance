@@ -350,7 +350,7 @@ Each record has its own seed, so the cost applies per record. An honest farm, on
 for the record of a winning chunk. A farm that wanted to answer audits without its plot would have to build tables again
 in every slot (see [Plotting on demand]). This asymmetry is what makes a plot a proof that storage is used.
 
-[Plotting on demand]: ../Putting_it_together/Security.md#plotting-on-demand
+[Plotting on demand]: ../Security.md#plotting-on-demand
 
 ## Building tables efficiently
 

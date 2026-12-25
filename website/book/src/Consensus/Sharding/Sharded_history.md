@@ -140,9 +140,9 @@ their fork overtakes the invalid one, and the beacon chain sees another root for
 So the wait has to span several rotations, with other farms in each of them. The planned `shard_confirmation_depth` of
 1080 blocks is three times the `shard_rotation_interval` of 360 blocks. For an invalid segment to get into global
 history, the attacker has to stay ahead of honest farms in all of these rotations together.
-[How much space has to be honest] shows how rare that is.
+[How much space a leaf shard needs] shows how rare that is.
 
-[How much space has to be honest]: ../Putting_it_together/Security.md#how-much-space-has-to-be-honest
+[How much space a leaf shard needs]: ../Security.md#how-much-space-a-leaf-shard-needs
 
 A transaction on a shard has the same two levels of confirmation. The shard confirms it after `block_confirmation_depth`
 blocks of its own. That is as safe as the farms that are assigned to the shard at that time. Once the beacon chain has

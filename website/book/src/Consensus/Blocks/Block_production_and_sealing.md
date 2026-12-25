@@ -132,7 +132,7 @@ solution invalid (see [How verifiers get the roots]). [Stealing a solution] desc
 cost.
 
 [How verifiers get the roots]: ../Farming/Farm_commitments.md#how-verifiers-get-the-roots
-[Stealing a solution]: ../Putting_it_together/Security.md#stealing-a-solution
+[Stealing a solution]: ../Security.md#stealing-a-solution
 
 Only the farm itself can seal the same pre-seal hash again, with another of its keys. That gives the block another
 root. The farm gains nothing from it, because it can change the block root anyway by changing the block's contents.

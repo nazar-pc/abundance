@@ -4,7 +4,7 @@ The consensus protocol is assembled from five primitives. This chapter describes
 computes and which properties it has. The chapters that follow say how the protocol uses them, and [Security] analyzes
 attacks that combine primitives with protocol rules.
 
-[Security]: Putting_it_together/Security.md
+[Security]: Security.md
 
 None of the five relies on the hardness of factoring or discrete logarithms, like elliptic-curve and RSA schemes do. A
 large enough quantum computer breaks those schemes with Shor's algorithm. Hash functions and symmetric ciphers have no

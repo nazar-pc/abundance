@@ -39,7 +39,7 @@ Its block header holds:
 
 [The state root]: ../Blocks.md#the-state-root
 [`Solution::genesis_solution()`]: /rust-docs/ab_core_primitives/solutions/struct.Solution.html#method.genesis_solution
-[Entropy injection]: ../Blocks/Proof_of_Time_in_blocks.md#entropy-injection
+[Entropy injection]: Proof_of_Time_in_blocks.md#entropy-injection
 
 <!-- TODO: the genesis state root will be the result of executing the genesis block, describe the initial state once
      it is specified -->
@@ -51,7 +51,7 @@ Block 1 derives its consensus parameters from these values, as every block does 
 [Consensus parameters]). So the `slot_iterations` of the genesis block applies from slot 1 on. The initial solution
 range is chosen for a chain that starts from zero plotted space (see [The initial solution range]).
 
-[Consensus parameters]: ../Blocks/Block_verification.md#consensus-parameters
+[Consensus parameters]: Block_verification.md#consensus-parameters
 [The initial solution range]: #the-initial-solution-range
 
 ## The genesis segment
@@ -81,7 +81,7 @@ history size 1 and finds a solution in it. Three things about block 1 are specia
 - Its body includes the genesis segment, and it creates super segment 0 (see [Super segments]).
 - Its solution is checked at history size 1, against that super segment (see [History size]).
 
-[Checkpoint coverage]: ../Blocks/Proof_of_Time_in_blocks.md#checkpoint-coverage
+[Checkpoint coverage]: Proof_of_Time_in_blocks.md#checkpoint-coverage
 [Super segments]: ../Archival_history/Global_history.md#super-segments
 
 ## The first periodic events

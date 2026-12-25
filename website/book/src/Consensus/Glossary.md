@@ -44,7 +44,7 @@ A short definition of each term, with a link to the page that explains it.
 
 [Proof-of-Time]: Primitives/Proof_of_Time.md
 [Entropy injection]: Blocks/Proof_of_Time_in_blocks.md#entropy-injection
-[Genesis and bootstrap]: Putting_it_together/Genesis_and_bootstrap.md
+[Genesis and bootstrap]: Blocks/Genesis_and_bootstrap.md
 [Future Proof-of-Time]: Blocks/Proof_of_Time_in_blocks.md#future-proof-of-time
 [Auditing]: Farming/Auditing.md
 [Slots]: Slots.md

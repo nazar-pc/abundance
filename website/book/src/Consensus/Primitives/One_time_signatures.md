@@ -222,7 +222,7 @@ targets many keys at once gains nothing from their number.
 The key index is also the leaf index of the public key in the seal key commitments tree. This ties each leaf to its
 position, which matters for [stealing solutions].
 
-[stealing solutions]: ../Putting_it_together/Security.md#stealing-a-solution
+[stealing solutions]: ../Security.md#stealing-a-solution
 
 Chain secrets and randomizers also take the public seed as input. The same secret seed used with another public seed
 therefore gives unrelated secrets and randomizers. Every input except the public key fits into a single 64-byte BLAKE3
@@ -242,7 +242,7 @@ them block roots, can't be altered by anyone but the signer.
 All of this assumes that no key signs two different messages, which is up to the farmer (see
 [Farm identity and seal keys]). [Security] analyzes the sizes of all hashes and the cost of attacks against them.
 
-[Security]: ../Putting_it_together/Security.md
+[Security]: ../Security.md
 
 ## Implementation notes
 

@@ -111,7 +111,7 @@ External entropy is a value that nobody can know until shortly before launch, th
 first slots would follow from values known long in advance, and someone could compute them ahead of everyone else.
 [Genesis and bootstrap] describes where it comes from and how it also keeps farms from plotting before launch.
 
-[Genesis and bootstrap]: Putting_it_together/Genesis_and_bootstrap.md
+[Genesis and bootstrap]: Blocks/Genesis_and_bootstrap.md
 
 ## Timekeepers
 
@@ -123,7 +123,7 @@ timekeepers that start from the same seed compute exactly the same outputs. So t
 other, and a proof is equally valid whoever computed it. A timekeeper with a faster CPU sees outputs earlier than
 others. [Security] analyzes how much that matters.
 
-[Security]: Putting_it_together/Security.md
+[Security]: Security.md
 
 Many timekeepers are expected on the network. Only the fastest of them determines how soon outputs are known. Slower
 ones are still useful as backups: without slots the protocol stalls, so the chain must keep going if the fastest

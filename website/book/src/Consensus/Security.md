@@ -9,10 +9,8 @@ The arguments assume that the attacker has less plotted space than honest farms 
 that publishes its outputs is about as fast as any the attacker has (see [Timekeepers]). [A faster timekeeper] shows
 what a faster one is worth.
 
-[Timekeepers]: ../Slots.md#timekeepers
+[Timekeepers]: Slots.md#timekeepers
 [A faster timekeeper]: #a-faster-timekeeper
-
-<!-- TODO: describe the security of shards once it is decided -->
 
 <!-- TODO: analyze bribing and other attacks that depend on rewards once rewards are decided -->
 
@@ -39,8 +37,8 @@ It doesn't need the tables of all of them, though. A table gives every proof of 
 that plotting uses, and verification accepts any of them (see [Choosing among proofs]). An s-bucket with a proof has 1.5
 of them on average. So the tables of about a third of the records give as many chances as the stored sector has.
 
-[Why an audit is cheap]: ../Farming/Auditing.md#why-an-audit-is-cheap
-[Plotting]: ../Farming/Plotting.md
+[Why an audit is cheap]: Farming/Auditing.md#why-an-audit-is-cheap
+[Plotting]: Farming/Plotting.md
 [Choosing among proofs]: #choosing-among-proofs
 
 The tables depend only on the seed of a record, not on the slot. But keeping what they produce is plotting, so a farm
@@ -48,7 +46,7 @@ that doesn't store the sector builds them again for the s-bucket of the next slo
 thus takes about a third of the table building of plotting it, in every slot, for as long as the farm wants to win with
 it. Storing the sector costs that table building once (see [Why generating costs more than storing]).
 
-[Why generating costs more than storing]: ../Primitives/Proof_of_Space.md#why-generating-costs-more-than-storing
+[Why generating costs more than storing]: Primitives/Proof_of_Space.md#why-generating-costs-more-than-storing
 
 ### Compressing plots
 
@@ -61,7 +59,7 @@ the space of the plot (see [Proving]), and the tables they come from take more. 
 the tables of its record, and no shortcut is known that finds one proof at a fraction of that cost (see
 [Why generating costs more than storing]). That is plotting on demand.
 
-[Proving]: ../Farming/Proving.md
+[Proving]: Farming/Proving.md
 
 Dropping part of a sector loses its chances in proportion (see [Why an audit is cheap]).
 
@@ -79,7 +77,7 @@ chunks is a convention of the farmer (see [Which proofs are used]). So a farm ca
 - Copies of a chunk masked with other valid proofs of its s-bucket. An s-bucket with a proof candidate has 1.5 of them
   on average, so about 19,600 copies per record.
 
-[Which proofs are used]: ../Primitives/Proof_of_Space.md#which-proofs-are-used
+[Which proofs are used]: Primitives/Proof_of_Space.md#which-proofs-are-used
 
 That is up to 1.77 times the chunks of a record. Each of them takes as much space as a chunk of another record and gives
 the same chance, so the farm wins no more per byte. Copies can't be compressed either: deriving one from another needs
@@ -91,7 +89,7 @@ What the farm saves is the cost of records: table building, downloading pieces a
 Plotting is a one-time cost of a sector, though, while storing and auditing it cost for its whole lifetime, until
 history grows about four times (see [Replot schedule]). So the saving is a small part of what farming costs.
 
-[Replot schedule]: ../Farming/Replot_schedule.md
+[Replot schedule]: Farming/Replot_schedule.md
 
 It has two effects that the protocol accounts for:
 
@@ -101,7 +99,9 @@ It has two effects that the protocol accounts for:
 - **Farm size.** A farm has at most \\( 2^{16} \\) sectors of `max_pieces_in_sector` records each, so storing more
   chunks per record makes it larger: up to about 123 TiB with a table builder that keeps all candidates, instead of
   about 64 TiB. The space that one shard assignment moves into a shard grows accordingly (see
-  [How much space has to be honest]).
+  [How much space a leaf shard needs]).
+
+[How much space a leaf shard needs]: #how-much-space-a-leaf-shard-needs
 
 <!-- TODO: decide whether to define a canonical proof for each s-bucket and reject blocks whose chunks are masked with
      another one. Nodes that follow the chain could check it by building the tables of the winning record, which takes
@@ -119,7 +119,7 @@ little choice: the farm commitments root, a 16-bit sector index, and the history
 for that index. Other pieces take other sector indices or another farm commitments root, which is a new farm plotted
 from scratch. Either way, the pieces are again chosen by a hash.
 
-[replot schedule]: ../Farming/Replot_schedule.md
+[replot schedule]: Farming/Replot_schedule.md
 
 A farm does choose which records of a sector it stores. Only the record of a winning solution is checked, so a farm can
 leave out records and use their space for records of other sectors. It wins as much per byte as with complete sectors.
@@ -127,7 +127,7 @@ A farm that leaves out the records of pieces it can't obtain saves their recover
 piece from other pieces of its segment instead, which also repairs history that is missing elsewhere (see
 [Recovering a missing piece]).
 
-[Recovering a missing piece]: ../Archival_history/Retrieval_and_storage.md#recovering-a-missing-piece
+[Recovering a missing piece]: Archival_history/Retrieval_and_storage.md#recovering-a-missing-piece
 
 Leaving out records doesn't remove copies of history, it moves them: the records that take their place hold pieces
 chosen by the hash as well. The damage grows in proportion to the space of farms that do it, and anyone can measure it
@@ -139,13 +139,13 @@ The replot schedule stops farms from keeping old sectors forever. A sector is va
 latest replot point of its index, so each sector index is replotted once per period. A farm that chooses which indices
 to use still doesn't replot less (see [How the schedule spreads replotting]).
 
-[How the schedule spreads replotting]: ../Farming/Replot_schedule.md#how-the-schedule-spreads-replotting
+[How the schedule spreads replotting]: Farming/Replot_schedule.md#how-the-schedule-spreads-replotting
 
 History stays checkable whoever provides it. Every piece is checked against a super segment root, so a provider can't
 substitute other data. Any 128 of the 256 pieces of an archived history segment recover the others (see
 [Retrieval and storage]).
 
-[Retrieval and storage]: ../Archival_history/Retrieval_and_storage.md
+[Retrieval and storage]: Archival_history/Retrieval_and_storage.md
 
 <!-- TODO: describe how storage pricing and the minimum replication factor keep enough space for history once they are
      designed, the replication factor has to assume farms that store more chunks per record than the reference farmer
@@ -162,7 +162,7 @@ gives its sectors the next win. Variants cost nothing, because eligibility comes
 contents. Here the global challenge is a hash of the slot's Proof-of-Time output and the slot number (see [Slots]).
 Block contents and the choice of a solution don't enter it.
 
-[Slots]: ../Slots.md#the-proof-of-time-chain
+[Slots]: Slots.md#the-proof-of-time-chain
 
 Blocks influence the Proof-of-Time chain only through entropy injection (see [Entropy injection]). Two rules keep that
 from being ground:
@@ -179,8 +179,8 @@ from being ground:
   `entropy_injection_delay - block_authoring_delay` slots (currently 11) ahead of the chain. A producer chooses blind,
   unless it computes Proof-of-Time that far ahead of everyone else, and does so for every alternative.
 
-[Entropy injection]: ../Blocks/Proof_of_Time_in_blocks.md#entropy-injection
-[Why the lookback]: ../Blocks/Proof_of_Time_in_blocks.md#why-the-lookback
+[Entropy injection]: Blocks/Proof_of_Time_in_blocks.md#entropy-injection
+[Why the lookback]: Blocks/Proof_of_Time_in_blocks.md#why-the-lookback
 
 <!-- TODO: quantify what withholding an injection block gives a farm that also runs a faster timekeeper -->
 
@@ -196,7 +196,7 @@ and build their blocks as soon as its own chain reaches their future slots. But 
 future slot, so publishing it hands the lead to every node that imports it (see [Following the best block]). What the
 lead does give is more time to plot on demand, on top of `block_authoring_delay`.
 
-[Following the best block]: ../Slots.md#following-the-best-block
+[Following the best block]: Slots.md#following-the-best-block
 
 Entropy injection limits that lead. Nobody knows the injection slot before the injection block exists, and outputs from
 that slot on must be computed with the entropy. The public chain's injection block for slot `s` is built when the public
@@ -214,7 +214,7 @@ speed advantage of its timekeeper, exceeds the space of honest farms (see [Attac
 planned Proof-of-Time ASIC narrows the speed difference that anyone can buy (see [Why AES]).
 
 [Attacks with forks]: #attacks-with-forks
-[Why AES]: ../Primitives/Proof_of_Time.md#why-aes
+[Why AES]: Primitives/Proof_of_Time.md#why-aes
 
 <!-- TODO: describe how increases of `slot_iterations` keep slots at about 1 s once the mechanism is decided -->
 
@@ -226,7 +226,7 @@ Timestamps feed nothing that consensus uses: the order of blocks, the time betwe
 (see [Block timestamps]). The limit on the drift keeps timestamps from running ahead of real time, so the next block can
 always have a valid one.
 
-[Block timestamps]: ../Slots.md#block-timestamps
+[Block timestamps]: Slots.md#block-timestamps
 
 ## Attacks with forks
 
@@ -248,7 +248,7 @@ own blocks (see [Why a fixed depth is safe]). From then on, each fork needs its 
 slot after another in real time. Simulating forks with different challenges costs one timekeeper per fork, and the
 challenges of forks can split only at injection blocks, every `entropy_injection_interval` blocks.
 
-[Why a fixed depth is safe]: ../Blocks/Confirmation.md#why-a-fixed-depth-is-safe
+[Why a fixed depth is safe]: Blocks/Confirmation.md#why-a-fixed-depth-is-safe
 
 What the attacker can choose is the slot of an injection block. Every slot it wins could hold the block, and each choice
 gives a fork with other challenges, of which it keeps the luckiest. In the long run, this is worth about 1.21 times the
@@ -392,30 +392,28 @@ intervals. `entropy_injection_lookback_depth` is then 2, the smallest value that
 
 </details>
 
-> [!TIP]
-> **With shards**
->
-> Every rotation assigns whole farms to random leaf shards (see [Shard assignment]). So an attacker with less than half
-> of all space sometimes gets a majority in one of them. The more farms a leaf shard has, the closer it is to the mix of
-> all farms, and the rarer that gets. The table shows how much space a leaf shard needs so that it happens in any of
-> 1024 leaf shards at most once in 1000 years, with 2 s of delay and planned rotations of 360 blocks. Farms are assumed
-> full and storing as many chunks per record as they can, about 123 TiB each (see [Choosing among proofs]):
->
-> | Honest space | Full farms per leaf shard | Space per leaf shard |
-> |--------------|---------------------------|----------------------|
-> | 65%          | 580                       | 70 PiB               |
-> | 70%          | 290                       | 35 PiB               |
-> | 75%          | 170                       | 20 PiB               |
->
-> So a leaf shard needs about 35 PiB. The number of shards doesn't change by itself: it only ever increases, by a
-> decision of the community, and this is the space to plan with. An increase stays in place even if plotted space drops
-> later.
->
-> A majority in a leaf shard lasts for one rotation. It can replace blocks that the shard has already confirmed itself.
-> To get a wrong segment into global history, its fork also has to stay ahead until the beacon chain confirms the
-> segment. The planned `shard_confirmation_depth` spans three rotations, each with other farms.
+### How much space a leaf shard needs
 
-[Shard assignment]: ../Sharding/Shard_assignment.md
+Every rotation assigns whole farms to random leaf shards (see [Shard assignment]). So an attacker with less than half of
+all space sometimes gets a majority in one of them. The more farms a leaf shard has, the closer it is to the mix of all
+farms, and the rarer that gets. The table shows how much space a leaf shard needs so that it happens in any of 1024 leaf
+shards at most once in 1000 years, with 2 s of delay and planned rotations of 360 blocks. Farms are assumed full and
+storing as many chunks per record as they can, about 123 TiB each (see [Choosing among proofs]):
+
+| Honest space | Full farms per leaf shard | Space per leaf shard |
+|--------------|---------------------------|----------------------|
+| 65%          | 580                       | 70 PiB               |
+| 70%          | 290                       | 35 PiB               |
+| 75%          | 170                       | 20 PiB               |
+
+So a leaf shard needs about 35 PiB. The number of shards doesn't change by itself: it only ever increases, by a decision
+of the community, and this is the space to plan with. An increase stays in place even if plotted space drops later.
+
+A majority in a leaf shard lasts for one rotation. It can replace blocks that the shard has already confirmed itself. To
+get a wrong segment into global history, its fork also has to stay ahead until the beacon chain confirms the segment.
+The planned `shard_confirmation_depth` spans three rotations, each with other farms.
+
+[Shard assignment]: Sharding/Shard_assignment.md
 
 <details>
 <summary>How the space per leaf shard was computed</summary>
@@ -467,9 +465,9 @@ options (see [How verifiers get the roots] for what the seal is checked against)
 
 The first two take about \\( 2^{128} \\) hashes, or \\( 2^{64} \\) for a quantum computer.
 
-[How verifiers get the roots]: ../Farming/Farm_commitments.md#how-verifiers-get-the-roots
-[Security level]: ../Primitives/One_time_signatures.md#security-level
-[Why only seal keys depend on the farm and the chain]: ../Farming/Farm_commitments.md#why-only-seal-keys-depend-on-the-farm-and-the-chain
+[How verifiers get the roots]: Farming/Farm_commitments.md#how-verifiers-get-the-roots
+[Security level]: Primitives/One_time_signatures.md#security-level
+[Why only seal keys depend on the farm and the chain]: Farming/Farm_commitments.md#why-only-seal-keys-depend-on-the-farm-and-the-chain
 
 Seals can't be altered either. To seal the same block again with the same key, an outsider needs another randomizer
 whose digest has the same digits. A randomizer has 9 bytes, so there are \\( 2^{72} \\) of them against \\( 2^{128} \\)
@@ -484,8 +482,8 @@ A reused key lets anyone seal any solution of that farm (see [A seal key never s
 that farm: a forged seal leads only to its own farm commitments root, and the keys of other farms are unrelated (see
 [Hashing inside a signature]).
 
-[Hashing inside a signature]: ../Primitives/One_time_signatures.md#hashing-inside-a-signature
-[A seal key never signs two messages]: ../Farming/Farm_identity_and_seal_keys.md#a-seal-key-never-signs-two-messages
+[Hashing inside a signature]: Primitives/One_time_signatures.md#hashing-inside-a-signature
+[A seal key never signs two messages]: Farming/Farm_identity_and_seal_keys.md#a-seal-key-never-signs-two-messages
 
 <!-- TODO: describe what happens to blocks sealed with a reused key once equivocation is decided -->
 
@@ -509,8 +507,8 @@ tree are fixed, so the search can start before launch, and any farm can reuse a 
 [Node sizes]). On a single chain none of this has an effect, because the beacon chain accepts farms of all
 shards (see [Shard assignment]).
 
-[The farm commitments root]: ../Farming/Farm_commitments.md#the-farm-commitments-root
-[Node sizes]: ../Primitives/Hashing_and_Merkle_trees.md#node-sizes
+[The farm commitments root]: Farming/Farm_commitments.md#the-farm-commitments-root
+[Node sizes]: Primitives/Hashing_and_Merkle_trees.md#node-sizes
 
 Trying many roots doesn't make sectors win more often. A root fixes the farm's sector IDs, which decide pieces, seeds
 and audits. But audits use challenges that don't exist yet when the farm plots. Every root gives each sector index one
@@ -528,7 +526,7 @@ farm. So a search targets one value at a time (see [Hashing inside a signature])
 membership commitments tree (see [Grinding farm commitments]).
 
 [Grinding farm commitments]: #grinding-farm-commitments
-[Randomizers]: ../Primitives/One_time_signatures.md#randomizers
+[Randomizers]: Primitives/One_time_signatures.md#randomizers
 
 Proof-of-Time values have 16 bytes because an AES block does. The inputs of Proof-of-Time are public, so neither
 preimages nor collisions of its values give anything. What matters is that an output can't be obtained without the

@@ -135,7 +135,7 @@ it. The change is limited to a factor of 4 in either direction, which bounds how
 The genesis block sets the initial solution range (see [Genesis and bootstrap]).
 
 [`SolutionRange::derive_next()`]: /rust-docs/ab_core_primitives/solutions/struct.SolutionRange.html#method.derive_next
-[Genesis and bootstrap]: ../Putting_it_together/Genesis_and_bootstrap.md
+[Genesis and bootstrap]: ../Blocks/Genesis_and_bootstrap.md
 
 <!-- TODO: describe the cost of storage once it is implemented. The chain knows the supply of space from the solution
 range and the demand from the size of global history, so it knows how much space is spare and can price it without
@@ -185,7 +185,7 @@ challenge is known. Each of them is masked with a proof for its own record's see
 and the Proof-of-Space tables of a large part of its records in every slot, instead of one small read (see
 [Plotting on demand]).
 
-[Plotting on demand]: ../Putting_it_together/Security.md#plotting-on-demand
+[Plotting on demand]: ../Security.md#plotting-on-demand
 
 ## Which sectors are audited
 

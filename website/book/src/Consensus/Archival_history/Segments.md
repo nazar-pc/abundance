@@ -22,7 +22,7 @@ The genesis block is archived right away, without waiting for confirmation. On t
 padding up to the end of the first segment, which completes that segment. Farms therefore have history to plot from
 the start (see [Genesis and bootstrap]).
 
-[Genesis and bootstrap]: ../Putting_it_together/Genesis_and_bootstrap.md
+[Genesis and bootstrap]: ../Blocks/Genesis_and_bootstrap.md
 
 The archiver never undoes its work. Segment roots end up in blocks and super segments, and farms plot pieces derived
 from them. If archived history could change, those roots and plots would become invalid. Confirmation guarantees that

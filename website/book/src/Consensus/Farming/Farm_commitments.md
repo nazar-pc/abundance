@@ -67,7 +67,7 @@ made for one chain are useless on any other.
 The genesis root matters for launch. It becomes known only shortly before launch, and without it no farm can compute its
 seal key commitments. So nothing can be plotted before the chain starts (see [Genesis and bootstrap]).
 
-[Genesis and bootstrap]: ../Putting_it_together/Genesis_and_bootstrap.md
+[Genesis and bootstrap]: ../Blocks/Genesis_and_bootstrap.md
 
 ### Why only seal keys depend on the farm and the chain
 
@@ -237,7 +237,7 @@ collision inside it gives one root two valid shard membership commitments in eac
 rotations the farm can reveal either and choose between two shards. [Security] compares the cost of attacks
 on all of these hashes.
 
-[Security]: ../Putting_it_together/Security.md
+[Security]: ../Security.md
 
 The root determines three things:
 

@@ -168,7 +168,7 @@ relative to what an adversary might have, narrows the advantage of a custom chip
 that someone keeps to themselves. A faster processor still produces outputs somewhat earlier than others. [Security]
 analyzes how much of a head start that gives and how the protocol limits it.
 
-[Security]: ../Putting_it_together/Security.md
+[Security]: ../Security.md
 
 The price of AES is that verification is not succinct. It costs as many AES operations as proving. It is cheaper only
 in wall-clock time, by using parallel hardware. Slots are planned at about one second, and verification takes a

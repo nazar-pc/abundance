@@ -233,4 +233,4 @@ enough in each of these places and what attacks against 16-byte nodes cost.
 
 [Proof-of-Time]: Proof_of_Time.md
 [One-time signatures]: One_time_signatures.md
-[Security]: ../Putting_it_together/Security.md
+[Security]: ../Security.md

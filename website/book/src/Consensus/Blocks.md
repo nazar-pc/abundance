@@ -14,11 +14,13 @@ what happens to a block:
 - [Block production and sealing]: how a node builds a block with a farm's solution, and how the farm seals it.
 - [Block verification]: every rule a block must satisfy before it is imported.
 - [Confirmation]: when a block can no longer be replaced, and what that enables.
+- [Genesis and bootstrap]: how the chain starts, and when each periodic rule first takes effect.
 
 [Proof-of-Time in blocks]: Blocks/Proof_of_Time_in_blocks.md
 [Block production and sealing]: Blocks/Block_production_and_sealing.md
 [Block verification]: Blocks/Block_verification.md
 [Confirmation]: Blocks/Confirmation.md
+[Genesis and bootstrap]: Blocks/Genesis_and_bootstrap.md
 
 The chapter assumes [Slots], [Archival history] and [Farming]. This page describes beacon chain blocks. [Shard blocks]
 compares them with the blocks of other shards.

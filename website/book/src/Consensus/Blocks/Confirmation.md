@@ -66,7 +66,7 @@ than the farms that built the chain had during those slots. With less space, the
 with its depth, and `block_confirmation_depth` makes a fork that deep very rare for an attacker with up to 30% of all
 space (see [How much space has to be honest]).
 
-[How much space has to be honest]: ../Putting_it_together/Security.md#how-much-space-has-to-be-honest
+[How much space has to be honest]: ../Security.md#how-much-space-has-to-be-honest
 
 <!-- TODO: link the fork choice rule once it is decided, this argument assumes that it prefers the chain that took more
      plotted space to build, which counting blocks doesn't do once forks retarget to different solution ranges -->
