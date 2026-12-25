@@ -20,13 +20,12 @@ what happens to a block:
 [Block verification]: Blocks/Block_verification.md
 [Confirmation]: Blocks/Confirmation.md
 
-The chapter assumes [Slots], [Archival history] and [Farming]. [What a block looks like] in the overview gives a
-summary of all three kinds of blocks. This page describes beacon chain blocks in detail.
+The chapter assumes [Slots], [Archival history] and [Farming]. This page describes beacon chain blocks. [Shard blocks]
+compares them with the blocks of other shards.
 
 [Slots]: Slots.md
 [Archival history]: Archival_history.md
 [Farming]: Farming.md
-[What a block looks like]: Overview.md#what-a-block-looks-like
 
 ## Header parts
 
@@ -219,9 +218,9 @@ same (see [Storage model]).
 
 [Storage model]: ../Execution_environment/Contracts_overview.md#storage-model
 
-The state root is the root of the two levels of sparse trees described in [Sparse Merkle trees], with a position for
-every 128-bit contract address. The tree of an owner has a leaf at the address of each contract that manages one of
-its storage slots. That leaf is the BLAKE3 hash of the contents of the storage slot.
+The state root is the root of a sparse Merkle tree over the 128-bit addresses of owners (see [Sparse Merkle trees]). The
+leaf at the address of an owner is the root of that owner's own sparse tree, which has a leaf at the address of each
+contract that manages one of its storage slots. That leaf is the BLAKE3 hash of the contents of the storage slot.
 
 [Sparse Merkle trees]: Primitives/Hashing_and_Merkle_trees.md#sparse-merkle-trees
 

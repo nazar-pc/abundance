@@ -215,12 +215,9 @@ iterations in effect, and the parameters change that is pending, if any:
 [`PotNextSlotInput::derive()`]: /rust-docs/ab_client_proof_of_time/struct.PotNextSlotInput.html#method.derive
 [`seed_with_entropy()`]: /rust-docs/ab_core_primitives/pot/struct.PotOutput.html#method.seed_with_entropy
 
-A node's local Proof-of-Time state follows its best block (see [Following the best block]). When the best block
-changes, the node applies the rule to the block's future slot, its future output and the change in its block header.
-That gives the input of the slot after the block's future slot. From there, the node moves forward over slots whose
-checkpoints it has already checked, from other blocks or from its own timekeeper.
-
-[Following the best block]: ../Slots.md#following-the-best-block
+A node's local Proof-of-Time state follows its best block (see [Following the best block]). When the best block changes,
+the node applies the rule to the block's future slot, its future output and the change in its block header, and
+continues from there.
 
 > [!TIP]
 > **With shards**

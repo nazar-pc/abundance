@@ -64,13 +64,9 @@ made for one chain are useless on any other.
 
 [Keys as domain separators]: ../Primitives/Hashing_and_Merkle_trees.md#keys-as-domain-separators
 
-The genesis root matters for launch. The genesis block header carries a Proof-of-Time output derived from external
-entropy, which becomes known only shortly before launch (see [Slots]). Without the genesis root, no farm can compute its
-seal key commitments, because their keys are derived from the genesis root. So it can't compute its farm commitments
-root, its sector IDs or the seeds of its Proofs-of-Space either, and nothing can be plotted before the chain starts.
-All farms start from zero plotted space at the same time (see [Genesis and bootstrap]).
+The genesis root matters for launch. It becomes known only shortly before launch, and without it no farm can compute its
+seal key commitments. So nothing can be plotted before the chain starts (see [Genesis and bootstrap]).
 
-[Slots]: ../Slots.md#the-genesis-block
 [Genesis and bootstrap]: ../Putting_it_together/Genesis_and_bootstrap.md
 
 ### Why only seal keys depend on the farm and the chain
@@ -143,15 +139,12 @@ the values of other chains.
 
 Shard rotations are counted by the [`ShardRotationIndex`]. For a beacon chain block with block number `n`, it is
 `(n - shard_rotation_delay) / shard_rotation_interval`, rounded down, where the subtraction stops at zero. All blocks
-before `shard_rotation_interval + shard_rotation_delay` are therefore in rotation 0. The delay separates the block that
-provides a rotation's `shard_membership_entropy` from the start of the rotation. It gives the node of a farm time to
-start following the farm's next shard (see [Shard assignment]). It is also at least `block_confirmation_depth`, which
-the chain specification asserts at compile time. So the block that provides the entropy is confirmed when the rotation
-starts, all chains that can still be extended agree on the assignments, and a fork can't choose them. With the planned
-`shard_rotation_interval` of 360 blocks and a block about every 12 s, a rotation lasts about 72 minutes.
+before `shard_rotation_interval + shard_rotation_delay` are therefore in rotation 0. With the planned values, a rotation
+lasts 360 blocks, about 72 minutes. [Rotations] describes when rotations start and why.
 
 [`ShardRotationIndex`]: /rust-docs/ab_core_primitives/solutions/struct.ShardRotationIndex.html
 [Shard assignment]: ../Sharding/Shard_assignment.md
+[Rotations]: ../Sharding/Shard_assignment.md#rotations
 
 The rotation index selects a chain and a value in it, with integer division:
 
@@ -201,13 +194,6 @@ value, also on the beacon chain, because the verifier recomputes the farm commit
 [How verifiers get the roots](#how-verifiers-get-the-roots)).
 
 [`Solution`]: /rust-docs/ab_core_primitives/solutions/struct.Solution.html
-
-> [!TIP]
-> **With shards**
->
-> The revealed value, `shard_membership_entropy` and the farm commitments root decide the farm's leaf shard for the
-> rotation. Blocks of that leaf shard and of its intermediate shard check it. A farm doesn't register or apply for a
-> shard, so shard assignment is permissionless. See [Shard assignment].
 
 ## Seal key commitments
 
@@ -267,13 +253,11 @@ The root determines three things:
 [Replot schedule]: Replot_schedule.md
 
 All three use the same root, so none of them can change without the others. A farm that wants other seal keys, other
-shard membership commitments or another shard needs a new root. A new root gives new sector IDs, so the whole farm
-has to be replotted. The reverse matters too. All sectors with the same farm commitments root are on the same shard.
-The sector IDs under one root differ only in the sector index and the history size. There are only \\(2^{16} \\)
-sector indices, and the replot schedule limits the history sizes at which a sector index is valid. So the space that
-is assigned to a shard together is bounded (see [Farming on many chains]).
+shard membership commitments or another shard needs a new root, and with it new sector IDs, so the whole farm has to be
+replotted. The reverse matters too: all sectors with the same root are on the same shard (see
+[Why the size of a farm is limited]).
 
-[Farming on many chains]: ../Sharding/Farming_on_many_chains.md
+[Why the size of a farm is limited]: ../Sharding/Farming_on_many_chains.md#why-the-size-of-a-farm-is-limited
 
 The farmer derives a farm's commitments from its identity secret, so a farm has one farm commitments root per chain.
 Sectors of every history size share it.

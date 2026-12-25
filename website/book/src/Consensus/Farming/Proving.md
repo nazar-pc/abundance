@@ -21,8 +21,7 @@ block, and what a verifier checks. It assumes [Proof-of-Space], [Pieces], [Farm 
 >
 > Proving comes from Subspace. Subspace proves the chunk with KZG witnesses against a record commitment. Abundance uses
 > Merkle proofs that end in a super segment root. A Subspace solution also carries the farmer's public key, and the
-> block is signed with the matching key. An Abundance solution carries no key. Its sector ID depends on the farm's seal
-> keys, so a seal made with another key makes the solution invalid.
+> block is signed with the matching key. An Abundance solution carries no key.
 
 ## From candidate to solution
 
@@ -50,6 +49,11 @@ A candidate is an encoded chunk in the audited s-bucket of a sector whose distan
    the block that the solution is for.
 8. **Assemble the solution.** Put all of the above together with the sector index, history size and piece offset that
    identify the record.
+
+The farmer sends the solution to its node, which builds a block with it and asks the farm to seal the block (see
+[Block production and sealing]).
+
+[Block production and sealing]: ../Blocks/Block_production_and_sealing.md
 
 [Erasure coding]: ../Primitives/Erasure_coding.md
 
@@ -131,14 +135,9 @@ the chunk and the proof.
 
 ### What is not in a solution
 
-A solution carries no public key and no other identifier of the farm (see [Farm identity and seal keys]). The farm's
-keys enter through the farm commitments root instead.
-
-[Farm identity and seal keys]: Farm_identity_and_seal_keys.md
-
-Neither the farm commitments root nor the sector ID is in the solution. The verifier recomputes them from the revealed
-shard membership commitment, its proof and the seal of the block (see [How verifiers get the roots]). This also binds
-the solution to the farm's seal keys: someone who copies a solution into a block of their own can't seal that block.
+A solution carries no public key and no other identifier of the farm. Neither the farm commitments root nor the sector
+ID is in it either. The verifier recomputes them from the revealed shard membership commitment, its proof and the seal
+of the block (see [How verifiers get the roots]).
 
 [How verifiers get the roots]: Farm_commitments.md#how-verifiers-get-the-roots
 
@@ -148,30 +147,6 @@ segment index and the position of the segment in its super segment follow from t
 history size and the super segment headers (see [Piece indices that are not carried]).
 
 [Piece indices that are not carried]: ../Archival_history/Pieces.md#piece-indices-that-are-not-carried
-
-## From solution to sealed block
-
-The farmer sends the solution to its node. When Proof-of-Time reaches slot `s + block_authoring_delay`, the node can
-build a block for slot `s`, the slot of the challenge, with the solution in its block header (see
-[Block production and sealing]). The node then asks the farm to seal the block, identifying it by the shard membership
-commitments root that it recomputes from the solution. It sends the pre-seal hash, the hash of the block header without
-its seal. The solution is part of the block header, so the pre-seal hash covers it.
-
-[Block production and sealing]: ../Blocks/Block_production_and_sealing.md
-
-The farm signs the pre-seal hash with its next unused seal key. The seal holds the signature, the key index and the
-proof of the key in the seal key commitments tree (see [Farm identity and seal keys]). The node completes the block
-header with the seal.
-
-> [!TIP]
-> **With shards**
->
-> The solution ranges of the farm's intermediate shard and leaf shard are at least as wide as that of the beacon chain.
-> So one solution can be valid for up to three blocks in the same slot: on the beacon chain, the intermediate shard and
-> the leaf shard. Each block has its own pre-seal hash, so each is sealed with its own seal key (see
-> [Farming on many chains]).
-
-[Farming on many chains]: ../Sharding/Farming_on_many_chains.md
 
 ## How a solution is checked
 
@@ -205,9 +180,6 @@ block, the genesis root of the chain, and super segment headers. The checks run 
 [Global history]: ../Archival_history/Global_history.md
 [Replot schedule]: Replot_schedule.md
 
-Beyond step 1, the shard membership commitment, its proof and the seal have no check of their own. If any of them is
-wrong, the farm commitments root and the sector ID are different, and step 2 fails (see [How verifiers get the roots]).
-
 Steps 1 to 4 use the block and values from earlier blocks. Steps 5 to 9 also use the current history size and super
 segment headers, which are known only once the parent block is imported. So block verification runs steps 1 to 4 in
 the part that can run for many blocks at once, and steps 5 to 9 once the parent block is imported
@@ -228,14 +200,14 @@ the part that can run for many blocks at once, and steps 5 to 9 once the parent 
 
 ## Time budget
 
-Proving has to finish within the `block_authoring_delay` slots between the challenge and the block (see
-[Time budget of auditing]). Most of it goes into building the Proof-of-Space tables for the seed of the winning record
+Auditing and proving have to finish within the `block_authoring_delay` slots (currently 4) between the challenge and the
+block (see [Slot numbers]). Most of it goes into building the Proof-of-Space tables for the seed of the winning record
 (see [Proof-of-Space]). That is the same work as for one record during plotting, and it can use several cores in
 parallel, so most farms are expected to finish within a single slot. Proving also reads all stored chunks of that
 record. A sector stores its chunks grouped by s-bucket, so these are \\(2^{15} \\) separate reads of 32 bytes, one in
 every s-bucket that holds a chunk of the record (see [Plotting]).
 
-[Time budget of auditing]: Auditing.md#time-budget
+[Slot numbers]: ../Slots.md#slot-numbers
 
 The [`ab_farmer_components::proving`] module implements the steps above. It proves the candidates of a sector in order
 of quality, highest first.

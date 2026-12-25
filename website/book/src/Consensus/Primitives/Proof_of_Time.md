@@ -174,21 +174,6 @@ The price of AES is that verification is not succinct. It costs as many AES oper
 in wall-clock time, by using parallel hardware. Slots are planned at about one second, and verification takes a
 fraction of that on current CPUs. This is affordable for every node.
 
-## How consensus uses the output
-
-The function itself knows nothing about slots or blocks. Consensus uses its output in a few places, each described on
-its own page:
-
-- The output of one slot is the seed of the next, so the slots form a single sequential chain. At regular intervals,
-  entropy from blocks is mixed into the seed. See [Slots] and [Proof-of-Time in blocks].
-- The output and the slot number are hashed into the global challenge. Farms audit their sectors against it. See
-  [Slots] and [Auditing].
-- Before each shard rotation, the Proof-of-Time output carried by a beacon chain block at a fixed position is used as
-  `shard_membership_entropy`. It assigns farms to shards. See [Shard assignment].
-
-[Auditing]: ../Farming/Auditing.md
-[Shard assignment]: ../Sharding/Shard_assignment.md
-
 ## Implementation notes
 
 The crate [`ab-proof-of-time`] has two functions, [`prove()`] and [`verify()`]. The types are in

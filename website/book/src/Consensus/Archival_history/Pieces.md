@@ -73,10 +73,8 @@ segment: "256 records × 2¹⁶ chunks" {
 }
 ```
 
-The archiver starts with the source chunks of the source records, the bytes of the recorded history segment.
-Segment-level coding adds the parity records, and record-level coding adds the parity chunks of every record. The
-segment root commits to all \\(2^{24} \\) chunks. Pieces carry the source chunks of all 256 records, and the root of
-the parity chunks of each record.
+ The segment root commits to all \\(2^{24} \\) chunks. Pieces carry the source chunks of all 256 records, and the root
+ of the parity chunks of each record.
 
 The two levels serve different purposes:
 
@@ -209,13 +207,6 @@ Step by step:
 The piece is valid if both proofs check out. The cost is one tree over the \\(2^{15} \\) chunks of the record, plus
 about one hash per proof node.
 
-A solution relies on the same chain, one level deeper. It carries a single chunk with its proof in the record, 16 nodes
-in the tree over all \\(2^{16} \\) chunks of the extended record. Instead of the record, it carries the record root.
-It also carries the same record proof, segment root and segment proof as a piece (see [Proving]). So every chunk of a
-plot can be checked against a super segment root: chunk to record, record to segment, segment to super segment.
-
-[Proving]: ../Farming/Proving.md
-
 ### Piece indices that are not carried
 
 A piece doesn't carry its piece index, its segment index, its position in the segment, the index of its super segment or
@@ -228,11 +219,3 @@ its own index.
 The shard index and local segment index are carried because they can't be derived from the piece index. On a single
 chain, the shard index is always 0, the beacon chain, and the local segment index equals the global segment index.
 
-> [!TIP]
-> **With shards**
->
-> Every shard turns its segments into pieces in the same format. The shard index and local
-> segment index in the piece header identify a segment within its own shard, and the piece index is global, assigned
-> through super segments (see [Sharded history]).
-
-[Sharded history]: ../Sharding/Sharded_history.md

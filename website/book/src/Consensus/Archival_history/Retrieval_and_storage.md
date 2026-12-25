@@ -11,28 +11,13 @@ assumes [Pieces] and [Global history].
 [Pieces]: Pieces.md
 [Global history]: Global_history.md
 
-> [!TIP]
-> **From Subspace**
->
-> In Subspace, history is also kept in the plots and piece caches of farmers, and nodes keep all segment headers.
-> Abundance checks pieces with Merkle proofs against super segment roots instead of KZG proofs against segment
-> commitments. Recovering a piece therefore recomputes Merkle roots and proofs.
-
 ## Who stores what
-
-| Role   | Keeps                                 | Needed for                                                         |
-|--------|---------------------------------------|--------------------------------------------------------------------|
-| Node   | All segment and super segment headers | Verifying blocks, solutions and pieces; continuing archiving       |
-| Node   | Recent blocks                         | Consensus rules; archiving; deriving pieces of the newest segments |
-| Farmer | Plots                                 | Farming; the long-term copy of history                             |
-| Farmer | Piece cache                           | Providing pieces without recovering them from plots                |
 
 ### Nodes
 
 A node keeps every segment header of each chain it follows and every super segment header of the beacon chain. Each of
-these headers takes less than 100 bytes, while a recorded history segment holds 128 MiB. Nodes use them all the time.
-Solutions and pieces are checked against super segment roots. Block verification takes the history size from super
-segment headers. The archiver continues from the last segment header (see [Segments]).
+these headers takes less than 100 bytes, while a recorded history segment holds 128 MiB. Solutions and pieces are
+checked against super segment roots, and the archiver continues from the last segment header (see [Segments]).
 
 [Segments]: Segments.md
 
@@ -45,11 +30,9 @@ Of the blocks themselves, a node keeps only recent ones:
   contains it (see [Pieces]). A node derives the pieces of these segments from their blocks. Right after a segment is
   archived, nodes are the only source of its pieces.
 
-Older blocks are dropped. So apart from segment headers and super segment headers, the storage a node needs doesn't
-grow with history. It has an upper bound that follows from protocol parameters and the node's settings. How many recent
-segments a node keeps blocks for is such a setting (`retained_segments` in [`ClientDatabaseOptions`]), not a consensus
-rule. The bound is what lets a node use a fixed amount of disk space: all of it is allocated upfront and doesn't grow
-while the node runs.
+Older blocks are dropped. So apart from segment headers and super segment headers, the storage a node needs doesn't grow
+with history. How many recent segments a node keeps blocks for is a setting of the node (`retained_segments` in
+[`ClientDatabaseOptions`]), not a consensus rule.
 
 [`ClientDatabaseOptions`]: /rust-docs/ab_client_database/struct.ClientDatabaseOptions.html
 
@@ -85,7 +68,7 @@ farmers start replotting with a delay after new history appears.
 ## The Distributed Storage Network
 
 The plots and piece caches of all farms form the Distributed Storage Network (DSN). Nodes contribute the pieces of the
-newest segments. Beyond those segments, history exists only in plots and piece caches, because nodes drop old blocks.
+newest segments.
 
 The DSN is also what makes data stored in history retrievable. Users store data with ordinary transactions, and
 object mappings tell where each object starts in archived history (see [Segments]). Anyone can then retrieve the pieces
@@ -105,10 +88,11 @@ nobody provides is recovered as described below.
 
 ## Checking a piece
 
-A piece is requested by its piece index, a position in the global history. To check it, the receiver needs the header
-of the super segment that contains its segment. Nodes keep all super segment headers, and a farmer gets them from its
-node. [Pieces] describes the checks. The proofs are checked at the positions that follow from the requested piece
-index, so a piece that passes is the piece at that index, not some other valid piece of history.
+A piece is requested by its piece index, a position in the global history. Whoever receives it checks it against super
+segment headers, which a farmer gets from its node. A piece that passes is the piece at the requested index, not some
+other valid piece of history (see [Verifying a piece]).
+
+[Verifying a piece]: Pieces.md#verifying-a-piece
 
 A farmer checks every piece it receives from other farms. It doesn't check pieces from its own node, which it trusts by
 design (see [Overview]). A piece that fails the checks is discarded.
@@ -130,10 +114,8 @@ reference form, recovery takes these steps:
 5. Copy the shard index, local segment index, segment root and segment proof from any of the 128 pieces. They are the
    same in every piece of a segment.
 
-The checks in step 1 matter. Erasure coding can't tell a wrong record from a correct one (see
-[What the code does not do]). With correct inputs, erasure coding and the roots are deterministic. So the recovered
-pieces are the pieces of the segment as the archiver defined them, and the tree in step 4 has the segment root as its
-root.
+The checks in step 1 matter, because erasure coding can't tell a wrong record from a correct one (see
+[What the code does not do]). With correct inputs, the result is exactly what the archiver computed.
 
 [What the code does not do]: ../Primitives/Erasure_coding.md#what-the-code-does-not-do
 
@@ -159,20 +141,14 @@ first processed segment is skipped. [`Reconstructor`] implements these steps.
 
 [`Reconstructor`]: /rust-docs/ab_archiving/reconstructor/struct.Reconstructor.html
 
-The pieces were checked against super segment roots, and the segment root commits to every byte of the segment. So the
-recovered blocks are the confirmed blocks that the archiver archived. Anyone can recover blocks this way, including
-old blocks that no node keeps anymore.
+Anyone can recover blocks this way, including old blocks that no node keeps anymore.
 
 <!-- TODO: describe how nodes use recovered blocks once sync is decided -->
 
 > [!TIP]
 > **With shards**
 >
-> Every shard archives its own segments. A node keeps the segment headers and recent blocks of each shard it follows,
-> and the super segment headers of the beacon chain. Pieces of all shards share the global piece index and are checked
-> against the same super segment headers. So a piece is found and checked the same way whichever shard archived it
-> (see [Sharded history]).
-
-[Sharded history]: ../Sharding/Sharded_history.md
+> A node keeps the segment headers and recent blocks of each shard it follows, and the super segment headers of the
+> beacon chain. The pieces of all shards are found and checked in the same way.
 
 <!-- TODO: describe providing pieces of intermediate and leaf shards once shard block production exists -->

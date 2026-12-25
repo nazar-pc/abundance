@@ -9,6 +9,24 @@ shards, and how data is proven across levels. It builds on [Blocks], which descr
 
 [Blocks]: ../Blocks.md
 
+The exact layouts are in the rustdoc of [`BeaconChainHeader`], [`IntermediateShardHeader`], [`LeafShardHeader`] and the
+corresponding bodies:
+
+| Part                 | Beacon chain                                                       | Intermediate shard              | Leaf shard                 |
+|----------------------|--------------------------------------------------------------------|---------------------------------|----------------------------|
+| Header prefix        | yes                                                                | yes                             | yes                        |
+| Header result        | yes                                                                | yes                             | yes                        |
+| Consensus info       | yes                                                                | yes                             | yes                        |
+| Beacon chain info    |                                                                    | yes                             | yes                        |
+| Child blocks root    | Intermediate shard blocks root                                     | Leaf shard blocks root          |                            |
+| Consensus parameters | yes                                                                |                                 |                            |
+| Seal                 | yes                                                                | yes                             | yes                        |
+| Body                 | Own segments, intermediate shard blocks, Proof-of-Time checkpoints | Own segments, leaf shard blocks | Own segments, transactions |
+
+[`BeaconChainHeader`]: /rust-docs/ab_core_primitives/block/header/struct.BeaconChainHeader.html
+[`IntermediateShardHeader`]: /rust-docs/ab_core_primitives/block/header/struct.IntermediateShardHeader.html
+[`LeafShardHeader`]: /rust-docs/ab_core_primitives/block/header/struct.LeafShardHeader.html
+
 ## The beacon chain reference
 
 A shard block header doesn't have the consensus parameters that a beacon chain block header has. It has the block number

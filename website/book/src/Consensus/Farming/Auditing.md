@@ -195,15 +195,6 @@ history size of the block, which the node sends with each slot.
 
 [Replot schedule]: Replot_schedule.md
 
-## Time budget
-
-A candidate is useful only if it becomes a solution in time. A block for slot `s` is built once Proof-of-Time reaches
-slot `s + block_authoring_delay` (currently 4). So the farm has `block_authoring_delay` slots to audit and prove (see
-[Slots] and [Block production and sealing]). The audit takes a small part of that time. Most of it is left for proving,
-which builds the Proof-of-Space tables of one record (see [Proving]).
-
-[Block production and sealing]: ../Blocks/Block_production_and_sealing.md
-
 ## Implementation notes
 
 The module [`ab_farmer_components::auditing`] implements the audit. [`audit_plot_sync()`] audits all sectors of a plot

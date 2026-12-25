@@ -14,10 +14,11 @@ three reasons for this.
 
 [BLAKE3]: https://github.com/BLAKE3-team/BLAKE3-specs/blob/ac784c9f22a48327782f042ec2f4d8126b3b1744/blake3.pdf
 
-First, a quantum computer doesn't break a hash function. Generic quantum attacks lower the security level of a hash.
-They don't recover anything the way Shor's algorithm recovers elliptic-curve secret keys. Merkle trees need nothing
-beyond the hash. So they are used wherever a list of values needs one root, where a pre-quantum scheme might use
-polynomial or vector commitments.
+First, hash functions stay secure against quantum computers (see [Primitives]). Merkle trees need nothing beyond the
+hash. So they are used wherever a list of values needs one root, where a pre-quantum scheme might use polynomial or
+vector commitments.
+
+[Primitives]: ../Primitives.md
 
 Second, BLAKE3 is fast in the shape that consensus needs. Its compression function takes a 64-byte block, which is
 exactly two 32-byte hashes. So an inner node of a Merkle tree costs one compression. Implementations hash several
@@ -166,38 +167,12 @@ is the proof of the leaf in the whole tree. For example:
 
 - **Archived history.** A record root is a tree of two nodes: the roots of the source chunks and of the parity chunks. A
   segment root is a tree of 256 record roots. All three levels use the same key. So a segment root is the root of one
-  tree over all \\(2^{24} \\) chunks of the segment. A piece only carries the root of its parity chunks. The root of
-  the source chunks is recomputed from the record it contains.
-- **The tree of block roots.** The Merkle Mountain Range below gives the same root as an unbalanced tree with the same
-  leaves.
+  tree over all \\(2^{24} \\) chunks of the segment. The proof of a chunk in its record has 16 nodes, the proof of the
+  record in its segment has 8, and together they prove the chunk against the segment root (see [Pieces]).
+
 - **Seal key commitments.** That tree has a leaf for each of a farm's \\(2^{20} \\) seal keys. Verifiers only recompute
   its root from a proof. A farmer computes it in parts, from the roots of subtrees and the levels above them.
 
-```d2
-...@src/prelude
-
-direction: right
-
-source_chunks: "2^15 source chunks"
-parity_chunks: "2^15 parity chunks"
-source_root: "Source chunks root"
-parity_root: "Parity chunks root"
-record_root: "Record root\n(one of 256)"
-segment_root: "Segment root"
-
-source_chunks -> source_root: "15 levels"
-parity_chunks -> parity_root: "15 levels"
-source_root -> record_root
-parity_root -> record_root
-record_root -> segment_root: "8 levels"
-```
-
-The same key at every level makes this one tree of \\(2^{24} \\) chunks. The proof of a chunk in its record has 16
-nodes. The proof of the record in its segment has 8 nodes. Together they prove the chunk against the segment root. The
-archiving pages describe how records and chunks are produced ([Erasure coding], [Segments], [Pieces]).
-
-[Erasure coding]: Erasure_coding.md
-[Segments]: ../Archival_history/Segments.md
 [Pieces]: ../Archival_history/Pieces.md
 
 ### Merkle Mountain Range
@@ -225,12 +200,10 @@ leaves and their positions. A proof always has `BITS` nodes, and for a sparse tr
 
 [sparse Merkle tree]: /rust-docs/ab_merkle_tree/sparse/struct.SparseMerkleTree.html
 
-The state root in a block header is computed with two levels of sparse trees, with one level per bit of an address. The
-tree of owners has a leaf at each owner's address, which is the root of that owner's own tree. An owner's tree has a
-leaf for the slot of each contract that manages its state. The [Execution environment] part describes contracts and
-their state.
+The state root of a block is computed with sparse trees that have a leaf for each possible address (see
+[The state root]).
 
-[Execution environment]: ../../Execution_environment/Contracts_overview.md
+[The state root]: ../Blocks.md#the-state-root
 
 ### Fixed-size proofs
 
@@ -250,12 +223,7 @@ The trees of a farm's commitments are an example (see [Farm commitments]). A nod
 `first 16 bytes of keyed_hash(tree_key, left ‖ right ‖ 32 zero bytes)`
 
 The pair is padded to a full block. That costs the same single compression as an unpadded 32-byte input. It also lets
-many pairs be hashed at once with the same SIMD interface as the other trees. The shard membership commitments tree uses
-a fixed `tree_key` like other trees, so any farm can reuse collisions found in it. A key derived from some public value
-of each farm wouldn't change that, because any farm could copy that value. The `tree_key` of seal key commitments is
-derived from the genesis root of the chain and the root of the farm's shard membership commitments, so it differs
-between farms with different shard membership commitments (see [Farm commitments]). Farms that share that root, such as
-farms created from one seed, share the key as well.
+many pairs be hashed at once with the same SIMD interface as the other trees.
 
 [Farm commitments]: ../Farming/Farm_commitments.md
 

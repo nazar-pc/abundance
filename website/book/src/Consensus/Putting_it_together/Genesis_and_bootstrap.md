@@ -2,8 +2,7 @@
 
 The rules of every block refer to what came before it: a parent block, earlier blocks, archived history and plotted
 space. At the start of a chain none of these exist. The genesis block has no parent, there is no history to plot, and
-nobody has plotted anything. So the start needs a few special rules. Separately, the external entropy in the genesis
-block keeps anyone from plotting before launch, so every farm starts from zero plotted space at the same time.
+nobody has plotted anything. So the start needs a few special rules.
 
 ## Before launch
 
@@ -12,9 +11,10 @@ consensus constants and the initial consensus parameters. The one input it leave
 of a Bitcoin block at a height announced in advance. Once that block exists, every node builds the genesis block from
 the chain specification and the external entropy.
 
-The external entropy does two things. It keeps the first slots unknown until launch (see
-[The genesis block] in Slots). Through the genesis root, it also keeps farms from deriving their sector IDs, and so from
-plotting, before launch (see [Keys bound to the chain and the farm]).
+The external entropy does two things. It keeps the first slots unknown until launch (see [The genesis block] in Slots).
+The genesis root commits to it, and the seal keys of farms depend on the genesis root (see
+[Keys bound to the chain and the farm]). So no farm can derive its sector IDs and start plotting before launch, and all
+farms start from zero plotted space at the same time.
 
 [The genesis block]: ../Slots.md#the-genesis-block
 [Keys bound to the chain and the farm]: ../Farming/Farm_commitments.md#keys-bound-to-the-chain-and-the-farm
@@ -63,9 +63,6 @@ segment of 128 MiB, so zero bytes follow it up to the end, which completes the s
 
 [Archiving confirmed blocks]: ../Archival_history/Segments.md#archiving-confirmed-blocks
 
-The padding needs no entropy of its own: the genesis root already keeps farms from plotting before launch, whatever
-the pieces contain.
-
 History size 1 is the genesis segment alone, 256 pieces (see [History size]). Until blocks fill the next recorded
 history segment and a block includes it, every sector is plotted at history size 1 and selects all its pieces from these
 256. An exception in the replot schedule keeps history size 1 valid for every sector index until history reaches the
@@ -89,21 +86,8 @@ history size 1 and finds a solution in it. Three things about block 1 are specia
 
 ## The first periodic events
 
-Three rules repeat every fixed number of blocks. With the planned values, their first occurrences are:
-
-```d2
-...@src/prelude
-
-direction: right
-
-b0: "block 0\ngenesis"
-b1: "block 1\nsuper segment 0"
-b180: "block 180\nfirst retarget"
-b300: "block 300\nfirst injection"
-b560: "block 560\nrotation 1"
-
-b0 -> b1 -> b180 -> b300 -> b560
-```
+Three rules repeat every fixed number of blocks. With the planned values, the first retarget is at block 180, the first
+entropy injection at block 300, and rotation 1 starts at block 560.
 
 **Solution range retarget.** Every block whose block number is a multiple of `retarget_interval` (currently 180)
 carries the next solution range. The first is block 180. It measures the slots from the genesis block, at slot 0, to
@@ -117,14 +101,11 @@ produces.
 earlier blocks have no source block, or the genesis block would be the source (see [Entropy injection]). Until
 `entropy_injection_delay` slots after block 300, the Proof-of-Time chain follows from the external entropy alone.
 
-**Shard rotation.** Every rotation after rotation 0 starts `shard_rotation_delay` blocks after the block that provides
-its entropy, and lasts `shard_rotation_interval` blocks (see [Which value a rotation reveals]). Rotation 0 takes its
-entropy from the genesis block, which exists from the start. So rotation 0 starts at the genesis block and lasts until
-block `shard_rotation_interval + shard_rotation_delay`, where rotation 1 starts with entropy from block
-`shard_rotation_interval`. With the planned interval of 360 blocks and delay of 200 blocks, rotation 0 lasts 560 blocks,
-and rotation 1 takes its entropy from block 360.
+**Shard rotation.** Rotation 0 takes its entropy from the genesis block, which exists from the start. So it needs no
+delay and lasts until block `shard_rotation_interval + shard_rotation_delay`, where rotation 1 starts with entropy from
+block `shard_rotation_interval` (see [Rotations]).
 
-[Which value a rotation reveals]: ../Farming/Farm_commitments.md#which-value-a-rotation-reveals
+[Rotations]: ../Sharding/Shard_assignment.md#rotations
 
 ## The initial solution range
 
@@ -149,8 +130,6 @@ those that plot faster hold a larger share than they will once the others finish
 > [!TIP]
 > **With shards**
 >
-> In rotation 0, the shard of every farm is derived with the `shard_membership_entropy` from the Proof-of-Time output
-> of the genesis block, and so from the external entropy. See [Shard hierarchy] and [Shard assignment].
+> In rotation 0, the shard of every farm depends on the external entropy of the genesis block (see [Shard assignment]).
 
-[Shard hierarchy]: ../Sharding/Shard_hierarchy.md
 [Shard assignment]: ../Sharding/Shard_assignment.md

@@ -12,9 +12,9 @@ choice of history size, and a farm never has more than one valid sector per sect
 
 ## What the schedule has to achieve
 
-Plots are the only place where all of history is kept. Nodes keep only recent blocks (see [Retrieval and storage]).
-So how well history is retained depends on how sectors are replotted. Each time a sector is replotted, it selects its
-pieces from the history of that time. The schedule is shaped by these requirements:
+Plots are the only place where all of history is kept (see [Retrieval and storage]). So how well history is retained
+depends on how sectors are replotted. Each time a sector is replotted, it selects its pieces from the history of that
+time. The schedule is shaped by these requirements:
 
 - **Old and new history stay replicated.** Sectors must be replotted as history grows, otherwise new history ends up in
   few sectors. No farm may be able to keep only a fixed subset of history, or only old history, for long.
@@ -28,22 +28,13 @@ pieces from the history of that time. The schedule is shaped by these requiremen
 
 ## Farms of fixed size
 
-The sector ID is derived from the farm commitments root, the sector index and the history size (see [Plotting]). The
-sector index is a 16-bit number ([`SectorIndex`]), so a farm has at most \\(2^{16} \\) sector indices, and its size is
-bounded by \\(2^{16} \\) times `max_pieces_in_sector` records. A sector of 1000 records takes about 1 GiB, so
-\\(2^{16} \\) sectors take about 64 TiB. A farm that stores more chunks per record than plotting prescribes has larger
-sectors, up to about 123 TiB in all (see [Choosing among proofs]).
+The sector index has 16 bits ([`SectorIndex`]). Without a rule, the same sector index could be plotted at many history
+sizes, every one of these sectors would be valid, and the space of a farm would grow with history. The schedule allows
+one history size per sector index at a time, so a farm never has more than \\(2^{16} \\) valid sectors.
+[Why the size of a farm is limited] explains why this matters.
 
 [`SectorIndex`]: /rust-docs/ab_core_primitives/sectors/struct.SectorIndex.html
-[Choosing among proofs]: ../Putting_it_together/Security.md#choosing-among-proofs
-
-Without a rule, the same sector index could be plotted at many history sizes, and every one of these sectors would be
-valid. The space behind one farm commitments root would then grow with history. The schedule allows one history size
-per sector index at a time, so the maximum size of a farm is fixed, however long history gets.
-
-A fixed size matters because a farm is assigned to a shard as a whole. Its size caps how much space one shard
-assignment can move into a shard, which keeps farming power balanced between shards (see the box at the end of this
-page).
+[Why the size of a farm is limited]: ../Sharding/Farming_on_many_chains.md#why-the-size-of-a-farm-is-limited
 
 ## Replot periods
 
@@ -88,8 +79,7 @@ from \\(4^p \\) to \\(2 \cdot 4^p \\).
 
 Every farm gets its own positions, because the key comes from its farm commitments root. The period index makes the
 positions of one index independent from period to period. The key is derived once per farm, and the rest of the input
-fits into a single BLAKE3 block, so each position costs one compression. The farm commitments root is bound to the
-genesis block (see [Farm commitments]), so no replot point of any farm can be known before the chain starts.
+fits into a single BLAKE3 block, so each position costs one compression.
 
 [Farm commitments]: Farm_commitments.md
 
@@ -213,13 +203,3 @@ doesn't change.
 The node tells the farmer the history size of the block it builds in each slot. The farmer doesn't submit solutions from
 sectors that aren't valid at that history size, since verification would reject them. If a new block grows history
 before the slot is claimed, a sector can stop being valid in between, but that is rare.
-
-> [!TIP]
-> **With shards**
->
-> The shard of a farm depends on its farm commitments root. The history size is an input of the sector ID, but it
-> doesn't change the shard. So the schedule is what bounds the space that is assigned to a shard together to about 64
-> TiB, or 123 TiB with more chunks per record (see [Farming on many chains] and [Shard assignment]).
-
-[Farming on many chains]: ../Sharding/Farming_on_many_chains.md
-[Shard assignment]: ../Sharding/Shard_assignment.md

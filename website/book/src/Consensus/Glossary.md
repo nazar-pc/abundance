@@ -1,9 +1,6 @@
 # Glossary
 
-A short definition of each term, with a link to the page that explains it. [Terminology] in the overview lists the few
-rules about which words to use.
-
-[Terminology]: Overview.md#terminology
+A short definition of each term, with a link to the page that explains it.
 
 ## Chains and blocks
 
@@ -21,7 +18,7 @@ rules about which words to use.
 - **State root:** the root that commits to the state of contracts ([The state root]).
 
 [Shard hierarchy]: Sharding/Shard_hierarchy.md
-[Overview]: Overview.md#definitions-used-throughout
+[Overview]: Overview.md#terms
 [The block root]: Blocks.md#the-block-root
 [The body]: Blocks.md#the-body
 [Confirmation]: Blocks/Confirmation.md

@@ -74,11 +74,10 @@ Slot `s + 1` is always computed from the output of slot `s`.
 
 [`SlotNumber`]: /rust-docs/ab_core_primitives/pot/struct.SlotNumber.html
 
-Every block claims one slot, and its slot must be higher than its parent's. Most slots have no block: the solution
-range is set so that a block is produced in about `slot_probability` of slots. A block for slot `s` also carries the
-output of slot `s + block_authoring_delay`, its future slot. So it can be produced only once the chain has reached that
-slot. This gives every farm `block_authoring_delay` slots to create its solution. A farm that proves faster gains
-nothing over one that finishes within that time (see [Block production and sealing]).
+Every block claims one slot, and its slot must be higher than its parent's. Most slots have no block: the solution range
+is set so that a block is produced in about `slot_probability` of slots. A block for slot `s` also carries the output of
+slot `s + block_authoring_delay`, its future slot. So it can be produced only once the chain has reached that slot. This
+gives every farm `block_authoring_delay` slots to create its solution (see [Block production and sealing]).
 
 [Block production and sealing]: Blocks/Block_production_and_sealing.md
 
@@ -108,23 +107,11 @@ the genesis block like from any other block: the seed of slot 1 is the output of
 
 [`PotOutput::from_external_entropy()`]: /rust-docs/ab_core_primitives/pot/struct.PotOutput.html#method.from_external_entropy
 
-External entropy is a value that nobody can know until shortly before launch, the same for every node. Subspace launches
-used the hash of a Bitcoin block at an agreed height, and the same is planned here. The software and the rest of the
-chain specification are known days or weeks before launch. Entropy from blocks is first injected only after a number of
-blocks exist, because the entropy comes from an earlier block. Without external entropy, the first slots would follow
-from values known long in advance. Someone could compute them ahead of everyone else and see their challenges early.
-With it, nobody can start computing the chain before the entropy exists.
+External entropy is a value that nobody can know until shortly before launch, the same for every node. Without it, the
+first slots would follow from values known long in advance, and someone could compute them ahead of everyone else.
+[Genesis and bootstrap] describes where it comes from and how it also keeps farms from plotting before launch.
 
-The genesis header contains the output, so the genesis block root commits to the external entropy. Farm commitments
-are bound to the genesis root (see [Farm commitments]). So nothing can be plotted for the chain before the entropy is
-known either. Every farm starts plotting at launch, from zero plotted space, which is what the initial solution range
-is chosen for (see [Genesis and bootstrap]).
-
-[Farm commitments]: Farming/Farm_commitments.md
 [Genesis and bootstrap]: Putting_it_together/Genesis_and_bootstrap.md
-
-Every node must use the same external entropy. A different value gives a different genesis block, and so a different
-chain.
 
 ## Timekeepers
 

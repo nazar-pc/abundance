@@ -16,13 +16,7 @@ what a faster one is worth.
 
 <!-- TODO: analyze bribing and other attacks that depend on rewards once rewards are decided -->
 
-> [!TIP]
-> **From Subspace**
->
-> The attacks on challenges, forks and plots, and their mitigations, come from Subspace (see its
-> [Subspace security analysis]): challenges from Proof-of-Time with entropy injection, and plots masked with
-> Proof-of-Space. Abundance seals blocks with one-time keys bound to farm commitments instead of signing them with a
-> farmer's key, so solution theft, key reuse and the sizes of hashes are analyzed anew.
+Subspace documentation covers many of these attacks too (see [Subspace security analysis]).
 
 [Subspace security analysis]: https://academy.autonomys.xyz/autonomys-network/consensus/security
 
@@ -458,21 +452,23 @@ three.
 
 **Threat:** someone takes a published solution and puts it into a block with other contents.
 
-The new block needs a seal of its own pre-seal hash that leads to the same farm commitments root.
-[Why a solution can't be stolen] lists the thief's three options:
+The new block needs a seal of its own pre-seal hash that leads to the same farm commitments root. The thief has three
+options (see [How verifiers get the roots] for what the seal is checked against):
 
-| Option                                     | What it takes                                 | Classical        | Quantum          |
-|--------------------------------------------|-----------------------------------------------|------------------|------------------|
-| Forge a seal with one of the farm's keys   | A digest with the digits of a known signature | \\( 2^{128} \\)  | \\( 2^{64} \\)   |
-| Use a key whose proof ends at the root     | A second preimage at one leaf position        | \\( 2^{128} \\)  | \\( 2^{64} \\)   |
-| Find another sector ID for the same proofs | A new solution                                | farming honestly | farming honestly |
+1. **Forge a seal with one of the farm's keys.** The thief has to find a digest with exactly the digits of a known
+   signature, or invert a hash chain (see [Security level]).
+2. **Use a key of its own with a proof that ends at the farm's seal key commitments root.** The thief has to find a key
+   whose public key, or a node computed from it, equals a node of the farm's tree. It can't aim at many nodes at once.
+   The key index is part of every hash of a key and also its position in the tree, so each key it tries can only match
+   the nodes above that one position. The hash function of the tree is different for every farm, so a search can't
+   target many farms either (see [Why only seal keys depend on the farm and the chain]).
+3. **Find another sector ID for which the published proofs still verify.** That amounts to finding a new solution, with
+   storage of one's own. It isn't theft anymore, and it is the cheapest option.
 
-[Why a solution can't be stolen]: ../Blocks/Block_production_and_sealing.md#why-a-solution-cant-be-stolen
+The first two take about \\( 2^{128} \\) hashes, or \\( 2^{64} \\) for a quantum computer.
 
-The cheapest option is to win the slot with storage of one's own, which isn't theft. The second option targets one farm
-at a time, because the keys of the seal key commitments tree are derived from the farm (see
-[Why only seal keys depend on the farm and the chain]).
-
+[How verifiers get the roots]: ../Farming/Farm_commitments.md#how-verifiers-get-the-roots
+[Security level]: ../Primitives/One_time_signatures.md#security-level
 [Why only seal keys depend on the farm and the chain]: ../Farming/Farm_commitments.md#why-only-seal-keys-depend-on-the-farm-and-the-chain
 
 Seals can't be altered either. To seal the same block again with the same key, an outsider needs another randomizer
@@ -536,11 +532,9 @@ membership commitments tree (see [Grinding farm commitments]).
 
 Proof-of-Time values have 16 bytes because an AES block does. The inputs of Proof-of-Time are public, so neither
 preimages nor collisions of its values give anything. What matters is that an output can't be obtained without the
-sequential computation (see [Proof-of-Time]). The global challenge, injected entropy and Proof-of-Space seeds (32 bytes)
-and the audit value (8 bytes) are used as random values, not to identify anything. So no collision or preimage of them
-helps an attacker either.
-
-[Proof-of-Time]: ../Primitives/Proof_of_Time.md
+sequential computation, for which no quantum speed-up is known (see [Why AES]). The global challenge, injected entropy
+and Proof-of-Space seeds (32 bytes) and the audit value (8 bytes) are used as random values, not to identify anything.
+So no collision or preimage of them helps an attacker either.
 
 | Size      | Values                                         | Attack, and what it gives                    | Classical        | Quantum          |
 |-----------|------------------------------------------------|----------------------------------------------|------------------|------------------|
@@ -559,13 +553,6 @@ share one hash function, so a preimage search targets all farms at once. With ab
 farm after about \\( 2^{108} \\) hashes (see [Why only seal keys depend on the farm and the chain]). Grover's algorithm
 halves the bits of preimage searches. Quantum collision search does little better than classical search in realistic
 cost models, which count the hardware it needs.
-
-## Primitives against quantum computers
-
-None of the primitives falls to Shor's algorithm (see [Primitives]). The Quantum column above covers the hash-based
-parts, seals included. Proof-of-Time has no known quantum speed-up (see [Why AES]).
-
-[Primitives]: ../Primitives.md
 
 <!-- TODO: describe quantum speed-ups of Proof-of-Space table building or time-memory trade-offs if an analysis is done
      -->

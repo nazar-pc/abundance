@@ -111,14 +111,11 @@ in it.
 
 [`PieceIndex`]: /rust-docs/ab_core_primitives/pieces/struct.PieceIndex.html
 
-Pieces and solutions carry the shard index and local segment index of a segment, but no global indices (see
-[Piece indices that are not carried]). A verifier derives them from the piece index and the super segment headers. Super
-segments cover consecutive ranges of global indices. So the header of the super segment that contains a segment can be
-found with a binary search over `max_segment_index`. The position of the segment then follows from the formula above.
-With that position and `num_segments`, the leaf of the segment is checked against the super segment root (see
+Super segments cover consecutive ranges of global indices. So the header of the super segment that contains a segment
+can be found with a binary search over `max_segment_index`, and the position of the segment in it follows from the
+formula above. This is how a verifier finds the place of a piece from nothing but its piece index (see
 [Verifying a piece]).
 
-[Piece indices that are not carried]: Pieces.md#piece-indices-that-are-not-carried
 [Verifying a piece]: Pieces.md#verifying-a-piece
 
 ## History size

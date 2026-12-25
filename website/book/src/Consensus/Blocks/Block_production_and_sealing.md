@@ -2,10 +2,9 @@
 
 A block for slot `s` is produced in two steps that are `block_authoring_delay` slots apart. When the Proof-of-Time
 output of slot `s` is known, the node gives its farmers the slot's challenge. It builds the block only when the chain
-reaches slot `s + block_authoring_delay`. The time in between is for the farmer to prove. Proving builds the
-Proof-of-Space tables of a whole record, which takes far longer than an audit. The block also carries the future
-Proof-of-Time output of slot `s + block_authoring_delay`, so it can't exist before that slot is computed. A farm that
-proves faster than the delay can't release its block any earlier, so it gains nothing from its speed.
+reaches slot `s + block_authoring_delay`. The time in between is for the farmer to prove. The block also carries the
+future Proof-of-Time output of slot `s + block_authoring_delay`, so it can't exist before that slot is computed. A farm
+that proves faster than the delay can't release its block any earlier, so it gains nothing from its speed.
 
 This page follows one block from its slot to its seal: what the node tells its farmers, when it may claim a slot, what
 it fills into the block and how the farm seals it. It assumes [Proving] and [Farm commitments]. [Blocks] describes the
@@ -95,22 +94,11 @@ verification. This race is rare and accepted.
 
 ## Building the block
 
-The node fills in every part of the block except the seal ([Blocks] describes each part):
-
-- **Header prefix.** The block number one above the parent's, the parent block root, the Merkle Mountain Range root of
-  its ancestors, and a timestamp from the node's clock that is above the parent's (see [Block timestamps]).
-- **Consensus info.** Slot `s`, its Proof-of-Time output, the future Proof-of-Time output of slot
-  `s + block_authoring_delay`, and the solution.
-- **Consensus parameters.** The values that follow from the parent and earlier blocks, for example the next solution
-  range in a block at a retarget. If the block creates a super segment, its root.
-- **Body.** The own segments that the archiver completed and that this block must include (see
-  [Including new segments in blocks]). The Proof-of-Time checkpoints of every slot from the one after the parent's
-  future slot up to slot `s + block_authoring_delay` (see [Proof-of-Time in blocks]).
-- **Header result.** The body root and the state root.
+The node fills in every part of the block except the seal. [Blocks] describes the parts. Most of them follow from the
+parent and earlier blocks, so every node would fill in the same values. The node adds the solution, a timestamp from its
+clock that is above the parent's (see [Block timestamps]), and the contents of the body.
 
 [Block timestamps]: ../Slots.md#block-timestamps
-[Including new segments in blocks]: ../Archival_history/Segments.md#including-new-segments-in-blocks
-[Proof-of-Time in blocks]: Proof_of_Time_in_blocks.md
 
 <!-- TODO: describe how the state root of a new block is computed once execution of transactions is specified -->
 
@@ -125,14 +113,10 @@ membership commitments root, which it recomputes from the solution and the shard
 commitments root can't serve here. It depends on the seal key commitments root, which only a seal opens, and the seal
 doesn't exist yet. Only the farm with that root seals the block.
 
-The farm signs the pre-seal hash with its next unused seal key (see [Farm identity and seal keys]). The seal is 589
-bytes: the seal type, the key index, the proof of the key's public key in the seal key commitments tree and the
-signature ([`BlockHeaderWotsPlusCSeal`], see [Parameters of seals]). The node adds the seal to the block header. The
-block root covers all parts of the block header, the seal included, so it is known only now.
+The farm signs the pre-seal hash with its next unused seal key (see [Farm identity and seal keys]). The node adds the
+seal to the block header. The block root covers the seal too, so it is known only now.
 
 [Farm identity and seal keys]: ../Farming/Farm_identity_and_seal_keys.md
-[`BlockHeaderWotsPlusCSeal`]: /rust-docs/ab_core_primitives/block/header/struct.BlockHeaderWotsPlusCSeal.html
-[Parameters of seals]: ../Primitives/One_time_signatures.md#parameters-of-seals
 
 Then the node imports the block. Import verifies it like a block from any other node. It checks every value the node
 filled in, the solution and the seal (see [Block verification]). So neither the node nor the farmer checks the block
@@ -143,22 +127,12 @@ while producing it. The farmer seals whatever pre-seal hash its node sends (see 
 ## Why a solution can't be stolen
 
 Once a block is published, its solution is public. Anyone could put it into a block of their own, with other contents.
-That block has another pre-seal hash and needs a seal of it. A seal made with a key the farm didn't commit to gives
-another farm commitments root and another sector ID, and the solution fails verification (see
-[How verifiers get the roots]). So the thief has three options. [Security] compares their costs.
-
-1. **Forge a seal with one of the farm's keys.** The seal of the original block signs a different message. Forging a
-   seal takes about \\( 2^{128} \\) hash evaluations (see [Security level]).
-2. **Use a key of its own whose proof ends at the farm's seal key commitments root.** That is a second preimage in a
-   tree with 16-byte nodes. The key index is the leaf index of the key's public key, and it is also an input of every
-   hash of the key. So a forged key belongs to one fixed leaf position, and the search has a single node to hit at each
-   level, about \\( 2^{128} \\) hashes. Without this binding, every node revealed in any seal of the farm would be a
-   target.
-3. **Find another sector ID for which the published proofs still verify.** That amounts to finding a new solution.
+That block has another pre-seal hash and needs a seal of it. A seal made with a key the farm didn't commit to makes the
+solution invalid (see [How verifiers get the roots]). [Stealing a solution] describes the ways around this and what they
+cost.
 
 [How verifiers get the roots]: ../Farming/Farm_commitments.md#how-verifiers-get-the-roots
-[Security level]: ../Primitives/One_time_signatures.md#security-level
-[Security]: ../Putting_it_together/Security.md
+[Stealing a solution]: ../Putting_it_together/Security.md#stealing-a-solution
 
 Only the farm itself can seal the same pre-seal hash again, with another of its keys. That gives the block another
 root. The farm gains nothing from it, because it can change the block root anyway by changing the block's contents.
