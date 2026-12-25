@@ -36,7 +36,11 @@ const {
     clippy::too_many_arguments,
     reason = "Both I/O and Vulkan stuff together take a lot of arguments"
 )]
-unsafe fn compute_fn_into_buckets_inner<const TABLE_NUMBER: u8, const PARENT_TABLE_NUMBER: u8>(
+unsafe fn compute_fn_into_buckets_inner<
+    const TABLE_NUMBER: u8,
+    const PARENT_TABLE_NUMBER: u8,
+    ParentMetadata,
+>(
     index: u32,
     left_bucket_base: u32,
     metadatas_offset: u32,
@@ -48,12 +52,15 @@ unsafe fn compute_fn_into_buckets_inner<const TABLE_NUMBER: u8, const PARENT_TAB
     // TODO: This should have been `&[[Metadata; REDUCED_MATCHES_COUNT]; NUM_MATCH_BUCKETS]`, but
     //  it currently doesn't compile if flattened:
     //  https://github.com/Rust-GPU/rust-gpu/issues/241#issuecomment-3005693043
-    parent_metadatas: &[Metadata; REDUCED_MATCHES_COUNT * NUM_MATCH_BUCKETS],
+    parent_metadatas: &[ParentMetadata; REDUCED_MATCHES_COUNT * NUM_MATCH_BUCKETS],
     bucket_sizes: &mut [u32; NUM_BUCKETS],
     buckets: &mut [[MaybeUninit<PositionR>; MAX_BUCKET_SIZE]; NUM_BUCKETS],
     positions: &mut [MaybeUninit<[Position; 2]>; REDUCED_MATCHES_COUNT],
     metadatas: &mut [MaybeUninit<Metadata>; REDUCED_MATCHES_COUNT],
-) {
+) where
+    ParentMetadata: Copy,
+    Metadata: From<ParentMetadata>,
+{
     // SAFETY: Guaranteed by function contract
     let (bucket_offset, r_target, positions_offset) =
         unsafe { matches[index as usize].assume_init() }.split();
@@ -76,8 +83,8 @@ unsafe fn compute_fn_into_buckets_inner<const TABLE_NUMBER: u8, const PARENT_TAB
 
     let (y, metadata) = compute_fn_impl::<TABLE_NUMBER, PARENT_TABLE_NUMBER>(
         Y::from(left_bucket_base + left_r),
-        left_metadata,
-        right_metadata,
+        Metadata::from(left_metadata),
+        Metadata::from(right_metadata),
     );
 
     let (bucket_index, r) = y.into_bucket_index_and_r();
@@ -114,7 +121,11 @@ unsafe fn compute_fn_into_buckets_inner<const TABLE_NUMBER: u8, const PARENT_TAB
     clippy::too_many_arguments,
     reason = "Both I/O and Vulkan stuff together take a lot of arguments"
 )]
-unsafe fn compute_fn_into_buckets<const TABLE_NUMBER: u8, const PARENT_TABLE_NUMBER: u8>(
+unsafe fn compute_fn_into_buckets<
+    const TABLE_NUMBER: u8,
+    const PARENT_TABLE_NUMBER: u8,
+    ParentMetadata,
+>(
     local_invocation_id: u32,
     left_bucket_index: u32,
     left_bucket: &[PositionR; MAX_BUCKET_SIZE],
@@ -126,12 +137,15 @@ unsafe fn compute_fn_into_buckets<const TABLE_NUMBER: u8, const PARENT_TABLE_NUM
     // TODO: This should have been `&[[Metadata; REDUCED_MATCHES_COUNT]; NUM_MATCH_BUCKETS]`, but
     //  it currently doesn't compile if flattened:
     //  https://github.com/Rust-GPU/rust-gpu/issues/241#issuecomment-3005693043
-    parent_metadatas: &[Metadata; REDUCED_MATCHES_COUNT * NUM_MATCH_BUCKETS],
+    parent_metadatas: &[ParentMetadata; REDUCED_MATCHES_COUNT * NUM_MATCH_BUCKETS],
     bucket_sizes: &mut [u32; NUM_BUCKETS],
     buckets: &mut [[MaybeUninit<PositionR>; MAX_BUCKET_SIZE]; NUM_BUCKETS],
     positions: &mut [MaybeUninit<[Position; 2]>; REDUCED_MATCHES_COUNT],
     metadatas: &mut [MaybeUninit<Metadata>; REDUCED_MATCHES_COUNT],
-) {
+) where
+    ParentMetadata: Copy,
+    Metadata: From<ParentMetadata>,
+{
     let left_bucket_base = left_bucket_index * u32::from(PARAM_BC);
     let metadatas_offset = left_bucket_index * REDUCED_MATCHES_COUNT as u32;
 
@@ -143,7 +157,7 @@ unsafe fn compute_fn_into_buckets<const TABLE_NUMBER: u8, const PARENT_TABLE_NUM
     // SAFETY: Guaranteed by function contract
     unsafe {
         if (local_invocation_id as usize) < matches_count {
-            compute_fn_into_buckets_inner::<TABLE_NUMBER, PARENT_TABLE_NUMBER>(
+            compute_fn_into_buckets_inner::<TABLE_NUMBER, PARENT_TABLE_NUMBER, _>(
                 local_invocation_id,
                 left_bucket_base,
                 metadatas_offset,
@@ -158,7 +172,7 @@ unsafe fn compute_fn_into_buckets<const TABLE_NUMBER: u8, const PARENT_TABLE_NUM
             );
         }
         if ((local_invocation_id + WORKGROUP_SIZE) as usize) < matches_count {
-            compute_fn_into_buckets_inner::<TABLE_NUMBER, PARENT_TABLE_NUMBER>(
+            compute_fn_into_buckets_inner::<TABLE_NUMBER, PARENT_TABLE_NUMBER, _>(
                 local_invocation_id + WORKGROUP_SIZE,
                 left_bucket_base,
                 metadatas_offset,
@@ -181,18 +195,25 @@ unsafe fn compute_fn_into_buckets<const TABLE_NUMBER: u8, const PARENT_TABLE_NUM
     clippy::too_many_arguments,
     reason = "Both I/O and Vulkan stuff together take a lot of arguments"
 )]
-pub unsafe fn find_matches_and_compute_fn<const TABLE_NUMBER: u8, const PARENT_TABLE_NUMBER: u8>(
+pub unsafe fn find_matches_and_compute_fn<
+    const TABLE_NUMBER: u8,
+    const PARENT_TABLE_NUMBER: u8,
+    ParentMetadata,
+>(
     local_invocation_id: UVec3,
     workgroup_id: UVec3,
     parent_buckets: &[[PositionR; MAX_BUCKET_SIZE]; NUM_BUCKETS],
-    parent_metadatas: &[Metadata; REDUCED_MATCHES_COUNT * NUM_MATCH_BUCKETS],
+    parent_metadatas: &[ParentMetadata; REDUCED_MATCHES_COUNT * NUM_MATCH_BUCKETS],
     bucket_sizes: &mut [u32; NUM_BUCKETS],
     buckets: &mut [[MaybeUninit<PositionR>; MAX_BUCKET_SIZE]; NUM_BUCKETS],
     positions: &mut [[MaybeUninit<[Position; 2]>; REDUCED_MATCHES_COUNT]; NUM_MATCH_BUCKETS],
     metadatas: &mut [[MaybeUninit<Metadata>; REDUCED_MATCHES_COUNT]; NUM_MATCH_BUCKETS],
     matches: &mut [MaybeUninit<Match>; REDUCED_MATCHES_COUNT],
     shared: &mut FindMatchesShared,
-) {
+) where
+    ParentMetadata: Copy,
+    Metadata: From<ParentMetadata>,
+{
     let local_invocation_id = local_invocation_id.x;
     let workgroup_id = workgroup_id.x;
 
@@ -219,7 +240,7 @@ pub unsafe fn find_matches_and_compute_fn<const TABLE_NUMBER: u8, const PARENT_T
 
     // SAFETY: Guaranteed by function contract and call to `find_matches_in_buckets_impl`
     unsafe {
-        compute_fn_into_buckets::<TABLE_NUMBER, PARENT_TABLE_NUMBER>(
+        compute_fn_into_buckets::<TABLE_NUMBER, PARENT_TABLE_NUMBER, _>(
             local_invocation_id,
             left_bucket_index,
             left_bucket,
@@ -235,6 +256,8 @@ pub unsafe fn find_matches_and_compute_fn<const TABLE_NUMBER: u8, const PARENT_T
     }
 }
 
+/// Metadata of the parent table is not stored separately and is derived from `parent_positions`.
+///
 /// Buckets need to be sorted by position afterward due to concurrent writes that do not have
 /// deterministic order. Content of the bucket beyond the size specified in `bucket_sizes` is
 /// undefined.
@@ -252,7 +275,7 @@ pub unsafe fn find_matches_and_compute_f3(
     #[spirv(storage_buffer, descriptor_set = 0, binding = 0)] parent_buckets: &[[PositionR; MAX_BUCKET_SIZE];
          NUM_BUCKETS],
     #[spirv(storage_buffer, descriptor_set = 0, binding = 1)]
-    parent_metadatas: &[Metadata; REDUCED_MATCHES_COUNT * NUM_MATCH_BUCKETS],
+    parent_positions: &[[Position; 2]; REDUCED_MATCHES_COUNT * NUM_MATCH_BUCKETS],
     #[spirv(storage_buffer, descriptor_set = 0, binding = 2)] bucket_sizes: &mut [u32; NUM_BUCKETS],
     #[spirv(storage_buffer, descriptor_set = 0, binding = 3)] buckets: &mut [[MaybeUninit<PositionR>; MAX_BUCKET_SIZE];
              NUM_BUCKETS],
@@ -265,11 +288,11 @@ pub unsafe fn find_matches_and_compute_f3(
 ) {
     // SAFETY: Guaranteed by function contract
     unsafe {
-        find_matches_and_compute_fn::<3, 2>(
+        find_matches_and_compute_fn::<3, 2, _>(
             local_invocation_id,
             workgroup_id,
             parent_buckets,
-            parent_metadatas,
+            parent_positions,
             bucket_sizes,
             buckets,
             positions,
@@ -310,7 +333,7 @@ pub unsafe fn find_matches_and_compute_f4(
 ) {
     // SAFETY: Guaranteed by function contract
     unsafe {
-        find_matches_and_compute_fn::<4, 3>(
+        find_matches_and_compute_fn::<4, 3, _>(
             local_invocation_id,
             workgroup_id,
             parent_buckets,
@@ -355,7 +378,7 @@ pub unsafe fn find_matches_and_compute_f5(
 ) {
     // SAFETY: Guaranteed by function contract
     unsafe {
-        find_matches_and_compute_fn::<5, 4>(
+        find_matches_and_compute_fn::<5, 4, _>(
             local_invocation_id,
             workgroup_id,
             parent_buckets,
@@ -400,7 +423,7 @@ pub unsafe fn find_matches_and_compute_f6(
 ) {
     // SAFETY: Guaranteed by function contract
     unsafe {
-        find_matches_and_compute_fn::<6, 5>(
+        find_matches_and_compute_fn::<6, 5, _>(
             local_invocation_id,
             workgroup_id,
             parent_buckets,

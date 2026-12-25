@@ -1,4 +1,4 @@
-use crate::shader::constants::{MAX_BUCKET_SIZE, NUM_BUCKETS, PARAM_BC, PARAM_EXT};
+use crate::shader::constants::{K, MAX_BUCKET_SIZE, NUM_BUCKETS, PARAM_BC, PARAM_EXT};
 use crate::shader::u32n::U32N;
 use core::fmt;
 use core::iter::Step;
@@ -148,6 +148,15 @@ impl From<Position> for Metadata {
     #[inline(always)]
     fn from(value: Position) -> Self {
         Self(U32N::from(value))
+    }
+}
+
+/// Metadata of the second table is a concatenation of positions in the first table, each of which
+/// takes `K` bits
+impl From<[Position; 2]> for Metadata {
+    #[inline(always)]
+    fn from([left_position, right_position]: [Position; 2]) -> Self {
+        Self((U32N::<3>::from(left_position) << u32::from(K)) | U32N::<3>::from(right_position))
     }
 }
 

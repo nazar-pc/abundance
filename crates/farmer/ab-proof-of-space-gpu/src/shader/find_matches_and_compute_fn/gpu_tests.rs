@@ -10,7 +10,7 @@ use chacha20::ChaCha8Rng;
 use chacha20::rand_core::{Rng, SeedableRng};
 use futures::executor::block_on;
 use std::mem::MaybeUninit;
-use std::{iter, slice};
+use std::{array, iter, slice};
 use wgpu::util::{BufferInitDescriptor, DeviceExt};
 use wgpu::{
     Adapter, BackendOptions, Backends, BindGroupDescriptor, BindGroupEntry,
@@ -23,25 +23,37 @@ use wgpu::{
 
 #[test]
 fn find_matches_and_compute_f3_gpu() {
-    find_matches_and_compute_fn_gpu::<3, 2>();
+    find_matches_and_compute_fn_gpu::<3, 2, _>(|rng| {
+        // Metadata of the second table is derived from its positions
+        array::from_fn::<_, 2, _>(|_| Position::from_u32(rng.next_u32() % TABLE_1_SIZE))
+    });
 }
 
 #[test]
 fn find_matches_and_compute_f4_gpu() {
-    find_matches_and_compute_fn_gpu::<4, 3>();
+    find_matches_and_compute_fn_gpu::<4, 3, _>(random_metadata::<3>);
 }
 
 #[test]
 fn find_matches_and_compute_f5_gpu() {
-    find_matches_and_compute_fn_gpu::<5, 4>();
+    find_matches_and_compute_fn_gpu::<5, 4, _>(random_metadata::<4>);
 }
 
 #[test]
 fn find_matches_and_compute_f6_gpu() {
-    find_matches_and_compute_fn_gpu::<6, 5>();
+    find_matches_and_compute_fn_gpu::<6, 5, _>(random_metadata::<5>);
 }
 
-fn find_matches_and_compute_fn_gpu<const TABLE_NUMBER: u8, const PARENT_TABLE_NUMBER: u8>() {
+fn find_matches_and_compute_fn_gpu<
+    const TABLE_NUMBER: u8,
+    const PARENT_TABLE_NUMBER: u8,
+    ParentMetadata,
+>(
+    random_parent_metadata: fn(&mut ChaCha8Rng) -> ParentMetadata,
+) where
+    ParentMetadata: Copy,
+    Metadata: From<ParentMetadata>,
+{
     let mut rng = ChaCha8Rng::from_seed(Default::default());
 
     // Generate `y`s within `0..PARAM_BC*NUM_BUCKETS` range to fill the first `NUM_BUCKETS` buckets
@@ -81,23 +93,25 @@ fn find_matches_and_compute_fn_gpu<const TABLE_NUMBER: u8, const PARENT_TABLE_NU
     let parent_metadatas = {
         // SAFETY: Contents is `MaybeUninit`
         let mut parent_metadatas = unsafe {
-            Box::<[[MaybeUninit<Metadata>; REDUCED_MATCHES_COUNT]; NUM_MATCH_BUCKETS]>::new_uninit()
+            Box::<[[MaybeUninit<ParentMetadata>; REDUCED_MATCHES_COUNT]; NUM_MATCH_BUCKETS]>::new_uninit()
                 .assume_init()
         };
         for metadata in parent_metadatas.as_flattened_mut() {
-            metadata.write(random_metadata::<TABLE_NUMBER>(&mut rng));
+            metadata.write(random_parent_metadata(&mut rng));
         }
 
         let ptr = Box::into_raw(parent_metadatas);
 
         // SAFETY: Just initialized
         unsafe {
-            Box::from_raw(ptr.cast::<[[Metadata; REDUCED_MATCHES_COUNT]; NUM_MATCH_BUCKETS]>())
+            Box::from_raw(
+                ptr.cast::<[[ParentMetadata; REDUCED_MATCHES_COUNT]; NUM_MATCH_BUCKETS]>(),
+            )
         }
     };
 
     let Some((actual_bucket_sizes, actual_buckets, actual_positions, actual_metadatas)) = block_on(
-        find_matches_and_compute_fn::<TABLE_NUMBER>(&parent_buckets, &parent_metadatas),
+        find_matches_and_compute_fn::<TABLE_NUMBER, _>(&parent_buckets, &parent_metadatas),
     ) else {
         panic!("No compatible device detected, can't run tests");
     };
@@ -117,13 +131,14 @@ fn find_matches_and_compute_fn_gpu<const TABLE_NUMBER: u8, const PARENT_TABLE_NU
         Box::<[[MaybeUninit<Metadata>; REDUCED_MATCHES_COUNT]; NUM_MATCH_BUCKETS]>::new_uninit()
             .assume_init()
     };
-    let expected_buckets = find_matches_and_compute_fn_correct::<TABLE_NUMBER, PARENT_TABLE_NUMBER>(
-        &parent_buckets,
-        &parent_metadatas,
-        &mut expected_buckets,
-        &mut expected_positions,
-        &mut expected_metadatas,
-    );
+    let expected_buckets =
+        find_matches_and_compute_fn_correct::<TABLE_NUMBER, PARENT_TABLE_NUMBER, _>(
+            &parent_buckets,
+            &parent_metadatas,
+            &mut expected_buckets,
+            &mut expected_positions,
+            &mut expected_metadatas,
+        );
 
     let expected_metadatas = expected_metadatas.as_flattened();
     let expected_positions = expected_positions.as_flattened();
@@ -180,9 +195,9 @@ fn find_matches_and_compute_fn_gpu<const TABLE_NUMBER: u8, const PARENT_TABLE_NU
     }
 }
 
-async fn find_matches_and_compute_fn<const TABLE_NUMBER: u8>(
+async fn find_matches_and_compute_fn<const TABLE_NUMBER: u8, ParentMetadata>(
     parent_buckets: &[[PositionR; MAX_BUCKET_SIZE]; NUM_BUCKETS],
-    parent_metadatas: &[[Metadata; REDUCED_MATCHES_COUNT]; NUM_MATCH_BUCKETS],
+    parent_metadatas: &[[ParentMetadata; REDUCED_MATCHES_COUNT]; NUM_MATCH_BUCKETS],
 ) -> Option<(
     Box<[u32; NUM_BUCKETS]>,
     Box<[[PositionR; MAX_BUCKET_SIZE]; NUM_BUCKETS]>,
@@ -204,7 +219,7 @@ async fn find_matches_and_compute_fn<const TABLE_NUMBER: u8>(
     for adapter in adapters {
         println!("Testing adapter {:?}", adapter.get_info());
 
-        let Some(mut adapter_result) = find_matches_and_compute_fn_adapter::<TABLE_NUMBER>(
+        let Some(mut adapter_result) = find_matches_and_compute_fn_adapter::<TABLE_NUMBER, _>(
             parent_buckets,
             parent_metadatas,
             adapter,
@@ -237,9 +252,9 @@ async fn find_matches_and_compute_fn<const TABLE_NUMBER: u8>(
     result
 }
 
-async fn find_matches_and_compute_fn_adapter<const TABLE_NUMBER: u8>(
+async fn find_matches_and_compute_fn_adapter<const TABLE_NUMBER: u8, ParentMetadata>(
     parent_buckets: &[[PositionR; MAX_BUCKET_SIZE]; NUM_BUCKETS],
-    parent_metadatas: &[[Metadata; REDUCED_MATCHES_COUNT]; NUM_MATCH_BUCKETS],
+    parent_metadatas: &[[ParentMetadata; REDUCED_MATCHES_COUNT]; NUM_MATCH_BUCKETS],
     adapter: Adapter,
 ) -> Option<(
     Box<[u32; NUM_BUCKETS]>,
