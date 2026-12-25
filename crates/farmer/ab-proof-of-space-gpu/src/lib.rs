@@ -18,7 +18,7 @@
         portable_simd
     )
 )]
-#![feature(const_block_items, generic_const_items, mut_restriction, step_trait)]
+#![feature(const_block_items, generic_const_items, step_trait)]
 #![expect(incomplete_features, reason = "generic_const_*")]
 #![cfg_attr(
     all(test, not(target_arch = "spirv")),
