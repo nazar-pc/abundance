@@ -160,6 +160,26 @@ impl From<[Position; 2]> for Metadata {
     }
 }
 
+/// Same as [`Metadata`], but takes less memory, for tables with metadata that fits into 64 bits
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+#[repr(transparent)]
+pub struct CompactMetadata(U32N<2>);
+
+impl From<Metadata> for CompactMetadata {
+    /// Metadata must fit into 64 bits, higher bits are discarded
+    #[inline(always)]
+    fn from(value: Metadata) -> Self {
+        Self(value.0.cast())
+    }
+}
+
+impl From<CompactMetadata> for Metadata {
+    #[inline(always)]
+    fn from(value: CompactMetadata) -> Self {
+        Self(value.0.cast())
+    }
+}
+
 #[derive(Debug, Copy, Clone, Ord, PartialOrd, Eq, PartialEq)]
 #[repr(transparent)]
 pub struct R(u32);
