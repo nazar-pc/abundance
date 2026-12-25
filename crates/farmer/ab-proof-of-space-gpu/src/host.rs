@@ -584,7 +584,6 @@ impl GpuRecordsEncoderInstance {
                 &bucket_sizes_gpu,
                 &buckets_gpu,
                 &positions_f2_gpu,
-                &metadatas_b_gpu,
             );
 
         let (bind_group_find_matches_and_compute_f3, compute_pipeline_find_matches_and_compute_f3) =
@@ -592,7 +591,8 @@ impl GpuRecordsEncoderInstance {
                 &device,
                 &module,
                 &sorted_buckets_gpu,
-                &metadatas_b_gpu,
+                // Metadata of the second table is derived from its positions
+                &positions_f2_gpu,
                 &bucket_sizes_gpu,
                 &buckets_gpu,
                 &positions_f3_gpu,
@@ -1019,7 +1019,6 @@ fn bind_group_and_pipeline_find_matches_and_compute_f2(
     bucket_sizes_gpu: &Buffer,
     buckets_gpu: &Buffer,
     positions_gpu: &Buffer,
-    metadatas_gpu: &Buffer,
 ) -> (BindGroup, ComputePipeline) {
     let bind_group_layout = device.create_bind_group_layout(&BindGroupLayoutDescriptor {
         label: Some("find_matches_and_compute_f2"),
@@ -1056,16 +1055,6 @@ fn bind_group_and_pipeline_find_matches_and_compute_f2(
             },
             BindGroupLayoutEntry {
                 binding: 3,
-                count: None,
-                visibility: ShaderStages::COMPUTE,
-                ty: BindingType::Buffer {
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                    ty: BufferBindingType::Storage { read_only: false },
-                },
-            },
-            BindGroupLayoutEntry {
-                binding: 4,
                 count: None,
                 visibility: ShaderStages::COMPUTE,
                 ty: BindingType::Buffer {
@@ -1114,10 +1103,6 @@ fn bind_group_and_pipeline_find_matches_and_compute_f2(
             BindGroupEntry {
                 binding: 3,
                 resource: positions_gpu.as_entire_binding(),
-            },
-            BindGroupEntry {
-                binding: 4,
-                resource: metadatas_gpu.as_entire_binding(),
             },
         ],
     });
