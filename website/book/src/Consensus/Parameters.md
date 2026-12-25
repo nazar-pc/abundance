@@ -1,8 +1,8 @@
 # Parameters
 
 This page lists the values that shape the protocol. Other pages use them by name and explain what they do. All values
-here are the ones planned for production. Chains for development and testing use smaller values for some of them, so
-that things that normally take long happen sooner.
+here are the ones planned for production. Chains for development and testing use other values for some of them, so that
+things that normally take long happen sooner.
 
 Parameters fall into three groups: constants that never change on a chain, values that a chain carries and can change,
 and numbers that are fixed by data formats.
@@ -68,28 +68,32 @@ life of a chain. Times assume a block every 12 s.
 
 ### How the constants depend on each other
 
-Constants can't be chosen one by one. These relations must hold, and the ones between constants are checked when the
-node is compiled:
+Constants can't be chosen one by one. These relations must hold, and they are checked when the node is compiled:
 
-- **`entropy_injection_interval · entropy_injection_lookback_depth` is at least `block_confirmation_depth`.** The block
-  that provides injected entropy is then confirmed, and a fork can't choose its entropy.
-- **`shard_rotation_delay` is at least `block_confirmation_depth`,** for the same reason: a fork can't choose the shards
-  of farms.
-- **`shard_confirmation_depth` is larger than `shard_rotation_interval`.** Farms of at least two rotations then get a
-  chance to replace a wrong segment. The planned value spans three.
-- **`entropy_injection_delay` is more than `block_authoring_delay + 1`.** Up to the future slot of the injection block,
-  the Proof-of-Time chain is already in the block, so entropy can't be mixed in there. One more slot gives the block
-  time to reach timekeepers.
-- **`entropy_injection_interval` is larger than `entropy_injection_delay`,** so that one injection takes effect before
-  the next one is scheduled.
-- **The network has to deliver a block much faster than blocks are produced.** Blocks that are still on their way when
-  another one is produced are wasted. This is what decides `slot_probability`, and `block_confirmation_depth` follows
-  from it.
+- `entropy_injection_interval · entropy_injection_lookback_depth` is at least `block_confirmation_depth`, so that the
+  block that provides injected entropy is confirmed (see [Why the lookback]).
+- `shard_rotation_delay` is at least `block_confirmation_depth`, so that the block that provides the entropy of a
+  rotation is confirmed (see [Rotations]).
+- `shard_confirmation_depth` is larger than `shard_rotation_interval`, so that farms of several rotations can replace a
+  wrong segment (see [Why the wait is long]).
+- `entropy_injection_delay` is more than `block_authoring_delay + 1`, so that injected entropy is really mixed in and
+  known to timekeepers in time (see [Why the delay]).
+- `entropy_injection_interval` is larger than `entropy_injection_delay`, so that one injection takes effect before the
+  next one is scheduled (see [Why injections don't overlap]).
+
+[Why the lookback]: Blocks/Proof_of_Time_in_blocks.md#why-the-lookback
+[Why the wait is long]: Sharding/Sharded_history.md#why-the-wait-is-long
+[Why the delay]: Blocks/Proof_of_Time_in_blocks.md#why-the-delay
+[Why injections don't overlap]: Blocks/Proof_of_Time_in_blocks.md#why-injections-dont-overlap
+
+The network also has to deliver a block much faster than blocks are produced, because blocks that are still on their way
+when another one is produced are wasted. This is what decides `slot_probability`, and `block_confirmation_depth` follows
+from it.
 
 [How much space has to be honest] shows how the block time, `block_confirmation_depth`, `entropy_injection_interval` and
 the amount of space per shard were chosen together, and what other values would mean for security.
 
-[How much space has to be honest]: Putting_it_together/Security.md#how-much-space-has-to-be-honest
+[How much space has to be honest]: Security.md#how-much-space-has-to-be-honest
 
 ## Values that change
 
@@ -108,10 +112,43 @@ These are not constants. A chain starts with a first value, and later blocks can
 
 [Genesis and bootstrap] describes the genesis block and the external entropy.
 
-[Genesis and bootstrap]: Putting_it_together/Genesis_and_bootstrap.md
+[Genesis and bootstrap]: Blocks/Genesis_and_bootstrap.md
 
 <!-- TODO: update how `slot_iterations`, `num_shards` and the maximum block size change once these mechanisms are
      decided -->
+
+## Where derived values come from
+
+Many rules take inputs from earlier blocks. This is how far back they look from block `n` at slot `s`, with the values
+above:
+
+| Value                    | Derived from                                                              | Distance          | See                                |
+|--------------------------|---------------------------------------------------------------------------|-------------------|------------------------------------|
+| Global challenge         | Proof-of-Time output of slot `s`, and `s`                                 | none              | [The Proof-of-Time chain]          |
+| Solution range           | Block `n - 1`                                                             | 1 block           | [Solution range]                   |
+| Next solution range      | Slots of blocks `n - retarget_interval` and `n`                           | 180 blocks        | [Solution range]                   |
+| Slot iterations          | Block `n - 1`                                                             | 1 block           | [Slot iterations]                  |
+| Injected entropy         | Block `n - entropy_injection_interval · entropy_injection_lookback_depth` | 200 blocks        | [Entropy injection]                |
+| History size             | Super segments created by blocks up to `n - 1`                            | 1 block or more   | [History size]                     |
+| Own segments             | Segments ending at block `n - block_confirmation_depth - 1`               | 201 blocks        | [Including new segments in blocks] |
+| Segments of other shards | Block `n - block_confirmation_depth - shard_confirmation_depth`           | 1280 blocks       | [Sharded history]                  |
+| Shard membership entropy | Block `shard_rotation_index · shard_rotation_interval`                    | 200 to 559 blocks | [Rotations]                        |
+| Archiving point          | Best block: `best_number + 1 - block_confirmation_depth`                  | 199 below best    | [Confirmation]                     |
+
+[The Proof-of-Time chain]: Slots.md#the-proof-of-time-chain
+[History size]: Archival_history/Global_history.md#history-size
+[Including new segments in blocks]: Archival_history/Segments.md#including-new-segments-in-blocks
+
+Forks can differ in everything that comes from the last `block_confirmation_depth` blocks: the solution ranges, slot
+iterations and a pending Proof-of-Time parameters change. Injected entropy and shard membership entropy come from
+confirmed blocks, which all chains that can still be extended share. So does the history size, because super segments
+contain only segments that were confirmed before.
+
+Block 1 is an exception for the history size and own segments, and rotation 0 for shard membership entropy (see
+[Genesis and bootstrap] and [Rotations]).
+
+Consensus deliberately uses no state. A light client that downloads only block headers can check all of these values,
+except the segments and the history size, which need block bodies.
 
 ## Numbers fixed by formats
 
@@ -157,5 +194,5 @@ These numbers are part of data formats, proofs and Merkle trees. Changing one me
 [Hash sizes] lists which hashes are 16 and which are 32 bytes long, and what that means for security. The parameters of
 the signature scheme are in [Parameters of seals].
 
-[Hash sizes]: Putting_it_together/Security.md#hash-sizes
+[Hash sizes]: Security.md#hash-sizes
 [Parameters of seals]: Primitives/One_time_signatures.md#parameters-of-seals

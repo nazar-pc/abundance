@@ -8,10 +8,7 @@ sequential part runs once the parent block is imported.
 
 [`BlockVerification`]: /rust-docs/ab_client_block_verification/trait.BlockVerification.html
 
-This page lists the rules that make a beacon chain block valid, in the order in which they are checked. The [summary]
-at the end lists them in one table.
-
-[summary]: #summary
+This page lists the rules that make a beacon chain block valid, in the order in which they are checked.
 
 > [!TIP]
 > **From Subspace**
@@ -71,10 +68,9 @@ earlier ancestors. The header must carry exactly those values ([`derive_consensu
   follows from the slots of the last `retarget_interval` blocks (see [The solution range]).
 - **Slot iterations.** The number of iterations that applies right after the parent's slot. It is the parent's value,
   unless a Proof-of-Time parameters change in the parent takes effect by then.
-- **Proof-of-Time parameters change.** The parent's pending change, as long as the block's slot iterations don't
-  include it. Otherwise, a new change in a block where entropy is injected, and none in other blocks (see
-  [Proof-of-Time in blocks]).
-- **Number of shards.** The parent's number of shards.
+- **Proof-of-Time parameters change.** The parent's pending change until it takes effect, or a new change in an
+  injection block (see [Proof-of-Time in blocks]).
+- **Number of shards.** The parent's number of shards, so that every node uses the same hierarchy of shards.
 
 [`derive_consensus_parameters()`]: /rust-docs/ab_client_consensus_common/consensus_parameters/fn.derive_consensus_parameters.html
 [The solution range]: ../Farming/Auditing.md#the-solution-range
@@ -85,10 +81,11 @@ sequential part checks it.
 
 ### Shard rotation and shard membership entropy
 
-The verifier derives the shard rotation index of the block from its block number ([`ShardRotationIndex`]). The index
-selects the shard membership commitment that the solution must reveal (see [Farm commitments]). It also selects the
-earlier beacon chain block whose Proof-of-Time output provides `shard_membership_entropy`. That block must be an
-ancestor of the block being verified. On the beacon chain, the shard derived with this entropy has no effect.
+The block number determines the shard rotation index ([`ShardRotationIndex`]), which selects the shard membership
+commitment that the solution must reveal (see [Farm commitments]). It also selects the earlier beacon chain block, on
+the same chain, whose Proof-of-Time output is `shard_membership_entropy`. That entropy assigns the farm to a leaf shard
+(see [Shard assignment]). The beacon chain accepts solutions of farms from every shard, so nothing is checked with it
+here.
 
 [`ShardRotationIndex`]: /rust-docs/ab_core_primitives/solutions/struct.ShardRotationIndex.html
 [Farm commitments]: ../Farming/Farm_commitments.md
@@ -140,9 +137,8 @@ no root if it creates no super segment (see [Global history]).
 
 The second half of the solution check follows: steps 5 to 9 of [How a solution is checked]
 ([`Solution::verify_piece()`]). They check the history size and piece offset of the solution, the validity of its sector
-under the [Replot schedule], and the proofs of its piece against global history. `max_pieces_in_sector` is a consensus
-constant, planned to be 1000. The current history size of the block comes from the latest super segment that blocks
-before it created (see [History size]).
+under the [Replot schedule], and the proofs of its piece against global history. The current history size of the block
+comes from the latest super segment that blocks before it created (see [History size]).
 
 [`Solution::verify_piece()`]: /rust-docs/ab_core_primitives/solutions/struct.Solution.html#method.verify_piece
 [Replot schedule]: ../Farming/Replot_schedule.md
@@ -165,57 +161,13 @@ header. A block with a different state root is rejected. [The state root] descri
 
 <!-- TODO: describe how executing the block changes the state root once execution is specified -->
 
-## Block 1
-
-Block 1 is the only block whose parent is the genesis block, so two checks differ. Its checkpoints start at slot 1 (see
-[Checking the checkpoints]). Its solution is checked at history size 1, against the super segment that block 1 creates
-(see [History size]). [Genesis and bootstrap] describes how the chain starts.
-
-[Genesis and bootstrap]: ../Putting_it_together/Genesis_and_bootstrap.md
-
-## Summary
-
-| Check                                    | Part       | Why                                                      |
-|------------------------------------------|------------|----------------------------------------------------------|
-| Header and body parse                    | Parsing    | Only well-formed bytes are a block ([Encoding])          |
-| Body and intermediate shard blocks roots | Parsing    | The header commits to the body                           |
-| Above the archiving point                | Both       | Confirmed blocks can't be replaced ([Confirmation])      |
-| Block number and shard index             | Concurrent | The block extends its parent on the same chain           |
-| Merkle Mountain Range root               | Concurrent | The header commits to all ancestors ([Blocks])           |
-| Timestamp                                | Concurrent | Roughly correct wall-clock time ([Block timestamps])     |
-| Solution range and next solution range   | Concurrent | Target rate of blocks ([The solution range])             |
-| Slot iterations, Proof-of-Time change    | Concurrent | One Proof-of-Time chain ([Proof-of-Time in blocks])      |
-| Number of shards                         | Concurrent | Every node uses the same shard layout                    |
-| Shard rotation index and entropy         | Concurrent | Inputs of the farm's shard ([Shard assignment])          |
-| Seal and sector ID                       | Concurrent | Only the farm can seal its solution ([Farm commitments]) |
-| Proof-of-Space proof                     | Concurrent | The chunk comes from a plotted sector ([Proving])        |
-| Solution distance                        | Concurrent | The chunk is close enough to the challenge ([Auditing])  |
-| Chunk proof                              | Concurrent | The chunk belongs to the record ([Proving])              |
-| Slot above the parent's slot             | Concurrent | Every block claims a new slot ([Slots])                  |
-| Proof-of-Time checkpoints and outputs    | Concurrent | Time passed as claimed ([Proof-of-Time in blocks])       |
-| Block size                               | Sequential | Bounded storage per block                                |
-| Super segment root                       | Sequential | The same global history on every node ([Global history]) |
-| Sector history size, piece offset        | Sequential | The sector is plotted from existing history ([Plotting]) |
-| Sector valid under the replot schedule   | Sequential | History is replotted over time ([Replot schedule])       |
-| Record proof and segment proof           | Sequential | The chunk is part of global history ([Pieces])           |
-| Own segments                             | Sequential | Every node archives the same segments ([Segments])       |
-| State root                               | Import     | The header commits to the state ([The state root])       |
-
-[Blocks]: ../Blocks.md
-[Shard assignment]: ../Sharding/Shard_assignment.md
-[Proving]: ../Farming/Proving.md
-[Auditing]: ../Farming/Auditing.md
-[Slots]: ../Slots.md
-[Plotting]: ../Farming/Plotting.md
-[Pieces]: ../Archival_history/Pieces.md
-[Segments]: ../Archival_history/Segments.md
-
 > [!TIP]
 > **With shards**
 >
-> Intermediate and leaf shard blocks are checked against a solution range wider than that of the beacon chain. The
-> shard of the farm must be that leaf shard, or a leaf shard below that intermediate shard. A beacon chain block
-> also checks that the shard segments in its body are not confirmed already and continue those included before. See
-> [Shard blocks].
+> Intermediate and leaf shard blocks are checked against a wider solution range (see [Farming on many chains]), and the
+> farm must be assigned to the shard (see [Shard assignment]). A beacon chain block also has to follow rules for the
+> segments of shards that it includes (see [Sharded history]).
 
-[Shard blocks]: ../Sharding/Shard_blocks.md
+[Farming on many chains]: ../Sharding/Farming_on_many_chains.md
+[Shard assignment]: ../Sharding/Shard_assignment.md
+[Sharded history]: ../Sharding/Sharded_history.md

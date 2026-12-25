@@ -78,7 +78,7 @@ was not worth the complexity either.
 Now there is a whole [section about security of the protocol] in the book, with specific attacks, numbers and
 methodology behind them. Please take a look and let me know if you find any holes Claude and I have missed so far.
 
-[section about security of the protocol]: https://abundance.build/book/Consensus/Putting_it_together/Security.html
+[section about security of the protocol]: https://abundance.build/book/Consensus/Security.html
 
 The section also has concrete numbers for the amount of space the network needs to sustain a specific number of shards,
 or the number of shards as a function of space if you want to look at it that way.

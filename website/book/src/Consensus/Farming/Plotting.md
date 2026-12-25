@@ -28,8 +28,7 @@ This page assumes [Farm commitments], [Pieces], [Erasure coding] and [Proof-of-S
 
 A sector is identified by two values of its own and one of its farm:
 
-- **Sector index** ([`SectorIndex`]): a 16-bit number that tells the sectors of a farm apart. So a farm has at most
-  \\(2^{16} \\) sectors.
+- **Sector index** ([`SectorIndex`]): a 16-bit number that tells the sectors of a farm apart.
 - **History size** ([`HistorySize`]): the size of global history that the sector's pieces are selected from. It must be
   a history size that the [replot schedule] allows for the sector index.
 - **Farm commitments root**: the root that commits to the farm's shard membership commitments and seal keys (see
@@ -47,15 +46,10 @@ bytes. The 42 bytes fit into one BLAKE3 block, so the hash costs a single compre
 
 [`SectorId`]: /rust-docs/ab_core_primitives/sectors/struct.SectorId.html
 
-Everything about a sector follows from its sector ID: which pieces it holds, the Proof-of-Space seed of each record,
-and the challenge the sector is audited with in each slot. Each input has a reason to be there:
-
-- The sector index gives every sector of a farm a different ID.
-- The history size makes each replot of a sector index a different sector, with other pieces and other seeds.
-- The farm commitments root binds the sector to the farm's seal keys and shard membership commitments. Verifiers
-  rebuild the root from the solution and the seal of the block, so a seal made with keys of another farm gives a
-  different sector ID, and the solution fails. Seal keys depend on the genesis root, so the same root also binds the
-  plot to one chain, and nothing can be plotted before the genesis block exists (see [Farm commitments]).
+Everything about a sector follows from its sector ID: which pieces it holds, the Proof-of-Space seed of each record, and
+the challenge the sector is audited with in each slot. The history size makes each replot of a sector index a different
+sector, with other pieces and other seeds. The farm commitments root binds the sector to the farm's seal keys, to its
+shard membership commitments and to the chain.
 
 ## Piece selection
 
@@ -72,11 +66,11 @@ Most offsets select a piece uniformly from the whole history of the sector, with
 
 [`SectorId::derive_piece_index()`]: /rust-docs/ab_core_primitives/sectors/struct.SectorId.html#method.derive_piece_index
 
-With uniform selection alone, a new segment would get the same small share of each sector as any old segment, and only
-in sectors plotted after it was archived. The replot schedule replots fewer sectors per new segment as history grows, so
-new history would stay in few plots for a long time. So half of every sector comes from recent history instead: the
-newest `recent_segments` segments (currently 5) of the sector's history, `recent_segments_in_pieces` pieces. Each new
-segment then ends up in many plots soon after it is archived.
+Half of every sector comes from recent history instead, so that new segments get into many plots soon after they are
+archived (see [Recent history in every sector]). Recent history is the newest `recent_segments` segments (currently 5)
+of the sector's history, `recent_segments_in_pieces` pieces.
+
+[Recent history in every sector]: Replot_schedule.md#recent-history-in-every-sector
 
 `piece_index = history_size_in_pieces - recent_segments_in_pieces + (input_hash mod recent_segments_in_pieces)`
 
@@ -203,10 +197,8 @@ the extended record (see [Proving]).
 ## Why plotting is expensive
 
 A sector needs the Proof-of-Space tables of up to 1000 seeds, one per record, and a farm has to obtain all of its pieces
-first, about 1000 MiB. Keeping the result costs only disk space: an audit reads one s-bucket of each sector, and only a
-winning record needs its tables again. [Why generating costs more than storing] explains why this asymmetry makes a plot
-a proof of storage. A replot costs as much as the first plot, because the new history size gives a new sector ID (see
-[replot schedule]).
+first, about 1000 MiB. Keeping the result costs only disk space (see [Why generating costs more than storing]). A replot
+costs as much as the first plot, because the new history size gives a new sector ID (see [replot schedule]).
 
 [Why generating costs more than storing]: ../Primitives/Proof_of_Space.md#why-generating-costs-more-than-storing
 

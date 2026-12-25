@@ -159,35 +159,17 @@ that recover AES keys, including Grover's quantum search, are therefore irreleva
 on factoring or discrete logarithms, so a quantum computer offers no known way to evaluate the chain faster. Like the
 other primitives, it relies only on symmetric primitives: a block cipher and a hash function.
 
-The remaining concern is hardware. Common x86-64 and ARM CPUs execute an AES round as a single instruction. These are
-AES-NI on x86-64 and the cryptography extension on ARMv8. Each step of ten rounds thus already runs on dedicated
-circuits in the CPU. The Supranational study mentioned above did not expect a custom chip to be significantly faster
-than the best CPU implementation. To take even that margin away, the plan is to develop a Proof-of-Time ASIC and
-distribute it to the community. It doesn't have to reach the theoretical limit of AES latency. Every step closer to it,
-relative to what an adversary might have, narrows the advantage of a custom chip or of a low-latency implementation
-that someone keeps to themselves. A faster processor still produces outputs somewhat earlier than others. [Security]
-analyzes how much of a head start that gives and how the protocol limits it.
+The remaining concern is hardware. Common x86-64 and ARM CPUs already compute AES rounds with dedicated circuits, and
+the Supranational study mentioned above did not expect a custom chip to be significantly faster than the best CPU. To
+take away even that margin, the plan is to develop a Proof-of-Time ASIC and distribute it to the community. It doesn't
+have to be the fastest chip possible: the faster it is, the less anyone gains from a chip of their own. [Security]
+analyzes how much of a head start a faster timekeeper gives and how the protocol limits it.
 
-[Security]: ../Putting_it_together/Security.md
+[Security]: ../Security.md
 
 The price of AES is that verification is not succinct. It costs as many AES operations as proving. It is cheaper only
 in wall-clock time, by using parallel hardware. Slots are planned at about one second, and verification takes a
 fraction of that on current CPUs. This is affordable for every node.
-
-## How consensus uses the output
-
-The function itself knows nothing about slots or blocks. Consensus uses its output in a few places, each described on
-its own page:
-
-- The output of one slot is the seed of the next, so the slots form a single sequential chain. At regular intervals,
-  entropy from blocks is mixed into the seed. See [Slots] and [Proof-of-Time in blocks].
-- The output and the slot number are hashed into the global challenge. Farms audit their sectors against it. See
-  [Slots] and [Auditing].
-- Before each shard rotation, the Proof-of-Time output carried by a beacon chain block at a fixed position is used as
-  `shard_membership_entropy`. It assigns farms to shards. See [Shard assignment].
-
-[Auditing]: ../Farming/Auditing.md
-[Shard assignment]: ../Sharding/Shard_assignment.md
 
 ## Implementation notes
 

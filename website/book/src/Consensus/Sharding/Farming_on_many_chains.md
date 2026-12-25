@@ -44,7 +44,7 @@ Intermediate and leaf shards don't adjust anything. A shard with more space than
 less space has slower blocks.
 
 An adjustment wouldn't help. With 290 full farms per leaf shard, as many as it needs to be safe (see
-[How much space has to be honest]), the space of a leaf shard typically differs from the average by
+[How much space a leaf shard needs]), the space of a leaf shard typically differs from the average by
 \\( 1 / \sqrt{290} \approx 0.06 \\), about 6%. A shard can only measure its space by the pace of its blocks, and blocks
 come at random. After 180 blocks, half a rotation, the measurement is off by \\( 1 / \sqrt{180} \approx 0.07 \\), about
 7%, which is more than the difference it should correct. In the next rotation the farms of the shard are others, so the
@@ -53,7 +53,7 @@ differences even out over time.
 A single range also keeps shards simple to verify. Everything needed to check a solution on a shard comes from the
 beacon chain.
 
-[How much space has to be honest]: ../Putting_it_together/Security.md#how-much-space-has-to-be-honest
+[How much space a leaf shard needs]: ../Security.md#how-much-space-a-leaf-shard-needs
 
 ## Why the size of a farm is limited
 
@@ -66,15 +66,14 @@ Two rules limit it:
 - A sector index has 16 bits, so a farm has at most \\( 2^{16} \\) sectors with different indices. With the planned
   `max_pieces_in_sector` of 1000, that is about 64 TiB, or up to about 123 TiB if a farm stores as many chunks per
   record as it can (see [Choosing among proofs]).
-- For each sector index, only one history size is valid at a time (see [Replot schedule]). Without this rule, a farm
-  could plot the same index at many history sizes. Each of them would be another sector, and all of them would be on the
-  same shard.
+- For each sector index, only one history size is valid at a time, so sectors plotted at other history sizes don't add
+  to the farm (see [Farms of fixed size]).
 
 Everything else that goes into a sector ID also decides the shard, through the farm commitments root. So there is no way
 to get more sectors on the same shard.
 
-[Replot schedule]: ../Farming/Replot_schedule.md
-[Choosing among proofs]: ../Putting_it_together/Security.md#choosing-among-proofs
+[Farms of fixed size]: ../Farming/Replot_schedule.md#farms-of-fixed-size
+[Choosing among proofs]: ../Security.md#choosing-among-proofs
 
 The limit is a compromise. The amount of space a leaf shard needs to be safe is proportional to the size of the largest
 farms: more and smaller farms make shards more alike. So smaller farms would allow more shards for the same space. But a

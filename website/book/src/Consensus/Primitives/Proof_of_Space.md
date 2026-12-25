@@ -201,8 +201,7 @@ the hash, so every `y` depends on all `x` values below it. The extra bits make s
 expensive than building the tables honestly.
 
 Because every entry after the first table points to two entries of the table before it, every entry of table 7 is the
-root of a binary tree with 64 leaves in the first table. Which 64 `x` values those are is found by building the tables.
-No way is known to tell from an `x` which entries of the last table it will end up under.
+root of a binary tree with 64 leaves in the first table.
 
 ## Proofs
 
@@ -338,24 +337,19 @@ needed. That is the case here:
   tables for that record's seed: \\(2^K \\) values of \\(f_1 \\), six rounds of matching and hashing of about
   \\(2^K \\) entries each, and tens of MiB of memory for the positions kept to trace proofs back.
 
-No shortcut is known that finds the proof for one s-bucket at a fraction of that cost. Which 64 values sit under a
-table-7 entry, and which s-bucket it lands in, is only known once all matches below it have been found. Trading memory
-for time in the other direction gains nothing either. Storing tables instead of masked data doesn't help, because the
-tables are much larger than the record. [Beyond Hellman's Time-Memory Trade-Offs with Applications to Proofs of Space]
-analyzes the general limits of such trade-offs for constructions of this kind. Chia's construction builds on it.
+No shortcut is known that finds the proof for one s-bucket at a fraction of that cost. Which 64 values are under a
+table-7 entry, and which s-bucket it belongs to, is only known once all matches below it have been found. Storing the
+tables instead of the masked record doesn't help, because they are much larger.
+[Beyond Hellman's Time-Memory Trade-Offs with Applications to Proofs of Space], which Chia's construction builds on,
+analyzes the limits of such trade-offs.
 
 [Beyond Hellman's Time-Memory Trade-Offs with Applications to Proofs of Space]: https://eprint.iacr.org/2017/893
 
-Each record has its own seed, so the cost applies per record. Consider a farm that wanted to answer audits without its
-plot. It would need to build tables for every record it claims to store, within `block_authoring_delay` slots (currently
-4). An honest farm, once it has plotted, builds tables only for the record of a winning chunk. Together
-with the requirement that plotted data is real archived history, this asymmetry makes a plot a proof that storage is
-used. Chia's plots prove that too, but what they store is useless. Here plots store the history of the blockchain,
-including transactions with data uploaded by users, so the storage that secures consensus also keeps that data
-available. [Auditing] and [Security] build the argument on top of it.
+Each record has its own seed, so the cost applies per record. An honest farm, once it has plotted, builds tables only
+for the record of a winning chunk. A farm that wanted to answer audits without its plot would have to build tables again
+in every slot (see [Plotting on demand]). This asymmetry is what makes a plot a proof that storage is used.
 
-[Auditing]: ../Farming/Auditing.md
-[Security]: ../Putting_it_together/Security.md
+[Plotting on demand]: ../Security.md#plotting-on-demand
 
 ## Building tables efficiently
 

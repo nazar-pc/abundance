@@ -12,11 +12,9 @@ index, and none of them need a separate table of shards to make sense of it.
 - **Intermediate shards** have the beacon chain as their parent. There can be up to 1023 of them.
 - **Leaf shards** have an intermediate shard as their parent. Each intermediate shard can have up to 1023 of them.
 
-The number of levels is fixed. The middle level exists because of the size of block headers. A leaf shard block header
-is about 2.6 KB, mostly because of the solution and the seal. A chain that includes the block headers of its child
-shards can only have so many children. With one level of shards, the beacon chain would need the block headers of all of
-them. With two levels, it has those of intermediate shards only, and each intermediate shard has those of its own leaf
-shards.
+The number of levels is fixed. The middle level exists because a parent includes the block headers of its children,
+about 2.6 KB each, mostly solution and seal. Without it, the beacon chain would need the block headers of all leaf
+shards. With it, each chain only has those of its own children.
 
 ## Shard indices
 
@@ -37,18 +35,16 @@ stay the same when shards are added, whether the new ones are intermediate shard
 
 ### Phantom shards
 
-An index with upper bits set and lower 10 bits of zero would be a leaf shard directly below the beacon chain. No block
-can exist with such an index. But the index is a valid number, and an address can start with it, so these indices have a
-name: phantom shards.
-
-No wallet will ever have an address on a phantom shard, just like on the beacon chain and on intermediate shards. So
-contracts can use these addresses for values with a special meaning of their own.
+An index with upper bits set and lower 10 bits of zero would be a leaf shard directly below the beacon chain, which
+can't exist. These indices are called phantom shards. They have no blocks, so no address is ever allocated there, and
+contracts can use addresses that start with such an index for values with a special meaning of their own.
 
 ## Addresses
 
 An [`Address`] of a contract has 128 bits. The first 20 of them are the index of the shard on which the address was
 allocated, and the other 108 bits are a number that the shard gives out. So shards allocate addresses without asking
-each other, and two shards never allocate the same one.
+each other, and two shards never allocate the same one. Wallets only have addresses on leaf shards, because only leaf
+shards have transactions.
 
 The two parts are written in opposite directions. The first bit of the address is the least significant bit of the shard
 index, and the last bit is the least significant bit of the number within the shard. Both numbers are small for a long
@@ -65,17 +61,16 @@ so are the leaf shards of each of them. So these two numbers define the whole hi
 [`NumShards`]: /rust-docs/ab_core_primitives/shard/struct.NumShards.html
 
 Every beacon chain block header carries `NumShards` (see [Parts of beacon chain headers]). The solution ranges of shards
-and the assignment of farms depend on it, so everyone who verifies a block has to use the same value. A beacon chain
-block whose header has another value than its parent is rejected.
+and the assignment of farms depend on it, so everyone who verifies a block has to use the same value.
 
 [Parts of beacon chain headers]: ../Blocks.md#parts-of-beacon-chain-headers
 
 The number of shards doesn't follow plotted space automatically. It only ever increases, by a decision of the community.
 An increase spreads the same space over more shards, so each shard gets less, and a shard with too little space is easy
-to attack. [How much space has to be honest] derives how much space a leaf shard needs. With about 35 PiB for each, 1
+to attack. [How much space a leaf shard needs] derives how much space a leaf shard needs. With about 35 PiB for each, 1
 EiB of plotted space is enough for \\( 1024 / 35 \approx 29 \\) leaf shards.
 
-[How much space has to be honest]: ../Putting_it_together/Security.md#how-much-space-has-to-be-honest
+[How much space a leaf shard needs]: ../Security.md#how-much-space-a-leaf-shard-needs
 
 <!-- TODO: describe how an increase of the number of shards gets into beacon chain headers, and how new shards start,
      once it is decided -->

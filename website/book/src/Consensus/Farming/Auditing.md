@@ -105,7 +105,7 @@ proof for the s-bucket, which proving finds out.
 ## The solution range
 
 The solution range sets how often blocks are produced. The target is a block in about `slot_probability` of slots,
-currently 1 in 12. So a block is produced about every 12 s.
+planned to be 1 in 12. So a block is produced about every 12 s.
 
 Consider all pieces plotted by all farms, `pieces` of them. In one slot, one s-bucket of each sector is audited. A
 record has [`Record::NUM_CHUNKS`] (\\(2^{15} \\)) chunks in [`Record::NUM_S_BUCKETS`] (\\(2^{16} \\)) s-buckets. So on
@@ -126,16 +126,18 @@ the range halves, and the rate of blocks stays the same.
 [`SolutionRange::from_pieces()`]: /rust-docs/ab_core_primitives/solutions/struct.SolutionRange.html#method.from_pieces
 [`SolutionRange::to_pieces()`]: /rust-docs/ab_core_primitives/solutions/struct.SolutionRange.html#method.to_pieces
 
-The chain doesn't measure plotted space directly. It measures how many slots its blocks actually took and corrects the
-solution range, and the solution range in turn tells how much space is plotted. Every `retarget_interval` blocks
-(currently 180), the beacon chain block header carries the next solution range, which applies from the next block on. It
-is the current range multiplied by the number of slots the last `retarget_interval` blocks took, divided by the number
-they were expected to take ([`SolutionRange::derive_next()`]). Slower blocks widen the range, and faster blocks narrow
-it. The change is limited to a factor of 4 in either direction, which bounds how far one interval can move the range.
-The genesis block sets the initial solution range (see [Genesis and bootstrap]).
+The chain can't measure plotted space directly. It measures how many slots its blocks take: with more space, blocks come
+faster, and the range has to be narrower. Every `retarget_interval` blocks (currently 180), the beacon chain block
+header carries the next solution range, which applies from the next block on ([`SolutionRange::derive_next()`]):
+
+`next_solution_range = solution_range · slots / (retarget_interval / slot_probability)`
+
+`slots` is the number of slots that the last `retarget_interval` blocks took, and it is divided by the number they were
+expected to take. A retarget changes the range by at most a factor of 4 in either direction. The genesis block sets the
+initial solution range (see [Genesis and bootstrap]).
 
 [`SolutionRange::derive_next()`]: /rust-docs/ab_core_primitives/solutions/struct.SolutionRange.html#method.derive_next
-[Genesis and bootstrap]: ../Putting_it_together/Genesis_and_bootstrap.md
+[Genesis and bootstrap]: ../Blocks/Genesis_and_bootstrap.md
 
 <!-- TODO: describe the cost of storage once it is implemented. The chain knows the supply of space from the solution
 range and the demand from the size of global history, so it knows how much space is spare and can price it without
@@ -162,30 +164,27 @@ a farm audits with the range that applies to the next block.
 
 A farm audits every sector in every slot, so an audit has to cost far less than a slot. It does:
 
-- **One s-bucket per sector.** An audit reads one s-bucket of each sector and nothing else. A sector with
-  `max_pieces_in_sector` records (planned 1000, about 1 GiB) has on average 500 chunks in an s-bucket. That is about
-  16 KB. A plot of 1 TiB has about 1000 such sectors, so an audit reads about 16 MB from it.
-- **One read per sector.** Plotting stores the chunks of an s-bucket next to each other (see [Plotting]). So each
-  sector is one contiguous read. The reads of different sectors don't depend on each other, so they run in parallel.
+- **One small read per sector.** An audit reads one s-bucket of each sector, and plotting stores its chunks next to each
+  other (see [Plotting]). A sector of 1000 records has on average 500 chunks in an s-bucket, about 16 KB. The reads of
+  different sectors run in parallel.
 - **One hash per chunk.** A chunk fits into a single BLAKE3 block, so its audit hash takes one compression. That is
   about 500,000 compressions per slot for 1 TiB.
 - **No Proof-of-Space.** An audit uses the stored, encoded chunks as they are. Only proving builds Proof-of-Space
   tables, and only for the record of a candidate.
 
-Audits need fast random reads: one small read per sector, for every sector in every slot, within a fraction of a slot.
-A plot of 1 TiB needs about 1000 such reads per slot. Hard disks manage only a few hundred random reads per second, too
-few for any meaningful number of sectors, so plots have to be on SSDs.
+A plot of 1 TiB has about 1000 sectors, so an audit needs about 1000 random reads in a fraction of a slot. Hard disks
+manage only a few hundred random reads per second, too few for any meaningful number of sectors, so plots have to be on
+SSDs.
 
-The audit is cheap only for a farm that keeps its plot. The audited s-bucket depends on the global challenge, so it
-changes from slot to slot and can't be known in advance. Over many slots, every s-bucket of every sector is audited. A
+The audit is cheap only for a farm that keeps its plot. Over many slots, every s-bucket of every sector is audited, so a
 farm that keeps only part of a sector loses the chances of the rest.
 
 A farm that didn't store a sector would have to produce the encoded chunks of the audited s-bucket after the global
-challenge is known. Each of them is masked with a proof for its own record's seed. Which records have a chunk in the
-s-bucket is also known only once their proofs exist. So it would need all pieces of the sector and the Proof-of-Space
-tables of every record, instead of one small read (see [Why generating costs more than storing]).
+challenge is known. Each of them is masked with a proof for its own record's seed. So it would need pieces of the sector
+and the Proof-of-Space tables of a large part of its records in every slot, instead of one small read (see
+[Plotting on demand]).
 
-[Why generating costs more than storing]: ../Primitives/Proof_of_Space.md#why-generating-costs-more-than-storing
+[Plotting on demand]: ../Security.md#plotting-on-demand
 
 ## Which sectors are audited
 
@@ -194,15 +193,6 @@ accepted. So the reference farmer audits every sector and drops candidates from 
 history size of the block, which the node sends with each slot.
 
 [Replot schedule]: Replot_schedule.md
-
-## Time budget
-
-A candidate is useful only if it becomes a solution in time. A block for slot `s` is built once Proof-of-Time reaches
-slot `s + block_authoring_delay` (currently 4). So the farm has `block_authoring_delay` slots to audit and prove (see
-[Slots] and [Block production and sealing]). The audit takes a small part of that time. Most of it is left for proving,
-which builds the Proof-of-Space tables of one record (see [Proving]).
-
-[Block production and sealing]: ../Blocks/Block_production_and_sealing.md
 
 ## Implementation notes
 

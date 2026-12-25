@@ -32,7 +32,9 @@ const CONSENSUS_CONSTANTS: ConsensusConstants = ConsensusConstants {
         entropy_injection_delay: SlotNumber::from(15),
     },
     retarget_interval: BlockNumber::from(180),
-    slot_probability: (1, 12),
+    // TODO: Increased value just for testing, more frequent blocks hit potential bugs sooner
+    // slot_probability: (1, 12),
+    slot_probability: (1, 2),
     slot_duration: SlotDuration::from_millis(1000),
     recent_segments: HistorySize::new(NonZeroU64::new(5).expect("Not zero; qed")),
     // Half of every sector, the most that odd piece offsets allow, which keeps the newest history

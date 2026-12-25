@@ -1,11 +1,10 @@
 # Blocks
 
 A block extends its chain by one step. Its header claims a slot with a solution, links to the parent block and commits
-to everything the block contains. Its body carries the data that the header commits to. Many users of a block need only
-one value from it, such as the state root or one segment root. Light clients and other shards are examples. So the
-block root is built in a way that lets any one part of a header be proven with a short Merkle proof, without the rest
-of the header or the body. Every node also verifies every block it imports. So blocks are encoded in a layout that can
-be checked where the bytes are, without copying them into other data structures.
+to everything the block contains. Its body carries the data that the header commits to. Two needs shape the structure of
+a block. Light clients and other shards often need only one value from it, such as the state root, so any part of a
+header can be proven against the block root with a short Merkle proof. And every node checks every block it imports, so
+the encoding can be checked in place, without copying it into other data structures.
 
 This page describes what a block consists of and what each part commits to. The other pages of this chapter describe
 what happens to a block:
@@ -14,19 +13,20 @@ what happens to a block:
 - [Block production and sealing]: how a node builds a block with a farm's solution, and how the farm seals it.
 - [Block verification]: every rule a block must satisfy before it is imported.
 - [Confirmation]: when a block can no longer be replaced, and what that enables.
+- [Genesis and bootstrap]: how the chain starts.
 
 [Proof-of-Time in blocks]: Blocks/Proof_of_Time_in_blocks.md
 [Block production and sealing]: Blocks/Block_production_and_sealing.md
 [Block verification]: Blocks/Block_verification.md
 [Confirmation]: Blocks/Confirmation.md
+[Genesis and bootstrap]: Blocks/Genesis_and_bootstrap.md
 
-The chapter assumes [Slots], [Archival history] and [Farming]. [What a block looks like] in the overview gives a
-summary of all three kinds of blocks. This page describes beacon chain blocks in detail.
+The chapter assumes [Slots], [Archival history] and [Farming]. This page describes beacon chain blocks. [Shard blocks]
+compares them with the blocks of other shards.
 
 [Slots]: Slots.md
 [Archival history]: Archival_history.md
 [Farming]: Farming.md
-[What a block looks like]: Overview.md#what-a-block-looks-like
 
 ## Header parts
 
@@ -96,8 +96,7 @@ A byte of flags follows. It says which of three optional values are present:
 - `super_segment_root`, in a block that creates a super segment (see [Global history]);
 - `next_solution_range`, in a block at a retarget: the solution range from the next block on (see [Auditing]);
 - `pot_parameters_change`, a pending change of Proof-of-Time parameters: the slot at which it takes effect, the number
-  of iterations from that slot on, and the entropy injected there. It is present from the block that schedules the
-  change until the slot iterations of a block include it (see [Proof-of-Time in blocks]).
+  of iterations from that slot on, and the entropy injected there (see [Proof-of-Time in blocks]).
 
 [Global history]: Archival_history/Global_history.md
 
@@ -175,8 +174,8 @@ shard commits to the block roots of the child shard blocks it includes.
 ## The pre-seal hash
 
 The seal signs the pre-seal hash. A seal can't sign itself, so the pre-seal hash covers every part of the header except
-the seal. The seal is the last part of every header. So the pre-seal hash is the BLAKE3 hash of the encoded header up
-to the seal, a contiguous range of bytes. It is not a node of the tree of the block root.
+the seal. In the encoded header, the seal always comes last, whatever its position in the tree of the block root. So the
+pre-seal hash is simply the BLAKE3 hash of the encoded header up to the seal.
 
 Through the body root and the state root, the pre-seal hash covers the body and the state too. So the seal binds the
 farm's solution to the whole contents of the block. [Block production and sealing] describes how a farm seals a block.
@@ -219,14 +218,11 @@ same (see [Storage model]).
 
 [Storage model]: ../Execution_environment/Contracts_overview.md#storage-model
 
-The state root is the root of the two levels of sparse trees described in [Sparse Merkle trees], with a position for
-every 128-bit contract address. The tree of an owner has a leaf at the address of each contract that manages one of
-its storage slots. That leaf is the BLAKE3 hash of the contents of the storage slot.
+The state root is the root of a sparse Merkle tree over the 128-bit addresses of owners (see [Sparse Merkle trees]). The
+leaf at the address of an owner is the root of that owner's own sparse tree, which has a leaf at the address of each
+contract that manages one of its storage slots. That leaf is the BLAKE3 hash of the contents of the storage slot.
 
 [Sparse Merkle trees]: Primitives/Hashing_and_Merkle_trees.md#sparse-merkle-trees
-
-Every node computes the state root itself when it imports a block, and rejects a block whose header carries a
-different one (see [Block verification]).
 
 <!-- TODO: describe how executing the transactions of a block changes the state root once execution is specified, and
      which contracts' storage slots the state root covers (today the state of system contracts) -->
@@ -236,7 +232,7 @@ different one (see [Block verification]).
 Blocks are not serialized with a general-purpose format. A block is its header, zero bytes up to the next 16-byte
 boundary, and its body. Headers and bodies have a fixed layout. Values are stored as they are in memory, as
 little-endian integers and byte arrays. Zero padding makes values that need alignment start at aligned addresses.
-Variable parts are preceded by their counts, and optional values by flags, like the consensus parameters.
+Variable parts are preceded by their counts, and optional values by flags.
 
 So a parser doesn't decode a block into new data structures. It checks the bytes in place and returns references into
 them. It checks lengths, counts, flags, padding and values for which not every bit pattern is valid. A block can be

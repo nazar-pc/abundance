@@ -1,17 +1,15 @@
 # Global history
 
-Farms plot pieces selected by their index in one global history, and solutions are verified against it. [Segments] and
-[Pieces] describe how a chain archives its blocks into segments, numbered by a local segment index, and how each of them
-becomes an archived history segment of 256 pieces. This page describes how beacon chain blocks combine new segments into
-super segments. A super segment gives each of its segments a global index, and through it every piece. Its root goes
-into a beacon chain block header, and pieces are proven against that root. Super segments also define the history size
-that sectors are plotted at and that solutions are verified against.
+Farms plot pieces selected by their index in one global history, and solutions are verified against it. Beacon chain
+blocks build this history by combining new segments into super segments. A super segment gives each of its segments, and
+through it every piece, a global index. Its root goes into a beacon chain block header, and pieces are proven against
+that root.
+
+This page assumes [Segments] and [Pieces]. It describes a single chain, the beacon chain, where the global index of a
+segment equals its local index.
 
 [Segments]: Segments.md
 [Pieces]: Pieces.md
-
-This page describes a single chain, the beacon chain. There the global index of a segment is equal to its local index.
-The note at the end of this page says what changes when other shards add their segments.
 
 ## Super segments
 
@@ -34,11 +32,9 @@ to its number of leaves (see [Committing to the number of leaves]).
 
 [Committing to the number of leaves]: ../Primitives/Hashing_and_Merkle_trees.md#committing-to-the-number-of-leaves
 
-The super segment root goes into the header of the block that creates the super segment. It is one of the optional
-consensus parameters of beacon chain headers. The root is the only part of a super segment that a block carries.
-Verification derives the super segment of the block from the chain and compares the roots. The block is rejected if its
-root differs from the derived one. It is also rejected if it carries a root when it creates no super segment, or leaves
-out the root when it creates one. [Block verification] describes all checks of a block.
+The super segment root goes into the header of the block that creates the super segment, as one of the optional
+consensus parameters. It is the only part of a super segment that a block carries. Every node derives the super segment
+itself, and rejects a block whose root differs, is missing or shouldn't be there (see [Block verification]).
 
 [Block verification]: ../Blocks/Block_verification.md
 
@@ -57,12 +53,7 @@ Every super segment has a [`SuperSegmentHeader`] with these fields:
 [`SuperSegmentHeader`]: /rust-docs/ab_core_primitives/segments/struct.SuperSegmentHeader.html
 [`SuperSegmentIndex`]: /rust-docs/ab_core_primitives/segments/struct.SuperSegmentIndex.html
 
-A node computes the whole super segment header when it derives the super segment. The index and `max_segment_index`
-continue from the previous super segment header, `num_segments` is the number of leaves, and
-`target_beacon_chain_block_number` is the number of the block being built or verified.
-
-Each header carries the hash of the one before it, so super segment headers form a hash chain, like segment headers do.
-A trusted super segment header pins every super segment header before it.
+Like segment headers, super segment headers form a hash chain, so a trusted one pins every one before it.
 
 The first few super segments of a chain could look like this:
 
@@ -111,14 +102,11 @@ in it.
 
 [`PieceIndex`]: /rust-docs/ab_core_primitives/pieces/struct.PieceIndex.html
 
-Pieces and solutions carry the shard index and local segment index of a segment, but no global indices (see
-[Piece indices that are not carried]). A verifier derives them from the piece index and the super segment headers. Super
-segments cover consecutive ranges of global indices. So the header of the super segment that contains a segment can be
-found with a binary search over `max_segment_index`. The position of the segment then follows from the formula above.
-With that position and `num_segments`, the leaf of the segment is checked against the super segment root (see
+Super segments cover consecutive ranges of global indices. So the header of the super segment that contains a segment
+can be found with a binary search over `max_segment_index`, and the position of the segment in it follows from the
+formula above. This is how a verifier finds the place of a piece from nothing but its piece index (see
 [Verifying a piece]).
 
-[Piece indices that are not carried]: Pieces.md#piece-indices-that-are-not-carried
 [Verifying a piece]: Pieces.md#verifying-a-piece
 
 ## History size
@@ -144,13 +132,10 @@ against the super segment that contains its segment, as described above.
 
 ## The same super segment on every node
 
-The inputs of a super segment are the previous super segment header and the new segments. Segments contain only
-confirmed blocks, and every chain that can still be extended contains the same confirmed blocks (see [Segments]). So two
-blocks with the same block number derive the same super segment, on every fork and on every node.
-
-This is why a node stores a super segment as soon as it imports the block that creates it, without waiting until that
-block is confirmed. If the block is later replaced by another block with the same block number, that block creates the
-same super segment. Super segment headers form one sequence, shared by all forks.
+The new segments of a block contain only confirmed blocks, which are the same on every chain that can still be extended
+(see [Segments]). So all blocks with the same block number create the same super segment, on every fork and on every
+node. A node can therefore store a super segment as soon as it imports the block that creates it, without waiting for
+confirmation, and super segment headers form one sequence shared by all forks.
 
 ## Limit on segments
 

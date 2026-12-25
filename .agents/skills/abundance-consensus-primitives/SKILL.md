@@ -168,7 +168,7 @@ details. On top of that:
 - `ConsensusConstants` is for parameters that never change on a chain. The maximum block size is expected to rise over
   time, so it belongs to chain state, which doesn't exist yet. Don't move it into `ConsensusConstants`.
 - The book's `Consensus/Parameters.md` has all planned values and how they depend on each other. The reasoning behind the
-  ones that decide security is in `Consensus/Putting_it_together/Security.md`, with the models used to compute them.
+  ones that decide security is in `Consensus/Security.md`, with the models used to compute them.
   Don't propose other values without redoing these computations.
 - Several values in `ab-node`'s chain spec are reduced for testing, with the production value in a `TODO` comment
   next to them. Reason about relationships between constants (such as whether one depth exceeds another) with both sets

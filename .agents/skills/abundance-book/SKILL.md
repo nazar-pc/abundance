@@ -44,7 +44,8 @@ are the reference for tone and depth, read the ones next to the page you work on
   page. Optimizations follow separately.
 - Get cause and effect the right way around. An s-bucket index has 16 bits, so records are extended to \\( 2^{16} \\)
   chunks, not the other way.
-- Say each thing once, in the place it belongs, and link to it from elsewhere. Repeating a point in other words is the
+- Say each thing once, in the place it belongs, and link to it from elsewhere. Pages don't have to stand on their own,
+  and copies of an argument drift apart until they contradict each other. Repeating a point in other words is the
   most common reason for a page being called boring. Delete sentences that follow from the previous one or say what any
   reader knows.
 - One example is better than an exhaustive list, which gets out of sync with the code.
@@ -71,7 +72,10 @@ are the reference for tone and depth, read the ones next to the page you work on
 - The beacon chain is a shard too. Write "intermediate and leaf shards" or "other shards" when it is excluded.
 - "Proof-of-Time", "Proof-of-Space", "Proof-of-Archival-Storage", also in titles. Subspace is the protocol, Autonomys
   Network is a network that uses it.
-- `Consensus/Overview.md` has more rules about terms. New terms go into `Consensus/Glossary.md`.
+- "Root" and "proof" for Merkle trees, not "commitment" and "witness". "Commitment" is reserved for farm commitments.
+- "Block number" means the height only. A position relative to the best block is a `block_offset`, a position among
+  forks at the same block number a `fork_offset`.
+- New terms go into `Consensus/Glossary.md`. Chapters have no lists of terms of their own.
 
 ## Files, links and formatting
 

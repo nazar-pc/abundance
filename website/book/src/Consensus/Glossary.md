@@ -1,13 +1,10 @@
 # Glossary
 
-A short definition of each term, with a link to the page that explains it. [Terminology] in the overview lists the few
-rules about which words to use.
-
-[Terminology]: Overview.md#terminology
+A short definition of each term, with a link to the page that explains it.
 
 ## Chains and blocks
 
-- **Archiving point:** the block number that the next block confirms, blocks at or below it are not accepted anymore
+- **Archiving point:** the block number that the next best block confirms. Other blocks at or below it are rejected
   ([Confirmation]).
 - **Beacon chain:** the chain at the top of the hierarchy, the shard with index 0 ([Shard hierarchy]).
 - **Best block:** the block a node builds on ([Overview]).
@@ -21,7 +18,7 @@ rules about which words to use.
 - **State root:** the root that commits to the state of contracts ([The state root]).
 
 [Shard hierarchy]: Sharding/Shard_hierarchy.md
-[Overview]: Overview.md#definitions-used-throughout
+[Overview]: Overview.md#terms
 [The block root]: Blocks.md#the-block-root
 [The body]: Blocks.md#the-body
 [Confirmation]: Blocks/Confirmation.md
@@ -47,7 +44,7 @@ rules about which words to use.
 
 [Proof-of-Time]: Primitives/Proof_of_Time.md
 [Entropy injection]: Blocks/Proof_of_Time_in_blocks.md#entropy-injection
-[Genesis and bootstrap]: Putting_it_together/Genesis_and_bootstrap.md
+[Genesis and bootstrap]: Blocks/Genesis_and_bootstrap.md
 [Future Proof-of-Time]: Blocks/Proof_of_Time_in_blocks.md#future-proof-of-time
 [Auditing]: Farming/Auditing.md
 [Slots]: Slots.md
@@ -94,6 +91,8 @@ rules about which words to use.
 
 - **Auditing:** checking in every slot whether a farm has a chunk close enough to the challenge ([Auditing]).
 - **Candidate:** an audited chunk within the solution range, before it is turned into a solution ([Auditing]).
+- **Encoded chunk:** a chunk of an extended record masked with the hash of a Proof-of-Space proof, as plots store it
+  ([Plotting]).
 - **Farm:** an identity with its plots and seal keys, at most \\( 2^{16} \\) sectors ([Farming]).
 - **Farm commitments:** the shard membership commitments and the seal key commitments of a farm ([Farm commitments]).
 - **Farm commitments root:** the root of everything a farm commits to before plotting, a part of every sector ID
@@ -107,7 +106,8 @@ rules about which words to use.
 - **Proving:** turning a winning chunk into a solution ([Proving]).
 - **Replot point:** the history size at which a sector has to be plotted again ([Replot points]).
 - **Retarget:** the adjustment of the solution range every `retarget_interval` blocks ([The solution range]).
-- **S-bucket:** the chunks of a sector that are audited together ([Sector layout]).
+- **S-bucket:** one of the \\( 2^{16} \\) positions in an extended record. A sector stores the chunks of all its records
+  at the same position together, and an audit reads them ([Sector layout]).
 - **Seal key:** one of the one-time keys of a farm ([Farm identity and seal keys]).
 - **Seal key commitments:** the Merkle tree over all seal keys of a farm, whose root is fixed before plotting
   ([Farm commitments]).
@@ -142,8 +142,8 @@ rules about which words to use.
 - **Shard:** any chain of the hierarchy ([Sharding]).
 - **Shard confirmation window:** the blocks after a base block in which a shard can still replace its segments
   ([Sharded history]).
-- **Shard membership commitment:** a value that a farm reveals for each rotation and that decides its shard together
-  with shard membership entropy. It is secret until then ([Farm commitments]).
+- **Shard membership commitment:** a secret value that a farm reveals in its solutions, a new one for each rotation.
+  Together with shard membership entropy, it decides the shard of the farm ([Farm commitments]).
 - **Shard membership entropy:** the random value that all farms share in a rotation ([Shard assignment]).
 - **Shard rotation:** the period for which farms stay on the same shards ([Rotations]).
 

@@ -15,9 +15,8 @@ sealing a block.
 
 ## Why hash-based one-time signatures
 
-Elliptic-curve signatures such as Ed25519 are broken by a quantum computer running Shor's algorithm. It recovers the
-secret key from the public key. The rest of consensus relies only on BLAKE3, AES and ChaCha8 (see [Primitives]). A
-seal built from BLAKE3 alone therefore adds no new assumption.
+Elliptic-curve signatures such as Ed25519 are broken by a quantum computer (see [Primitives]). The rest of consensus
+relies only on BLAKE3, AES and ChaCha8, so a seal built from BLAKE3 alone adds no new assumption.
 
 [Primitives]: ../Primitives.md
 
@@ -44,9 +43,7 @@ them in a Merkle tree. A one-time signature is then enough, as long as the farm 
 on the farmer, which keeps a durable count of used keys (see [Farm identity and seal keys]).
 
 The second property that made WOTS+C fit is that its public key doesn't have to be sent. The verifier computes it from
-the signature and the message. It only needs a way to check that the result belongs to the signer. For seals, that is a
-Merkle proof in the farm's tree of public keys. The root of that tree is bound to the farm's sectors (see
-[What the verifier recovers](#what-the-verifier-recovers)).
+the signature and the message (see [What the verifier recovers](#what-the-verifier-recovers)).
 
 ## Hash chains
 
@@ -122,8 +119,7 @@ Two signatures of different messages with the same key reveal, in each chain, th
 position above it can be computed from there. In every chain where the two digits differ, the forger can now choose any
 digit from the lower one upwards. It can raise a digit in one chain and compensate with a lower digit in another, taken
 from the other message. That keeps the checksum or the digit sum intact. Finding a digest that fits takes little work,
-so a key that signed two different messages is practically broken. With `w = 256` every chain has many positions, which
-makes this cheaper than with a smaller `w`.
+so a key that signed two different messages is practically broken.
 
 Signing the same message twice is harmless. Signing is deterministic and gives the same signature again.
 
@@ -141,9 +137,10 @@ Seal randomizers are therefore derived with a hash keyed with the farm's secret 
 the message, the key index and part of the public seed. Nobody without the secret seed can predict the randomizers. The
 signatures of one key reveal nothing about the randomizers of another.
 
-Randomizers must also be long enough that an attacker can't guess which of the randomizers giving valid digests the
-signer will use. [`MIN_RANDOMIZER_BITS`] computes the minimum length from the parameters, so that such attacks don't get
-below the security level of the scheme. For the block seal parameters it is 69 bits, rounded up to 9 bytes.
+Being unpredictable only helps if there are enough randomizers. Only some of them give a valid digest of a message. If
+there were few, an attacker who found a collision for one of them would have a good chance that the signer uses exactly
+that one. [`MIN_RANDOMIZER_BITS`] computes the length from which this is no cheaper than breaking the signature itself.
+For the block seal parameters it is 69 bits, rounded up to 9 bytes.
 
 [`MIN_RANDOMIZER_BITS`]: /rust-docs/ab_wots/wots_plus_c/constant.MIN_RANDOMIZER_BITS.html
 
@@ -163,16 +160,11 @@ right one is decided by whatever the caller compares it with.
 
 [`WotsPlusCSealSignature::public_key()`]: /rust-docs/ab_core_primitives/wots_plus_c_seal/struct.WotsPlusCSealSignature.html#method.public_key
 
-For seals, the comparison is indirect. A seal carries the key index, the signature and a Merkle proof. The proof
-connects that key's public key to the root of the farm's seal key commitments tree. That is a Merkle tree over all
-\\(2^{20} \\) public keys of the farm. The verifier recovers the public key and hashes it up the proof to a root. It
-uses that root to recompute the farm commitments root, which is an input of the sector ID of the solution. If the seal
-was not made with one of the farm's own keys, the sector ID comes out different. The solution then fails verification.
+For seals, the comparison is indirect. A seal carries the key index, the signature and a Merkle proof that connects the
+public key of that key index to a root. The sector ID of the solution depends on that root, so a seal that wasn't made
+with one of the farm's own keys makes the solution invalid. [How verifiers get the roots] describes the whole chain.
 
-No public key appears in the header. A seal can't be checked apart from the solution it belongs to. [Farm commitments]
-describes how the farm commitments root is built, and [Block verification] describes the checks.
-
-[Block verification]: ../Blocks/Block_verification.md
+[How verifiers get the roots]: ../Farming/Farm_commitments.md#how-verifiers-get-the-roots
 
 ## Parameters of seals
 
@@ -216,13 +208,12 @@ for compressing the 16 chain ends and 20 for the proof.
 All hashes of a seal key are keyed BLAKE3 hashes truncated to their output size. Two seeds serve as keys:
 
 - The **public seed** keys the chain steps, the compression of chain ends into the public key and the message digest.
-  Verifiers compute all of these. The public seed is derived from the genesis root of the chain and the root of the
-  farm's shard membership commitments, which verifiers recompute from the solution (see [`SealKeyHashingKeys`]). So
-  every farm has a different one on every chain.
+  Verifiers compute all of these. The public seed is different for every farm on every chain (see
+  [Keys bound to the chain and the farm]).
 - The **secret seed** keys the derivation of chain secrets and of randomizers. Only the signer computes these. In the
   reference farmer, the secret seed is derived from the farm's identity secret. Verifiers never see it.
 
-[`SealKeyHashingKeys`]: /rust-docs/ab_core_primitives/farm_commitments/struct.SealKeyHashingKeys.html
+[Keys bound to the chain and the farm]: ../Farming/Farm_commitments.md#keys-bound-to-the-chain-and-the-farm
 
 Every hash input starts with a byte naming its kind: chain secrets, chain step, public key, message digest or
 randomizer. The key index follows, then the chain index and position where they apply. Each hash call therefore acts as
@@ -230,7 +221,9 @@ a separate function. A value computed for one key, chain or position can't be re
 targets many keys at once gains nothing from their number.
 
 The key index is also the leaf index of the public key in the seal key commitments tree. This ties each leaf to its
-position. [Block production and sealing] explains why that matters for stealing solutions.
+position, which matters for [stealing solutions].
+
+[stealing solutions]: ../Security.md#stealing-a-solution
 
 Chain secrets and randomizers also take the public seed as input. The same secret seed used with another public seed
 therefore gives unrelated secrets and randomizers. Every input except the public key fits into a single 64-byte BLAKE3
@@ -247,21 +240,10 @@ reduces this to about \\(2^{64} \\) for a quantum attacker. That is NIST securit
 SLH-DSA-128. An outsider can't produce a second valid seal of the same message with the same key either. Seals, and with
 them block roots, can't be altered by anyone but the signer.
 
-All of this assumes that no key signs two different messages. Reusing a key once makes forging with that key practical.
-Any seal key of a farm can seal any solution from that farm's sectors, so the damage extends to the whole farm.
-Verifiers keep no record of used keys. Preventing reuse is up to the farmer (see [Farm identity and seal keys]).
-[Security] analyzes the sizes of all hashes and the cost of attacks against them.
+All of this assumes that no key signs two different messages, which is up to the farmer (see
+[Farm identity and seal keys]). [Security] analyzes the sizes of all hashes and the cost of attacks against them.
 
-[Security]: ../Putting_it_together/Security.md
-
-> [!TIP]
-> **With shards**
->
-> Intermediate and leaf shard headers end with the same kind of seal. One solution can seal up to three blocks in the
-> same slot, one on the beacon chain, one on an intermediate shard and one on a leaf shard. Each of them uses its own
-> seal key. See [Farming on many chains].
-
-[Farming on many chains]: ../Sharding/Farming_on_many_chains.md
+[Security]: ../Security.md
 
 ## Implementation notes
 
