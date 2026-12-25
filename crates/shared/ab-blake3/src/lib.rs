@@ -18,7 +18,10 @@ pub use single_block::{
     single_block_derive_key, single_block_hash, single_block_hash_many_exact,
     single_block_hash_portable_words, single_block_keyed_hash, single_block_keyed_hash_many_exact,
 };
-pub use single_chunk::{single_chunk_derive_key, single_chunk_hash, single_chunk_keyed_hash};
+pub use single_chunk::{
+    single_chunk_derive_key, single_chunk_hash, single_chunk_hash_portable_words,
+    single_chunk_keyed_hash,
+};
 
 /// The number of bytes in a hash
 pub const OUT_LEN: usize = 32;

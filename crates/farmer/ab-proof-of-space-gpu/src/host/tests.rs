@@ -1,6 +1,7 @@
 use crate::Device;
 use crate::host::encode_record;
 use crate::shader::constants::NUM_CHUNKS;
+use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pieces::Record;
 use ab_core_primitives::pos::PosProof;
 use ab_core_primitives::sectors::{SectorId, SectorIndex};
@@ -121,23 +122,23 @@ fn placeholder_proofs() {
         .unwrap();
 
     // Proofs only for every fourth s-bucket, which is fewer than the number of record chunks. The
-    // rest of proofs are random too, to make sure they are not used.
+    // rest of hashes are random too, to make sure they are not used.
     let mut found_proofs: FoundProofs = [0; _];
-    let mut proofs = vec![PosProof::default(); NUM_CHUNKS];
-    for proof in &mut proofs {
-        rng.fill_bytes(proof.as_mut_slice());
+    let mut proof_hashes = vec![Blake3Hash::default(); NUM_CHUNKS];
+    for proof_hash in &mut proof_hashes {
+        rng.fill_bytes(proof_hash.as_mut_slice());
     }
     for s_bucket in (0..Record::NUM_S_BUCKETS).step_by(4) {
         found_proofs[s_bucket / u8::BITS as usize] |= 1 << (s_bucket % u8::BITS as usize);
     }
-    let proofs = <&[PosProof; NUM_CHUNKS]>::try_from(proofs.as_slice()).unwrap();
+    let proof_hashes = <&[Blake3Hash; NUM_CHUNKS]>::try_from(proof_hashes.as_slice()).unwrap();
 
     let mut record_chunks_used: FoundProofs = [0; _];
     encode_record(
         record,
         parity_record_chunks,
         &found_proofs,
-        proofs,
+        proof_hashes,
         &mut record_chunks_used,
     );
 
@@ -147,11 +148,11 @@ fn placeholder_proofs() {
         let used = record_chunks_used[s_bucket / u8::BITS as usize]
             & (1 << (s_bucket % u8::BITS as usize))
             != 0;
-        let proof = if s_bucket % 4 == 0 {
-            proofs[s_bucket / 4]
+        let proof_hash = if s_bucket % 4 == 0 {
+            proof_hashes[s_bucket / 4]
         } else if num_placeholders > 0 {
             num_placeholders -= 1;
-            PosProof::from(PosProofs::PLACEHOLDER_PROOF)
+            PosProof::from(PosProofs::PLACEHOLDER_PROOF).hash()
         } else {
             assert!(!used, "s-bucket {s_bucket}");
             continue;
@@ -165,7 +166,7 @@ fn placeholder_proofs() {
         };
         assert_eq!(
             record[num_used_proofs],
-            (Simd::from(record_chunk) ^ Simd::from(*proof.hash())).to_array(),
+            (Simd::from(record_chunk) ^ Simd::from(*proof_hash)).to_array(),
             "s-bucket {s_bucket}"
         );
         num_used_proofs += 1;

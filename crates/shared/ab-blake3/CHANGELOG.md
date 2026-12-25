@@ -1,3 +1,10 @@
+# 0.2.2
+
+New features:
+
+* `single_chunk_hash_portable_words()` hashes inputs up to a single chunk using a GPU-friendly API that operates on
+  words, previously only inputs up to a single block were supported
+
 # 0.2.1
 
 New features:

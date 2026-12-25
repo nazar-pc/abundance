@@ -8,8 +8,8 @@ mod tests;
 
 use crate::platform::{le_bytes_from_words_32, words_from_le_bytes_32};
 use crate::{
-    BLOCK_LEN, CHUNK_END, CHUNK_LEN, CHUNK_START, CVWords, DERIVE_KEY_CONTEXT, DERIVE_KEY_MATERIAL,
-    IV, KEY_LEN, KEYED_HASH, OUT_LEN, ROOT,
+    BLOCK_LEN, BlockWords, CHUNK_END, CHUNK_LEN, CHUNK_START, CVWords, DERIVE_KEY_CONTEXT,
+    DERIVE_KEY_MATERIAL, IV, KEY_LEN, KEYED_HASH, OUT_LEN, ROOT, portable,
 };
 use blake3::platform::Platform;
 
@@ -81,4 +81,54 @@ pub fn single_chunk_derive_key(context: &str, key_material: &[u8]) -> Option<[u8
     let context_key = hash_chunk(context.as_bytes(), *IV, DERIVE_KEY_CONTEXT)?;
     let context_key_words = words_from_le_bytes_32(&context_key);
     hash_chunk(key_material, context_key_words, DERIVE_KEY_MATERIAL)
+}
+
+/// Hashing function for at most a single chunk ([`CHUNK_LEN`]) worth of words using portable
+/// implementation.
+///
+/// This API operates on words and is GPU-friendly.
+///
+/// `num_bytes` specifies how many actual bytes are occupied by useful value in `input`, the last
+/// block must have at least one of them unless there is just one block. Bytes outside that must be
+/// set to `0`.
+///
+/// NOTE: If unused bytes are not set to `0` or an invalid number of bytes is specified, it'll
+/// simply result in an invalid hash.
+///
+/// [`words_from_le_bytes_32()`], [`words_from_le_bytes_64()`] and [`le_bytes_from_words_32()`] can
+/// be used to convert bytes to words and back if necessary.
+///
+/// [`words_from_le_bytes_64()`]: crate::words_from_le_bytes_64
+#[inline]
+#[cfg_attr(feature = "no-panic", no_panic::no_panic)]
+pub fn single_chunk_hash_portable_words<const NUM_BLOCKS: usize>(
+    input: &[BlockWords; NUM_BLOCKS],
+    num_bytes: u32,
+) -> CVWords {
+    const {
+        assert!(NUM_BLOCKS > 0);
+        assert!(NUM_BLOCKS * BLOCK_LEN <= CHUNK_LEN);
+    }
+
+    let mut cv = *IV;
+
+    #[expect(
+        clippy::needless_range_loop,
+        reason = "Iterating over an array doesn't compile with `rust-gpu`"
+    )]
+    for block_index in 0..NUM_BLOCKS {
+        let mut block_len = BLOCK_LEN as u32;
+        let mut block_flags = 0;
+        if block_index == 0 {
+            block_flags |= u32::from(CHUNK_START);
+        }
+        if block_index + 1 == NUM_BLOCKS {
+            block_len = num_bytes.wrapping_sub(block_index as u32 * BLOCK_LEN as u32);
+            block_flags |= u32::from(CHUNK_END) | u32::from(ROOT);
+        }
+
+        portable::compress_in_place_u32(&mut cv, &input[block_index], block_len, 0, block_flags);
+    }
+
+    cv
 }
