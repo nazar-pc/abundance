@@ -13,7 +13,7 @@ use crate::shader::find_matches_in_buckets::{FindMatchesShared, find_matches_in_
 use crate::shader::polyfills::ArrayIndexingPolyfill;
 use crate::shader::types::{Match, Metadata, Position, PositionExt, PositionR, Y};
 use core::mem::MaybeUninit;
-use spirv_std_nightly::arch::{atomic_i_increment, workgroup_memory_barrier_with_group_sync};
+use spirv_std_nightly::arch::atomic_i_increment;
 use spirv_std_nightly::glam::UVec3;
 use spirv_std_nightly::memory::{Scope, Semantics};
 use spirv_std_nightly::spirv;
@@ -150,8 +150,6 @@ unsafe fn compute_fn_into_buckets<const TABLE_NUMBER: u8, const PARENT_TABLE_NUM
     positions: &mut [MaybeUninit<[Position; 2]>; REDUCED_MATCHES_COUNT],
     metadatas: &mut [MaybeUninit<Metadata>; REDUCED_MATCHES_COUNT],
 ) {
-    workgroup_memory_barrier_with_group_sync();
-
     let left_bucket_base = left_bucket_index * u32::from(PARAM_BC);
     let metadatas_offset = left_bucket_index * REDUCED_MATCHES_COUNT as u32;
 
