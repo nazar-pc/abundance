@@ -52,7 +52,7 @@ where
     ) -> ExecutionResult<Reg> {
         match self {
             Self::Sha256Sig0 { rd, rs1: _ } => {
-                let x = rs1_value as u32;
+                let x = rs1_value.truncate::<u32>();
 
                 let res32 = rv64_zknh_helpers::sha256sig0(x);
 
@@ -62,7 +62,7 @@ where
                 }
             }
             Self::Sha256Sig1 { rd, rs1: _ } => {
-                let x = rs1_value as u32;
+                let x = rs1_value.truncate::<u32>();
 
                 let res32 = rv64_zknh_helpers::sha256sig1(x);
 
@@ -72,7 +72,7 @@ where
                 }
             }
             Self::Sha256Sum0 { rd, rs1: _ } => {
-                let x = rs1_value as u32;
+                let x = rs1_value.truncate::<u32>();
 
                 let res32 = rv64_zknh_helpers::sha256sum0(x);
 
@@ -82,7 +82,7 @@ where
                 }
             }
             Self::Sha256Sum1 { rd, rs1: _ } => {
-                let x = rs1_value as u32;
+                let x = rs1_value.truncate::<u32>();
 
                 let res32 = rv64_zknh_helpers::sha256sum1(x);
 

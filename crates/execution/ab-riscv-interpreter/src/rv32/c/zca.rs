@@ -175,9 +175,12 @@ where
                 rd,
                 value: rs2_value,
             },
-            Self::CEbreak => {
-                env.handle_ebreak(regs, memory, program_counter, size_of::<u16>() as u8)
-            }
+            Self::CEbreak => env.handle_ebreak(
+                regs,
+                memory,
+                program_counter,
+                const { size_of::<u16>().strict_cast::<u8>() },
+            ),
             Self::CJalr { rs1: _ } => {
                 let target = rs1_value & !1;
                 let return_addr = program_counter.get_pc();
@@ -194,7 +197,7 @@ where
                 ExecutionResult::ContinueNoWrite
             }
             Self::CUnimp => {
-                let old_pc = program_counter.old_pc(size_of::<u16>() as u8);
+                let old_pc = program_counter.old_pc(const { size_of::<u16>().strict_cast::<u8>() });
                 ExecutionResult::Err(ExecutionError::IllegalInstruction {
                     address: PackedAddress::new(old_pc),
                 })

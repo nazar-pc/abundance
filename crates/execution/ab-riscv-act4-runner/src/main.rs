@@ -2,6 +2,7 @@
 #![feature(
     adt_const_params,
     const_cmp,
+    const_convert,
     const_trait_impl,
     const_try,
     const_try_residual,
@@ -13,6 +14,7 @@
     generic_const_items,
     inherent_associated_types,
     integer_casts,
+    integer_widen_truncate,
     iter_array_chunks,
     signed_bigint_helpers,
     try_blocks

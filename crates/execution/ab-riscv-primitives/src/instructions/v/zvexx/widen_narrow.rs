@@ -130,27 +130,27 @@ where
 {
     const OWN_ISA_EXTENSIONS: &'static [IsaExtension] = &[];
 
-    const ALIGNMENT: u8 = align_of::<u32>() as u8;
+    const ALIGNMENT: u8 = align_of::<u32>().strict_cast::<u8>();
 
     type Hart = Hart;
 
     #[inline(always)]
     #[cfg_attr(feature = "no-panic", no_panic_const::no_panic(const))]
     fn try_decode(instruction: u32) -> Option<Self> {
-        let opcode = (instruction & 0b111_1111) as u8;
+        let opcode = (instruction & 0b111_1111).truncate::<u8>();
 
         // OP-V major opcode
         if opcode != 0b101_0111 {
             None?;
         }
 
-        let vd_bits = ((instruction >> 7) & 0x1f) as u8;
-        let funct3 = ((instruction >> 12) & 0b111) as u8;
-        let vs1_bits = ((instruction >> 15) & 0x1f) as u8;
-        let rs1_bits = ((instruction >> 15) & 0x1f) as u8;
-        let vs2_bits = ((instruction >> 20) & 0x1f) as u8;
+        let vd_bits = ((instruction >> 7) & 0x1f).truncate::<u8>();
+        let funct3 = ((instruction >> 12) & 0b111).truncate::<u8>();
+        let vs1_bits = ((instruction >> 15) & 0x1f).truncate::<u8>();
+        let rs1_bits = ((instruction >> 15) & 0x1f).truncate::<u8>();
+        let vs2_bits = ((instruction >> 20) & 0x1f).truncate::<u8>();
         let vm = ((instruction >> 25) & 1) != 0;
-        let funct6 = ((instruction >> 26) & 0b11_1111) as u8;
+        let funct6 = ((instruction >> 26) & 0b11_1111).truncate::<u8>();
 
         let vd = VReg::from_bits(vd_bits)?;
         if vd.is_mask(vm) {
@@ -369,7 +369,7 @@ where
 
     #[inline(always)]
     fn size(&self) -> u8 {
-        size_of::<u32>() as u8
+        const { size_of::<u32>().strict_cast::<u8>() }
     }
 }
 

@@ -66,7 +66,7 @@ where
                 let value = prod >> 32;
                 ExecutionResult::Continue {
                     rd,
-                    value: value.cast_unsigned() as u32,
+                    value: value.cast_unsigned().truncate::<u32>(),
                 }
             }
             Self::Mulhu { rd, rs1: _, rs2: _ } => {

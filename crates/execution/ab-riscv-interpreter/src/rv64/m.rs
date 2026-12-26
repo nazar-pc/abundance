@@ -104,8 +104,8 @@ where
 
             // RV64 R-type W
             Self::Divw { rd, rs1: _, rs2: _ } => {
-                let dividend = rs1_value as i32;
-                let divisor = rs2_value as i32;
+                let dividend = rs1_value.truncate::<u32>().cast_signed();
+                let divisor = rs2_value.truncate::<u32>().cast_signed();
                 let value = if divisor == 0 {
                     -1i64
                 } else if dividend == i32::MIN && divisor == -1 {
@@ -119,8 +119,8 @@ where
                 }
             }
             Self::Divuw { rd, rs1: _, rs2: _ } => {
-                let dividend = rs1_value as u32;
-                let divisor = rs2_value as u32;
+                let dividend = rs1_value.truncate::<u32>();
+                let divisor = rs2_value.truncate::<u32>();
                 let value = match dividend.checked_div(divisor) {
                     Some(value) => i64::from(value.cast_signed()).cast_unsigned(),
                     None => u64::MAX,
@@ -128,8 +128,8 @@ where
                 ExecutionResult::Continue { rd, value }
             }
             Self::Remw { rd, rs1: _, rs2: _ } => {
-                let dividend = rs1_value as i32;
-                let divisor = rs2_value as i32;
+                let dividend = rs1_value.truncate::<u32>().cast_signed();
+                let divisor = rs2_value.truncate::<u32>().cast_signed();
                 #[expect(
                     clippy::modulo_arithmetic,
                     reason = "This is what the code is supposed to do"
@@ -144,8 +144,8 @@ where
                 ExecutionResult::Continue { rd, value }
             }
             Self::Remuw { rd, rs1: _, rs2: _ } => {
-                let dividend = rs1_value as u32;
-                let divisor = rs2_value as u32;
+                let dividend = rs1_value.truncate::<u32>();
+                let divisor = rs2_value.truncate::<u32>();
                 let value = if divisor == 0 {
                     dividend.cast_signed()
                 } else {

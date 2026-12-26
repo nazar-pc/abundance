@@ -42,6 +42,8 @@
     derive_const,
     explicit_tail_calls,
     fn_align,
+    integer_casts,
+    integer_widen_truncate,
     maybe_uninit_fill,
     signed_bigint_helpers,
     trusted_len,

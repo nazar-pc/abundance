@@ -64,20 +64,20 @@ where
                 ExecutionResult::Continue { rd, value }
             }
             Self::Rol { rd, rs1: _, rs2: _ } => {
-                let shamt = (rs2_value & 0x3f) as u32;
+                let shamt = (rs2_value & 0x3f).truncate::<u32>();
                 let value = rs1_value.rotate_left(shamt);
                 ExecutionResult::Continue { rd, value }
             }
             Self::Rolw { rd, rs1: _, rs2: _ } => {
-                let shamt = (rs2_value & 0x1f) as u32;
-                let value = i64::from((rs1_value as u32).rotate_left(shamt).cast_signed());
+                let shamt = (rs2_value & 0x1f).truncate::<u32>();
+                let value = i64::from(rs1_value.truncate::<u32>().rotate_left(shamt).cast_signed());
                 ExecutionResult::Continue {
                     rd,
                     value: value.cast_unsigned(),
                 }
             }
             Self::Ror { rd, rs1: _, rs2: _ } => {
-                let shamt = (rs2_value & 0x3f) as u32;
+                let shamt = (rs2_value & 0x3f).truncate::<u32>();
                 let value = rs1_value.rotate_right(shamt);
                 ExecutionResult::Continue { rd, value }
             }
@@ -86,15 +86,25 @@ where
                 ExecutionResult::Continue { rd, value }
             }
             Self::Roriw { rd, rs1: _, shamt } => {
-                let value = i64::from((rs1_value as u32).rotate_right(shamt.get()).cast_signed());
+                let value = i64::from(
+                    rs1_value
+                        .truncate::<u32>()
+                        .rotate_right(shamt.get())
+                        .cast_signed(),
+                );
                 ExecutionResult::Continue {
                     rd,
                     value: value.cast_unsigned(),
                 }
             }
             Self::Rorw { rd, rs1: _, rs2: _ } => {
-                let shamt = (rs2_value & 0x1f) as u32;
-                let value = i64::from((rs1_value as u32).rotate_right(shamt).cast_signed());
+                let shamt = (rs2_value & 0x1f).truncate::<u32>();
+                let value = i64::from(
+                    rs1_value
+                        .truncate::<u32>()
+                        .rotate_right(shamt)
+                        .cast_signed(),
+                );
                 ExecutionResult::Continue {
                     rd,
                     value: value.cast_unsigned(),
@@ -151,7 +161,7 @@ where
                 ExecutionResult::Continue { rd, value }
             }
             Self::Clzw { rd, rs1: _ } => {
-                let value = u64::from((rs1_value as u32).leading_zeros());
+                let value = u64::from(rs1_value.truncate::<u32>().leading_zeros());
                 ExecutionResult::Continue { rd, value }
             }
             Self::Ctz { rd, rs1: _ } => {
@@ -159,7 +169,7 @@ where
                 ExecutionResult::Continue { rd, value }
             }
             Self::Ctzw { rd, rs1: _ } => {
-                let value = u64::from((rs1_value as u32).trailing_zeros());
+                let value = u64::from(rs1_value.truncate::<u32>().trailing_zeros());
                 ExecutionResult::Continue { rd, value }
             }
             Self::Cpop { rd, rs1: _ } => {
@@ -167,7 +177,7 @@ where
                 ExecutionResult::Continue { rd, value }
             }
             Self::Cpopw { rd, rs1: _ } => {
-                let value = u64::from((rs1_value as u32).count_ones());
+                let value = u64::from(rs1_value.truncate::<u32>().count_ones());
                 ExecutionResult::Continue { rd, value }
             }
             Self::Max { rd, rs1: _, rs2: _ } => {
@@ -191,15 +201,15 @@ where
                 ExecutionResult::Continue { rd, value }
             }
             Self::Sextb { rd, rs1: _ } => {
-                let value = i64::from(rs1_value as i8).cast_unsigned();
+                let value = i64::from(rs1_value.truncate::<u8>().cast_signed()).cast_unsigned();
                 ExecutionResult::Continue { rd, value }
             }
             Self::Sexth { rd, rs1: _ } => {
-                let value = i64::from(rs1_value as i16).cast_unsigned();
+                let value = i64::from(rs1_value.truncate::<u16>().cast_signed()).cast_unsigned();
                 ExecutionResult::Continue { rd, value }
             }
             Self::Zexth { rd, rs1: _ } => {
-                let value = u64::from(rs1_value as u16);
+                let value = u64::from(rs1_value.truncate::<u16>());
                 ExecutionResult::Continue { rd, value }
             }
             Self::Orcb { rd, rs1: _ } => {

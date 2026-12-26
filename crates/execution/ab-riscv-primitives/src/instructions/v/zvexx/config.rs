@@ -47,23 +47,23 @@ where
 {
     const OWN_ISA_EXTENSIONS: &'static [IsaExtension] = &[];
 
-    const ALIGNMENT: u8 = align_of::<u32>() as u8;
+    const ALIGNMENT: u8 = align_of::<u32>().strict_cast::<u8>();
 
     type Hart = Hart;
 
     #[inline(always)]
     #[cfg_attr(feature = "no-panic", no_panic_const::no_panic(const))]
     fn try_decode(instruction: u32) -> Option<Self> {
-        let opcode = (instruction & 0b111_1111) as u8;
+        let opcode = (instruction & 0b111_1111).truncate::<u8>();
 
         // OP-V major opcode
         if opcode != 0b101_0111 {
             None?;
         }
 
-        let rd_bits = ((instruction >> 7) & 0x1f) as u8;
-        let funct3 = ((instruction >> 12) & 0b111) as u8;
-        let rs1_bits = ((instruction >> 15) & 0x1f) as u8;
+        let rd_bits = ((instruction >> 7) & 0x1f).truncate::<u8>();
+        let funct3 = ((instruction >> 12) & 0b111).truncate::<u8>();
+        let rs1_bits = ((instruction >> 15) & 0x1f).truncate::<u8>();
         let bit31 = (instruction >> 31) & 1;
         let bit30 = (instruction >> 30) & 1;
 
@@ -78,7 +78,7 @@ where
             // vsetvli: bit31=0
             // [0|zimm[10:0]|rs1|111|rd|1010_111]
             let rs1 = Reg::from_bits(rs1_bits)?;
-            let vtypei = ((instruction >> 20) & 0x7ff) as u16;
+            let vtypei = ((instruction >> 20) & 0x7ff).truncate::<u16>();
             Some(Self::Vsetvli { rd, rs1, vtypei })
         } else {
             // bit31=1: vsetivli or vsetvl
@@ -87,19 +87,19 @@ where
                 // [11|zimm[9:0]|uimm[4:0]|111|rd|101_0111]
 
                 let uimm = rs1_bits;
-                let vtypei = ((instruction >> 20) & 0x3ff) as u16;
+                let vtypei = ((instruction >> 20) & 0x3ff).truncate::<u16>();
                 Some(Self::Vsetivli { rd, uimm, vtypei })
             } else {
                 // vsetvl: bit31=1, bit30=0
                 // [1000000|rs2|rs1|111|rd|101_0111]
 
                 // bits[29:25] must be 0b0_0000
-                let bits_29_25 = ((instruction >> 25) & 0b1_1111) as u8;
+                let bits_29_25 = ((instruction >> 25) & 0b1_1111).truncate::<u8>();
                 if bits_29_25 != 0 {
                     None?;
                 }
                 let rs1 = Reg::from_bits(rs1_bits)?;
-                let rs2_bits = ((instruction >> 20) & 0x1f) as u8;
+                let rs2_bits = ((instruction >> 20) & 0x1f).truncate::<u8>();
                 let rs2 = Reg::from_bits(rs2_bits)?;
                 Some(Self::Vsetvl { rd, rs1, rs2 })
             }
@@ -108,7 +108,7 @@ where
 
     #[inline(always)]
     fn size(&self) -> u8 {
-        size_of::<u32>() as u8
+        const { size_of::<u32>().strict_cast::<u8>() }
     }
 }
 

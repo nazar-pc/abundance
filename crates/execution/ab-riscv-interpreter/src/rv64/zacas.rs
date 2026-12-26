@@ -69,10 +69,10 @@ where
                     });
                 }
                 // Ignore the upper bits of `rd` when comparing, per spec
-                let compare = regs.read(rd) as u32;
+                let compare = regs.read(rd).truncate::<u32>();
                 let old = amo_helpers::amo_read::<i32, _, _>(memory, addr)?;
                 if old.cast_unsigned() == compare {
-                    memory.write(addr, rs2_value as u32)?;
+                    memory.write(addr, rs2_value.truncate::<u32>())?;
                 }
                 ExecutionResult::Continue {
                     rd,

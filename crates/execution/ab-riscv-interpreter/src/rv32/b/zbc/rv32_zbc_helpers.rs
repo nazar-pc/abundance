@@ -111,7 +111,7 @@ fn clmul_internal(a: u32, b: u32) -> u64 {
 
             // SAFETY: Compile-time checked for supported feature
             // Only lower 32 bits of a and b are meaningful; result fits in 64 bits
-            unsafe { vmull_p64(a, b) as u64 }
+            unsafe { vmull_p64(a, b).truncate::<u64>() }
         }
         all(target_arch = "x86_64", target_feature = "pclmulqdq") => {
             use core::arch::x86_64::{_mm_clmulepi64_si128, _mm_cvtsi64_si128};

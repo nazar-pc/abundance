@@ -124,7 +124,7 @@ where
                 uimm,
             } => {
                 let addr = rs1_value.wrapping_add(u64::from(uimm));
-                memory.write(addr, rs2_value as u8)?;
+                memory.write(addr, rs2_value.truncate::<u8>())?;
                 ExecutionResult::ContinueNoWrite
             }
             Self::CSh {
@@ -133,7 +133,7 @@ where
                 uimm,
             } => {
                 let addr = rs1_value.wrapping_add(u64::from(uimm));
-                memory.write(addr, rs2_value as u16)?;
+                memory.write(addr, rs2_value.truncate::<u16>())?;
 
                 ExecutionResult::ContinueNoWrite
             }
@@ -142,7 +142,7 @@ where
                 ExecutionResult::Continue { rd, value }
             }
             Self::CSextB { rd } => {
-                let value = i64::from(regs.read(rd) as i8);
+                let value = i64::from(regs.read(rd).truncate::<u8>().cast_signed());
                 ExecutionResult::Continue {
                     rd,
                     value: value.cast_unsigned(),
@@ -153,7 +153,7 @@ where
                 ExecutionResult::Continue { rd, value }
             }
             Self::CSextH { rd } => {
-                let value = i64::from(regs.read(rd) as i16);
+                let value = i64::from(regs.read(rd).truncate::<u16>().cast_signed());
                 ExecutionResult::Continue {
                     rd,
                     value: value.cast_unsigned(),

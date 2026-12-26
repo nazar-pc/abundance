@@ -89,7 +89,7 @@ where
                 env.clear_reservation();
 
                 if success {
-                    memory.write(rs1_value, rs2_value as u32)?;
+                    memory.write(rs1_value, rs2_value.truncate::<u32>())?;
                     ExecutionResult::Continue { rd, value: 0 }
                 } else {
                     // A failing `sc` (lost/no reservation) still checks its target address for a

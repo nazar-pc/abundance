@@ -51,7 +51,7 @@ where
     ) -> ExecutionResult<Reg> {
         match self {
             Self::AddUw { rd, rs1: _, rs2: _ } => {
-                let rs1_val = u64::from(rs1_value as u32);
+                let rs1_val = u64::from(rs1_value.truncate::<u32>());
                 let value = rs1_val.wrapping_add(rs2_value);
                 ExecutionResult::Continue { rd, value }
             }
@@ -60,7 +60,7 @@ where
                 ExecutionResult::Continue { rd, value }
             }
             Self::Sh1addUw { rd, rs1: _, rs2: _ } => {
-                let rs1_val = u64::from(rs1_value as u32);
+                let rs1_val = u64::from(rs1_value.truncate::<u32>());
                 let value = (rs1_val << 1).wrapping_add(rs2_value);
                 ExecutionResult::Continue { rd, value }
             }
@@ -69,7 +69,7 @@ where
                 ExecutionResult::Continue { rd, value }
             }
             Self::Sh2addUw { rd, rs1: _, rs2: _ } => {
-                let rs1_val = u64::from(rs1_value as u32);
+                let rs1_val = u64::from(rs1_value.truncate::<u32>());
                 let value = (rs1_val << 2).wrapping_add(rs2_value);
                 ExecutionResult::Continue { rd, value }
             }
@@ -78,12 +78,12 @@ where
                 ExecutionResult::Continue { rd, value }
             }
             Self::Sh3addUw { rd, rs1: _, rs2: _ } => {
-                let rs1_val = u64::from(rs1_value as u32);
+                let rs1_val = u64::from(rs1_value.truncate::<u32>());
                 let value = (rs1_val << 3).wrapping_add(rs2_value);
                 ExecutionResult::Continue { rd, value }
             }
             Self::SlliUw { rd, rs1: _, shamt } => {
-                let rs1_val = u64::from(rs1_value as u32);
+                let rs1_val = u64::from(rs1_value.truncate::<u32>());
                 let value = rs1_val << shamt.get();
                 ExecutionResult::Continue { rd, value }
             }

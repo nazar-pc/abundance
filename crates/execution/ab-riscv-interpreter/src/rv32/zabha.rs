@@ -60,7 +60,7 @@ where
                 rl: _,
             } => {
                 let old = amo_helpers::amo_read::<i8, _, _>(memory, u64::from(rs1_value))?;
-                memory.write(u64::from(rs1_value), rs2_value as u8)?;
+                memory.write(u64::from(rs1_value), rs2_value.truncate::<u8>())?;
                 ExecutionResult::Continue {
                     rd,
                     value: i32::from(old).cast_unsigned(),
@@ -82,7 +82,7 @@ where
                     });
                 }
                 let old = amo_helpers::amo_read::<i16, _, _>(memory, u64::from(rs1_value))?;
-                memory.write(u64::from(rs1_value), rs2_value as u16)?;
+                memory.write(u64::from(rs1_value), rs2_value.truncate::<u16>())?;
                 ExecutionResult::Continue {
                     rd,
                     value: i32::from(old).cast_unsigned(),
@@ -96,7 +96,7 @@ where
                 rl: _,
             } => {
                 let old = amo_helpers::amo_read::<i8, _, _>(memory, u64::from(rs1_value))?;
-                let new = old.cast_unsigned().wrapping_add(rs2_value as u8);
+                let new = old.cast_unsigned().wrapping_add(rs2_value.truncate::<u8>());
                 memory.write(u64::from(rs1_value), new)?;
                 ExecutionResult::Continue {
                     rd,
@@ -119,7 +119,9 @@ where
                     });
                 }
                 let old = amo_helpers::amo_read::<i16, _, _>(memory, u64::from(rs1_value))?;
-                let new = old.cast_unsigned().wrapping_add(rs2_value as u16);
+                let new = old
+                    .cast_unsigned()
+                    .wrapping_add(rs2_value.truncate::<u16>());
                 memory.write(u64::from(rs1_value), new)?;
                 ExecutionResult::Continue {
                     rd,
@@ -134,7 +136,7 @@ where
                 rl: _,
             } => {
                 let old = amo_helpers::amo_read::<i8, _, _>(memory, u64::from(rs1_value))?;
-                let new = old.cast_unsigned() ^ (rs2_value as u8);
+                let new = old.cast_unsigned() ^ rs2_value.truncate::<u8>();
                 memory.write(u64::from(rs1_value), new)?;
                 ExecutionResult::Continue {
                     rd,
@@ -157,7 +159,7 @@ where
                     });
                 }
                 let old = amo_helpers::amo_read::<i16, _, _>(memory, u64::from(rs1_value))?;
-                let new = old.cast_unsigned() ^ (rs2_value as u16);
+                let new = old.cast_unsigned() ^ rs2_value.truncate::<u16>();
                 memory.write(u64::from(rs1_value), new)?;
                 ExecutionResult::Continue {
                     rd,
@@ -172,7 +174,7 @@ where
                 rl: _,
             } => {
                 let old = amo_helpers::amo_read::<i8, _, _>(memory, u64::from(rs1_value))?;
-                let new = old.cast_unsigned() & (rs2_value as u8);
+                let new = old.cast_unsigned() & rs2_value.truncate::<u8>();
                 memory.write(u64::from(rs1_value), new)?;
                 ExecutionResult::Continue {
                     rd,
@@ -195,7 +197,7 @@ where
                     });
                 }
                 let old = amo_helpers::amo_read::<i16, _, _>(memory, u64::from(rs1_value))?;
-                let new = old.cast_unsigned() & (rs2_value as u16);
+                let new = old.cast_unsigned() & rs2_value.truncate::<u16>();
                 memory.write(u64::from(rs1_value), new)?;
                 ExecutionResult::Continue {
                     rd,
@@ -210,7 +212,7 @@ where
                 rl: _,
             } => {
                 let old = amo_helpers::amo_read::<i8, _, _>(memory, u64::from(rs1_value))?;
-                let new = old.cast_unsigned() | (rs2_value as u8);
+                let new = old.cast_unsigned() | rs2_value.truncate::<u8>();
                 memory.write(u64::from(rs1_value), new)?;
                 ExecutionResult::Continue {
                     rd,
@@ -233,7 +235,7 @@ where
                     });
                 }
                 let old = amo_helpers::amo_read::<i16, _, _>(memory, u64::from(rs1_value))?;
-                let new = old.cast_unsigned() | (rs2_value as u16);
+                let new = old.cast_unsigned() | rs2_value.truncate::<u16>();
                 memory.write(u64::from(rs1_value), new)?;
                 ExecutionResult::Continue {
                     rd,
@@ -248,10 +250,10 @@ where
                 rl: _,
             } => {
                 let old = amo_helpers::amo_read::<i8, _, _>(memory, u64::from(rs1_value))?;
-                let new = if old < (rs2_value as u8).cast_signed() {
+                let new = if old < rs2_value.truncate::<u8>().cast_signed() {
                     old.cast_unsigned()
                 } else {
-                    rs2_value as u8
+                    rs2_value.truncate::<u8>()
                 };
                 memory.write(u64::from(rs1_value), new)?;
                 ExecutionResult::Continue {
@@ -275,10 +277,10 @@ where
                     });
                 }
                 let old = amo_helpers::amo_read::<i16, _, _>(memory, u64::from(rs1_value))?;
-                let new = if old < (rs2_value as u16).cast_signed() {
+                let new = if old < rs2_value.truncate::<u16>().cast_signed() {
                     old.cast_unsigned()
                 } else {
-                    rs2_value as u16
+                    rs2_value.truncate::<u16>()
                 };
                 memory.write(u64::from(rs1_value), new)?;
                 ExecutionResult::Continue {
@@ -294,10 +296,10 @@ where
                 rl: _,
             } => {
                 let old = amo_helpers::amo_read::<i8, _, _>(memory, u64::from(rs1_value))?;
-                let new = if old > (rs2_value as u8).cast_signed() {
+                let new = if old > rs2_value.truncate::<u8>().cast_signed() {
                     old.cast_unsigned()
                 } else {
-                    rs2_value as u8
+                    rs2_value.truncate::<u8>()
                 };
                 memory.write(u64::from(rs1_value), new)?;
                 ExecutionResult::Continue {
@@ -321,10 +323,10 @@ where
                     });
                 }
                 let old = amo_helpers::amo_read::<i16, _, _>(memory, u64::from(rs1_value))?;
-                let new = if old > (rs2_value as u16).cast_signed() {
+                let new = if old > rs2_value.truncate::<u16>().cast_signed() {
                     old.cast_unsigned()
                 } else {
-                    rs2_value as u16
+                    rs2_value.truncate::<u16>()
                 };
                 memory.write(u64::from(rs1_value), new)?;
                 ExecutionResult::Continue {
@@ -340,10 +342,10 @@ where
                 rl: _,
             } => {
                 let old = amo_helpers::amo_read::<i8, _, _>(memory, u64::from(rs1_value))?;
-                let new = if old.cast_unsigned() < (rs2_value as u8) {
+                let new = if old.cast_unsigned() < rs2_value.truncate::<u8>() {
                     old.cast_unsigned()
                 } else {
-                    rs2_value as u8
+                    rs2_value.truncate::<u8>()
                 };
                 memory.write(u64::from(rs1_value), new)?;
                 ExecutionResult::Continue {
@@ -367,10 +369,10 @@ where
                     });
                 }
                 let old = amo_helpers::amo_read::<i16, _, _>(memory, u64::from(rs1_value))?;
-                let new = if old.cast_unsigned() < (rs2_value as u16) {
+                let new = if old.cast_unsigned() < rs2_value.truncate::<u16>() {
                     old.cast_unsigned()
                 } else {
-                    rs2_value as u16
+                    rs2_value.truncate::<u16>()
                 };
                 memory.write(u64::from(rs1_value), new)?;
                 ExecutionResult::Continue {
@@ -386,10 +388,10 @@ where
                 rl: _,
             } => {
                 let old = amo_helpers::amo_read::<i8, _, _>(memory, u64::from(rs1_value))?;
-                let new = if old.cast_unsigned() > (rs2_value as u8) {
+                let new = if old.cast_unsigned() > rs2_value.truncate::<u8>() {
                     old.cast_unsigned()
                 } else {
-                    rs2_value as u8
+                    rs2_value.truncate::<u8>()
                 };
                 memory.write(u64::from(rs1_value), new)?;
                 ExecutionResult::Continue {
@@ -413,10 +415,10 @@ where
                     });
                 }
                 let old = amo_helpers::amo_read::<i16, _, _>(memory, u64::from(rs1_value))?;
-                let new = if old.cast_unsigned() > (rs2_value as u16) {
+                let new = if old.cast_unsigned() > rs2_value.truncate::<u16>() {
                     old.cast_unsigned()
                 } else {
-                    rs2_value as u16
+                    rs2_value.truncate::<u16>()
                 };
                 memory.write(u64::from(rs1_value), new)?;
                 ExecutionResult::Continue {
@@ -431,10 +433,10 @@ where
                 aq: _,
                 rl: _,
             } => {
-                let compare = regs.read(rd) as u8;
+                let compare = regs.read(rd).truncate::<u8>();
                 let old = amo_helpers::amo_read::<i8, _, _>(memory, u64::from(rs1_value))?;
                 if old.cast_unsigned() == compare {
-                    memory.write(u64::from(rs1_value), rs2_value as u8)?;
+                    memory.write(u64::from(rs1_value), rs2_value.truncate::<u8>())?;
                 }
                 ExecutionResult::Continue {
                     rd,
@@ -448,7 +450,7 @@ where
                 aq: _,
                 rl: _,
             } => {
-                let compare = regs.read(rd) as u16;
+                let compare = regs.read(rd).truncate::<u16>();
                 // The 2-byte access must not cross a misaligned atomicity granule (4096 bytes)
                 // boundary
                 if rs1_value / 4096 != (rs1_value + 1) / 4096 {
@@ -459,7 +461,7 @@ where
                 }
                 let old = amo_helpers::amo_read::<i16, _, _>(memory, u64::from(rs1_value))?;
                 if old.cast_unsigned() == compare {
-                    memory.write(u64::from(rs1_value), rs2_value as u16)?;
+                    memory.write(u64::from(rs1_value), rs2_value.truncate::<u16>())?;
                 }
                 ExecutionResult::Continue {
                     rd,

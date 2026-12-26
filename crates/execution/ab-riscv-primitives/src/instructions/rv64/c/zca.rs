@@ -103,7 +103,7 @@ where
 {
     const OWN_ISA_EXTENSIONS: &'static [IsaExtension] = &[IsaExtension::new("zca", 1, 0)];
 
-    const ALIGNMENT: u8 = align_of::<u16>() as u8;
+    const ALIGNMENT: u8 = align_of::<u16>().strict_cast::<u8>();
 
     type Hart = Hart;
 
@@ -176,9 +176,9 @@ where
             (raw << 4u8) >> 4u8
         }
 
-        let inst = instruction as u16;
+        let inst = instruction.truncate::<u16>();
         let quadrant = inst & 0b11;
-        let funct3 = ((inst >> 13u8) & 0b111) as u8;
+        let funct3 = ((inst >> 13u8) & 0b111).truncate::<u8>();
 
         match quadrant {
             // Quadrant 00
@@ -202,7 +202,7 @@ where
                             None
                         }
                     } else {
-                        let rd_bits = prime_reg_bits(((inst >> 2u8) & 0b111) as u8);
+                        let rd_bits = prime_reg_bits(((inst >> 2u8) & 0b111).truncate::<u8>());
                         let rd = Reg::from_bits(rd_bits)?;
                         Some(Self::CAddi4spn { rd, nzuimm })
                     }
@@ -210,12 +210,12 @@ where
                 // C.LW
                 // uimm[5:3] = inst[12:10], uimm[2] = inst[6], uimm[6] = inst[5]
                 0b010 => {
-                    let uimm5_3 = ((inst >> 10u8) & 0b111) as u8;
-                    let uimm2 = ((inst >> 6u8) & 1) as u8;
-                    let uimm6 = ((inst >> 5u8) & 1) as u8;
+                    let uimm5_3 = ((inst >> 10u8) & 0b111).truncate::<u8>();
+                    let uimm2 = ((inst >> 6u8) & 1).truncate::<u8>();
+                    let uimm6 = ((inst >> 5u8) & 1).truncate::<u8>();
                     let uimm = (uimm6 << 6u8) | (uimm5_3 << 3u8) | (uimm2 << 2u8);
-                    let rs1_bits = prime_reg_bits(((inst >> 7u8) & 0b111) as u8);
-                    let rd_bits = prime_reg_bits(((inst >> 2u8) & 0b111) as u8);
+                    let rs1_bits = prime_reg_bits(((inst >> 7u8) & 0b111).truncate::<u8>());
+                    let rd_bits = prime_reg_bits(((inst >> 2u8) & 0b111).truncate::<u8>());
                     let rs1 = Reg::from_bits(rs1_bits)?;
                     let rd = Reg::from_bits(rd_bits)?;
                     Some(Self::CLw { rd, rs1, uimm })
@@ -223,34 +223,34 @@ where
                 // C.LD
                 // uimm[5:3] = inst[12:10], uimm[7:6] = inst[6:5]
                 0b011 => {
-                    let uimm5_3 = ((inst >> 10u8) & 0b111) as u8;
-                    let uimm7_6 = ((inst >> 5u8) & 0b11) as u8;
+                    let uimm5_3 = ((inst >> 10u8) & 0b111).truncate::<u8>();
+                    let uimm7_6 = ((inst >> 5u8) & 0b11).truncate::<u8>();
                     let uimm = (uimm7_6 << 6u8) | (uimm5_3 << 3u8);
-                    let rs1_bits = prime_reg_bits(((inst >> 7u8) & 0b111) as u8);
-                    let rd_bits = prime_reg_bits(((inst >> 2u8) & 0b111) as u8);
+                    let rs1_bits = prime_reg_bits(((inst >> 7u8) & 0b111).truncate::<u8>());
+                    let rd_bits = prime_reg_bits(((inst >> 2u8) & 0b111).truncate::<u8>());
                     let rs1 = Reg::from_bits(rs1_bits)?;
                     let rd = Reg::from_bits(rd_bits)?;
                     Some(Self::CLd { rd, rs1, uimm })
                 }
                 // C.SW  (same uimm layout as C.LW)
                 0b110 => {
-                    let uimm5_3 = ((inst >> 10u8) & 0b111) as u8;
-                    let uimm2 = ((inst >> 6u8) & 1) as u8;
-                    let uimm6 = ((inst >> 5u8) & 1) as u8;
+                    let uimm5_3 = ((inst >> 10u8) & 0b111).truncate::<u8>();
+                    let uimm2 = ((inst >> 6u8) & 1).truncate::<u8>();
+                    let uimm6 = ((inst >> 5u8) & 1).truncate::<u8>();
                     let uimm = (uimm6 << 6u8) | (uimm5_3 << 3u8) | (uimm2 << 2u8);
-                    let rs1_bits = prime_reg_bits(((inst >> 7u8) & 0b111) as u8);
-                    let rs2_bits = prime_reg_bits(((inst >> 2u8) & 0b111) as u8);
+                    let rs1_bits = prime_reg_bits(((inst >> 7u8) & 0b111).truncate::<u8>());
+                    let rs2_bits = prime_reg_bits(((inst >> 2u8) & 0b111).truncate::<u8>());
                     let rs1 = Reg::from_bits(rs1_bits)?;
                     let rs2 = Reg::from_bits(rs2_bits)?;
                     Some(Self::CSw { rs1, rs2, uimm })
                 }
                 // C.SD (same uimm layout as C.LD)
                 0b111 => {
-                    let uimm5_3 = ((inst >> 10u8) & 0b111) as u8;
-                    let uimm7_6 = ((inst >> 5u8) & 0b11) as u8;
+                    let uimm5_3 = ((inst >> 10u8) & 0b111).truncate::<u8>();
+                    let uimm7_6 = ((inst >> 5u8) & 0b11).truncate::<u8>();
                     let uimm = (uimm7_6 << 6u8) | (uimm5_3 << 3u8);
-                    let rs1_bits = prime_reg_bits(((inst >> 7u8) & 0b111) as u8);
-                    let rs2_bits = prime_reg_bits(((inst >> 2u8) & 0b111) as u8);
+                    let rs1_bits = prime_reg_bits(((inst >> 7u8) & 0b111).truncate::<u8>());
+                    let rs2_bits = prime_reg_bits(((inst >> 2u8) & 0b111).truncate::<u8>());
                     let rs1 = Reg::from_bits(rs1_bits)?;
                     let rs2 = Reg::from_bits(rs2_bits)?;
                     Some(Self::CSd { rs1, rs2, uimm })
@@ -264,9 +264,9 @@ where
                 // C.NOP (rd=x0) / C.ADDI (rd!=x0)
                 // nzimm[5] = inst[12], nzimm[4:0] = inst[6:2]
                 0b000 => {
-                    let rd_bits = ((inst >> 7u8) & 0x1f) as u8;
-                    let imm5 = ((inst >> 12u8) & 1) as u8;
-                    let imm4_0 = ((inst >> 2u8) & 0x1f) as u8;
+                    let rd_bits = ((inst >> 7u8) & 0x1f).truncate::<u8>();
+                    let imm5 = ((inst >> 12u8) & 1).truncate::<u8>();
+                    let imm4_0 = ((inst >> 2u8) & 0x1f).truncate::<u8>();
                     let imm_raw = (imm5 << 5u8) | imm4_0;
                     // Sign-extend 6-bit immediate to i8
                     let nzimm = ((imm_raw.cast_signed()) << 2u8) >> 2u8;
@@ -280,14 +280,14 @@ where
                 // C.ADDIW
                 // imm[5] = inst[12], imm[4:0] = inst[6:2]
                 0b001 => {
-                    let rd_bits = ((inst >> 7u8) & 0x1f) as u8;
+                    let rd_bits = ((inst >> 7u8) & 0x1f).truncate::<u8>();
                     // rd=x0 is reserved
                     if rd_bits == 0 {
                         None?;
                     }
                     let rd = Reg::from_bits(rd_bits)?;
-                    let imm5 = ((inst >> 12u8) & 1) as u8;
-                    let imm4_0 = ((inst >> 2u8) & 0x1f) as u8;
+                    let imm5 = ((inst >> 12u8) & 1).truncate::<u8>();
+                    let imm4_0 = ((inst >> 2u8) & 0x1f).truncate::<u8>();
                     let imm_raw = (imm5 << 5u8) | imm4_0;
                     let imm = ((imm_raw.cast_signed()) << 2u8) >> 2u8;
                     Some(Self::CAddiw { rd, imm })
@@ -295,17 +295,17 @@ where
                 // C.LI  rd = sext(imm)  (rd=x0 is a HINT, still decoded)
                 // imm[5] = inst[12], imm[4:0] = inst[6:2]
                 0b010 => {
-                    let rd_bits = ((inst >> 7u8) & 0x1f) as u8;
+                    let rd_bits = ((inst >> 7u8) & 0x1f).truncate::<u8>();
                     let rd = Reg::from_bits(rd_bits)?;
-                    let imm5 = ((inst >> 12u8) & 1) as u8;
-                    let imm4_0 = ((inst >> 2u8) & 0x1f) as u8;
+                    let imm5 = ((inst >> 12u8) & 1).truncate::<u8>();
+                    let imm4_0 = ((inst >> 2u8) & 0x1f).truncate::<u8>();
                     let imm_raw = (imm5 << 5u8) | imm4_0;
                     let imm = ((imm_raw.cast_signed()) << 2u8) >> 2u8;
                     Some(Self::CLi { rd, imm })
                 }
                 // C.ADDI16SP (rd=x2) / C.LUI (rd!=x0, rd!=x2)
                 0b011 => {
-                    let rd_bits = ((inst >> 7u8) & 0x1f) as u8;
+                    let rd_bits = ((inst >> 7u8) & 0x1f).truncate::<u8>();
                     if rd_bits == 2 {
                         // C.ADDI16SP
                         // nzimm[9]   = inst[12]
@@ -334,8 +334,8 @@ where
                         let rd = Reg::from_bits(rd_bits)?;
                         // nzimm[17]    = inst[12]
                         // nzimm[16:12] = inst[6:2]
-                        let imm17 = ((inst >> 12u8) & 1) as i32;
-                        let imm16_12 = ((inst >> 2u8) & 0x1f) as i32;
+                        let imm17 = i32::from((inst >> 12u8) & 1);
+                        let imm16_12 = i32::from((inst >> 2u8) & 0x1f);
                         let raw = (imm17 << 17u8) | (imm16_12 << 12u8);
                         if raw == 0 {
                             None?;
@@ -347,15 +347,15 @@ where
                 }
                 // C.SRLI / C.SRAI / C.ANDI / arithmetic pairs
                 0b100 => {
-                    let funct2 = ((inst >> 10u8) & 0b11) as u8;
-                    let rd_bits = prime_reg_bits(((inst >> 7u8) & 0b111) as u8);
+                    let funct2 = ((inst >> 10u8) & 0b11).truncate::<u8>();
+                    let rd_bits = prime_reg_bits(((inst >> 7u8) & 0b111).truncate::<u8>());
                     match funct2 {
                         // C.SRLI  shamt[5]=inst[12], shamt[4:0]=inst[6:2]
                         // shamt=0 is a HINT, still decoded
                         0b00 => {
                             let rd = Reg::from_bits(rd_bits)?;
-                            let shamt5 = ((inst >> 12u8) & 1) as u8;
-                            let shamt40 = ((inst >> 2u8) & 0x1f) as u8;
+                            let shamt5 = ((inst >> 12u8) & 1).truncate::<u8>();
+                            let shamt40 = ((inst >> 2u8) & 0x1f).truncate::<u8>();
                             Some(Self::CSrli {
                                 rd,
                                 shamt: Shamt::<u64>::new((shamt5 << 5u8) | shamt40)?,
@@ -365,8 +365,8 @@ where
                         // shamt=0 is a HINT, still decoded
                         0b01 => {
                             let rd = Reg::from_bits(rd_bits)?;
-                            let shamt5 = ((inst >> 12u8) & 1) as u8;
-                            let shamt40 = ((inst >> 2u8) & 0x1f) as u8;
+                            let shamt5 = ((inst >> 12u8) & 1).truncate::<u8>();
+                            let shamt40 = ((inst >> 2u8) & 0x1f).truncate::<u8>();
                             Some(Self::CSrai {
                                 rd,
                                 shamt: Shamt::<u64>::new((shamt5 << 5u8) | shamt40)?,
@@ -375,8 +375,8 @@ where
                         // C.ANDI  imm[5]=inst[12], imm[4:0]=inst[6:2]
                         0b10 => {
                             let rd = Reg::from_bits(rd_bits)?;
-                            let imm5 = ((inst >> 12u8) & 1) as u8;
-                            let imm4_0 = ((inst >> 2u8) & 0x1f) as u8;
+                            let imm5 = ((inst >> 12u8) & 1).truncate::<u8>();
+                            let imm4_0 = ((inst >> 2u8) & 0x1f).truncate::<u8>();
                             let imm_raw = (imm5 << 5u8) | imm4_0;
                             let imm = ((imm_raw.cast_signed()) << 2u8) >> 2u8;
                             Some(Self::CAndi { rd, imm })
@@ -384,8 +384,8 @@ where
                         // Arithmetic: sub-selected by inst[12] and inst[6:5]
                         0b11 => {
                             let bit12 = (inst >> 12u8) & 1;
-                            let funct2b = ((inst >> 5u8) & 0b11) as u8;
-                            let rs2_bits = prime_reg_bits(((inst >> 2u8) & 0b111) as u8);
+                            let funct2b = ((inst >> 5u8) & 0b11).truncate::<u8>();
+                            let rs2_bits = prime_reg_bits(((inst >> 2u8) & 0b111).truncate::<u8>());
                             let rd = Reg::from_bits(rd_bits)?;
                             let rs2 = Reg::from_bits(rs2_bits)?;
                             if bit12 == 0 {
@@ -415,7 +415,7 @@ where
                 }),
                 // C.BEQZ
                 0b110 => {
-                    let rs1_bits = prime_reg_bits(((inst >> 7u8) & 0b111) as u8);
+                    let rs1_bits = prime_reg_bits(((inst >> 7u8) & 0b111).truncate::<u8>());
                     let rs1 = Reg::from_bits(rs1_bits)?;
                     Some(Self::CBeqz {
                         rs1,
@@ -424,7 +424,7 @@ where
                 }
                 // C.BNEZ
                 0b111 => {
-                    let rs1_bits = prime_reg_bits(((inst >> 7u8) & 0b111) as u8);
+                    let rs1_bits = prime_reg_bits(((inst >> 7u8) & 0b111).truncate::<u8>());
                     let rs1 = Reg::from_bits(rs1_bits)?;
                     Some(Self::CBnez {
                         rs1,
@@ -439,10 +439,10 @@ where
                 // C.SLLI  shamt[5]=inst[12], shamt[4:0]=inst[6:2]
                 // rd=x0 or shamt=0 is a HINT, still decoded
                 0b000 => {
-                    let rd_bits = ((inst >> 7u8) & 0x1f) as u8;
+                    let rd_bits = ((inst >> 7u8) & 0x1f).truncate::<u8>();
                     let rd = Reg::from_bits(rd_bits)?;
-                    let shamt5 = ((inst >> 12u8) & 1) as u8;
-                    let shamt40 = ((inst >> 2u8) & 0x1f) as u8;
+                    let shamt5 = ((inst >> 12u8) & 1).truncate::<u8>();
+                    let shamt40 = ((inst >> 2u8) & 0x1f).truncate::<u8>();
                     Some(Self::CSlli {
                         rd,
                         shamt: Shamt::<u64>::new((shamt5 << 5u8) | shamt40)?,
@@ -451,21 +451,21 @@ where
                 // C.LWSP  uimm[5]=inst[12], uimm[4:2]=inst[6:4], uimm[7:6]=inst[3:2]
                 // rd=x0 is reserved
                 0b010 => {
-                    let rd_bits = ((inst >> 7u8) & 0x1f) as u8;
+                    let rd_bits = ((inst >> 7u8) & 0x1f).truncate::<u8>();
                     if rd_bits == 0 {
                         None?;
                     }
                     let rd = Reg::from_bits(rd_bits)?;
-                    let uimm5 = ((inst >> 12u8) & 1) as u8;
-                    let uimm42 = ((inst >> 4u8) & 0b111) as u8;
-                    let uimm76 = ((inst >> 2u8) & 0b11) as u8;
+                    let uimm5 = ((inst >> 12u8) & 1).truncate::<u8>();
+                    let uimm42 = ((inst >> 4u8) & 0b111).truncate::<u8>();
+                    let uimm76 = ((inst >> 2u8) & 0b11).truncate::<u8>();
                     let uimm = (uimm76 << 6u8) | (uimm5 << 5u8) | (uimm42 << 2u8);
                     Some(Self::CLwsp { rd, uimm })
                 }
                 // C.LDSP  uimm[5]=inst[12], uimm[4:3]=inst[6:5], uimm[8:6]=inst[4:2]
                 // rd=x0 is reserved
                 0b011 => {
-                    let rd_bits = ((inst >> 7u8) & 0x1f) as u8;
+                    let rd_bits = ((inst >> 7u8) & 0x1f).truncate::<u8>();
                     if rd_bits == 0 {
                         None?;
                     }
@@ -478,8 +478,8 @@ where
                 }
                 // C.JR / C.MV / C.EBREAK / C.JALR / C.ADD
                 0b100 => {
-                    let rs1_bits = ((inst >> 7u8) & 0x1f) as u8;
-                    let rs2_bits = ((inst >> 2u8) & 0x1f) as u8;
+                    let rs1_bits = ((inst >> 7u8) & 0x1f).truncate::<u8>();
+                    let rs2_bits = ((inst >> 2u8) & 0x1f).truncate::<u8>();
                     let bit12 = (inst >> 12u8) & 1;
                     if bit12 == 0 {
                         if rs2_bits == 0 {
@@ -513,16 +513,16 @@ where
                 }
                 // C.SWSP  uimm[5:2]=inst[12:9], uimm[7:6]=inst[8:7]
                 0b110 => {
-                    let rs2_bits = ((inst >> 2u8) & 0x1f) as u8;
+                    let rs2_bits = ((inst >> 2u8) & 0x1f).truncate::<u8>();
                     let rs2 = Reg::from_bits(rs2_bits)?;
-                    let uimm52 = ((inst >> 9u8) & 0xf) as u8;
-                    let uimm76 = ((inst >> 7u8) & 0b11) as u8;
+                    let uimm52 = ((inst >> 9u8) & 0xf).truncate::<u8>();
+                    let uimm76 = ((inst >> 7u8) & 0b11).truncate::<u8>();
                     let uimm = (uimm76 << 6u8) | (uimm52 << 2u8);
                     Some(Self::CSwsp { rs2, uimm })
                 }
                 // C.SDSP  uimm[5:3]=inst[12:10], uimm[8:6]=inst[9:7]
                 0b111 => {
-                    let rs2_bits = ((inst >> 2u8) & 0x1f) as u8;
+                    let rs2_bits = ((inst >> 2u8) & 0x1f).truncate::<u8>();
                     let rs2 = Reg::from_bits(rs2_bits)?;
                     let uimm53 = (inst >> 10u8) & 0b111;
                     let uimm86 = (inst >> 7u8) & 0b111;
@@ -539,7 +539,7 @@ where
 
     #[inline(always)]
     fn size(&self) -> u8 {
-        size_of::<u16>() as u8
+        const { size_of::<u16>().strict_cast::<u8>() }
     }
 }
 

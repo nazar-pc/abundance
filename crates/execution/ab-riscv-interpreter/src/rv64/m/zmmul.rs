@@ -66,7 +66,7 @@ where
                 let value = prod >> 64;
                 ExecutionResult::Continue {
                     rd,
-                    value: value.cast_unsigned() as u64,
+                    value: value.cast_unsigned().truncate::<u64>(),
                 }
             }
             Self::Mulhu { rd, rs1: _, rs2: _ } => {
@@ -81,7 +81,10 @@ where
 
             // RV64 R-type W
             Self::Mulw { rd, rs1: _, rs2: _ } => {
-                let prod = (rs1_value as i32).wrapping_mul(rs2_value as i32);
+                let prod = rs1_value
+                    .truncate::<u32>()
+                    .cast_signed()
+                    .wrapping_mul(rs2_value.truncate::<u32>().cast_signed());
                 ExecutionResult::Continue {
                     rd,
                     value: i64::from(prod).cast_unsigned(),

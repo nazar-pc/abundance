@@ -1,11 +1,13 @@
 #![expect(incomplete_features, reason = "explicit_tail_calls")]
 #![feature(
+    const_convert,
     const_trait_impl,
     const_try,
     const_try_residual,
     explicit_tail_calls,
     fn_align,
     integer_casts,
+    integer_widen_truncate,
     signed_bigint_helpers,
     try_blocks
 )]
