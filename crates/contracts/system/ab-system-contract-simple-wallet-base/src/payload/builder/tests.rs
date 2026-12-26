@@ -80,7 +80,7 @@ impl DemoContract {
     }
 
     #[view]
-    pub fn owner(&self) -> Address {
+    pub fn owner() -> Address {
         Address::SYSTEM_SIMPLE_WALLET_BASE
     }
 }

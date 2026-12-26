@@ -31,7 +31,7 @@ fn sector_metadata_disk_encoding() {
     });
 
     let encoded = sector_metadata.encode();
-    assert_eq!(encoded.len(), SectorMetadataChecksummed::encoded_size());
+    assert_eq!(encoded.len(), SectorMetadataChecksummed::ENCODED_SIZE);
 
     let bytes = sector_metadata.encode_for_disk();
     assert_eq!(

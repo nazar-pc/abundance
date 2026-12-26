@@ -120,12 +120,6 @@ impl SectorIndex {
     /// Max sector index
     pub const MAX: Self = Self(u16::MAX);
 
-    /// Create sector index from bytes.
-    #[inline(always)]
-    pub const fn from_bytes(bytes: [u8; Self::SIZE]) -> Self {
-        Self(u16::from_le_bytes(bytes))
-    }
-
     /// Convert sector index to bytes.
     #[inline(always)]
     pub const fn to_bytes(self) -> [u8; Self::SIZE] {

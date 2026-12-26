@@ -83,7 +83,7 @@ struct StuckSourcePieceGetter {
 }
 
 impl StuckSourcePieceGetter {
-    async fn get_piece(
+    async fn get_piece_maybe_stuck(
         &self,
         piece_index: PieceIndex,
         stuck: bool,
@@ -103,7 +103,7 @@ impl StuckSourcePieceGetter {
 #[async_trait]
 impl PieceGetter for StuckSourcePieceGetter {
     async fn get_piece(&self, piece_index: PieceIndex) -> anyhow::Result<Option<Piece>> {
-        self.get_piece(piece_index, false).await
+        self.get_piece_maybe_stuck(piece_index, false).await
     }
 
     async fn get_pieces<'a>(
@@ -115,7 +115,7 @@ impl PieceGetter for StuckSourcePieceGetter {
         let stuck = self.requests_of_pieces.fetch_add(1, Ordering::Relaxed) == 0;
 
         get_pieces_individually(
-            move |piece_index| Box::pin(self.get_piece(piece_index, stuck)),
+            move |piece_index| Box::pin(self.get_piece_maybe_stuck(piece_index, stuck)),
             piece_indices,
         )
     }

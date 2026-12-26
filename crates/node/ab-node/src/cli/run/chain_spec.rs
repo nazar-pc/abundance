@@ -116,16 +116,20 @@ impl ChainSpec {
     )]
     pub(super) fn name(&self) -> &str {
         // TODO: Proper name
+        let _: &Self = self;
         "dev"
     }
 
     pub(super) fn consensus_constants(&self) -> &ConsensusConstants {
+        // TODO: Use it
+        let _: &Self = self;
         &CONSENSUS_CONSTANTS
     }
 
     // TODO: Should PoT external entropy be in consensus constants?
     pub(super) fn pot_external_entropy(&self) -> Option<&[u8]> {
         // TODO: Proper value
+        let _: &Self = self;
         None
     }
 
@@ -134,6 +138,8 @@ impl ChainSpec {
     /// The genesis root commits to the external entropy, which farm commitments are bound to
     /// through it, so with entropy only known at launch nothing can be plotted before launch.
     pub(super) fn genesis_block(&self, pot_external_entropy: &[u8]) -> OwnedBeaconChainBlock {
+        // TODO: Use it
+        let _: &Self = self;
         // TODO: Constants need to be mixed into the genesis block somehow, such that they impact
         //  genesis hash
         let proof_of_time = PotOutput::from_external_entropy(pot_external_entropy);

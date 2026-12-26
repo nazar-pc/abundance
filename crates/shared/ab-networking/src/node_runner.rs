@@ -439,7 +439,7 @@ impl NodeRunner {
                 self.handle_kademlia_event(*event);
             }
             SwarmEvent::Behaviour(Event::RequestResponse(event)) => {
-                self.handle_request_response_event(event);
+                Self::handle_request_response_event(event);
             }
             SwarmEvent::Behaviour(Event::Autonat(event)) => {
                 self.handle_autonat_event(event);
@@ -995,7 +995,7 @@ impl NodeRunner {
         }
     }
 
-    fn handle_request_response_event(&mut self, event: RequestResponseEvent) {
+    fn handle_request_response_event(event: RequestResponseEvent) {
         // No actions on statistics events.
         trace!("Request response event: {:?}", event);
     }

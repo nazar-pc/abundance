@@ -213,7 +213,7 @@ where
             return Err(BlockImportError::AlreadyImported);
         }
 
-        Ok(self.import(
+        Ok(self.import_with_parent(
             parent_header,
             parent_block_mmr_root,
             block,
@@ -252,7 +252,7 @@ where
         }
     }
 
-    async fn import(
+    async fn import_with_parent(
         &self,
         parent_header: OwnedBeaconChainHeader,
         parent_block_mmr_root: Blake3Hash,

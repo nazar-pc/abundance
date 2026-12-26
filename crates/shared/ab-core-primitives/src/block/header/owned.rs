@@ -236,7 +236,7 @@ impl OwnedBeaconChainHeader {
         //  by itself
         {
             buffer
-                .append(&solution_range.to_bytes())
+                .append(&solution_range.to_le_bytes())
                 .expect("Checked size above; qed");
             buffer
                 .append(&slot_iterations.get().to_le_bytes())
@@ -271,7 +271,7 @@ impl OwnedBeaconChainHeader {
 
             if let Some(next_solution_range) = next_solution_range {
                 buffer
-                    .append(&next_solution_range.to_bytes())
+                    .append(&next_solution_range.to_le_bytes())
                     .expect("Checked size above; qed");
             }
 

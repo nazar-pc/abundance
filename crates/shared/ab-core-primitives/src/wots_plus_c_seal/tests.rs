@@ -110,16 +110,19 @@ fn key_index_encoding() {
     assert_eq!(WotsPlusCSealKeyIndex::new(max + 1), None);
     assert_eq!(WotsPlusCSealKeyIndex::new(u32::MAX), None);
 
-    assert_eq!(key_index(0x01_23_45).to_bytes(), [0x45, 0x23, 0x01]);
-    assert_eq!(key_index(max).to_bytes(), [0xff, 0xff, 0x0f]);
+    assert_eq!(key_index(0x01_23_45).to_le_bytes(), [0x45, 0x23, 0x01]);
+    assert_eq!(key_index(max).to_le_bytes(), [0xff, 0xff, 0x0f]);
     for index in [0, 0x01_23_45, max] {
         assert_eq!(
-            WotsPlusCSealKeyIndex::from_bytes(key_index(index).to_bytes()),
+            WotsPlusCSealKeyIndex::from_le_bytes(key_index(index).to_le_bytes()),
             Some(key_index(index))
         );
     }
-    assert_eq!(WotsPlusCSealKeyIndex::from_bytes([0x00, 0x00, 0x10]), None);
-    assert_eq!(WotsPlusCSealKeyIndex::from_bytes([0xff; _]), None);
+    assert_eq!(
+        WotsPlusCSealKeyIndex::from_le_bytes([0x00, 0x00, 0x10]),
+        None
+    );
+    assert_eq!(WotsPlusCSealKeyIndex::from_le_bytes([0xff; _]), None);
     assert_eq!(
         format!("{:?}", key_index(max)),
         "WotsPlusCSealKeyIndex(1048575)"
@@ -129,7 +132,7 @@ fn key_index_encoding() {
     assert_eq!(usize::from(key_index(max)), 1_048_575);
 }
 
-/// Parsing accepts the same encodings as [`WotsPlusCSealKeyIndex::from_bytes()`]
+/// Parsing accepts the same encodings as [`WotsPlusCSealKeyIndex::from_le_bytes()`]
 #[test]
 fn key_index_parsing() {
     let (parsed, remainder) =

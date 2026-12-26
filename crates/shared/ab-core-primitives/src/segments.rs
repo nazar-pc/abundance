@@ -892,7 +892,7 @@ impl LastArchivedBlock {
 }
 
 /// Segment header for a specific segment of a shard
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, TrivialType)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, TrivialType)]
 #[cfg_attr(feature = "scale-codec", derive(Encode, Decode))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "camelCase"))]

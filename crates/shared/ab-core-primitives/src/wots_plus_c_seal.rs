@@ -119,7 +119,7 @@ impl Decode for WotsPlusCSealKeyIndex {
         let bytes = Decode::decode(input)
             .map_err(|error| error.chain("Could not decode `WotsPlusCSealKeyIndex`"))?;
 
-        Self::from_bytes(bytes).ok_or_else(|| "Invalid `WotsPlusCSealKeyIndex`".into())
+        Self::from_le_bytes(bytes).ok_or_else(|| "Invalid `WotsPlusCSealKeyIndex`".into())
     }
 }
 
@@ -181,13 +181,13 @@ impl WotsPlusCSealKeyIndex {
 
     /// Little-endian encoding
     #[inline(always)]
-    pub const fn to_bytes(self) -> [u8; Self::SIZE] {
+    pub const fn to_le_bytes(self) -> [u8; Self::SIZE] {
         self.0
     }
 
-    /// Decode from [`Self::to_bytes()`], returns `None` for indices not below [`Self::NUM_KEYS`]
+    /// Decode from [`Self::to_le_bytes()`], returns `None` for indices not below [`Self::NUM_KEYS`]
     #[inline(always)]
-    pub const fn from_bytes(bytes: [u8; Self::SIZE]) -> Option<Self> {
+    pub const fn from_le_bytes(bytes: [u8; Self::SIZE]) -> Option<Self> {
         let key_index = Self(bytes);
         if key_index.is_valid() {
             Some(key_index)
@@ -530,7 +530,7 @@ impl ChainSecretsBlock {
     ) -> Self {
         Self {
             domain: HashDomain::ChainSecrets,
-            key_index: key_index.to_bytes(),
+            key_index: key_index.to_le_bytes(),
             pair_index,
             public_seed: *public_seed.as_bytes(),
             padding: [0; _],
@@ -566,7 +566,7 @@ impl ChainStepBlock {
     /// Write `step` into the block
     #[inline(always)]
     fn set(&mut self, step: &ChainStep<'_, WotsPlusCSealKeyIndex, N>) {
-        self.key_index = step.key.to_bytes();
+        self.key_index = step.key.to_le_bytes();
         self.chain = u16::from(step.chain);
         self.position = u8::from(step.position);
         self.value = step.value;
@@ -613,7 +613,7 @@ impl MessageDigestBlock {
         randomizer: &[u8; RANDOMIZER_BYTES],
         message: &Blake3Hash,
     ) {
-        self.key_index = key_index.to_bytes();
+        self.key_index = key_index.to_le_bytes();
         self.randomizer = *randomizer;
         self.message = *message.as_bytes();
     }
@@ -650,7 +650,7 @@ impl RandomizerBlock {
         message: &Blake3Hash,
         public_seed: &WotsPlusCSealPublicSeed,
     ) {
-        self.key_index = key_index.to_bytes();
+        self.key_index = key_index.to_le_bytes();
         self.attempt = attempt;
         self.message = *message.as_bytes();
         self.public_seed_prefix = *public_seed
@@ -775,7 +775,7 @@ impl WotsHasher<N> for WotsPlusCSealHasher {
 
         let mut input = PublicKeyInput {
             domain: HashDomain::PublicKey,
-            key_index: key.to_bytes(),
+            key_index: key.to_le_bytes(),
             chain_ends: [[0; _]; _],
         };
         for (input_chain_end, chain_end) in input.chain_ends.iter_mut().zip(chain_ends) {

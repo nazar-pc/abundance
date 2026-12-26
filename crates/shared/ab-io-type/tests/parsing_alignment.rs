@@ -93,22 +93,20 @@ impl Outer {
     }
 }
 
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "`validate` functions take a reference"
+)]
+const fn zero_sized_is_valid(_value: &ZeroSized) -> bool {
+    true
+}
+
 /// Zero-sized with alignment 8 and a `validate` function, which gets a reference to the value
 #[derive(Default, Copy, Clone, TrivialType)]
 #[repr(C)]
-#[trivial_type(validate = Self::is_valid)]
+#[trivial_type(validate = zero_sized_is_valid)]
 struct ZeroSized {
     alignment: [u64; 0],
-}
-
-impl ZeroSized {
-    #[expect(
-        clippy::trivially_copy_pass_by_ref,
-        reason = "`validate` functions take a reference"
-    )]
-    const fn is_valid(&self) -> bool {
-        true
-    }
 }
 
 /// Memory aligned to 16 bytes, with room for two values of any type in these tests after any

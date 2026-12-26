@@ -159,7 +159,8 @@ async fn read_pieces<PosTable, S>(
         // Take mutex briefly to make sure piece reading is allowed right now
         global_mutex.lock().await;
 
-        let maybe_piece = read_piece::<PosTable, _, _>(
+        // Only pinning due to future being large
+        let maybe_piece = Box::pin(read_piece::<PosTable, _, _>(
             &farm_commitments.farm_commitments_root(),
             piece_offset,
             pieces_in_sector,
@@ -168,7 +169,7 @@ async fn read_pieces<PosTable, S>(
             &ReadAt::from_sync(&sector),
             &erasure_coding,
             &table_generator,
-        )
+        ))
         .await;
 
         // Doesn't matter if receiver still cares about it
