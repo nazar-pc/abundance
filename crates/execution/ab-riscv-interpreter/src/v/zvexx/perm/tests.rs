@@ -1299,15 +1299,12 @@ fn vrgatherei16_vv_e8_m1_basic() {
         let reg_off = byte_off / 16;
         let b = byte_off % 16;
         let bytes = idx.to_le_bytes();
-        state
-            .env
-            .write_vregs()
-            .get_mut(VReg::from_bits(VReg::V6.to_bits() + reg_off as u8).unwrap())[b] = bytes[0];
-        state
-            .env
-            .write_vregs()
-            .get_mut(VReg::from_bits(VReg::V6.to_bits() + reg_off as u8).unwrap())[b + 1] =
-            bytes[1];
+        state.env.write_vregs().get_mut(
+            VReg::from_bits(VReg::V6.to_bits() + u8::try_from(reg_off).unwrap()).unwrap(),
+        )[b] = bytes[0];
+        state.env.write_vregs().get_mut(
+            VReg::from_bits(VReg::V6.to_bits() + u8::try_from(reg_off).unwrap()).unwrap(),
+        )[b + 1] = bytes[1];
     }
     exec(
         &mut state,

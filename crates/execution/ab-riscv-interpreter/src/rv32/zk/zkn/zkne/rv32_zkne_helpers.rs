@@ -50,7 +50,7 @@ pub(in super::super) mod soft {
     #[cfg_attr(feature = "no-panic", no_panic_const::no_panic)]
     pub(super) const fn aes32esi(rs1: u32, rs2: u32, bs: u8) -> u32 {
         let shamt = u32::from(bs) * 8;
-        let si = ((rs2 >> shamt) & 0xff) as u8;
+        let si = (rs2 >> shamt).truncate::<u8>();
         let so = u32::from(SBOX[usize::from(si)]);
         rs1 ^ so.rotate_left(shamt)
     }
@@ -69,7 +69,7 @@ pub(in super::super) mod soft {
     #[cfg_attr(feature = "no-panic", no_panic_const::no_panic)]
     pub(super) const fn aes32esmi(rs1: u32, rs2: u32, bs: u8) -> u32 {
         let shamt = u32::from(bs) * 8;
-        let si = ((rs2 >> shamt) & 0xff) as u8;
+        let si = (rs2 >> shamt).truncate::<u8>();
         let so = SBOX[usize::from(si)];
         let mixed = mix_col_byte(so);
         rs1 ^ mixed.rotate_left(shamt)

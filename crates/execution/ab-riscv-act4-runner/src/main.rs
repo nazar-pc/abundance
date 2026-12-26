@@ -12,6 +12,7 @@
     gca_min_const_items,
     generic_const_items,
     inherent_associated_types,
+    integer_casts,
     iter_array_chunks,
     signed_bigint_helpers,
     try_blocks
@@ -151,13 +152,9 @@ where
             segments.push((vaddr, data.to_vec()));
         }
 
-        let entry = Reg::Type::from(elf.entry() as u32);
-        if entry.as_u64() != elf.entry() {
-            return Err(anyhow::anyhow!(
-                "Entry point {} outside 32-bit range",
-                elf.entry()
-            ));
-        }
+        let entry = u32::try_from(elf.entry())
+            .with_context(|| format!("Entry point {} outside 32-bit range", elf.entry()))?;
+        let entry = Reg::Type::from(entry);
 
         Ok(Self {
             entry,
@@ -177,7 +174,9 @@ where
                 "Invalid signature region: end_signature (0x{end:x}) is before \
                 begin_signature (0x{begin:x})"
             )
-        })? as usize;
+        })?;
+        let len = usize::try_from(len)
+            .with_context(|| format!("Signature region length {len} is too large"))?;
         if len == 0 {
             return Ok(&[]);
         }
@@ -191,7 +190,8 @@ where
         for (seg_addr, data) in &self.segments {
             let seg_end = seg_addr + u64::cast_from(data.len());
             if begin >= *seg_addr && end <= seg_end {
-                let off = (begin - seg_addr) as usize;
+                let off = usize::try_from(begin - seg_addr)
+                    .expect("Within `data`, whose length is `usize`; qed");
                 return Ok(&data[off..][..len]);
             }
         }
@@ -823,7 +823,8 @@ where
     }
 
     let expected_signature = elf.reference_signature()?;
-    let sig_len = (elf.end_signature - elf.begin_signature) as u32;
+    let sig_len = u32::try_from(expected_signature.len())
+        .context("Signature region length is outside 32-bit range")?;
     let actual_signature = match memory.read_slice(elf.begin_signature, sig_len) {
         Ok(actual_signature) => actual_signature,
         Err(error) => {

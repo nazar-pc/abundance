@@ -136,7 +136,7 @@ fn write_wide_elem(
     let reg = state
         .env
         .write_vregs()
-        .get_mut(VReg::from_bits(base_reg.to_bits() + reg_off as u8).unwrap());
+        .get_mut(VReg::from_bits(base_reg.to_bits() + u8::try_from(reg_off).unwrap()).unwrap());
     let buf = value.to_le_bytes();
     reg[byte_off..byte_off + wide_bytes].copy_from_slice(&buf[..wide_bytes]);
 }
@@ -484,7 +484,12 @@ fn vsadd_vv_e8_no_overflow() {
     )
     .unwrap();
     assert_eq!(read_elem(&state, VReg::V4, 0, Vsew::E8), 100);
-    assert_eq!(read_elem(&state, VReg::V4, 1, Vsew::E8) as i8, -6i8);
+    assert_eq!(
+        read_elem(&state, VReg::V4, 1, Vsew::E8)
+            .truncate::<u8>()
+            .cast_signed(),
+        -6i8
+    );
     assert!(!vxsat(&state));
 }
 
@@ -2450,7 +2455,7 @@ fn vnclip_e32_saturates_positive() {
     // i64::MAX >> 31 = 1 (>i32::MAX = 0x7FFF_FFFF), saturates
     // Actually i64::MAX >> 31 = 0xFFFF_FFFF which is > i32::MAX
     let mut state = setup_with_vxrm(Vl::new(1).unwrap(), Vsew::E32, Vlmul::M1, Vxrm::Rdn);
-    write_wide_elem(&mut state, VReg::V4, 0, Vsew::E32, i64::MAX as u64);
+    write_wide_elem(&mut state, VReg::V4, 0, Vsew::E32, i64::MAX.cast_unsigned());
     exec(
         &mut state,
         ZveXxFixedPointInstruction::VnclipWi {
@@ -2463,7 +2468,10 @@ fn vnclip_e32_saturates_positive() {
         },
     )
     .unwrap();
-    assert_eq!(read_elem(&state, VReg::V8, 0, Vsew::E32), i32::MAX as u64);
+    assert_eq!(
+        read_elem(&state, VReg::V8, 0, Vsew::E32),
+        u64::from(i32::MAX.cast_unsigned())
+    );
     assert!(vxsat(&state));
 }
 

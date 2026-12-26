@@ -60,7 +60,9 @@ where
         program_counter: &PC,
     ) -> ExecutionResult<Reg<u64>> {
         ExecutionResult::Err(ExecutionError::IllegalInstruction {
-            address: PackedAddress::new(program_counter.old_pc(size_of::<u32>() as u8)),
+            address: PackedAddress::new(
+                program_counter.old_pc(const { size_of::<u32>().strict_cast::<u8>() }),
+            ),
         })
     }
 }
@@ -69,7 +71,8 @@ impl WrsHandler for TimeCsrState {}
 
 impl TimeCsrState {
     pub(crate) fn elapsed_ns(&self) -> u64 {
-        self.start.elapsed().as_nanos() as u64
+        u64::try_from(self.start.elapsed().as_nanos())
+            .expect("Coremark doesn't run for centuries; qed")
     }
 }
 

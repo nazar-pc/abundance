@@ -91,8 +91,8 @@ fn test_cm_push_all_valid_urlists() {
         assert_eq!(
             decoded,
             Rv32ZcmpOnlyInstruction::CmPush {
-                urlist: ZcmpUrlist::try_from_raw(urlist as u8).unwrap(),
-                stack_adj: expected_stack_adj(urlist as u8, 0),
+                urlist: ZcmpUrlist::try_from_raw(u8::try_from(urlist).unwrap()).unwrap(),
+                stack_adj: expected_stack_adj(u8::try_from(urlist).unwrap(), 0),
                 rs1: Reg::Zero,
                 rs2: Reg::Zero,
             },
@@ -251,7 +251,7 @@ fn test_cm_popret_all_spimm_values() {
     // spimm=0 -> 32, spimm=1 -> 48, spimm=2 -> 64, spimm=3 -> 80
     let expected_adjs = [32, 48, 64, 80];
     for (spimm, &expected) in expected_adjs.iter().enumerate() {
-        let inst = make_push_pop(OP_POPRET, 8, spimm as u16);
+        let inst = make_push_pop(OP_POPRET, 8, u16::try_from(spimm).unwrap());
         let decoded = Rv32ZcmpOnlyInstruction::<BasicHart<Reg<u32>>>::try_decode(inst).unwrap();
         assert_eq!(
             decoded,
@@ -375,7 +375,7 @@ fn test_cm_mva01s_all_s_regs() {
         Reg::S7,
     ];
     for (field, &expected) in expected_regs.iter().enumerate() {
-        let inst = make_mv_pair(MV_FUNCT2_MVA01S, field as u16, 0);
+        let inst = make_mv_pair(MV_FUNCT2_MVA01S, u16::try_from(field).unwrap(), 0);
         let decoded = Rv32ZcmpOnlyInstruction::<BasicHart<Reg<u32>>>::try_decode(inst).unwrap();
         if let Rv32ZcmpOnlyInstruction::CmMva01s { rs1, .. } = decoded {
             assert_eq!(rs1, expected, "field={field}");
@@ -576,7 +576,7 @@ fn test_reg_list_count_matches_urlist() {
     // urlist=15: 13 regs (ra, s0-s11) - jumps by 2 because {ra, s0-s10} has no encoding
     let expected_counts = [1usize, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13];
     for (i, &expected) in expected_counts.iter().enumerate() {
-        let raw = (i + 4) as u8;
+        let raw = u8::try_from(i + 4).unwrap();
         let urlist = ZcmpUrlist::<Reg<u32>>::try_from_raw(raw).unwrap();
         let count = urlist.reg_list().count();
         assert_eq!(count, expected, "urlist={raw}");

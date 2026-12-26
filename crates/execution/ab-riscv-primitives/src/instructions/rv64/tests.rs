@@ -954,7 +954,7 @@ fn test_beq_immediate_range() {
             Rv64Instruction::Beq {
                 rs1: Reg::Ra,
                 rs2: Reg::Sp,
-                imm: imm as i16
+                imm: i16::try_from(imm).unwrap()
             },
             "offset {imm} did not round-trip"
         );

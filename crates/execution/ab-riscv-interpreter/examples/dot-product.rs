@@ -34,6 +34,7 @@
     gca_min_const_items,
     generic_const_items,
     inherent_associated_types,
+    integer_casts,
     integer_widen_truncate,
     signed_bigint_helpers,
     try_blocks
@@ -358,7 +359,9 @@ where
         program_counter: &PC,
     ) -> ExecutionResult<Reg<u64>> {
         ExecutionResult::Err(ExecutionError::EcallUnsupported {
-            address: PackedAddress::new(program_counter.old_pc(size_of::<u32>() as u8)),
+            address: PackedAddress::new(
+                program_counter.old_pc(const { size_of::<u32>().strict_cast::<u8>() }),
+            ),
         })
     }
 }

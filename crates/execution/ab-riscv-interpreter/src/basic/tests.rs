@@ -7,7 +7,7 @@ use crate::basic::{
 use crate::rv64::test_utils::TestHart;
 use crate::{
     ExecutionError, OpaqueThreadedExecutionResult, ProgramCounter, RegisterFile,
-    ThreadedExecutableInstruction,
+    ThreadedExecutableInstruction, VirtualMemoryError,
 };
 use ab_riscv_primitives::prelude::*;
 use alloc::vec::Vec;
@@ -258,6 +258,18 @@ fn test_eregisters_all_registers() {
 const MEMORY_BASE_ADDRESS: u64 = 0x1000;
 type Memory = BasicMemory<MEMORY_BASE_ADDRESS, 4096>;
 type I = Rv64Instruction<TestHart>;
+
+#[test]
+fn test_get_mut_bytes_past_the_end() {
+    let mut memory = Memory::default();
+
+    // The lower 32 bits of the offset are within the memory
+    let address = MEMORY_BASE_ADDRESS + (1 << 32u8);
+    assert_matches!(
+        memory.get_mut_bytes(address, 1),
+        Err(VirtualMemoryError::OutOfBoundsRead { .. })
+    );
+}
 
 /// `jalr x0, 0(x1)`, the canonical `ret`
 const RET: u32 = 0x0000_8067;

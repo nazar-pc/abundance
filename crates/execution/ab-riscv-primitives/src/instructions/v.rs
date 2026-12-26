@@ -70,7 +70,8 @@ impl Vstart {
                 1..=0
             }
         } else {
-            self.0..=(vl - 1) as u16
+            // Doesn't truncate, the maximum `vl` is 65536
+            self.0..=(vl - 1).truncate::<u16>()
         }
     }
 }
@@ -153,7 +154,8 @@ impl Vl {
     /// Returns the vector length in bytes
     #[inline(always)]
     pub const fn bytes(self) -> u16 {
-        self.0.div_ceil(u8::BITS) as u16
+        // Doesn't truncate, the maximum vector length is 65536 bits
+        self.0.div_ceil(u8::BITS).truncate::<u16>()
     }
 }
 
@@ -934,8 +936,8 @@ where
             return None;
         }
 
-        let vlmul_bits = (raw & 0b111) as u8;
-        let vsew_bits = ((raw >> 3u8) & 0b111) as u8;
+        let vlmul_bits = (raw & 0b111).truncate::<u8>();
+        let vsew_bits = ((raw >> 3u8) & 0b111).truncate::<u8>();
         let vta = ((raw >> 6u8) & 1) != 0;
         let vma = ((raw >> 7u8) & 1) != 0;
 
@@ -1034,7 +1036,7 @@ where
 
     const OWN_ISA_EXTENSIONS: &'static [IsaExtension] = &[];
 
-    const ALIGNMENT: u8 = align_of::<u32>() as u8;
+    const ALIGNMENT: u8 = align_of::<u32>().strict_cast::<u8>();
 
     type Hart = Hart;
 
@@ -1045,7 +1047,7 @@ where
 
     #[inline(always)]
     fn size(&self) -> u8 {
-        size_of::<u32>() as u8
+        const { size_of::<u32>().strict_cast::<u8>() }
     }
 }
 

@@ -28,7 +28,7 @@ mod ks {
     #[inline(always)]
     #[cfg_attr(feature = "no-panic", no_panic_const::no_panic)]
     pub(super) const fn aes64ks1i(rs1: u64, rnum: Rv64ZkndKsRnum) -> u64 {
-        let w = (rs1 >> 32u8) as u32;
+        let w = (rs1 >> 32u8).truncate::<u32>();
 
         let rotated = if rnum == Rv64ZkndKsRnum::Final {
             w
@@ -62,8 +62,8 @@ mod ks {
     #[inline(always)]
     #[cfg_attr(feature = "no-panic", no_panic_const::no_panic)]
     pub(super) const fn aes64ks2(rs1: u64, rs2: u64) -> u64 {
-        let w0 = (rs1 >> 32u8) as u32 ^ rs2 as u32;
-        let w1 = w0 ^ (rs2 >> 32u8) as u32;
+        let w0 = (rs1 >> 32u8).truncate::<u32>() ^ rs2.truncate::<u32>();
+        let w1 = w0 ^ (rs2 >> 32u8).truncate::<u32>();
         u64::from(w0) | (u64::from(w1) << 32u8)
     }
 }
@@ -188,10 +188,10 @@ mod soft {
     #[inline(always)]
     #[cfg_attr(feature = "no-panic", no_panic_const::no_panic)]
     const fn inv_mix_col(col: u32) -> u32 {
-        let s0 = col as u8;
-        let s1 = (col >> 8u8) as u8;
-        let s2 = (col >> 16u8) as u8;
-        let s3 = (col >> 24u8) as u8;
+        let s0 = col.truncate::<u8>();
+        let s1 = (col >> 8u8).truncate::<u8>();
+        let s2 = (col >> 16u8).truncate::<u8>();
+        let s3 = (col >> 24u8).truncate::<u8>();
         let r0 = gmul(s0, 0x0e) ^ gmul(s1, 0x0b) ^ gmul(s2, 0x0d) ^ gmul(s3, 0x09);
         let r1 = gmul(s0, 0x09) ^ gmul(s1, 0x0e) ^ gmul(s2, 0x0b) ^ gmul(s3, 0x0d);
         let r2 = gmul(s0, 0x0d) ^ gmul(s1, 0x09) ^ gmul(s2, 0x0e) ^ gmul(s3, 0x0b);
@@ -204,7 +204,7 @@ mod soft {
     #[cfg_attr(feature = "no-panic", no_panic_const::no_panic)]
     const fn state_byte(rs1: u64, rs2: u64, col: usize, row: usize) -> u8 {
         let word = if col < 2 { rs1 } else { rs2 };
-        (word >> ((col % 2) * 32 + row * 8)) as u8
+        (word >> ((col % 2) * 32 + row * 8)).truncate::<u8>()
     }
 
     /// Apply InvShiftRows + InvSubBytes to the full 128-bit state `(rs1, rs2)` and return
@@ -234,16 +234,16 @@ mod soft {
     #[cfg_attr(feature = "no-panic", no_panic_const::no_panic)]
     pub(super) const fn aes64dsm(rs1: u64, rs2: u64) -> u64 {
         let lo = aes64ds(rs1, rs2);
-        let col0 = inv_mix_col(lo as u32);
-        let col1 = inv_mix_col((lo >> 32u8) as u32);
+        let col0 = inv_mix_col(lo.truncate::<u32>());
+        let col1 = inv_mix_col((lo >> 32u8).truncate::<u32>());
         u64::from(col0) | (u64::from(col1) << 32u8)
     }
 
     #[inline(always)]
     #[cfg_attr(feature = "no-panic", no_panic_const::no_panic)]
     pub(super) const fn aes64im(rs1: u64) -> u64 {
-        let col0 = inv_mix_col(rs1 as u32);
-        let col1 = inv_mix_col((rs1 >> 32u8) as u32);
+        let col0 = inv_mix_col(rs1.truncate::<u32>());
+        let col1 = inv_mix_col((rs1 >> 32u8).truncate::<u32>());
         u64::from(col0) | (u64::from(col1) << 32u8)
     }
 }

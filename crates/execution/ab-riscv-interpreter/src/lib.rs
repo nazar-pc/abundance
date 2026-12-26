@@ -155,6 +155,7 @@
     generic_const_items,
     impl_restriction,
     inherent_associated_types,
+    integer_casts,
     integer_widen_truncate,
     portable_simd,
     signed_bigint_helpers,
@@ -1399,7 +1400,7 @@ where
         };
 
         let program_counter = Address::<I>::truncate_from_u64(program_counter);
-        let csr_index = payload as u16;
+        let csr_index = payload.truncate::<u16>();
 
         let error = match tag {
             Self::TAG_STOPPED => {
@@ -1435,11 +1436,13 @@ where
             Self::TAG_CSR_UNKNOWN => ExecutionError::CsrUnknown { csr_index },
             Self::TAG_CSR_INSUFFICIENT_PRIVILEGE => {
                 // SAFETY: `::new()` constructor created this value with `to_bits()`
-                let required =
-                    unsafe { PrivilegeLevel::from_bits((payload >> 16) as u8).unwrap_unchecked() };
+                let required = unsafe {
+                    PrivilegeLevel::from_bits((payload >> 16).truncate::<u8>()).unwrap_unchecked()
+                };
                 // SAFETY: `::new()` constructor created this value with `to_bits()`
-                let current =
-                    unsafe { PrivilegeLevel::from_bits((payload >> 24) as u8).unwrap_unchecked() };
+                let current = unsafe {
+                    PrivilegeLevel::from_bits((payload >> 24).truncate::<u8>()).unwrap_unchecked()
+                };
 
                 ExecutionError::CsrInsufficientPrivilege {
                     csr_index,

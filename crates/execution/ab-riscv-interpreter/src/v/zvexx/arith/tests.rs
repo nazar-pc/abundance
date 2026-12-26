@@ -383,7 +383,9 @@ fn vrsub_vi_e16_m1() {
     .unwrap();
     for i in 0..4usize {
         // 5 - i; for i > 5 this wraps mod 2^16
-        let expected = (5i64 - u64::cast_from(i).cast_signed()).rem_euclid(1 << 16u8) as u64;
+        let expected = (5i64 - u64::cast_from(i).cast_signed())
+            .rem_euclid(1 << 16u8)
+            .cast_unsigned();
         assert_eq!(
             read_elem(&state, VReg::V4, i, Vsew::E16),
             expected,

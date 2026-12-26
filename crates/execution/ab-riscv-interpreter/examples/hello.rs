@@ -10,6 +10,8 @@
 //!
 //! [`basic`]: ab_riscv_interpreter::basic
 
+#![feature(const_convert, const_trait_impl, integer_casts)]
+
 use ab_riscv_interpreter::basic::{
     BasicInstructionFetcher, BasicInterpreterState, BasicMemory, BasicRegisters,
     IllegalEcallSystemInstructionHandler,
@@ -35,15 +37,15 @@ const MEMORY_SIZE: usize = 64 * 1024;
 /// guest memory is fine.
 const TRAP_ADDRESS: u32 = 0;
 /// Where the guest writes the greeting, comfortably past the program image and below the stack
-const OUTPUT_BUFFER_ADDRESS: u32 = MEMORY_BASE_ADDRESS + MEMORY_SIZE as u32 / 2;
+const OUTPUT_BUFFER_ADDRESS: u32 = MEMORY_BASE_ADDRESS + MEMORY_SIZE.strict_cast::<u32>() / 2;
 /// Stack pointer at the top of guest memory, 16-byte aligned as the psABI requires
-const STACK_POINTER: u32 = (MEMORY_BASE_ADDRESS + MEMORY_SIZE as u32) & !0xf;
+const STACK_POINTER: u32 = (MEMORY_BASE_ADDRESS + MEMORY_SIZE.strict_cast::<u32>()) & !0xf;
 
 /// The instruction set the interpreter is built for: the base ISA and nothing else
 type GuestInstruction = Rv32Instruction<BasicHart<Reg<u32>>>;
 
 fn main() -> anyhow::Result<()> {
-    let mut memory = BasicMemory::<{ MEMORY_BASE_ADDRESS as u64 }, MEMORY_SIZE>::default();
+    let mut memory = BasicMemory::<{ u64::from(MEMORY_BASE_ADDRESS) }, MEMORY_SIZE>::default();
 
     // The guest is statically linked and has no relocations, so loading it is nothing but copying
     // every section that has an address to that address

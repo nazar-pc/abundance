@@ -31,14 +31,14 @@ where
     // Cast to i64 so the right-shift is arithmetic (sign-extending).
     let sign_extended = (val.cast_signed() << shift) >> shift;
     let raw = sign_extended.cast_unsigned();
-    if Reg::XLEN == u64::BITS as u8 {
+    if u32::from(Reg::XLEN) == u64::BITS {
         // RV64: preserve all 64 bits by splitting into two u32 halves.
-        let lo = Reg::Type::from(raw as u32);
-        let hi = Reg::Type::from((raw >> u32::BITS) as u32);
+        let lo = Reg::Type::from(raw.truncate::<u32>());
+        let hi = Reg::Type::from((raw >> u32::BITS).truncate::<u32>());
         lo | (hi << 32u8)
     } else {
         // RV32: the low 32 bits are the correctly truncated result.
-        Reg::Type::from(raw as u32)
+        Reg::Type::from(raw.truncate::<u32>())
     }
 }
 

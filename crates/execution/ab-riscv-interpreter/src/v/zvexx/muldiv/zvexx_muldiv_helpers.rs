@@ -335,7 +335,9 @@ pub fn mulh_ss(a: u64, b: u64, sew: Vsew) -> u64 {
     let sb = sign_extend(b, sew);
     let product = sa.widening_mul(sb);
     // Extract bits [2*SEW-1 : SEW] of the product
-    let high = (product >> sew.bits_width()).cast_unsigned() as u64;
+    let high = (product >> sew.bits_width())
+        .cast_unsigned()
+        .truncate::<u64>();
     high & sew_mask(sew)
 }
 
@@ -349,7 +351,7 @@ pub fn mulhu_uu(a: u64, b: u64, sew: Vsew) -> u64 {
     let ua = a & sew_mask(sew);
     let ub = b & sew_mask(sew);
     let product = ua.widening_mul(ub);
-    let high = (product >> sew.bits_width()) as u64;
+    let high = (product >> sew.bits_width()).truncate::<u64>();
     high & sew_mask(sew)
 }
 
@@ -367,7 +369,9 @@ pub fn mulhsu_su(a: u64, b: u64, sew: Vsew) -> u64 {
     let sa = i128::from(sign_extend(a, sew));
     let ub = i128::from(b & sew_mask(sew));
     let product = sa.wrapping_mul(ub);
-    let high = (product >> sew.bits_width()).cast_unsigned() as u64;
+    let high = (product >> sew.bits_width())
+        .cast_unsigned()
+        .truncate::<u64>();
     high & sew_mask(sew)
 }
 

@@ -344,7 +344,7 @@ where
         }
 
         // Where the return trap would be in the decoded stream must fit into `isize`, see above
-        if (return_trap_offset.cast_signed() as isize)
+        if isize::cast_from(return_trap_offset.cast_signed())
             .checked_mul(Self::STREAM_BYTES_PER_GUEST_BYTE.cast_signed())
             .is_none()
         {
@@ -607,10 +607,11 @@ where
             // Move the position to where the trap would be in the decoded stream. `get_pc()` reads
             // the program counter from the position, so it then reports the trap address. The
             // position ends up outside the decoded stream, the same as after a refused branch.
-            let guest_byte_offset = pc
-                .as_u64()
-                .wrapping_sub(self.base_addr().as_u64())
-                .cast_signed() as isize;
+            let guest_byte_offset = isize::cast_from(
+                pc.as_u64()
+                    .wrapping_sub(self.base_addr().as_u64())
+                    .cast_signed(),
+            );
             // Doesn't overflow, `BasicEagerInstructions::decode()` checked this for the return trap
             let byte_delta = guest_byte_offset
                 * BasicEagerInstructions::<I>::STREAM_BYTES_PER_GUEST_BYTE.cast_signed();

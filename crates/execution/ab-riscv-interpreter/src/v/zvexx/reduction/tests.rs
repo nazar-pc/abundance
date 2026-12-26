@@ -95,12 +95,12 @@ fn set_mask_bit(
     elem_i: u16,
     active: bool,
 ) {
-    let byte =
-        &mut state.env.write_vregs().get_mut(VReg::V0)[usize::from(elem_i / u8::BITS as u16)];
+    let byte = &mut state.env.write_vregs().get_mut(VReg::V0)
+        [usize::from(elem_i) / usize::cast_from(u8::BITS)];
     if active {
-        *byte |= 1 << (elem_i % u8::BITS as u16);
+        *byte |= 1 << (u32::from(elem_i) % u8::BITS);
     } else {
-        *byte &= !(1 << (elem_i % u8::BITS as u16));
+        *byte &= !(1 << (u32::from(elem_i) % u8::BITS));
     }
 }
 
@@ -249,7 +249,7 @@ fn vredsum_masked_skips_inactive() {
     // Active: elements 0, 2; inactive: 1, 3
     for i in 0..4 {
         write_elem(&mut state, VReg::V2, i, Vsew::E32, 10);
-        set_mask_bit(&mut state, i as u16, i % 2 == 0);
+        set_mask_bit(&mut state, u16::try_from(i).unwrap(), i % 2 == 0);
     }
     write_elem(&mut state, VReg::V1, 0, Vsew::E32, 5);
     exec(
@@ -276,7 +276,7 @@ fn vredsum_all_masked_out_writes_vs1_zero() {
     write_elem(&mut state, VReg::V4, 0, Vsew::E32, 0xdead_beef);
     for i in 0..4 {
         write_elem(&mut state, VReg::V2, i, Vsew::E32, 99);
-        set_mask_bit(&mut state, i as u16, false);
+        set_mask_bit(&mut state, u16::try_from(i).unwrap(), false);
     }
     write_elem(&mut state, VReg::V1, 0, Vsew::E32, 7);
     exec(

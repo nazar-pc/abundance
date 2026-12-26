@@ -136,7 +136,7 @@ fn new_instructions(return_trap_address: u64) -> BasicEagerInstructions<I> {
 fn every_alignment_step_of_guest_code_owns_a_slot() {
     // This instruction set has no compressed instructions, so its slots are words rather than
     // halfwords and there is nothing to decode in the middle of an instruction
-    assert_eq!(I::ALIGNMENT, size_of::<u32>() as u8);
+    assert_eq!(usize::from(I::ALIGNMENT), size_of::<u32>());
 
     let code = code();
 
@@ -617,7 +617,7 @@ fn branch_to_an_unaligned_target_is_rejected() {
 fn branch_into_the_middle_of_an_instruction_is_rejected() {
     // This instruction set has no compressed instructions, so a halfword-aligned target lands
     // between two instructions and must be refused rather than rounded to one
-    assert_eq!(I::ALIGNMENT, size_of::<u32>() as u8);
+    assert_eq!(usize::from(I::ALIGNMENT), size_of::<u32>());
 
     let instructions = new_instructions(0);
     let mut fetcher = new_fetcher(&instructions);

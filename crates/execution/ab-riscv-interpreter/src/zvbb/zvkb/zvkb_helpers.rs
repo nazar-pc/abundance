@@ -205,9 +205,9 @@ pub fn execute_vrol<Reg, Env>(
         // `shift < sew_bits`, so `a << shift` never shifts by >= 64 and is safe.
         // When shift == 0, `sew_bits - shift` == sew_bits; `unbounded_shr` defines
         // shifts >= bit-width as 0, which is correct: a zero rotation contributes no low bits.
-        let shift = (amount % sew_bits) as u32;
+        let shift = (amount % sew_bits).truncate::<u32>();
         let hi = (a << shift) & mask;
-        let lo = a.unbounded_shr(sew_bits as u32 - shift);
+        let lo = a.unbounded_shr(u32::from(sew.bits_width()) - shift);
         let result = hi | lo;
         env.write_vregs()
             .write(vd, i, result)
@@ -265,9 +265,9 @@ pub fn execute_vror<Reg, Env>(
         // `shift < sew_bits`, so `a >> shift` never shifts by >= 64 and is safe.
         // When shift == 0, `sew_bits - shift` == sew_bits; `unbounded_shl` defines
         // shifts >= bit-width as 0, which is correct: a zero rotation contributes no high bits.
-        let shift = (amount % sew_bits) as u32;
+        let shift = (amount % sew_bits).truncate::<u32>();
         let lo = a >> shift;
-        let hi = a.unbounded_shl(sew_bits as u32 - shift) & mask;
+        let hi = a.unbounded_shl(u32::from(sew.bits_width()) - shift) & mask;
         let result = lo | hi;
         env.write_vregs()
             .write(vd, i, result)

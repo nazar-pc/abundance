@@ -5,6 +5,7 @@
     const_try_residual,
     explicit_tail_calls,
     fn_align,
+    integer_casts,
     signed_bigint_helpers,
     try_blocks
 )]

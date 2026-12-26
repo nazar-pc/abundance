@@ -14,7 +14,7 @@ pub fn clmul(a: u64, b: u64) -> u64 {
             // SAFETY: Compile-time checked for supported feature
             unsafe { core::arch::riscv64::clmul_64(a, b) }
         }
-        _ => clmul_internal(a, b) as u64,
+        _ => clmul_internal(a, b).truncate::<u64>(),
     }
 }
 
@@ -29,7 +29,7 @@ pub fn clmulh(a: u64, b: u64) -> u64 {
             // SAFETY: Compile-time checked for supported feature
             unsafe { core::arch::riscv64::clmulh_64(a, b) }
         }
-        _ => (clmul_internal(a, b) >> 64) as u64,
+        _ => (clmul_internal(a, b) >> 64).truncate::<u64>(),
     }
 }
 
@@ -44,7 +44,7 @@ pub fn clmulr(a: u64, b: u64) -> u64 {
             // SAFETY: Compile-time checked for supported feature
             unsafe { core::arch::riscv64::clmulr_64(a, b) }
         }
-        _ => (clmul_internal(a, b) >> 63) as u64,
+        _ => (clmul_internal(a, b) >> 63).truncate::<u64>(),
     }
 }
 
@@ -53,7 +53,7 @@ pub fn clmulr(a: u64, b: u64) -> u64 {
 #[doc(hidden)]
 #[cfg_attr(feature = "no-panic", no_panic_const::no_panic)]
 pub const fn clmul(a: u64, b: u64) -> u64 {
-    clmul_internal_generic(a, b) as u64
+    clmul_internal_generic(a, b).truncate::<u64>()
 }
 
 #[const_fn_specialization]
@@ -61,7 +61,7 @@ pub const fn clmul(a: u64, b: u64) -> u64 {
 #[doc(hidden)]
 #[cfg_attr(feature = "no-panic", no_panic_const::no_panic)]
 pub const fn clmulh(a: u64, b: u64) -> u64 {
-    (clmul_internal_generic(a, b) >> 64) as u64
+    (clmul_internal_generic(a, b) >> 64).truncate::<u64>()
 }
 
 #[const_fn_specialization]
@@ -69,7 +69,7 @@ pub const fn clmulh(a: u64, b: u64) -> u64 {
 #[doc(hidden)]
 #[cfg_attr(feature = "no-panic", no_panic_const::no_panic)]
 pub const fn clmulr(a: u64, b: u64) -> u64 {
-    (clmul_internal_generic(a, b) >> 63) as u64
+    (clmul_internal_generic(a, b) >> 63).truncate::<u64>()
 }
 
 /// Carryless multiplication helper

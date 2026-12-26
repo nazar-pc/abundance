@@ -47,7 +47,8 @@ impl Default for WrapAroundMemory {
 impl WrapAroundMemory {
     fn region(&self, address: u64) -> Option<&[u8]> {
         if address >= WRAP_AROUND_HIGH_ADDR {
-            self.high.get((address - WRAP_AROUND_HIGH_ADDR) as usize..)
+            self.high
+                .get(usize::try_from(address - WRAP_AROUND_HIGH_ADDR).unwrap()..)
         } else {
             self.low.get(usize::try_from(address).ok()?..)
         }
@@ -56,7 +57,7 @@ impl WrapAroundMemory {
     fn region_mut(&mut self, address: u64) -> Option<&mut [u8]> {
         if address >= WRAP_AROUND_HIGH_ADDR {
             self.high
-                .get_mut((address - WRAP_AROUND_HIGH_ADDR) as usize..)
+                .get_mut(usize::try_from(address - WRAP_AROUND_HIGH_ADDR).unwrap()..)
         } else {
             self.low.get_mut(usize::try_from(address).ok()?..)
         }
@@ -371,7 +372,7 @@ fn eew_above_elen_is_illegal() {
 fn vlr_single_register_loads_vlenb_bytes() {
     let mut state = initialize_state([]);
     state.env.init_vector_csrs();
-    let data = array::from_fn::<_, 32, _>(|i| i as u8);
+    let data = array::from_fn::<_, 32, _>(|i| u8::try_from(i).unwrap());
     write_mem(&mut state, TEST_BASE_ADDR, &data);
     state.regs.write(Reg::A0, TEST_BASE_ADDR);
 
@@ -395,7 +396,7 @@ fn vlr_single_register_loads_vlenb_bytes() {
 fn vlr_two_registers_loads_two_vlenb_blocks() {
     let mut state = initialize_state([]);
     state.env.init_vector_csrs();
-    let data = array::from_fn::<_, 64, _>(|i| i as u8);
+    let data = array::from_fn::<_, 64, _>(|i| u8::try_from(i).unwrap());
     write_mem(&mut state, TEST_BASE_ADDR, &data);
     state.regs.write(Reg::A0, TEST_BASE_ADDR);
 
@@ -419,7 +420,7 @@ fn vlr_two_registers_loads_two_vlenb_blocks() {
 fn vlr_four_registers() {
     let mut state = initialize_state([]);
     state.env.init_vector_csrs();
-    let data = array::from_fn::<_, 128, _>(|i| i as u8);
+    let data = array::from_fn::<_, 128, _>(|i| u8::try_from(i).unwrap());
     write_mem(&mut state, TEST_BASE_ADDR, &data);
     state.regs.write(Reg::A0, TEST_BASE_ADDR);
 
@@ -502,7 +503,7 @@ fn vlr_honors_vstart_in_eew_units() {
     let mut state = initialize_state([]);
     state.env.init_vector_csrs();
     set_vreg(&mut state, VReg::V1, &[0xAA; 32]);
-    let data = array::from_fn::<_, 32, _>(|i| i as u8);
+    let data = array::from_fn::<_, 32, _>(|i| u8::try_from(i).unwrap());
     write_mem(&mut state, TEST_BASE_ADDR, &data);
     state.regs.write(Reg::A0, TEST_BASE_ADDR);
     // Element 3 of 32-bit elements starts at byte 12
@@ -555,7 +556,7 @@ fn vlr_fault_records_faulting_element_in_vstart() {
     let mut state = initialize_state([]);
     state.env.init_vector_csrs();
     let end = TEST_BASE_ADDR + 8192;
-    let data = array::from_fn::<_, 40, _>(|i| i as u8);
+    let data = array::from_fn::<_, 40, _>(|i| u8::try_from(i).unwrap());
     write_mem(&mut state, end - 40, &data);
     // Only the first 40 bytes (10 elements) of the 64-byte group are within memory
     state.regs.write(Reg::A0, end - 40);
@@ -758,7 +759,7 @@ fn vlm_honors_vstart_in_byte_units() {
     // vl=64: 8 bytes
     let mut state = setup(Vl::new(64).unwrap(), Vsew::E8, Vlmul::M2);
     set_vreg(&mut state, VReg::V1, &[0xAA; 8]);
-    let data = array::from_fn::<_, 8, _>(|i| i as u8 + 1);
+    let data = array::from_fn::<_, 8, _>(|i| u8::try_from(i).unwrap() + 1);
     write_mem(&mut state, TEST_BASE_ADDR, &data);
     state.regs.write(Reg::A0, TEST_BASE_ADDR);
     state.env.set_vstart(Vstart::from(2));
@@ -851,7 +852,7 @@ fn vle_e8_loads_vl_bytes_sequentially() {
 fn vle_e32_loads_vl_words_sequentially() {
     // E32/M1: VLMAX=8, vl=3
     let mut state = setup(Vl::new(3).unwrap(), Vsew::E32, Vlmul::M1);
-    let data = array::from_fn::<_, 12, _>(|i| i as u8);
+    let data = array::from_fn::<_, 12, _>(|i| u8::try_from(i).unwrap());
     write_mem(&mut state, TEST_BASE_ADDR, &data);
     state.regs.write(Reg::A0, TEST_BASE_ADDR);
 
@@ -1042,7 +1043,7 @@ fn vle_eew_wider_than_sew_uses_multiple_registers() {
     // SEW=E32/M1 but EEW=E64 -> EMUL=2, vd needs 2 registers
     // VLMAX (for EEW=E64, EMUL=2) = 2*16/8 = 4 elements
     let mut state = setup(Vl::new(2).unwrap(), Vsew::E32, Vlmul::M1);
-    let data = array::from_fn::<_, 16, _>(|i| i as u8);
+    let data = array::from_fn::<_, 16, _>(|i| u8::try_from(i).unwrap());
     write_mem(&mut state, TEST_BASE_ADDR, &data);
     state.regs.write(Reg::A0, TEST_BASE_ADDR);
 
@@ -1801,7 +1802,7 @@ fn vlseg_nf3_e32() {
     // Memory: [f0e0(4B), f1e0(4B), f2e0(4B), f0e1(4B), f1e1(4B), f2e1(4B)]
     // Fields: V1, V2, V3
     let mut state = setup(Vl::new(2).unwrap(), Vsew::E32, Vlmul::M1);
-    let data = array::from_fn::<_, 24, _>(|i| i as u8 + 1);
+    let data = array::from_fn::<_, 24, _>(|i| u8::try_from(i).unwrap() + 1);
     write_mem(&mut state, TEST_BASE_ADDR, &data);
     state.regs.write(Reg::A0, TEST_BASE_ADDR);
 
@@ -2303,7 +2304,7 @@ fn mark_vs_dirty_not_called_on_illegal_instruction_error() {
 fn vle_e8_all_elements_across_register_boundary_m2() {
     // E8/M2: VLMAX=64, vl=40, group spans V2 and V3 (32 E8 elems per VLENB=32 register)
     let mut state = setup(Vl::new(40).unwrap(), Vsew::E8, Vlmul::M2);
-    let data = array::from_fn::<_, 40, _>(|i| i as u8 + 1);
+    let data = array::from_fn::<_, 40, _>(|i| u8::try_from(i).unwrap() + 1);
     write_mem(&mut state, TEST_BASE_ADDR, &data);
     state.regs.write(Reg::A0, TEST_BASE_ADDR);
 
@@ -2321,10 +2322,18 @@ fn vle_e8_all_elements_across_register_boundary_m2() {
 
     // Elements 0-31 in V2, elements 32-39 in V3
     for i in 0..32usize {
-        assert_eq!(vreg_byte(&state, VReg::V2, i), (i + 1) as u8, "V2[{i}]");
+        assert_eq!(
+            vreg_byte(&state, VReg::V2, i),
+            u8::try_from(i + 1).unwrap(),
+            "V2[{i}]"
+        );
     }
     for i in 0..8usize {
-        assert_eq!(vreg_byte(&state, VReg::V3, i), (33 + i) as u8, "V3[{i}]");
+        assert_eq!(
+            vreg_byte(&state, VReg::V3, i),
+            u8::try_from(33 + i).unwrap(),
+            "V3[{i}]"
+        );
     }
 }
 
@@ -2361,7 +2370,7 @@ fn vle_e16_loads_half_words() {
 fn vle_vl_equals_vlmax_loads_all_elements() {
     // E8/M1: VLMAX=32, vl=32 (maximum)
     let mut state = setup(Vl::new(32).unwrap(), Vsew::E8, Vlmul::M1);
-    let data = array::from_fn::<_, 32, _>(|i| i as u8);
+    let data = array::from_fn::<_, 32, _>(|i| u8::try_from(i).unwrap());
     write_mem(&mut state, TEST_BASE_ADDR, &data);
     state.regs.write(Reg::A0, TEST_BASE_ADDR);
 
@@ -2421,7 +2430,7 @@ fn vle_mask_spanning_two_bytes() {
         m[1] = 0b0000_1101;
         m
     });
-    let data = array::from_fn::<_, 12, _>(|i| i as u8 + 1);
+    let data = array::from_fn::<_, 12, _>(|i| u8::try_from(i).unwrap() + 1);
     write_mem(&mut state, TEST_BASE_ADDR, &data);
     state.regs.write(Reg::A0, TEST_BASE_ADDR);
 
@@ -2443,7 +2452,11 @@ fn vle_mask_spanning_two_bytes() {
     let active: &[usize] = &[1, 3, 6, 7, 8, 10, 11];
     for (i, &byte) in reg.iter().enumerate().take(12usize) {
         if active.contains(&i) {
-            assert_eq!(byte, (i + 1) as u8, "element {i} should be loaded");
+            assert_eq!(
+                byte,
+                u8::try_from(i + 1).unwrap(),
+                "element {i} should be loaded"
+            );
         } else {
             assert_eq!(byte, 0xEE, "element {i} should be undisturbed");
         }
@@ -2553,7 +2566,7 @@ fn vle_fault_at_first_element_does_not_mark_vs_dirty() {
 fn vlr_eight_registers() {
     let mut state = initialize_state([]);
     state.env.init_vector_csrs();
-    let data = array::from_fn::<_, 256, _>(|i| i as u8);
+    let data = array::from_fn::<_, 256, _>(|i| u8::try_from(i).unwrap());
     write_mem(&mut state, TEST_BASE_ADDR, &data);
     state.regs.write(Reg::A0, TEST_BASE_ADDR);
 
@@ -2613,8 +2626,8 @@ fn vle_wraps_around_end_of_address_space() {
     // beginning
     let mut state = setup(Vl::new(32).unwrap(), Vsew::E8, Vlmul::M1);
     let mut memory = WrapAroundMemory {
-        low: array::from_fn(|i| 0x80 + i as u8),
-        high: array::from_fn(|i| i as u8),
+        low: array::from_fn(|i| 0x80 + u8::try_from(i).unwrap()),
+        high: array::from_fn(|i| u8::try_from(i).unwrap()),
     };
     state.regs.write(Reg::A0, WRAP_AROUND_HIGH_ADDR + 48);
 
@@ -2633,9 +2646,9 @@ fn vle_wraps_around_end_of_address_space() {
     assert_matches!(result, ExecutionResult::ContinueNoWrite);
     let expected = array::from_fn::<u8, 32, _>(|i| {
         if i < 16 {
-            48 + i as u8
+            48 + u8::try_from(i).unwrap()
         } else {
-            0x80 + (i - 16) as u8
+            0x80 + u8::try_from(i - 16).unwrap()
         }
     });
     assert_eq!(vreg_bytes(&state, VReg::V1), expected);

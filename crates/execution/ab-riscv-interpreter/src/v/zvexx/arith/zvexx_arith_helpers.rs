@@ -6,6 +6,7 @@ use crate::v::zvexx::load::zvexx_load_helpers::{mask_bit, snapshot_mask};
 use crate::v::zvexx::zvexx_helpers::INSTRUCTION_SIZE;
 use crate::{ExecutionError, PackedAddress, ProgramCounter};
 use ab_riscv_primitives::prelude::*;
+use cast_as::CastFrom;
 use core::hint::cold_path;
 
 /// Effective element width of a register operand at `SEW`
@@ -65,8 +66,8 @@ pub(in super::super) fn write_mask_bit<Hart>(
 where
     Hart: VectorHartConfig,
 {
-    let byte_idx = usize::from(elem_i / u8::BITS as u16);
-    let bit_idx = elem_i % u8::BITS as u16;
+    let byte_idx = usize::from(elem_i) / usize::cast_from(u8::BITS);
+    let bit_idx = u32::from(elem_i) % u8::BITS;
     let byte = vregs.get_mut(vd).get_mut(byte_idx)?;
     if result {
         *byte |= 1 << bit_idx;

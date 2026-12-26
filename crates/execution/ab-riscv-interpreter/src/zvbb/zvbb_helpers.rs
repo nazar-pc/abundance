@@ -47,9 +47,9 @@ pub fn execute_vbrev<Reg, Env>(
         // `elem` is zero-extended from SEW bits to u64; reverse_bits() on the primitive type
         // of exactly SEW width naturally handles the upper zero bits from zero-extension
         let result = match sew {
-            Vsew::E8 => u64::from((elem as u8).reverse_bits()),
-            Vsew::E16 => u64::from((elem as u16).reverse_bits()),
-            Vsew::E32 => u64::from((elem as u32).reverse_bits()),
+            Vsew::E8 => u64::from(elem.truncate::<u8>().reverse_bits()),
+            Vsew::E16 => u64::from(elem.truncate::<u16>().reverse_bits()),
+            Vsew::E32 => u64::from(elem.truncate::<u32>().reverse_bits()),
             Vsew::E64 => elem.reverse_bits(),
         };
         env.write_vregs()
@@ -247,7 +247,7 @@ pub fn execute_vwsll<Reg, Env>(
                 .expect("`vs1` has the same `vl` as `vd`, checked above; qed"),
             None => src.scalar,
         };
-        let shift = (amount % double_sew_bits) as u32;
+        let shift = (amount % double_sew_bits).truncate::<u32>();
         // `a` is zero-extended from SEW bits; `shift < double_sew_bits <= 64`, so this never shifts
         // by >= 64.
         let result = a << shift;

@@ -24,6 +24,8 @@
     const_try_residual,
     explicit_tail_calls,
     fn_align,
+    integer_casts,
+    integer_widen_truncate,
     signed_bigint_helpers,
     try_blocks
 )]
@@ -194,7 +196,9 @@ where
                 ExecutionResult::ContinueNoWrite
             }
             _ => ExecutionResult::Err(ExecutionError::EcallUnsupported {
-                address: PackedAddress::new(program_counter.old_pc(size_of::<u32>() as u8)),
+                address: PackedAddress::new(
+                    program_counter.old_pc(const { size_of::<u32>().strict_cast::<u8>() }),
+                ),
             }),
         }
     }
@@ -214,7 +218,7 @@ fn checksum(data: &[u8]) -> u64 {
 
 fn main() -> anyhow::Result<()> {
     let input = (0..INPUT_LENGTH)
-        .map(|index| index as u8)
+        .map(usize::truncate::<u8>)
         .collect::<Vec<_>>();
 
     let mut memory = BasicMemory::<MEMORY_BASE_ADDRESS, MEMORY_SIZE>::default();

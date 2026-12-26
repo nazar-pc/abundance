@@ -27,7 +27,7 @@ fn test_mulh() {
         rs2: Reg::A1,
     }]);
 
-    state.regs.write(Reg::A0, i64::MAX as u64);
+    state.regs.write(Reg::A0, i64::MAX.cast_unsigned());
     state.regs.write(Reg::A1, 2);
 
     execute(&mut state).unwrap();
@@ -50,7 +50,7 @@ fn test_mulhu() {
     execute(&mut state).unwrap();
 
     let prod = u128::from(u64::MAX) * u128::from(u64::MAX);
-    assert_eq!(state.regs.read(Reg::A2), (prod >> 64u8) as u64);
+    assert_eq!(state.regs.read(Reg::A2), (prod >> 64u8).truncate::<u64>());
 }
 
 #[test]
@@ -69,7 +69,7 @@ fn test_mulhsu() {
     let prod = i128::from(-2i64) * (3i128);
     assert_eq!(
         state.regs.read(Reg::A2),
-        (prod >> 64u8).cast_unsigned() as u64
+        (prod >> 64u8).cast_unsigned().truncate::<u64>()
     );
 }
 

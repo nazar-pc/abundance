@@ -124,7 +124,7 @@ where
     let rd_value = if result == not_found {
         !Reg::Type::from(0u8)
     } else {
-        Reg::Type::from(result as u32)
+        Reg::Type::from(result.truncate::<u32>())
     };
     env.mark_vs_dirty();
 

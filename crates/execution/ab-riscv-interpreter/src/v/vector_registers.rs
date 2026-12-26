@@ -684,7 +684,7 @@ where
             .read_csr(VectorCsr::Vstart.to_csr_index())
             .unwrap_or_default()
             .as_u64();
-        Vstart::from(raw as u16)
+        Vstart::from(raw.truncate::<u16>())
     }
 
     /// Set `vstart`.
@@ -751,7 +751,7 @@ where
             .read_csr(VectorCsr::Vxrm.to_csr_index())
             .unwrap_or_default()
             .as_u64();
-        Vxrm::from_bits(raw as u8)
+        Vxrm::from_bits(raw.truncate::<u8>())
     }
 
     /// Set `vxrm`.

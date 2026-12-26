@@ -15,7 +15,7 @@ use core::marker::PhantomData;
 ///
 /// All instructions here are the same size.
 #[doc(hidden)]
-pub const INSTRUCTION_SIZE: u8 = size_of::<u32>() as u8;
+pub const INSTRUCTION_SIZE: u8 = size_of::<u32>().strict_cast::<u8>();
 
 /// Whether a vector instruction other than a load, a store or `vset{i}vl{i}` can execute.
 ///

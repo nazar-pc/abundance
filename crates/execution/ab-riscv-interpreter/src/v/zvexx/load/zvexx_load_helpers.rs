@@ -107,8 +107,8 @@ where
 #[inline(always)]
 #[cfg_attr(feature = "no-panic", no_panic_const::no_panic)]
 pub(crate) fn mask_bit(mask: &[u8], i: u16) -> bool {
-    mask.get(usize::from(i / u8::BITS as u16))
-        .is_some_and(|b| (b >> (i % u8::BITS as u16)) & 1 != 0)
+    mask.get(usize::from(i) / usize::cast_from(u8::BITS))
+        .is_some_and(|b| (b >> (u32::from(i) % u8::BITS)) & 1 != 0)
 }
 
 /// Copy mask register `v0` into a stack buffer and return it. The copy releases the shared borrow

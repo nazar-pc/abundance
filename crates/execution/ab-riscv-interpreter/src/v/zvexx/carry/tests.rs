@@ -169,7 +169,7 @@ fn vadc_vvm_with_carry_propagates() {
         write_elem(&mut state, VReg::V2, i, Vsew::E8, 0xFF);
         write_elem(&mut state, VReg::V1, i, Vsew::E8, 0x00);
         // Set carry-in bit i in v0
-        set_mask_bit(&mut state, VReg::V0, i as u32, true);
+        set_mask_bit(&mut state, VReg::V0, u32::try_from(i).unwrap(), true);
     }
     exec(
         &mut state,
