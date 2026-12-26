@@ -294,9 +294,9 @@ where
         + sector_record_chunks_size(pieces_in_sector) as u64;
     // Move to the beginning of the root and proof we care about
     let record_metadata_offset =
-        sector_metadata_start + RecordMetadata::encoded_size() as u64 * u64::from(piece_offset);
+        sector_metadata_start + RecordMetadata::ENCODED_SIZE as u64 * u64::from(piece_offset);
 
-    let record_metadata_size = RecordMetadata::encoded_size() as u32;
+    let record_metadata_size = RecordMetadata::ENCODED_SIZE as u32;
     let record_metadata_bytes = match sector {
         ReadAt::Sync(sector) => sector.read_at(
             OwnedPages::EMPTY,

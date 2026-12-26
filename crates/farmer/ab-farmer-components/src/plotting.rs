@@ -713,18 +713,18 @@ pub fn write_sector(
         );
 
         let metadata_chunks = metadata_region
-            .as_chunks_mut::<{ RecordMetadata::encoded_size() }>()
+            .as_chunks_mut::<{ RecordMetadata::ENCODED_SIZE }>()
             .0;
         let mut num_written_metadata_chunks = 0_usize;
         for (record_metadata, output) in raw_sector.metadata.iter().zip(metadata_chunks) {
-            let mut record_metadata_bytes = [0; RecordMetadata::encoded_size()];
+            let mut record_metadata_bytes = [0; RecordMetadata::ENCODED_SIZE];
             record_metadata.encode_to(&mut record_metadata_bytes.as_mut_slice());
             output.write_copy_of_slice(&record_metadata_bytes);
             num_written_metadata_chunks += 1;
         }
         // Cheap check before exposing the memory as initialized below
         assert_eq!(
-            num_written_metadata_chunks * RecordMetadata::encoded_size(),
+            num_written_metadata_chunks * RecordMetadata::ENCODED_SIZE,
             metadata_region.len(),
             "Raw sector always has metadata for every record; qed"
         );

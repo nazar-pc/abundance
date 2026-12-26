@@ -36,7 +36,7 @@ pub const fn sector_record_chunks_size(pieces_in_sector: u16) -> usize {
 /// Total size of the plot can be computed with [`sector_size()`].
 #[inline]
 pub const fn sector_record_metadata_size(pieces_in_sector: u16) -> usize {
-    pieces_in_sector as usize * RecordMetadata::encoded_size()
+    pieces_in_sector as usize * RecordMetadata::ENCODED_SIZE
 }
 
 /// Size of the zero padding between record metadata and sector checksum.
@@ -154,6 +154,14 @@ impl DerefMut for SectorMetadataChecksummed {
 }
 
 impl SectorMetadataChecksummed {
+    /// Size of SCALE-encoded checksummed sector metadata.
+    ///
+    /// Fields of [`SectorMetadata`] are followed by the checksum.
+    const ENCODED_SIZE: usize = SectorIndex::SIZE
+        + size_of::<[u16; Record::NUM_S_BUCKETS]>()
+        + size_of::<HistorySize>()
+        + Blake3Hash::SIZE;
+
     /// Size of checksummed sector metadata on disk in pages of [`OwnedPages::ALIGN`] bytes, see
     /// [`Self::disk_size()`]
     pub const DISK_PAGES: u32 = {
@@ -169,7 +177,7 @@ impl SectorMetadataChecksummed {
     /// For sector plot size use [`sector_size()`].
     #[inline]
     pub const fn disk_size() -> usize {
-        Self::encoded_size().next_multiple_of(OwnedPages::ALIGN as usize)
+        Self::ENCODED_SIZE.next_multiple_of(OwnedPages::ALIGN as usize)
     }
 
     /// Encode checksummed sector metadata for storing on disk, padded with zeroes to
@@ -186,15 +194,6 @@ impl SectorMetadataChecksummed {
         bytes: &[u8; Self::disk_size()],
     ) -> Result<Self, parity_scale_codec::Error> {
         Self::decode(&mut bytes.as_slice())
-    }
-
-    /// Size of SCALE-encoded checksummed sector metadata
-    const fn encoded_size() -> usize {
-        // Fields of `SectorMetadata` followed by the checksum
-        SectorIndex::SIZE
-            + size_of::<[u16; Record::NUM_S_BUCKETS]>()
-            + size_of::<HistorySize>()
-            + Blake3Hash::SIZE
     }
 }
 
@@ -213,9 +212,8 @@ const {
 }
 
 impl RecordMetadata {
-    pub(crate) const fn encoded_size() -> usize {
-        size_of::<Self>()
-    }
+    /// Size of SCALE-encoded record metadata
+    pub(crate) const ENCODED_SIZE: usize = size_of::<Self>();
 }
 
 /// Raw sector before it is transformed and written to plot, used during plotting
