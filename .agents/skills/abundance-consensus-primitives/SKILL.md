@@ -1,6 +1,6 @@
 ---
 name: abundance-consensus-primitives
-description: Design intent behind the blockchain structure of the `abundance` repository. Use when working on blocks, headers, bodies, segments, super segments, pieces, solutions, block seals, archiving, Merkle trees, consensus constants or sync in `ab-core-primitives`, `ab-merkle-tree`, `ab-archiving` or the `ab-client-*` crates, and before reporting a bug or proposing a change to block formats, parsers, builders or commitment structure there.
+description: Design intent behind the blockchain structure of the `abundance` repository. Use when working on blocks, headers, bodies, segments, super segments, pieces, solutions, Proof-of-Space, block seals, archiving, Merkle trees, consensus constants or sync in `ab-core-primitives`, `ab-merkle-tree`, `ab-archiving`, `ab-proof-of-space`, `ab-proof-of-space-gpu` or the `ab-client-*` crates, and before reporting a bug or proposing a change to block formats, parsers, builders or commitment structure there.
 ---
 
 # Consensus primitives: design intent
@@ -145,6 +145,19 @@ details. On top of that:
   to be worth handling.
 - The farmer trusts its node by design: it signs the pre-seal hash its node sends without checking what it commits to,
   so the lack of such checks on the farmer side is not a bug.
+
+## Proof-of-Space
+
+The book's `Consensus/Primitives/Proof_of_Space.md` explains how Proof-of-Space is used as a masking function, and
+`Consensus/Security.md` the attacks on storage. Proposals that were evaluated and not taken up:
+
+- The plot format, proof fragments, chaining and plot filter of Chia's newer Proof-of-Space (CHIP-48). They make
+  Proof-of-Space output cheap to store and look up on hard disks, while plots here store masked history and no proofs.
+  A proof that is cheap to complete from a few stored bytes is what a masking function must not have (see
+  "Compressing plots" in `Consensus/Security.md`). Its tunable matching, where the right entry carries the match key
+  and a pairing test filters the candidates, is undecided, so don't treat it as rejected.
+- Table building with hashes based on AES instructions, as in CHIP-48. The maintainer doesn't consider it a productive
+  direction.
 
 ## Archiving and sync
 
