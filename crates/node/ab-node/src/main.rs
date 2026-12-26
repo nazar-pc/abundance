@@ -4,7 +4,8 @@
     const_block_items,
     const_convert,
     const_trait_impl,
-    default_field_values
+    default_field_values,
+    integer_casts
 )]
 
 mod cli;
@@ -26,15 +27,17 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 /// This is the current recommended page group size.
 ///
 /// It might become customizable in the future, but should not be necessary for now.
-const PAGE_GROUP_SIZE: NonZeroU32 =
-    NonZeroU32::new((ByteSize::mib(256).as_u64() / u64::from(OwnedPages::ALIGN)) as u32)
-        .expect("Not zero; qed");
+const PAGE_GROUP_SIZE: NonZeroU32 = NonZeroU32::new(
+    (ByteSize::mib(256).as_u64() / u64::from(OwnedPages::ALIGN)).strict_cast::<u32>(),
+)
+.expect("Not zero; qed");
 /// Page group size of databases formatted in `--dev` mode.
 ///
 /// Smaller page groups make the minimum size of the database smaller.
-const DEV_PAGE_GROUP_SIZE: NonZeroU32 =
-    NonZeroU32::new((ByteSize::mib(64).as_u64() / u64::from(OwnedPages::ALIGN)) as u32)
-        .expect("Not zero; qed");
+const DEV_PAGE_GROUP_SIZE: NonZeroU32 = NonZeroU32::new(
+    (ByteSize::mib(64).as_u64() / u64::from(OwnedPages::ALIGN)).strict_cast::<u32>(),
+)
+.expect("Not zero; qed");
 
 /// Node CLI
 #[derive(Debug, Parser)]
