@@ -253,6 +253,8 @@ pub_use = "allow"
 pub_with_shorthand = "allow"
 question_mark_used = "allow"
 redundant_test_prefix = "allow"
+# Inherent methods mirroring trait ones are visible without importing the trait and can be `const`
+same_name_method = "allow"
 self_named_module_files = "allow"
 semicolon_outside_block = "allow"
 separated_literal_suffix = "allow"
@@ -303,7 +305,6 @@ indexing_slicing = "allow"
 missing_assert_message = "allow"
 missing_inline_in_public_items = "allow"
 return_self_not_must_use = "allow"
-same_name_method = "allow"
 
 # TODO: False-positives that need to be fixed in Clippy
 # TODO: Fix once false-positives are resolved: https://github.com/rust-lang/rust-clippy/issues/16745
