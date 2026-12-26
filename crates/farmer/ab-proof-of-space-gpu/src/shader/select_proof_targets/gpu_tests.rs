@@ -30,7 +30,7 @@ fn generate_buckets(
 ) {
     let mut bucket_sizes = Box::new(array::from_fn::<_, NUM_S_BUCKETS, _>(|_| {
         // Must not be zero, we'll zero some of these later
-        rng.random_range(1..=NUM_ELEMENTS_PER_S_BUCKET as u32)
+        rng.random_range(1..=u32::try_from(NUM_ELEMENTS_PER_S_BUCKET).unwrap())
     }));
     bucket_sizes[..num_empty_buckets].fill(0);
     bucket_sizes.shuffle(rng);
@@ -43,10 +43,12 @@ fn generate_buckets(
 
     for (absolute_position, proof_targets) in buckets.as_flattened_mut().iter_mut().enumerate() {
         proof_targets.write(ProofTargets {
-            absolute_position: absolute_position as u32,
+            absolute_position: u32::try_from(absolute_position).unwrap(),
             positions: [
-                rng.random_range(0..REDUCED_MATCHES_COUNT * NUM_MATCH_BUCKETS) as u32,
-                rng.random_range(0..REDUCED_MATCHES_COUNT * NUM_MATCH_BUCKETS) as u32,
+                u32::try_from(rng.random_range(0..REDUCED_MATCHES_COUNT * NUM_MATCH_BUCKETS))
+                    .unwrap(),
+                u32::try_from(rng.random_range(0..REDUCED_MATCHES_COUNT * NUM_MATCH_BUCKETS))
+                    .unwrap(),
             ],
         });
     }
@@ -317,7 +319,7 @@ async fn select_proof_targets_adapter(
         let mut cpass = encoder.begin_compute_pass(&ComputePassDescriptor::default());
         cpass.set_bind_group(0, &bind_group, &[]);
         cpass.set_pipeline(&compute_pipeline);
-        cpass.dispatch_workgroups(NUM_S_BUCKETS as u32 / WORKGROUP_SIZE, 1, 1);
+        cpass.dispatch_workgroups(u32::try_from(NUM_S_BUCKETS).unwrap() / WORKGROUP_SIZE, 1, 1);
     }
 
     encoder.copy_buffer_to_buffer(

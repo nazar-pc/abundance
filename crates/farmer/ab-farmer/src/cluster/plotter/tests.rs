@@ -8,7 +8,7 @@ use parity_scale_codec::{Compact, Decode, Encode};
 #[test]
 fn sector_chunk_encoding() {
     let bytes = (0..OwnedPages::ALIGN * 2)
-        .map(|index| index as u8)
+        .map(u32::truncate::<u8>)
         .collect::<Vec<_>>();
     let sector_chunk = SectorChunk(SharedAlignedBuffer::<Align4096>::from_bytes(&bytes));
 

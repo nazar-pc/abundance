@@ -15,7 +15,7 @@ pub(super) fn correct_compute_f1<const K: u8>(x: X, seed: &[u8; 32]) -> Y {
     let partial_y_offset = skip_bits % u32::BITS;
 
     let initial_state = ChaCha8State::init(seed, &[0; _]);
-    let first_block_counter = skip_u32s / CHACHA8_BLOCK_WORDS as u32;
+    let first_block_counter = skip_u32s / u32::try_from(CHACHA8_BLOCK_WORDS).unwrap();
     let u32_in_first_block = usize::cast_from(skip_u32s) % CHACHA8_BLOCK_WORDS;
 
     let first_block = initial_state.compute_block(first_block_counter);
@@ -33,7 +33,7 @@ pub(super) fn correct_compute_f1<const K: u8>(x: X, seed: &[u8; 32]) -> Y {
     let partial_y = (u64::from(hi) << u32::BITS) | u64::from(lo);
 
     let pre_y = partial_y >> (u64::BITS - u32::from(K + PARAM_EXT) - partial_y_offset);
-    let pre_y = pre_y as u32;
+    let pre_y = pre_y.truncate::<u32>();
     // Mask for clearing the rest of bits of `pre_y`.
     let pre_y_mask = (u32::MAX << PARAM_EXT) & (u32::MAX >> (u32::BITS - u32::from(K + PARAM_EXT)));
 
@@ -57,7 +57,7 @@ fn compute_f1_cpu() {
         unsafe { Box::<[u32; INVOCATION_KEYSTREAM_WORDS]>::new_zeroed().assume_init() };
 
     for (counter, block) in chacha8_keystream.as_chunks_mut().0.iter_mut().enumerate() {
-        *block = initial_state.compute_block(counter as u32);
+        *block = initial_state.compute_block(u32::try_from(counter).unwrap());
     }
 
     for x in (X::ZERO..).take(usize::cast_from(ELEMENTS_PER_INVOCATION)) {

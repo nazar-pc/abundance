@@ -14,15 +14,10 @@ use tracing::debug;
 
 /// Range of the piece within an element in bytes
 const PIECE_RANGE: Range<u32> = {
-    assert!(PieceIndex::SIZE + Piece::SIZE <= usize::cast_from(u32::MAX));
-    PieceIndex::SIZE as u32..(PieceIndex::SIZE + Piece::SIZE) as u32
+    PieceIndex::SIZE.strict_cast::<u32>()..(PieceIndex::SIZE + Piece::SIZE).strict_cast::<u32>()
 };
 /// Size of piece index, piece and checksum in bytes
-const CONTENTS_SIZE: u32 = {
-    let size = PieceIndex::SIZE + Piece::SIZE + Blake3Hash::SIZE;
-    assert!(size <= usize::cast_from(u32::MAX));
-    size as u32
-};
+const CONTENTS_SIZE: u32 = (PieceIndex::SIZE + Piece::SIZE + Blake3Hash::SIZE).strict_cast::<u32>();
 /// Size of a cache element in pages
 pub(crate) const ELEMENT_PAGES: u32 = CONTENTS_SIZE.div_ceil(OwnedPages::ALIGN);
 /// Size of a cache element in bytes, a whole number of pages

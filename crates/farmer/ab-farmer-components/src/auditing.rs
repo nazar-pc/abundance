@@ -13,6 +13,7 @@ use ab_core_primitives::pieces::RecordChunk;
 use ab_core_primitives::sectors::{SBucket, SectorId, SectorIndex, SectorSlotChallenge};
 use ab_core_primitives::solutions::{ShardRotationIndex, SolutionDistance, SolutionRange};
 use ab_direct_io_file::OwnedPages;
+use ab_io_type::trivial_type::TrivialType;
 use cast_as::CastFrom;
 use rayon::prelude::*;
 use std::{io, mem};
@@ -235,7 +236,7 @@ fn collect_sector_auditing_details(
 
     let sector_slot_challenge = sector_id.derive_sector_slot_challenge(global_challenge);
     let s_bucket_audit_index = sector_slot_challenge.s_bucket_audit_index();
-    let s_bucket_audit_size = RecordChunk::SIZE as u32
+    let s_bucket_audit_size = <RecordChunk as TrivialType>::SIZE
         * u32::from(sector_metadata.s_bucket_sizes[usize::from(s_bucket_audit_index)]);
     let s_bucket_audit_offset = u64::cast_from(RecordChunk::SIZE)
         * sector_metadata
@@ -278,8 +279,9 @@ fn map_winning_chunks(
                 SolutionDistance::calculate(global_challenge, chunk, sector_slot_challenge);
             solution_distance
                 .is_within(solution_range)
-                .then_some(ChunkCandidate {
-                    chunk_offset: chunk_offset as u32,
+                .then(|| ChunkCandidate {
+                    chunk_offset: u32::try_from(chunk_offset)
+                        .expect("Number of chunks in an s-bucket is `u16`; qed"),
                     solution_distance,
                 })
         })

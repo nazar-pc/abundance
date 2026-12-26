@@ -19,9 +19,13 @@ pub const WORKGROUP_SIZE: u32 = 256;
 const FOUND_PROOFS_WORDS_PER_WORKGROUP: u32 = WORKGROUP_SIZE / u32::BITS;
 
 const {
-    assert!((NUM_S_BUCKETS as u32).is_multiple_of(WORKGROUP_SIZE));
+    assert!(
+        NUM_S_BUCKETS
+            .strict_cast::<u32>()
+            .is_multiple_of(WORKGROUP_SIZE)
+    );
     // Each invocation counts proofs of a single preceding workgroup
-    assert!(NUM_S_BUCKETS as u32 / WORKGROUP_SIZE <= WORKGROUP_SIZE);
+    assert!(NUM_S_BUCKETS.strict_cast::<u32>() / WORKGROUP_SIZE <= WORKGROUP_SIZE);
 }
 
 /// Store proof targets of the first [`NUM_CHUNKS`] s-buckets with proofs.

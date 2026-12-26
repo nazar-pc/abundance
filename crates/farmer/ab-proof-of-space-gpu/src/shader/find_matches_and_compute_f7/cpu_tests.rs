@@ -24,9 +24,9 @@ pub(super) fn find_matches_and_compute_f7_correct<'a>(
     for (left_bucket_index, [left_bucket, right_bucket]) in
         parent_buckets.array_windows().enumerate()
     {
-        let left_bucket_base = left_bucket_index as u32 * u32::from(PARAM_BC);
+        let left_bucket_base = u32::try_from(left_bucket_index).unwrap() * u32::from(PARAM_BC);
         let (matches, rmap) = find_matches_in_buckets_correct(
-            left_bucket_index as u32,
+            u32::try_from(left_bucket_index).unwrap(),
             left_bucket,
             right_bucket,
             &mut matches,

@@ -65,7 +65,7 @@ pub(super) const fn y_size_bits(k: u8) -> usize {
 /// Number of buckets for a given `k`
 pub(super) const fn num_buckets(k: u8) -> usize {
     2_usize
-        .pow(y_size_bits(k) as u32)
+        .pow(y_size_bits(k).strict_cast::<u32>())
         .div_ceil(usize::from(PARAM_BC))
 }
 

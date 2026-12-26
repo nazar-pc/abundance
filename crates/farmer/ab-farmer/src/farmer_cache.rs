@@ -572,7 +572,7 @@ where
 
                 async move {
                     let mut permit = downloading_semaphore
-                        .acquire_many(SYNC_BATCH_SIZE as u32)
+                        .acquire_many(const { SYNC_BATCH_SIZE.strict_cast::<u32>() })
                         .await
                         .expect("Semaphore is never closed; qed");
                     debug!(%batch, %num_pieces, "Downloading pieces");

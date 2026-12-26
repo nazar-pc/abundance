@@ -116,8 +116,9 @@ impl DiskPlotCache {
             let plotted_size = sector_size * u64::from(plotted_sectors_count);
 
             // Step over all free potential offsets for pieces that could have been cached
-            let from_offset = (plotted_size / u64::from(ELEMENT_SIZE)) as u32;
-            let to_offset = (file_size / u64::from(ELEMENT_SIZE)) as u32;
+            // Offsets are `u32`, so space past the last of them is not used
+            let from_offset = (plotted_size / u64::from(ELEMENT_SIZE)).saturating_truncate::<u32>();
+            let to_offset = (file_size / u64::from(ELEMENT_SIZE)).saturating_truncate::<u32>();
             // TODO: Parallelize or read in larger batches
             for offset in (from_offset..to_offset).rev() {
                 match Self::read_piece_internal(file, offset, &mut element) {

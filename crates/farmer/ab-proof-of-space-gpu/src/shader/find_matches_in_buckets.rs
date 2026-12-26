@@ -153,13 +153,14 @@ pub(super) unsafe fn find_matches_in_buckets_impl(
     matches: &mut [MaybeUninit<Match>; REDUCED_MATCHES_COUNT],
     shared: &mut FindMatchesShared,
 ) -> u32 {
-    const CHUNK_SIZE: usize = usize::cast_from(WORKGROUP_SIZE) / usize::from(PARAM_M);
+    const BUCKET_SIZE: u32 = REDUCED_BUCKET_SIZE.strict_cast::<u32>();
+    const CHUNK_SIZE: u32 = WORKGROUP_SIZE / u32::from(PARAM_M);
 
     const {
         // `CHUNK_SIZE` with `PARAM_M` must cover workgroup exactly
-        assert!(CHUNK_SIZE as u32 * u32::from(PARAM_M) == WORKGROUP_SIZE);
+        assert!(CHUNK_SIZE * u32::from(PARAM_M) == WORKGROUP_SIZE);
         // The bucket size should be possible to iterate in exact chunks
-        assert!(REDUCED_BUCKET_SIZE.is_multiple_of(CHUNK_SIZE));
+        assert!(BUCKET_SIZE.is_multiple_of(CHUNK_SIZE));
     }
 
     let FindMatchesShared { rmap, match_set } = shared;
@@ -187,13 +188,13 @@ pub(super) unsafe fn find_matches_in_buckets_impl(
     // First `PARAM_M` invocations in a workgroup process the first chunk index, next `PARAM_M`
     // process the second chunk index and so on, with each chunk index corresponding to `PARAM_M`
     // `r_target` values
-    let index_within_chunk = usize::cast_from(local_invocation_id) / usize::from(PARAM_M);
+    let index_within_chunk = local_invocation_id / u32::from(PARAM_M);
 
     // TODO: More idiomatic version currently doesn't compile:
     //  https://github.com/Rust-GPU/rust-gpu/issues/241#issuecomment-3005693043
-    for chunk_index in 0..REDUCED_BUCKET_SIZE / CHUNK_SIZE {
+    for chunk_index in 0..BUCKET_SIZE / CHUNK_SIZE {
         let bucket_offset = chunk_index * CHUNK_SIZE + index_within_chunk;
-        let PositionR { position, r } = left_bucket[bucket_offset];
+        let PositionR { position, r } = left_bucket[usize::cast_from(bucket_offset)];
 
         // TODO: Wouldn't it make more sense to check the size here instead of sentinel?
         // Sentinel values are padded to the end of the bucket
@@ -212,15 +213,15 @@ pub(super) unsafe fn find_matches_in_buckets_impl(
 
     workgroup_memory_barrier_with_group_sync();
 
-    for bucket_offset in (usize::cast_from(local_invocation_id)..REDUCED_BUCKET_SIZE)
-        .step_by(usize::cast_from(WORKGROUP_SIZE))
+    for bucket_offset in
+        (local_invocation_id..BUCKET_SIZE).step_by(usize::cast_from(WORKGROUP_SIZE))
     {
         let (mut low_ms, mut high_ms) = match_set.ms(bucket_offset);
         if low_ms == 0 && high_ms == 0 {
             continue;
         }
 
-        let left_r = left_bucket[bucket_offset].r.get();
+        let left_r = left_bucket[usize::cast_from(bucket_offset)].r.get();
         let mut match_index = usize::cast_from(match_set.num_matches_before(bucket_offset));
 
         // Both words are processed in the same loop, such that invocations with bits in different
@@ -241,7 +242,7 @@ pub(super) unsafe fn find_matches_in_buckets_impl(
             let r_target = LeftTarget::new(parity, m).calculate(left_r);
             // SAFETY: `bucket_offset` is guaranteed to be within `0..MAX_BUCKET_SIZE` range,
             // `r_target` is guaranteed to be within `0..PARAM_BC` range
-            let first_match = unsafe { Match::new(bucket_offset as u32, r_target) };
+            let first_match = unsafe { Match::new(bucket_offset, r_target) };
 
             if match_index < REDUCED_MATCHES_COUNT {
                 matches[match_index].write(first_match);
@@ -260,7 +261,9 @@ pub(super) unsafe fn find_matches_in_buckets_impl(
 
     workgroup_memory_barrier_with_group_sync();
 
-    match_set.num_matches().min(REDUCED_MATCHES_COUNT as u32)
+    match_set
+        .num_matches()
+        .min(const { REDUCED_MATCHES_COUNT.strict_cast::<u32>() })
 }
 
 /// # Safety
@@ -297,7 +300,7 @@ pub unsafe fn find_matches_in_buckets(
     matches_count.write(unsafe {
         find_matches_in_buckets_impl(
             local_invocation_id,
-            left_bucket_index as u32,
+            workgroup_id,
             left_bucket,
             right_bucket,
             matches,

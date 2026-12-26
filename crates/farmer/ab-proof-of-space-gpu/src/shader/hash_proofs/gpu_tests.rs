@@ -173,7 +173,7 @@ async fn hash_proofs_adapter(proofs: &[PosProof], adapter: Adapter) -> Option<Ve
         let mut cpass = encoder.begin_compute_pass(&ComputePassDescriptor::default());
         cpass.set_bind_group(0, &bind_group, &[]);
         cpass.set_pipeline(&compute_pipeline);
-        cpass.dispatch_workgroups(NUM_CHUNKS as u32 / WORKGROUP_SIZE, 1, 1);
+        cpass.dispatch_workgroups(u32::try_from(NUM_CHUNKS).unwrap() / WORKGROUP_SIZE, 1, 1);
     }
 
     encoder.copy_buffer_to_buffer(

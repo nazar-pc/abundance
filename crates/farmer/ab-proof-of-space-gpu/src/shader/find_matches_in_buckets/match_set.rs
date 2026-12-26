@@ -51,11 +51,13 @@ impl MatchSet {
     ///
     /// Each pair must be inserted at most once.
     #[inline(always)]
-    pub(super) fn insert_data_parallel(&mut self, bucket_offset: usize, m: u32, num_matches: u32) {
+    pub(super) fn insert_data_parallel(&mut self, bucket_offset: u32, m: u32, num_matches: u32) {
+        let count_offset = Self::count_offset(bucket_offset);
+        let bucket_offset = usize::cast_from(bucket_offset);
         let ms = &mut self.ms[bucket_offset * WORDS_PER_ENTRY + usize::cast_from(m / u32::BITS)];
         let m_bit = 1 << (m % u32::BITS);
         let entry_counts = &mut self.entry_counts[bucket_offset / COUNTS_PER_WORD];
-        let entry_count = num_matches << ((bucket_offset % COUNTS_PER_WORD) as u32 * u8::BITS);
+        let entry_count = num_matches << count_offset;
         let block_count = &mut self.block_counts[bucket_offset / ENTRIES_PER_BLOCK];
 
         if cfg!(target_arch = "spirv") {
@@ -82,8 +84,8 @@ impl MatchSet {
     /// Returns bits of `m`s inserted for an entry, starting with the least significant bit of the
     /// first word
     #[inline(always)]
-    pub(super) fn ms(&self, bucket_offset: usize) -> (u32, u32) {
-        let word_offset = bucket_offset * WORDS_PER_ENTRY;
+    pub(super) fn ms(&self, bucket_offset: u32) -> (u32, u32) {
+        let word_offset = usize::cast_from(bucket_offset) * WORDS_PER_ENTRY;
 
         (self.ms[word_offset], self.ms[word_offset + 1])
     }
@@ -110,7 +112,9 @@ impl MatchSet {
 
     /// Number of matches of all entries before `bucket_offset`
     #[inline(always)]
-    pub(super) fn num_matches_before(&self, bucket_offset: usize) -> u32 {
+    pub(super) fn num_matches_before(&self, bucket_offset: u32) -> u32 {
+        let count_offset = Self::count_offset(bucket_offset);
+        let bucket_offset = usize::cast_from(bucket_offset);
         let block_index = bucket_offset / ENTRIES_PER_BLOCK;
         let word_index = bucket_offset / COUNTS_PER_WORD;
 
@@ -131,7 +135,7 @@ impl MatchSet {
         }
 
         // Only keep counts of entries before `bucket_offset` in the last word
-        let last_word_mask = (1 << ((bucket_offset % COUNTS_PER_WORD) as u32 * u8::BITS)) - 1;
+        let last_word_mask = (1 << count_offset) - 1;
         let mut byte_sums = Self::sum_bytes(self.entry_counts[word_index] & last_word_mask);
         // TODO: More idiomatic version currently doesn't compile:
         //  https://github.com/Rust-GPU/rust-gpu/issues/241#issuecomment-3005693043
@@ -147,6 +151,12 @@ impl MatchSet {
         }
 
         num_matches + byte_sums
+    }
+
+    /// Offset in bits of the number of matches of an entry within the word of `entry_counts`
+    #[inline(always)]
+    fn count_offset(bucket_offset: u32) -> u32 {
+        bucket_offset % const { COUNTS_PER_WORD.strict_cast::<u32>() } * u8::BITS
     }
 
     #[inline(always)]

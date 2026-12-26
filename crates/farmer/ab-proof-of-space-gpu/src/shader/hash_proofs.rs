@@ -15,7 +15,11 @@ const BLOCK_U32_WORDS: usize = ab_blake3::BLOCK_LEN / size_of::<u32>();
 const HASH_U32_WORDS: usize = ab_blake3::OUT_LEN / size_of::<u32>();
 
 const {
-    assert!((NUM_CHUNKS as u32).is_multiple_of(WORKGROUP_SIZE));
+    assert!(
+        NUM_CHUNKS
+            .strict_cast::<u32>()
+            .is_multiple_of(WORKGROUP_SIZE)
+    );
 }
 
 /// Hash each proof, this is the only part of the proof that is necessary to encode a record
@@ -35,7 +39,7 @@ pub fn hash_proofs(
             proofs[proof_index * PROOF_U32_WORDS + word_index];
     }
 
-    let num_bytes = (PROOF_U32_WORDS * size_of::<u32>()) as u32;
+    let num_bytes = const { (PROOF_U32_WORDS * size_of::<u32>()).strict_cast::<u32>() };
     proof_hashes[proof_index].write(ab_blake3::single_chunk_hash_portable_words(
         &blocks, num_bytes,
     ));

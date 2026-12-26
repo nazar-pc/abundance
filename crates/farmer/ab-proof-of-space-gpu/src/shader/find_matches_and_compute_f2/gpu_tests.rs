@@ -27,10 +27,11 @@ fn find_matches_and_compute_f2_gpu() {
     let mut rng = ChaCha8Rng::from_seed(Default::default());
 
     // Generate `y`s within `0..PARAM_BC*NUM_BUCKETS` range to fill the first `NUM_BUCKETS` buckets
-    let parent_table_ys =
-        iter::repeat_with(|| Y::from(rng.next_u32() % (u32::from(PARAM_BC) * NUM_BUCKETS as u32)))
-            .take(usize::cast_from(TABLE_1_SIZE))
-            .collect::<Vec<_>>();
+    let parent_table_ys = iter::repeat_with(|| {
+        Y::from(rng.next_u32() % (u32::from(PARAM_BC) * u32::try_from(NUM_BUCKETS).unwrap()))
+    })
+    .take(usize::cast_from(TABLE_1_SIZE))
+    .collect::<Vec<_>>();
     let parent_buckets = {
         // SAFETY: Contents is `MaybeUninit`
         let mut buckets = unsafe {
@@ -44,7 +45,7 @@ fn find_matches_and_compute_f2_gpu() {
             let next_index = bucket_offsets[usize::cast_from(bucket_index)];
             if next_index < REDUCED_BUCKET_SIZE {
                 buckets[usize::cast_from(bucket_index)][next_index].write(PositionR {
-                    position: Position::from_u32(position as u32),
+                    position: Position::from_u32(u32::try_from(position).unwrap()),
                     r,
                 });
                 bucket_offsets[usize::cast_from(bucket_index)] += 1;
@@ -98,7 +99,7 @@ fn find_matches_and_compute_f2_gpu() {
         // Actual bucket size can be larger simply because GPU implementation is concurrent and
         // doesn't truncate buckets
         assert!(
-            expected_bucket_size as u32 <= actual_bucket_size,
+            u32::try_from(expected_bucket_size).unwrap() <= actual_bucket_size,
             "bucket_index={bucket_index} expected_bucket_size={expected_bucket_size} <= \
             actual_bucket_size={actual_bucket_size}"
         );
@@ -352,7 +353,7 @@ async fn find_matches_and_compute_f2_adapter(
         let mut cpass = encoder.begin_compute_pass(&ComputePassDescriptor::default());
         cpass.set_bind_group(0, &bind_group, &[]);
         cpass.set_pipeline(&compute_pipeline);
-        cpass.dispatch_workgroups(NUM_MATCH_BUCKETS as u32, 1, 1);
+        cpass.dispatch_workgroups(u32::try_from(NUM_MATCH_BUCKETS).unwrap(), 1, 1);
     }
 
     encoder.copy_buffer_to_buffer(

@@ -12,7 +12,7 @@ fn test_rmap_against_reference() {
 
     let source_bucket = {
         let mut bucket = array::from_fn::<_, MAX_BUCKET_SIZE, _>(|i| PositionR {
-            position: i as u32,
+            position: u32::try_from(i).unwrap(),
             // SAFETY: `r` is within `0..PARAM_BC` range
             r: unsafe { R::new(rng.random_range(0..u32::from(PARAM_BC))) },
         });

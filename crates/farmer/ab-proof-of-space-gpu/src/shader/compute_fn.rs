@@ -100,7 +100,8 @@ pub(super) fn compute_fn_impl<const TABLE_NUMBER: u8, const PARENT_TABLE_NUMBER:
             input_words[6] = input_b_words[2];
             input_words[7] = input_b_words[3];
 
-            size_of::<U32N<4>>() as u32 + right_bits_pushed_into_input_b.div_ceil(u8::BITS)
+            right_bits_pushed_into_input_b.div_ceil(u8::BITS)
+                + const { size_of::<U32N<4>>().strict_cast::<u32>() }
         } else {
             let right_bits_a = right_metadata << (right_bits_start_offset - y_and_left_bits);
             let input_a = y_bits | left_metadata_bits | right_bits_a;

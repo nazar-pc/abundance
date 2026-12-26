@@ -23,11 +23,11 @@ pub(super) fn find_matches_and_compute_f2_correct<
     for (left_bucket_index, ([left_bucket, right_bucket], positions)) in
         parent_buckets.array_windows().zip(positions).enumerate()
     {
-        let left_bucket_base = left_bucket_index as u32 * u32::from(PARAM_BC);
-        let metadatas_offset = (left_bucket_index * REDUCED_MATCHES_COUNT) as u32;
+        let left_bucket_base = u32::try_from(left_bucket_index).unwrap() * u32::from(PARAM_BC);
+        let metadatas_offset = u32::try_from(left_bucket_index * REDUCED_MATCHES_COUNT).unwrap();
 
         let (matches, rmap) = find_matches_in_buckets_correct(
-            left_bucket_index as u32,
+            u32::try_from(left_bucket_index).unwrap(),
             left_bucket,
             right_bucket,
             &mut matches,
@@ -64,9 +64,9 @@ pub(super) fn find_matches_and_compute_f2_correct<
             // SAFETY: Bucket is obtained using division by `PARAM_BC` and fits by definition
             let bucket = unsafe { buckets.get_unchecked_mut(usize::cast_from(bucket_index)) };
 
-            if *bucket_offset < REDUCED_BUCKET_SIZE as u16 {
+            if *bucket_offset < u16::try_from(REDUCED_BUCKET_SIZE).unwrap() {
                 bucket[usize::from(*bucket_offset)].write(PositionR {
-                    position: Position::from_u32(metadatas_offset + index as u32),
+                    position: Position::from_u32(metadatas_offset + u32::try_from(index).unwrap()),
                     r,
                 });
                 match_positions.write([left_position, right_position]);

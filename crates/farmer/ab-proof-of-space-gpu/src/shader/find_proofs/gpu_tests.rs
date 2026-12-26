@@ -34,8 +34,8 @@ fn generate_positions(
 
     for positions in positions.as_flattened_mut() {
         positions.write([
-            rng.random_range(0..REDUCED_MATCHES_COUNT * NUM_MATCH_BUCKETS) as u32,
-            rng.random_range(0..REDUCED_MATCHES_COUNT * NUM_MATCH_BUCKETS) as u32,
+            u32::try_from(rng.random_range(0..REDUCED_MATCHES_COUNT * NUM_MATCH_BUCKETS)).unwrap(),
+            u32::try_from(rng.random_range(0..REDUCED_MATCHES_COUNT * NUM_MATCH_BUCKETS)).unwrap(),
         ]);
     }
 
@@ -63,8 +63,8 @@ fn find_proofs_gpu() {
 
     let proof_targets = Box::new(array::from_fn::<_, NUM_CHUNKS, _>(|_| {
         [
-            rng.random_range(0..REDUCED_MATCHES_COUNT * NUM_MATCH_BUCKETS) as u32,
-            rng.random_range(0..REDUCED_MATCHES_COUNT * NUM_MATCH_BUCKETS) as u32,
+            u32::try_from(rng.random_range(0..REDUCED_MATCHES_COUNT * NUM_MATCH_BUCKETS)).unwrap(),
+            u32::try_from(rng.random_range(0..REDUCED_MATCHES_COUNT * NUM_MATCH_BUCKETS)).unwrap(),
         ]
     }));
 
@@ -389,7 +389,7 @@ async fn find_proofs_adapter(
         let mut cpass = encoder.begin_compute_pass(&ComputePassDescriptor::default());
         cpass.set_bind_group(0, &bind_group, &[]);
         cpass.set_pipeline(&compute_pipeline);
-        cpass.dispatch_workgroups(NUM_CHUNKS as u32 / WORKGROUP_SIZE, 1, 1);
+        cpass.dispatch_workgroups(u32::try_from(NUM_CHUNKS).unwrap() / WORKGROUP_SIZE, 1, 1);
     }
 
     encoder.copy_buffer_to_buffer(&proofs_gpu, 0, &proofs_host, 0, proofs_host.size());

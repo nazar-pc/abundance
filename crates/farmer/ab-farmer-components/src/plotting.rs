@@ -740,7 +740,7 @@ pub fn write_sector(
     // padding region is filled with zeroes, and together they are everything except the checksum.
     // The capacity was reserved above.
     unsafe {
-        sector_output.set_len(sector_size_u32 - Blake3Hash::SIZE as u32);
+        sector_output.set_len(sector_size_u32 - <Blake3Hash as TrivialType>::SIZE);
     }
 
     // It would be more efficient to not re-read the whole sector again, but it makes above code

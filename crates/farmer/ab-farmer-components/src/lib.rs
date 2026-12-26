@@ -8,6 +8,7 @@
     const_cmp,
     const_convert,
     const_trait_impl,
+    integer_casts,
     iter_array_chunks,
     maybe_uninit_fill,
     portable_simd,

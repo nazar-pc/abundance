@@ -9,7 +9,7 @@ where
     NumMatches: FnMut() -> u32,
 {
     let mut match_set = MatchSet::new();
-    let pairs = (0..REDUCED_BUCKET_SIZE)
+    let pairs = (0..u32::try_from(REDUCED_BUCKET_SIZE).unwrap())
         .flat_map(|bucket_offset| (0..u32::from(PARAM_M)).map(move |m| (bucket_offset, m)))
         .map(|(bucket_offset, m)| (bucket_offset, m, num_matches()))
         .collect::<Vec<_>>();

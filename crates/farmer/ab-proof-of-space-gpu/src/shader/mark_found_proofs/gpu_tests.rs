@@ -184,7 +184,7 @@ async fn mark_found_proofs_adapter(
         cpass.set_bind_group(0, &bind_group, &[]);
         cpass.set_pipeline(&compute_pipeline);
         cpass.dispatch_workgroups(
-            NUM_S_BUCKETS as u32 / (WORKGROUP_SIZE * S_BUCKETS_PER_INVOCATION),
+            u32::try_from(NUM_S_BUCKETS).unwrap() / (WORKGROUP_SIZE * S_BUCKETS_PER_INVOCATION),
             1,
             1,
         );

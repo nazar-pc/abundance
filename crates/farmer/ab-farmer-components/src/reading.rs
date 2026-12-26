@@ -14,6 +14,7 @@ use ab_core_primitives::pieces::{ExtendedRecord, Piece, PieceOffset, Record, Rec
 use ab_core_primitives::sectors::SectorId;
 use ab_direct_io_file::{IoBufError, OwnedPages};
 use ab_erasure_coding::{ErasureCoding, ErasureCodingError, ShardsPresent};
+use ab_io_type::trivial_type::TrivialType;
 use ab_proof_of_space::{PosProofs, Table, TableGenerator};
 use cast_as::CastFrom;
 use futures::{TryStreamExt, stream};
@@ -192,7 +193,7 @@ where
                         let record_chunk = sector
                             .read_at(
                                 mem::take(buffer),
-                                RecordChunk::SIZE as u32,
+                                <RecordChunk as TrivialType>::SIZE,
                                 sector_contents_map_size
                                     + chunk_location * u64::cast_from(RecordChunk::SIZE),
                             )
@@ -229,7 +230,7 @@ where
                     let record_chunk = sector
                         .read_at(
                             OwnedPages::EMPTY,
-                            RecordChunk::SIZE as u32,
+                            <RecordChunk as TrivialType>::SIZE,
                             sector_contents_map_size
                                 + chunk_location * u64::cast_from(RecordChunk::SIZE),
                         )
@@ -298,7 +299,7 @@ where
     let record_metadata_offset = sector_metadata_start
         + u64::cast_from(RecordMetadata::ENCODED_SIZE) * u64::from(piece_offset);
 
-    let record_metadata_size = RecordMetadata::ENCODED_SIZE as u32;
+    let record_metadata_size = const { RecordMetadata::ENCODED_SIZE.strict_cast::<u32>() };
     let record_metadata_bytes = match sector {
         ReadAt::Sync(sector) => sector.read_at(
             OwnedPages::EMPTY,
