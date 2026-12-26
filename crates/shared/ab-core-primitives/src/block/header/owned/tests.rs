@@ -779,7 +779,7 @@ fn fixed_consensus_parameters_from_unaligned_bytes() {
     // shards at an odd address
     let bytes = [
         &[0][..],
-        &fixed_parameters.solution_range.to_bytes(),
+        &fixed_parameters.solution_range.to_le_bytes(),
         &fixed_parameters.slot_iterations.get().to_le_bytes(),
         NumShardsUnchecked::from(fixed_parameters.num_shards).as_bytes(),
         &[1],
@@ -797,7 +797,7 @@ fn fixed_consensus_parameters_from_unaligned_bytes() {
 fn invalid_consensus_parameters_are_rejected() {
     let fixed_parameters_bytes = |slot_iterations: u32, num_shards: NumShardsUnchecked| {
         [
-            &SolutionRange::MAX.to_bytes()[..],
+            &SolutionRange::MAX.to_le_bytes()[..],
             &slot_iterations.to_le_bytes(),
             num_shards.as_bytes(),
         ]
@@ -881,7 +881,7 @@ fn invalid_consensus_parameters_are_rejected() {
     // rejected
     let optional_parameters_bytes = [
         SuperSegmentRoot::from([3; _]).as_ref(),
-        &SolutionRange::from(4).to_bytes(),
+        &SolutionRange::from(4).to_le_bytes(),
         &valid_pot_parameters_change_bytes,
     ]
     .concat();

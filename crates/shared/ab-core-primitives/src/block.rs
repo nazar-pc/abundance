@@ -110,12 +110,6 @@ impl BlockNumber {
     /// Max block number
     pub const MAX: BlockNumber = BlockNumber(u64::MAX);
 
-    /// Create block number from bytes
-    #[inline(always)]
-    pub const fn from_bytes(bytes: [u8; Self::SIZE]) -> Self {
-        Self(u64::from_le_bytes(bytes))
-    }
-
     /// Convert block number to bytes
     #[inline(always)]
     pub const fn to_bytes(self) -> [u8; Self::SIZE] {

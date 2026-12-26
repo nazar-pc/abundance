@@ -68,7 +68,7 @@ impl SolutionDistance {
     ) -> Self {
         let audit_chunk = single_block_keyed_hash(sector_slot_challenge, chunk)
             .expect("Less than a single block worth of bytes; qed");
-        let audit_chunk_as_solution_range = SolutionRange::from_bytes([
+        let audit_chunk_as_solution_range = SolutionRange::from_le_bytes([
             audit_chunk[0],
             audit_chunk[1],
             audit_chunk[2],
@@ -79,7 +79,7 @@ impl SolutionDistance {
             audit_chunk[7],
         ]);
         let global_challenge_as_solution_range =
-            SolutionRange::from_bytes(global_challenge.as_chunks().0[0]);
+            SolutionRange::from_le_bytes(global_challenge.as_chunks().0[0]);
 
         global_challenge_as_solution_range.bidirectional_distance(audit_chunk_as_solution_range)
     }
@@ -135,15 +135,15 @@ impl SolutionRange {
     /// Maximum value
     pub const MAX: Self = Self(u64::MAX);
 
-    /// Create a new instance from bytes
+    /// Convert to little-endian bytes
     #[inline(always)]
-    pub fn to_bytes(self) -> [u8; 8] {
+    pub fn to_le_bytes(self) -> [u8; 8] {
         self.0.to_le_bytes()
     }
 
-    /// Create a new instance from bytes
+    /// Create a new instance from little-endian bytes
     #[inline(always)]
-    pub fn from_bytes(bytes: [u8; 8]) -> Self {
+    pub fn from_le_bytes(bytes: [u8; 8]) -> Self {
         Self(u64::from_le_bytes(bytes))
     }
 

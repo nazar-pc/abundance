@@ -149,7 +149,7 @@ impl BlockHeaderConsensusInfo {
 }
 
 /// Beacon chain info
-#[derive(Debug, Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, TrivialType)]
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Ord, PartialOrd, TrivialType)]
 #[cfg_attr(feature = "scale-codec", derive(Encode, Decode, MaxEncodedLen))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "camelCase"))]
@@ -206,7 +206,7 @@ impl BlockHeaderFixedConsensusParameters {
     pub fn try_from_bytes(mut bytes: &[u8]) -> Option<(Self, &[u8])> {
         let solution_range;
         (solution_range, bytes) = bytes.split_first_chunk::<{ size_of::<SolutionRange>() }>()?;
-        let solution_range = SolutionRange::from_bytes(*solution_range);
+        let solution_range = SolutionRange::from_le_bytes(*solution_range);
 
         let slot_iterations;
         (slot_iterations, bytes) = bytes.split_first_chunk::<{ size_of::<u32>() }>()?;
@@ -427,7 +427,7 @@ impl<'a> BlockHeaderConsensusParameters<'a> {
             (next_solution_range, remainder) =
                 remainder.split_first_chunk::<{ size_of::<SolutionRange>() }>()?;
             // Not guaranteed to be aligned
-            let next_solution_range = SolutionRange::from_bytes(*next_solution_range);
+            let next_solution_range = SolutionRange::from_le_bytes(*next_solution_range);
 
             Some(next_solution_range)
         } else {
