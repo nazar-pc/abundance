@@ -119,7 +119,7 @@ impl TestContract {
         let read_only_section_memory_size =
             self.read_only_section_memory_size.unwrap_or_else(|| {
                 (read_only_section_file_size + self.min_read_only_padding)
-                    .next_multiple_of(size_of::<u16>() as u32)
+                    .next_multiple_of(u32::try_from(size_of::<u16>()).unwrap())
             });
         let code_offset = read_only_offset + read_only_section_file_size;
 
@@ -263,8 +263,8 @@ fn check_recovered_elf(contract_file_bytes: &[u8], elf_bytes: &[u8]) {
                         <= segment.p_vaddr(endian) + segment.p_memsz(endian)
             })
             .unwrap_or_else(|| panic!("{size} bytes at {address:#x} are not mapped"));
-        &elf_bytes[(segment.p_offset(endian) + address - segment.p_vaddr(endian)) as usize..]
-            [..size]
+        &elf_bytes[usize::try_from(segment.p_offset(endian) + address - segment.p_vaddr(endian))
+            .unwrap()..][..size]
     };
 
     // Read-only data starts at a page boundary and code follows it at the same offset as in
@@ -487,7 +487,7 @@ fn check_recovered_elf(contract_file_bytes: &[u8], elf_bytes: &[u8]) {
         assert_eq!(dynamic_entries[&DT_PLTGOT.0], got_plt_address);
         assert_eq!(dynamic_entries[&DT_JMPREL.0], section_address(".rela.plt"));
         assert_eq!(dynamic_entries[&DT_PLTRELSZ.0], 24);
-        assert_eq!(dynamic_entries[&DT_PLTREL.0], DT_RELA.0 as u64);
+        assert_eq!(dynamic_entries[&DT_PLTREL.0], DT_RELA.0.cast_unsigned());
     }
 
     assert_eq!(dynamic_symbols.symbols().count(), expected_num_symbols);
