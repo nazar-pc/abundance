@@ -198,7 +198,7 @@ The size of metadata in each table is a multiple of `K`:
 
 In tables 2 and 3 the metadata is the concatenation of all `x` values below an entry. From table 4 on it is derived from
 the hash, so every `y` depends on all `x` values below it. The extra bits make shortcuts that trade space for time more
-expensive than building the tables honestly.
+expensive.
 
 Because every entry after the first table points to two entries of the table before it, every entry of table 7 is the
 root of a binary tree with 64 leaves in the first table.
@@ -337,13 +337,15 @@ needed. That is the case here:
   tables for that record's seed: \\(2^K \\) values of \\(f_1 \\), six rounds of matching and hashing of about
   \\(2^K \\) entries each, and tens of MiB of memory for the positions kept to trace proofs back.
 
-No shortcut is known that finds the proof for one s-bucket at a fraction of that cost. Which 64 values are under a
-table-7 entry, and which s-bucket it belongs to, is only known once all matches below it have been found. Storing the
-tables instead of the masked record doesn't help, because they are much larger.
+No shortcut is known that finds the proof for one s-bucket from the seed alone at a fraction of that cost. Which 64
+values are under a table-7 entry, and which s-bucket it belongs to, is only known once all matches below it have been
+found. Storing the tables instead of the masked record doesn't help, because they are much larger.
 [Beyond Hellman's Time-Memory Trade-Offs with Applications to Proofs of Space], which Chia's construction builds on,
-analyzes the limits of such trade-offs.
+analyzes the limits of such trade-offs. A farm that keeps part of each proof can complete it with less work (see
+[Compressing plots]).
 
 [Beyond Hellman's Time-Memory Trade-Offs with Applications to Proofs of Space]: https://eprint.iacr.org/2017/893
+[Compressing plots]: ../Security.md#compressing-plots
 
 Each record has its own seed, so the cost applies per record. An honest farm, once it has plotted, builds tables only
 for the record of a winning chunk. A farm that wanted to answer audits without its plot would have to build tables again
