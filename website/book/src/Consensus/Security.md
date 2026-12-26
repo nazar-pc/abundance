@@ -52,17 +52,78 @@ it. Storing the sector costs that table building once (see [Why generating costs
 **Threat:** a farm stores its sectors in less space than their encoded chunks take, and reconstructs what an audit
 reads.
 
-An encoded chunk is a chunk XOR the 32-byte hash of a Proof-of-Space proof. The chunk can be obtained from history, but
-the hash doesn't compress. So a farm that stores less has to obtain the proof again. Storing the proofs takes five times
-the space of the plot (see [Proving]), and the tables they come from take more. Producing a proof again means building
-the tables of its record, and no shortcut is known that finds one proof at a fraction of that cost (see
-[Why generating costs more than storing]). That is plotting on demand.
+An encoded chunk is a chunk XOR the 32-byte hash of a Proof-of-Space proof. The chunk comes from history, and a farm
+that stores the same piece in several sectors can keep one copy of it for all of them. The hash doesn't compress. So a
+farm that doesn't keep the hash has to produce the proof again for every audit that reads the chunk.
+
+Producing a proof from nothing means building the tables of its record (see [Why generating costs more than storing]),
+which is [plotting on demand](#plotting-on-demand). Keeping the proofs instead takes five times the space of the plot
+(see [Proving]). In between, a farm can keep part of each proof and search for the rest when an audit needs it. The
+search is what costs. A match depends on the `y` values of both entries, and `y` is the output of a hash. So the entries
+that match a given one are only found by computing all entries of its table, and the farm has to build every table in
+which a partner is missing.
 
 [Proving]: Farming/Proving.md
 
+For example, a farm can keep one of every 8 `x` values of a proof: 8 values of `K` bits, 20 bytes instead of the 32 of
+the encoded chunk. Each kept value is a leaf of the 8 under a table-4 entry. To find the other 7, the farm builds tables
+1 to 3 of the record and follows matches up from the kept value: its partner in table 1, the partner of that pair in
+table 2, and the partner of that in table 3. That gives all 64 `x` values. Where an entry has more than one partner, the
+matches from table 4 up show which one belongs to the proof, with a few hashes as in verification. Building tables
+1 to 3 is 2 of the 6 rounds of matching, roughly a third of building all tables. The farm also needs the chunks
+themselves for every audit, so it keeps a copy of its pieces as well, and saves space only if it holds every piece in at
+least three sectors (20 + 32/3 < 32 bytes per chunk), and close to 3/8 only with many more.
+
+Audits read chunks too often for that to pay off. A record has \\( 2^{15} \\) chunks in \\( 2^{16} \\) s-buckets, so it
+has a chunk in the audited s-bucket of its sector in half of all slots, at an s-bucket that the challenge picks at
+random. A proof produced for one audit is of no use for the next, and the tables built on the way are larger than the
+record, so they can't be kept either. With the example above, a third of a table build in every second slot adds up to
+all tables of the record every 6 slots. Across the farm, that is the table building of plotting all of it again every
+6 slots, where a farm that stores its sectors does it once per replot. Even a way that needed only a hundredth of a
+table build would mean plotting again every 200 slots, about three minutes, to save part of the 1 MiB of each record.
+Compressing only some chunks of a record saves that share of the space for that share of the work, because every chunk
+is as likely to be audited as any other.
+
 Dropping part of a sector loses its chances in proportion (see [Why an audit is cheap]).
 
-<!-- TODO: quantify the best known time-memory trade-off for the Proof-of-Space parameters if an analysis is done -->
+Dropping bits of the encoded chunks themselves needs no Proof-of-Space. The farm then computes the audit hash of every
+value a chunk could have, in every slot: 2 values for one dropped bit, 256 for 8 bits. The audit hash is keyed with the
+sector slot challenge, so none of this can be done in advance (see [Auditing]). Every dropped bit saves the same 1/256
+of the space, about 0.4%, while it doubles the hashing, so each bit costs as much hashing as all bits before it
+together. 8 bits save about 3%, 32 GiB of every TiB, for about 128 million compressions per slot for 1 TiB instead of
+500,000 (see [Why an audit is cheap]). A Zen 4 core of an AMD Threadripper 7970X hashes about 77 million 32-byte inputs
+per second with BLAKE3 (see [BLAKE3 benchmarks]), so with slots of 1 s that is about 1.7 CPU cores per TiB, busy all the
+time. Every halving of the energy of a hash pays for one more bit, so hardware a thousand times as efficient as a CPU
+would allow about 10 more bits (\\( 2^{10} \approx 1000 \\)). But even 16 bits save only about 6%, for 256 times the
+hashing of 8 bits.
+
+[Auditing]: Farming/Auditing.md
+[BLAKE3 benchmarks]: https://github.com/BLAKE3-team/BLAKE3/pull/575
+
+A farm that drops bits can't recover its records from the plot anymore. A record keeps exactly as many chunks as
+recovering it needs (see [Plotting]), so erasure coding can't tell which of the possible values of a chunk is the real
+one. The record root can, but checking one chunk against it needs the rest of the record, which is uncertain in the same
+way, so all dropped bits of the record have to be guessed at once. So the farm needs each piece from elsewhere to prove
+a solution.
+
+Each dropped bit also doubles the values that land in the solution range, and only the real one makes a solution. The
+farm finds out which one is real by building the tables of the record and comparing with the chunk of the piece. All
+farms together get `slot_probability` candidates per slot, planned to be 1/12 (see [The solution range]), so with 8 bits
+a farm with 1% of all space builds tables for 256 · 1% · 1/12 ≈ 0.2 candidates per slot, little next to the hashing.
+
+[The solution range]: Farming/Auditing.md#the-solution-range
+
+So dropping bits isn't worth it. Whatever the hardware, it saves a few percent of space at most, and the farm pays for
+it in hashing for as long as it farms. A farm that keeps a copy of its pieces next to the plot, one for all sectors with
+the same piece, pays for the copy as well: 8 dropped bits save 1/32 of the plot, so the copy takes more space than they
+save unless the farm holds every piece in more than 32 sectors. A farm that instead downloads each piece within the time
+that proving has (see [Time budget]) keeps no history in its plot, but gets no more than the same few percent for it,
+and misses a block whenever a download is late. Storing whole encoded chunks stays the cheapest way to farm.
+
+[Time budget]: Farming/Proving.md#time-budget
+
+<!-- TODO: quantify the cheapest known way to produce a proof from a part of it, as a share of building the tables of
+     its record, if an analysis is done -->
 
 ### Choosing among proofs
 
@@ -78,11 +139,10 @@ chunks is a convention of the farmer (see [Which proofs are used]). So a farm ca
 
 With the reference table builder, that is up to 1.77 times the chunks of a record. A builder that doesn't drop any proof
 candidates finds up to 1.96 times the chunks, but takes about 1.57 times as long. Each extra chunk takes as much space
-as a chunk of another record and gives the same chance, so the farm wins no more per byte. Copies can't be compressed
-either: deriving one from another needs both proofs, which is plotting on demand. The farm only saves table building,
-downloading pieces and erasure coding, about 43% per byte with the reference table builder (\\( 1 - 1 / 1.77 \\)). That
-is a one-time cost of a sector, small compared to storing and auditing it until history has grown about four times (see
-[Replot schedule]).
+as a chunk of another record and gives the same chance, so the farm wins no more per byte. Copies don't compress better
+than other chunks: deriving one from another needs both proofs. The farm only saves table building, downloading pieces
+and erasure coding, about 43% per byte with the reference table builder (\\( 1 - 1 / 1.77 \\)). That is a one-time cost
+of a sector, small compared to storing and auditing it until history has grown about four times (see [Replot schedule]).
 
 [Which proofs are used]: Primitives/Proof_of_Space.md#which-proofs-are-used
 [Replot schedule]: Farming/Replot_schedule.md
