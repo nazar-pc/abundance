@@ -18,7 +18,7 @@ impl<const KEY: [u8; KEY_LEN]> MerkleHasher for Blake3StaticMerkleHasher<KEY> {
 
     #[inline(always)]
     fn hash_pair(&self, pair: &[[u8; OUT_LEN]; 2]) -> [u8; OUT_LEN] {
-        ab_blake3::single_block_keyed_hash(self.node_key(), pair.as_flattened())
+        ab_blake3::single_block_keyed_hash(&KEY, pair.as_flattened())
             .expect("Exactly one block worth of data; qed")
     }
 
@@ -29,7 +29,7 @@ impl<const KEY: [u8; KEY_LEN]> MerkleHasher for Blake3StaticMerkleHasher<KEY> {
     ) -> [[u8; OUT_LEN]; NUM_PAIRS] {
         let mut hashes = [[0; _]; NUM_PAIRS];
         ab_blake3::single_block_keyed_hash_many_exact(
-            self.node_key(),
+            &KEY,
             pairs.flatten_each_ref::<BLOCK_LEN>(),
             &mut hashes,
         );
@@ -38,7 +38,8 @@ impl<const KEY: [u8; KEY_LEN]> MerkleHasher for Blake3StaticMerkleHasher<KEY> {
 
     #[inline(always)]
     fn hash_single_leaf(&self, leaf: &[u8; OUT_LEN]) -> [u8; OUT_LEN] {
-        self.single_leaf_root(leaf)
+        // The key doesn't depend on the tree size, so a single leaf is the root of the tree
+        *leaf
     }
 }
 
@@ -52,17 +53,6 @@ const impl<const KEY: [u8; KEY_LEN]> Default for Blake3StaticMerkleHasher<KEY> {
 impl<const KEY: [u8; KEY_LEN]> Blake3StaticMerkleHasher<KEY> {
     /// Key of keyed BLAKE3 hash
     pub const KEY: [u8; KEY_LEN] = KEY;
-
-    #[inline(always)]
-    fn node_key(&self) -> &[u8; KEY_LEN] {
-        &KEY
-    }
-
-    /// The key doesn't depend on the tree size, so a single leaf is the root of the tree
-    #[inline(always)]
-    fn single_leaf_root(self, leaf: &[u8; OUT_LEN]) -> [u8; OUT_LEN] {
-        *leaf
-    }
 }
 
 /// Keyed BLAKE3 hasher of inner nodes with [`Self::key()`], which commits to the tree size.

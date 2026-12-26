@@ -89,7 +89,7 @@ where
     {
         let block_number = parent_header.prefix.number + BlockNumber::ONE;
 
-        let header_prefix = self.create_header_prefix(
+        let header_prefix = Self::create_header_prefix(
             parent_block_root,
             parent_header.prefix.timestamp,
             &parent_block_details.mmr_with_block,
@@ -173,7 +173,6 @@ where
     }
 
     fn create_header_prefix(
-        &self,
         parent_block_root: &BlockRoot,
         parent_timestamp: BlockTimestamp,
         mmr_with_block: &BlockMerkleMountainRange,
@@ -234,6 +233,9 @@ where
         &self,
         parent_block_details: &BlockDetails,
     ) -> (Blake3Hash, Arc<[ContractSlotState]>) {
+        // TODO: Use it
+        let _: &Self = self;
+
         let global_state = GlobalState::new(&parent_block_details.system_contract_states);
 
         // TODO: Execute block

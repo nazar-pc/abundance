@@ -328,21 +328,19 @@ fn data_enum() {
 /// The parsing methods create their own references, so the step is called directly.
 #[test]
 fn constant_named_like_a_local() {
-    #[derive(Debug, Copy, Clone, PartialEq, Eq, TrivialType)]
-    #[repr(u8)]
-    #[trivial_type(validate = Self::is_valid)]
-    enum Single {
-        Only,
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "`validate` functions take a reference"
+    )]
+    fn single_is_valid(_value: &Single) -> bool {
+        true
     }
 
-    impl Single {
-        #[expect(
-            clippy::trivially_copy_pass_by_ref,
-            reason = "`validate` functions take a reference"
-        )]
-        const fn is_valid(&self) -> bool {
-            true
-        }
+    #[derive(Debug, Copy, Clone, PartialEq, Eq, TrivialType)]
+    #[repr(u8)]
+    #[trivial_type(validate = single_is_valid)]
+    enum Single {
+        Only,
     }
 
     // Matches every value of `Single`, a binding with this name in the step would be a constant
