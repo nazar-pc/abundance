@@ -1,0 +1,380 @@
+<!DOCTYPE HTML>
+<html lang="en" class="light sidebar-visible" dir="ltr">
+    <head>
+        <!-- Book generated using mdBook -->
+        <meta charset="UTF-8">
+        <title>Proof-of-Time in blocks - Project Abundance</title>
+
+
+        <!-- Custom HTML head -->
+
+        <meta name="description" content="">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="theme-color" content="#ffffff">
+
+        <link rel="icon" href="../../favicon-de23e50b.svg">
+        <link rel="shortcut icon" href="../../favicon-8114d1fc.png">
+        <link rel="stylesheet" href="../../css/variables-8adf115d.css">
+        <link rel="stylesheet" href="../../css/general-e96d0476.css">
+        <link rel="stylesheet" href="../../css/chrome-d279d366.css">
+        <link rel="stylesheet" href="../../css/print-9e4910d8.css" media="print">
+
+        <!-- Fonts -->
+        <link rel="stylesheet" href="../../fonts/fonts-9644e21d.css">
+
+        <!-- Highlight.js Stylesheets -->
+        <link rel="stylesheet" id="mdbook-highlight-css" href="../../highlight-493f70e1.css">
+        <link rel="stylesheet" id="mdbook-tomorrow-night-css" href="../../tomorrow-night-4c0ae647.css">
+        <link rel="stylesheet" id="mdbook-ayu-highlight-css" href="../../ayu-highlight-3fdfc3ac.css">
+
+        <!-- Custom theme stylesheets -->
+
+        <!-- MathJax -->
+        <script async src="https://cdnjs.cloudflare.com/ajax/libs/mathjax/2.7.1/MathJax.js?config=TeX-AMS-MML_HTMLorMML"></script>
+
+        <!-- Provide site root and default themes to javascript -->
+        <script>
+            const path_to_root = "../../";
+            const default_light_theme = "light";
+            const default_dark_theme = "ayu";
+            window.path_to_searchindex_js = "../../searchindex-31ae4a93.js";
+        </script>
+        <!-- Start loading toc.js asap -->
+        <script src="../../toc-7b819d76.js"></script>
+    </head>
+    <body>
+    <div id="mdbook-help-container">
+        <div id="mdbook-help-popup">
+            <h2 class="mdbook-help-title">Keyboard shortcuts</h2>
+            <div>
+                <p>Press <kbd>←</kbd> or <kbd>→</kbd> to navigate between chapters</p>
+                <p>Press <kbd>S</kbd> or <kbd>/</kbd> to search in the book</p>
+                <p>Press <kbd>?</kbd> to show this help</p>
+                <p>Press <kbd>Esc</kbd> to hide this help</p>
+            </div>
+        </div>
+    </div>
+    <div id="mdbook-body-container">
+        <!-- Work around some values being stored in localStorage wrapped in quotes -->
+        <script>
+            try {
+                let theme = localStorage.getItem('mdbook-theme');
+                let sidebar = localStorage.getItem('mdbook-sidebar');
+
+                if (theme.startsWith('"') && theme.endsWith('"')) {
+                    localStorage.setItem('mdbook-theme', theme.slice(1, theme.length - 1));
+                }
+
+                if (sidebar.startsWith('"') && sidebar.endsWith('"')) {
+                    localStorage.setItem('mdbook-sidebar', sidebar.slice(1, sidebar.length - 1));
+                }
+            } catch (e) { }
+        </script>
+
+        <!-- Set the theme before any content is loaded, prevents flash -->
+        <script>
+            const default_theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? default_dark_theme : default_light_theme;
+            let theme;
+            try { theme = localStorage.getItem('mdbook-theme'); } catch(e) { }
+            if (theme === null || theme === undefined) { theme = default_theme; }
+            const html = document.documentElement;
+            html.classList.remove('light')
+            html.classList.add(theme);
+            html.classList.add("js");
+        </script>
+
+        <input type="checkbox" id="mdbook-sidebar-toggle-anchor" class="hidden">
+
+        <!-- Hide / unhide sidebar before it is displayed -->
+        <script>
+            let sidebar = null;
+            const sidebar_toggle = document.getElementById("mdbook-sidebar-toggle-anchor");
+            if (document.body.clientWidth >= 1080) {
+                try { sidebar = localStorage.getItem('mdbook-sidebar'); } catch(e) { }
+                sidebar = sidebar || 'visible';
+            } else {
+                sidebar = 'hidden';
+                sidebar_toggle.checked = false;
+            }
+            if (sidebar === 'visible') {
+                sidebar_toggle.checked = true;
+            } else {
+                html.classList.remove('sidebar-visible');
+            }
+        </script>
+
+        <nav id="mdbook-sidebar" class="sidebar" aria-label="Table of contents">
+            <!-- populated by js -->
+            <mdbook-sidebar-scrollbox class="sidebar-scrollbox"></mdbook-sidebar-scrollbox>
+            <noscript>
+                <iframe class="sidebar-iframe-outer" src="../../toc.html"></iframe>
+            </noscript>
+            <div id="mdbook-sidebar-resize-handle" class="sidebar-resize-handle">
+                <div class="sidebar-resize-indicator"></div>
+            </div>
+        </nav>
+
+        <div id="mdbook-page-wrapper" class="page-wrapper">
+
+            <div class="page">
+                <div id="mdbook-menu-bar-hover-placeholder"></div>
+                <div id="mdbook-menu-bar" class="menu-bar sticky">
+                    <div class="left-buttons">
+                        <label id="mdbook-sidebar-toggle" class="icon-button" for="mdbook-sidebar-toggle-anchor" title="Toggle Table of Contents" aria-label="Toggle Table of Contents" aria-controls="mdbook-sidebar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M0 96C0 78.3 14.3 64 32 64H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32C14.3 128 0 113.7 0 96zM0 256c0-17.7 14.3-32 32-32H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32c-17.7 0-32-14.3-32-32zM448 416c0 17.7-14.3 32-32 32H32c-17.7 0-32-14.3-32-32s14.3-32 32-32H416c17.7 0 32 14.3 32 32z"/></svg></span>
+                        </label>
+                        <button id="mdbook-theme-toggle" class="icon-button" type="button" title="Change theme" aria-label="Change theme" aria-haspopup="true" aria-expanded="false" aria-controls="mdbook-theme-list">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M371.3 367.1c27.3-3.9 51.9-19.4 67.2-42.9L600.2 74.1c12.6-19.5 9.4-45.3-7.6-61.2S549.7-4.4 531.1 9.6L294.4 187.2c-24 18-38.2 46.1-38.4 76.1L371.3 367.1zm-19.6 25.4l-116-104.4C175.9 290.3 128 339.6 128 400c0 3.9 .2 7.8 .6 11.6c1.8 17.5-10.2 36.4-27.8 36.4H96c-17.7 0-32 14.3-32 32s14.3 32 32 32H240c61.9 0 112-50.1 112-112c0-2.5-.1-5-.2-7.5z"/></svg></span>
+                        </button>
+                        <ul id="mdbook-theme-list" class="theme-popup" aria-label="Themes" role="menu">
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-default_theme">Auto</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-light">Light</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-rust">Rust</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-coal">Coal</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-navy">Navy</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-ayu">Ayu</button></li>
+                        </ul>
+                        <button id="mdbook-search-toggle" class="icon-button" type="button" title="Search (`/`)" aria-label="Toggle Searchbar" aria-expanded="false" aria-keyshortcuts="/ s" aria-controls="mdbook-searchbar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M416 208c0 45.9-14.9 88.3-40 122.7L502.6 457.4c12.5 12.5 12.5 32.8 0 45.3s-32.8 12.5-45.3 0L330.7 376c-34.4 25.2-76.8 40-122.7 40C93.1 416 0 322.9 0 208S93.1 0 208 0S416 93.1 416 208zM208 352c79.5 0 144-64.5 144-144s-64.5-144-144-144S64 128.5 64 208s64.5 144 144 144z"/></svg></span>
+                        </button>
+                    </div>
+
+                    <h1 class="menu-title">Project Abundance</h1>
+
+                    <div class="right-buttons">
+                        <a href="../../print.html" title="Print this book" aria-label="Print this book">
+                            <span class=fa-svg id="print-button"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M128 0C92.7 0 64 28.7 64 64v96h64V64H354.7L384 93.3V160h64V93.3c0-17-6.7-33.3-18.7-45.3L400 18.7C388 6.7 371.7 0 354.7 0H128zM384 352v32 64H128V384 368 352H384zm64 32h32c17.7 0 32-14.3 32-32V256c0-35.3-28.7-64-64-64H64c-35.3 0-64 28.7-64 64v96c0 17.7 14.3 32 32 32H64v64c0 35.3 28.7 64 64 64H384c35.3 0 64-28.7 64-64V384zm-16-88c-13.3 0-24-10.7-24-24s10.7-24 24-24s24 10.7 24 24s-10.7 24-24 24z"/></svg></span>
+                        </a>
+                        <a href="https://github.com/nazar-pc/abundance/tree/main/website/book" title="Git repository" aria-label="Git repository">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 496 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M165.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6zm-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3zm44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9zM244.8 8C106.1 8 0 113.3 0 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C428.2 457.8 496 362.9 496 252 496 113.3 383.5 8 244.8 8zM97.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1zm-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7zm32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1zm-11.4-14.7c-1.6 1-1.6 3.6 0 5.9 1.6 2.3 4.3 3.3 5.6 2.3 1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2z"/></svg></span>
+                        </a>
+
+                    </div>
+                </div>
+
+                <div id="mdbook-search-wrapper" class="hidden">
+                    <form id="mdbook-searchbar-outer" class="searchbar-outer">
+                        <div class="search-wrapper">
+                            <input type="search" id="mdbook-searchbar" name="searchbar" placeholder="Search this book ..." aria-controls="mdbook-searchresults-outer" aria-describedby="searchresults-header">
+                            <div class="spinner-wrapper">
+                                <span class=fa-svg id="fa-spin"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M304 48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zm0 416c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM48 304c26.5 0 48-21.5 48-48s-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48zm464-48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM142.9 437c18.7-18.7 18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zm0-294.2c18.7-18.7 18.7-49.1 0-67.9S93.7 56.2 75 75s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zM369.1 437c18.7 18.7 49.1 18.7 67.9 0s18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9z"/></svg></span>
+                            </div>
+                        </div>
+                    </form>
+                    <div id="mdbook-searchresults-outer" class="searchresults-outer hidden">
+                        <div id="mdbook-searchresults-header" class="searchresults-header"></div>
+                        <ul id="mdbook-searchresults">
+                        </ul>
+                    </div>
+                </div>
+
+                <!-- Apply ARIA attributes after the sidebar and the sidebar toggle button are added to the DOM -->
+                <script>
+                    document.getElementById('mdbook-sidebar-toggle').setAttribute('aria-expanded', sidebar === 'visible');
+                    document.getElementById('mdbook-sidebar').setAttribute('aria-hidden', sidebar !== 'visible');
+                    Array.from(document.querySelectorAll('#mdbook-sidebar a')).forEach(function(link) {
+                        link.setAttribute('tabIndex', sidebar === 'visible' ? 0 : -1);
+                    });
+                </script>
+
+                <div id="mdbook-content" class="content">
+                    <main>
+                        <h1 id="proof-of-time-in-blocks"><a class="header" href="#proof-of-time-in-blocks">Proof-of-Time in blocks</a></h1>
+<p>The Proof-of-Time chain by itself is described in <a href="../Slots.html">Slots</a>. Blocks add two things to it. First, beacon chain blocks
+carry checkpoints of the chain. So every slot output that a block uses can be checked from blocks alone, without
+computing the chain. Second, blocks feed entropy back into the chain, so that its future slots depend on the blockchain
+and not only on the output of slot 0.</p>
+<blockquote class="blockquote-tag blockquote-tag-tip">
+<p class="blockquote-tag-title"><svg viewbox="0 0 16 16" width="18" height="18"><path d="M8 1.5c-2.363 0-4 1.69-4 3.75 0 .984.424 1.625.984 2.304l.214.253c.223.264.47.556.673.848.284.411.537.896.621 1.49a.75.75 0 0 1-1.484.211c-.04-.282-.163-.547-.37-.847a8.456 8.456 0 0 0-.542-.68c-.084-.1-.173-.205-.268-.32C3.201 7.75 2.5 6.766 2.5 5.25 2.5 2.31 4.863 0 8 0s5.5 2.31 5.5 5.25c0 1.516-.701 2.5-1.328 3.259-.095.115-.184.22-.268.319-.207.245-.383.453-.541.681-.208.3-.33.565-.37.847a.751.751 0 0 1-1.485-.212c.084-.593.337-1.078.621-1.489.203-.292.45-.584.673-.848.075-.088.147-.173.213-.253.561-.679.985-1.32.985-2.304 0-2.06-1.637-3.75-4-3.75ZM5.75 12h4.5a.75.75 0 0 1 0 1.5h-4.5a.75.75 0 0 1 0-1.5ZM6 15.25a.75.75 0 0 1 .75-.75h2.5a.75.75 0 0 1 0 1.5h-2.5a.75.75 0 0 1-.75-.75Z"></path></svg>Tip</p>
+<p><strong>From Subspace</strong></p>
+<p>The future Proof-of-Time output, the checkpoint coverage and the injection schedule come from Subspace. Subspace
+carries the checkpoints in a block justification, which the block hash doesn’t cover. Abundance puts them in the block
+body, so the block root commits to them.</p>
+</blockquote>
+<h2 id="future-proof-of-time"><a class="header" href="#future-proof-of-time">Future Proof-of-Time</a></h2>
+<p>The consensus info of every block header (<a href="/rust-docs/ab_core_primitives/block/header/struct.BlockHeaderConsensusInfo.html"><code>BlockHeaderConsensusInfo</code></a>) contains three values that tie the block to
+the Proof-of-Time chain:</p>
+<ul>
+<li><code>slot</code>: the slot <code>s</code> the block claims;</li>
+<li><code>proof_of_time</code>: the output of slot <code>s</code>, from which the global challenge of the solution is derived;</li>
+<li><code>future_proof_of_time</code>: the output of slot <code>s + block_authoring_delay</code>, the block’s future slot.</li>
+</ul>
+<p>A block can be built only once the chain has reached its future slot, which gives farms time to prove (see
+<a href="../Slots.html#slot-numbers">Slot numbers</a>). The future output is also where the chain continues after the block. The next block’s checkpoints
+start after it, and so does a node that follows the block (see <a href="#finding-the-next-slot-input">Finding the next slot input</a>). The genesis block is the
+one exception: its future slot is its own slot, slot 0 (see <a href="../Slots.html#the-genesis-block">The genesis block</a>).</p>
+<h2 id="checkpoint-coverage"><a class="header" href="#checkpoint-coverage">Checkpoint coverage</a></h2>
+<p>Checkpoints let a node check the chain without computing it (see <a href="../Slots.html#timekeepers">Timekeepers</a>). The body of a beacon chain block
+(<a href="/rust-docs/ab_core_primitives/block/body/struct.BeaconChainBody.html"><code>BeaconChainBody</code></a>) carries one set of eight checkpoints (<a href="/rust-docs/ab_core_primitives/pot/struct.PotCheckpoints.html"><code>PotCheckpoints</code></a>) for every slot after its parent’s future
+slot, up to and including its own future slot. The last set ends in the block’s future output.</p>
+<p>Both future slots are <code>block_authoring_delay</code> slots after their block’s slot. So the number of sets is the difference
+between the block’s slot and its parent’s: 8 in the example below. Block 1 carries <code>block_authoring_delay</code> sets more,
+because its checkpoints start at slot 1. With a block planned in about one slot in 12, that is about 12 sets of 128
+bytes on average, 1536 bytes.</p>
+<pre><svg xmlns="http://www.w3.org/2000/svg" data-d2-version="v0.12.0" preserveaspectratio="xMinYMin meet" viewbox="0 0 977 182"><svg class="d2-143883917 d2-svg" width="977" height="182" viewbox="-1 -1 977 182"><rect x="-1" y="-1" width="977" height="182" class=" fill-N7" stroke-width="0" /><style>.d2-143883917 .text{font-family:d2-143883917-font-regular}@font-face{font-family:d2-143883917-font-regular;src:url(data:font/woff2;base64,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)}.d2-143883917 .text-bold{font-family:d2-143883917-font-bold}@font-face{font-family:d2-143883917-font-bold;src:url(data:font/woff2;base64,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)}.shape{shape-rendering:geometricPrecision;stroke-linejoin:round}.connection{stroke-linecap:round;stroke-linejoin:round}.d2-143883917 .fill-N1{fill:#1c2128}.d2-143883917 .fill-N7{fill:transparent}.d2-143883917 .fill-B1{fill:#33597f}.d2-143883917 .fill-B4{fill:#e3ebf4}.d2-143883917 .fill-B5{fill:#eef3f9}.d2-143883917 .stroke-B1{stroke:#33597f}.d2-143883917 .stroke-B2{stroke:#55799e}.appendix text.text{fill:#1c2128}@media screen and (prefers-color-scheme:dark){.d2-143883917 .fill-N1{fill:#d5dae1}.d2-143883917 .fill-N7{fill:transparent}.d2-143883917 .fill-B1{fill:#82aedb}.d2-143883917 .fill-B4{fill:#1b2633}.d2-143883917 .fill-B5{fill:#223144}.d2-143883917 .stroke-B1{stroke:#82aedb}.d2-143883917 .stroke-B2{stroke:#5b81a8}.appendix text.text{fill:#d5dae1}} </style><g class="YQ=="><g class="shape"><rect x="0" y="0" width="460" height="180" rx="10" class=" stroke-B1 fill-B4" style="stroke-width:1;stroke-opacity:0.3;" /></g><text x="230" y="33" class="text fill-N1" style="text-anchor:middle;font-size:28px">checkpoints in block A</text></g><g class="Yg=="><g class="shape"><rect x="500" y="0" width="475" height="180" rx="10" class=" stroke-B1 fill-B4" style="stroke-width:1;stroke-opacity:0.3;" /></g><text x="737.5" y="33" class="text fill-N1" style="text-anchor:middle;font-size:28px">checkpoints in block B</text></g><g class="YS5z"><g class="shape"><rect x="60" y="60" width="40" height="60" rx="6" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="80" y="95.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">…</text></g><g class="YS5zMTAw"><g class="shape"><rect x="140" y="60" width="83" height="60" rx="6" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="181.5" y="87.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px"><tspan x="181.5" dy="0">100</tspan><tspan x="181.5" dy="18.5">block A</tspan></text></g><g class="YS5zMTA0"><g class="shape"><rect x="263" y="60" width="137" height="60" rx="6" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="331.5" y="87.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px"><tspan x="331.5" dy="0">104</tspan><tspan x="331.5" dy="18.5">future slot of A</tspan></text></g><g class="Yi5zMTA1"><g class="shape"><rect x="560" y="60" width="55" height="60" rx="6" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="587.5" y="95.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">105</text></g><g class="Yi5zMTA4"><g class="shape"><rect x="655" y="60" width="83" height="60" rx="6" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="696.5" y="87.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px"><tspan x="696.5" dy="0">108</tspan><tspan x="696.5" dy="18.5">block B</tspan></text></g><g class="Yi5zMTEy"><g class="shape"><rect x="778" y="60" width="137" height="60" rx="6" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="846.5" y="87.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px"><tspan x="846.5" dy="0">112</tspan><tspan x="846.5" dy="18.5">future slot of B</tspan></text></g><g class="YS4ocyAtJmd0OyBzMTAwKVswXQ=="><marker id="mk-143883917-1bs1sx6_" markerwidth="10" markerheight="12" refx="7.75" refy="6" viewbox="0 0 10 12" orient="auto" markerunits="userSpaceOnUse"><polygon points="0,0 10,6 0,12" class="connection fill-B1" stroke-width="1.5" /></marker><path d="M 101.5 90 L 137 90" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-143883917-1bs1sx6_)" mask="url(#d2-143883917)" /></g><g class="YS4oczEwMCAtJmd0OyBzMTA0KVswXQ=="><path d="M 224.5 90 L 260 90" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-143883917-1bs1sx6_)" mask="url(#d2-143883917)" /></g><g class="Yi4oczEwNSAtJmd0OyBzMTA4KVswXQ=="><path d="M 616.5 90 L 652 90" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-143883917-1bs1sx6_)" mask="url(#d2-143883917)" /></g><g class="Yi4oczEwOCAtJmd0OyBzMTEyKVswXQ=="><path d="M 739.5 90 L 775 90" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-143883917-1bs1sx6_)" mask="url(#d2-143883917)" /></g><g class="KGEuczEwNCAtJmd0OyBiLnMxMDUpWzBd"><path d="M 401.5 90 L 557 90" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-143883917-1bs1sx6_)" mask="url(#d2-143883917)" /></g><mask id="d2-143883917" maskunits="userSpaceOnUse" x="-1" y="-1" width="977" height="182"><rect x="-1" y="-1" width="977" height="182" fill="white" /></mask></svg></svg>
+</pre>
+
+<p>Block A at slot 100 and its child B at slot 108, with <code>block_authoring_delay</code> = 4. B carries the checkpoints of slots
+105 to 112.</p>
+<p>Each block’s checkpoints start where its parent’s ended. So along one chain of blocks, every slot from slot 1 up to the
+future slot of the last block is in exactly one block. A node that imports the blocks of a chain checks every slot once.
+When a block arrives, the slots up to its parent’s future slot have been checked already, with the checkpoints of its
+ancestors. The block adds only the slots after that.</p>
+<p>Checkpoints count toward the size of a block. A beacon chain block may have 5 MiB, so it can follow its parent by at
+most about 40,960 slots. The gap only gets that long if block production stops for more than 11 hours, for example
+because of a software bug. The chain can still continue after that. A node that restarts takes its Proof-of-Time state
+from the best block (see <a href="../Slots.html#following-the-best-block">Following the best block</a>), so it computes the slots after that block again and farms audit
+them again. Slot numbers count Proof-of-Time evaluations, not the time that has passed, so blocks for these slots are
+valid.</p>
+<h2 id="entropy-injection"><a class="header" href="#entropy-injection">Entropy injection</a></h2>
+<p>Injection makes the chain depend on blocks, so that nobody can compute it far in advance (see
+<a href="../Slots.html#the-proof-of-time-chain">The Proof-of-Time chain</a>). Every block whose block number <code>n</code> is a multiple of <code>entropy_injection_interval</code> is an
+injection block:</p>
+<ol>
+<li>The source block is the block with block number
+<code>n - entropy_injection_interval · entropy_injection_lookback_depth</code> on the same chain. If that is 0 or less, the
+block injects nothing.</li>
+<li>The entropy is the BLAKE3 hash of the solution chunk of the source block followed by its Proof-of-Time output
+(<a href="/rust-docs/ab_core_primitives/pot/struct.PotOutput.html#method.derive_pot_entropy"><code>derive_pot_entropy()</code></a>).</li>
+<li>The block header announces a Proof-of-Time parameters change (<a href="/rust-docs/ab_core_primitives/pot/struct.PotParametersChange.html"><code>PotParametersChange</code></a>). It holds the entropy and
+the slot at which it is mixed in: the block’s slot plus <code>entropy_injection_delay</code>.</li>
+</ol>
+<p>The planned <code>entropy_injection_interval</code> is 100 blocks and the planned <code>entropy_injection_lookback_depth</code> is 2.
+<code>entropy_injection_delay</code> is currently 15 slots. So the first injection block is block 300, with entropy from block 100.
+Block 400 injects entropy from block 200, and so on. With about 12 s per block, fresh entropy enters the chain about
+every 20 minutes.</p>
+<pre><svg xmlns="http://www.w3.org/2000/svg" data-d2-version="v0.12.0" preserveaspectratio="xMinYMin meet" viewbox="0 0 651 250"><svg class="d2-4184348507 d2-svg" width="651" height="250" viewbox="-1 -95 651 250"><rect x="-1" y="-95" width="651" height="250" class=" fill-N7" stroke-width="0" /><style>.d2-4184348507 .text{font-family:d2-4184348507-font-regular}@font-face{font-family:d2-4184348507-font-regular;src:url(data:font/woff2;base64,d09GMgABAAAAAAUIAAoAAAAABzgAAAS/AAILhQAAAAAAAAAAAAAAAAAAAAAAAAAABmAAZAqJCIcdCyQAATYCJANEBCAFPAcgA70CAICqqqrqn1XVIjLC1D2WzIhMj4yMJSMqKsMjMj0yI6Mio9zDPWMxz4iMCI/wsvAlPaIiyiMywyMjYYn0qMqCzMo6eEBWZRaYVRQUJFQWRGZCVmRmZGZlZWZlAlRUJVRBQGZBZlYCLBW1JKR5eAIUJEAlFIBXQW6VUFCVmXVIN0vPuzbL1MfYJctjsTgcFh+7jOWx+FjAYoVweqrjbAxaWYIDjKaSj5EEUIWuA9DqhxHSi0pSDFCexJjAKBWCoM8AMEB010sNHahDoa7Tx3oywO6QzEKQiRIoEqefACjsoEnAQAAYIEAF/rnIAANFIfoQwhC2YQRvYaeud7HuwwYMYUucnh26rt/Tj+oT+mH9oH5AH9f3s/ETJDNBuwjAPIAEATKjy6R9gVBkTXQdBOQdGpyXK2YZc+bML8rOMGQZ55oWLhIMXmWWjMb8o19dEhWttHI6xtUoqFgkfqv51F9sRNMQ+clbyMEYV2+YfYQLYpF4SvOpfnL6pqjMaIhE+5RZKpwEK0TGswzRKFd/LF9xSusyjs6KisaZSPxkNMbVb7KXnxQVgEOknHEvPx/j6q2872NcjYKKbPSKqHj8TXgV3vkyU0sFdx1FRNN8aowoUSMS9SbxxXx6lqA1TVRmrV5018Rnpgbf3WBl0tUlnk9Pioq2nP4C0ojZzwfjPx+5zNXPFyw+/jX3+7j3wJc5/ND5XD/3eEXfwXMLxfGzJo9XOTnfv/8EV28XFHTxwIFoHp+I5Xbz189qGmecJimnyegZrn6ByKnL3O5urnd/5DmYUTDnWGnZ2oKrz7P7S62Bjs3dZdIQy3Wbs+uLb1n27kgL2irMWXjGu7e8t7PDOhK0ryq7+z+TpzuvSxvZdGupSaqzNSQe7Mlf8rhErvE7+zGf1w/V2sMdbkd4vX1Vz4ZdG40ppmahzde9pvj4kWt/tOfdLBFaHG2vrnS3IzjZ4KgXXC2Sb+2C8af5ZxZJva7BxsFJyHEp2cn+abWU1/z+YJ1r5dLW5mBPlWyWLlqqG1uCslm6WFHd2BKEHJeSnazIZal0rQn2VMlm6eLykhNSEGncFrI5wm7ZEQ7ZbLUDNkdYdjvCAzZb4+q2UKenbXC1wzXo6XSF8NrMlDTIePuS8t6+PWHZur3XXlPUkJdDPMffTqptD3W5rf3OgnurdT4LOS4l+9lY0yvmvKH0pqmV6QUNK8ZqcJ+31waajc2OViF1r/OD3Y2705ahzHhn6kX1faR99mLfn4G6Tcd2XhUmA8esm3z7nhz+N7Bm27VDmvDDOxfqtyHwa8a1qfS6cFWquevh5JW4t99wztR0VDgyr2nCZ3BfMKZbWqWlkONyHC2mhzmmRybTI1POQ9CXkQ4gGRnvggKAE8AUvQCyfOjw941bH4+9kV77Xwpjf+0k7js9R476sO+GKqoT1sRvKcPsOk4MhBqFHBWYib+BlPGENWFNGV7+ozUy6RgCuA6Q56ii5aggT2AhLyEfT+Fkdsi0GDLNh4WWQybdkIkME7mENHIbBjyFDOg3mKkz8SEMCGFOhA2IcMLirLlgIEIqklEGoBPD2I4RrMcAOtGHrXgTboxgGMsgYwCD2I7N6MMIA2sA+s+o9NEFAAAAAAAYAA==)}.d2-4184348507 .text-bold{font-family:d2-4184348507-font-bold}@font-face{font-family:d2-4184348507-font-bold;src:url(data:font/woff2;base64,d09GMgABAAAAAAVAAAoAAAAAB3gAAAT3AAILhQAAAAAAAAAAAAAAAAAAAAAAAAAABmAAXAqJYIdwCyQAATYCJAM4BCAFNgcgg9kCAICqqqrqn9XMIiPC1CPTvaIiwjMzItPTw8Mz3DMiMj0zPaMi0tPDPd3DswLcM8Ihwt2tMjwiMr2iIjIyMzw8I9wzPSrBE8odcoEs9wKoyoxMqKiCgsysqKjKisyqgoACz6rIiIzMyqxMiIzKrEyoTA/3rCyoQx6qsjZYAaoSqg5h/rfzvd82YOja7WMYhmEYbjeWMPwYYDghnNNpj5MQFOh2aADLaJnLyAKYOPMCADuXGdKBtUQDMDSbZTmWYbgdYJ4CYAHObLZuboICClFkfhcXAOxDIlOAnLmChvzJnASgcNBCwIIAkICDE4AU0jMOFVgFPTrRiwBCoghV7Gvgwx4EEBRF8bH4g/hIfFd8WxwWT+XwBVQms68E8CxAXgWYXJUZ4ABbYcCAIAMP7ORfXsIX0KV5UqmkXC6R5pVoeaqQuONpEssIp6/w8VvPeaYyNDEHhlfyH6aExNQqkrqD6JgvntbyCj6LwnUhQxNzc4imUp5EhsT4uAFjF33xdBC8f07jmuTjKUTnaGJqpXsiRbMoQwXq2sZ7XOhDP4ty0TGaeLPIfTLp8x46F7trOkNM7ni6Vrg0SxMXSOz8pPqDu9dJrEQG57/i44jO6t//+hqiqVzYCE8EgYKCR3SaJs4VuUdv+L6NkSbCkTyJq4N8hY9fXg9T05RQliczmY2Uo6Akk8mQ2H0+fqfc82UNvM2acp6boRTueNoojM3RxD0S+yTNEw7/t1K55+qwRFPP4yaFIeWlJJZZyg+Py7cRCfFSZiNcEfqghJ1kucebB971OS1ylUB4Qsn28v9PU2uTp67xkHBioVStWf50/fodv+0urd3e5R8oHjzB/WpTZvcvtimFrbmTJfIfYaUrNivuccng9NBHrH3WUqw0CJuq9jrcGwc7jEJYra93HPVUvHZbdxByWt9nMIWaW7YE9xmsVbaSz6wdFQq90W42GR1r5Kmqmu1N7iUwT79+gnvnxtmPb0+Wngl8YbQdwAx11LbaS4c0RSQ3a4dT1pu0oYDW9RksoeYWS7DPUFfnN1iCLc2WkN9g3F9Z6TCZK+2VVRV2s6nCgftU113WYfbKf1m+Ip0vu3n/re/eG9TU97jdNR71E7MwpF9Ss1J+rP3/68eqLDvbINK2xl2eWavfniU9dOBwOBie0apKJEeGCneX7UE27Y6MjYxERru7I6MjI5Gxrv7FocJ2QSj09i+W9xd5BaGoPQRbOB4Ie2u2LM3v5cJhlLmcjkikvqdyNTTK7pebGh/71lrr2nXrWzfpa/u8ffqBZGE0gr/p1l7dSkvb7frS8tX7VcUTDQX1PZ559YqQWun/tmHbRZ+29sXB1hbdhvoyLmBzGDeamndrcSb76M7lnDOPu3Tqke74cH7Xk4PJYMPehmH8Sxv3rHOZ22YtqnLdcd2a/orirdfMGpmpJ/Izv3+hurpVU+2x2kydu9bhm/aJ8Z7xid6J8Z7xCQAACACGHjmdLP5v+yLDPzmE/QkAHrafPQwA33ev3jBfPX8jx8/+BQIWDOCUEftw/g8gZ3i+er46x48XCQ9YR5lP4cQtgFkELbMJZvIAKkYFM1kGM7MKKjKFAvIKZIwUZbBhGQqRjyIo09jK8AYk6ES2whso99JxBcEzYEG4XCyACkALAtiHAXSiCy3woQ9BODGAACqxGQH04iUvawDiXazlGAIAAAAAAAwA)}.shape{shape-rendering:geometricPrecision;stroke-linejoin:round}.connection{stroke-linecap:round;stroke-linejoin:round}.edge-label-wash{fill-opacity:0.86}.d2-4184348507 .fill-N1{fill:#1c2128}.d2-4184348507 .fill-N2{fill:#535c69}.d2-4184348507 .fill-N7{fill:transparent}.d2-4184348507 .fill-B1{fill:#33597f}.d2-4184348507 .fill-B6{fill:#fafcfe}.d2-4184348507 .stroke-B1{stroke:#33597f}.d2-4184348507 .stroke-B2{stroke:#55799e}.appendix text.text{fill:#1c2128}@media screen and (prefers-color-scheme:dark){.d2-4184348507 .fill-N1{fill:#d5dae1}.d2-4184348507 .fill-N2{fill:#9aa3b0}.d2-4184348507 .fill-N7{fill:transparent}.d2-4184348507 .fill-B1{fill:#82aedb}.d2-4184348507 .fill-B6{fill:#2a3c52}.d2-4184348507 .stroke-B1{stroke:#82aedb}.d2-4184348507 .stroke-B2{stroke:#5b81a8}.appendix text.text{fill:#d5dae1}} </style><g class="YjEwMA=="><g class="shape"><rect x="0" y="0" width="97" height="60" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="48.5" y="35.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">block 100</text></g><g class="YjIwMA=="><g class="shape"><rect x="137" y="0" width="97" height="60" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="185.5" y="35.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">block 200</text></g><g class="YjMwMA=="><g class="shape"><rect x="274" y="0" width="98" height="60" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="323" y="27.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px"><tspan x="323" dy="0">block 300</tspan><tspan x="323" dy="18.5">at slot s</tspan></text></g><g class="YjQwMA=="><g class="shape"><rect x="412" y="0" width="97" height="60" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="460.5" y="35.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">block 400</text></g><g class="c2xvdA=="><g class="shape"><rect x="549" y="0" width="100" height="60" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="599" y="35.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">slot s + 15</text></g><g class="KGIzMDAgLSZndDsgc2xvdClbMF0="><marker id="mk-4184348507-1bs1sx6_" markerwidth="10" markerheight="12" refx="7.75" refy="6" viewbox="0 0 10 12" orient="auto" markerunits="userSpaceOnUse"><polygon points="0,0 10,6 0,12" class="connection fill-B1" stroke-width="1.5" /></marker><path d="M 323 -1.5 L 323 -62 S 323 -70 331 -70 L 591 -70 S 599 -70 599 -62 L 599 -3" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-4184348507-1bs1sx6_)" mask="url(#d2-4184348507)" /><rect x="426" y="-95" width="70" height="21" rx="4" class="edge-label-wash fill-N7" /><text x="461" y="-80" class="text fill-N2" style="text-anchor:middle;font-size:13px">mixed in at</text></g><g class="KGIzMDAgLSZndDsgYjEwMClbMF0="><path d="M 323 61.5 L 323 122 S 323 130 315 130 L 56 130 S 48 130 48 122 L 48 63" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-4184348507-1bs1sx6_)" mask="url(#d2-4184348507)" /><rect x="145" y="134" width="81" height="21" rx="4" class="edge-label-wash fill-N7" /><text x="185.5" y="149" class="text fill-N2" style="text-anchor:middle;font-size:13px">entropy from</text></g><g class="KGIxMDAgLSZndDsgYjIwMClbMF0="><path d="M 98.5 30 L 134 30" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-4184348507-1bs1sx6_)" mask="url(#d2-4184348507)" /></g><g class="KGIyMDAgLSZndDsgYjMwMClbMF0="><path d="M 235.5 30 L 271 30" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-4184348507-1bs1sx6_)" mask="url(#d2-4184348507)" /></g><g class="KGIzMDAgLSZndDsgYjQwMClbMF0="><path d="M 373.5 30 L 409 30" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-4184348507-1bs1sx6_)" mask="url(#d2-4184348507)" /></g><mask id="d2-4184348507" maskunits="userSpaceOnUse" x="-1" y="-95" width="651" height="250"><rect x="-1" y="-95" width="651" height="250" fill="white" /><rect x="427" y="-94" width="68" height="19" fill="rgba(0,0,0,0.75)" /><rect x="146" y="135" width="79" height="19" fill="rgba(0,0,0,0.75)" /></mask></svg></svg>
+</pre>
+
+<p>The chunk comes from the plot of the farm that produced the source block. So the entropy depends on that block, not
+only on the Proof-of-Time output of its slot. The genesis block is never a source: its solution is a placeholder.</p>
+<!-- TODO: describe how `slot_iterations` increases once the mechanism is decided, only an increase is planned -->
+<p>A block header carries the pending change until its own <code>slot_iterations</code> includes it. <code>slot_iterations</code> is the number
+of iterations of the slot right after the parent’s slot. So a block still carries the change if it takes effect more
+than one slot after the parent’s slot, even when the block’s own slot is past it. Otherwise, the block’s children
+wouldn’t learn the new number of iterations. This way, a block header always has everything needed to continue the chain
+from its future slot.</p>
+<h3 id="why-the-lookback"><a class="header" href="#why-the-lookback">Why the lookback</a></h3>
+<p>The source block is <code>entropy_injection_interval · entropy_injection_lookback_depth</code> blocks below the injection block. So
+the entropy is fixed long before the injection block is built, and the farm that builds it can’t choose the entropy by
+choosing among its solutions. The chain specification asserts at compile time that the lookback is at least
+<code>block_confirmation_depth</code>. With the planned values, both are 200 blocks. So the source block is confirmed by the time
+the injection block is built, and all chains that can still be extended share it (see <a href="Confirmation.html">Confirmation</a>).</p>
+<p>Forks that share the source block inject the same entropy, but that doesn’t make their Proof-of-Time chains the same.
+The entropy is mixed in at the slot of the injection block plus <code>entropy_injection_delay</code>. So forks whose injection
+blocks are at different slots have different Proof-of-Time chains from the earlier of the two injection slots on.</p>
+<h3 id="why-the-delay"><a class="header" href="#why-the-delay">Why the delay</a></h3>
+<p>The delay has two lower bounds. First, a change must take effect after the future slot of the block that announces it.
+The checkpoints of a block are derived with the change that its parent carries, and the next block starts after this
+block’s future slot. So an earlier change would never be mixed in. Second, that block is built only once the chain has
+reached its future slot. Other nodes receive it a little later, and by then they may already be computing the slot after
+the future slot. If the change applied to that slot, they would have to discard it and compute it again with the
+entropy, a Proof-of-Time reorg (see <a href="../Slots.html#proof-of-time-reorgs">Proof-of-Time reorgs</a>). So a change takes effect at the earliest two slots after
+the future slot. The chain specification asserts this at compile time:
+<code>entropy_injection_delay &gt; block_authoring_delay + 1</code>.</p>
+<h3 id="why-injections-dont-overlap"><a class="header" href="#why-injections-dont-overlap">Why injections don’t overlap</a></h3>
+<p>The chain specification asserts at compile time that <code>entropy_injection_interval</code> is larger than
+<code>entropy_injection_delay</code>. Every block is at least one slot after its parent. So by the next injection block, even if
+every slot had a block, the previous change has taken effect and isn’t in the block header anymore. A block header never
+has to carry two changes.</p>
+<h2 id="finding-the-next-slot-input"><a class="header" href="#finding-the-next-slot-input">Finding the next slot input</a></h2>
+<p>Timekeepers, block builders and verifiers all need the input of the slot that follows a given one. All of them use one
+rule (<a href="/rust-docs/ab_client_proof_of_time/struct.PotNextSlotInput.html#method.derive"><code>PotNextSlotInput::derive()</code></a>). It takes the slot number and output of the previous slot, the number of
+iterations in effect, and the parameters change that is pending, if any:</p>
+<ol>
+<li>The next slot is the previous slot plus one.</li>
+<li>If there is no pending change, or its slot is after the next slot, the seed is the previous output and the number of
+iterations stays the same.</li>
+<li>Otherwise, the number of iterations is the one in the change. If the change’s slot is exactly the next slot, the
+seed is derived from the change’s entropy and the previous output (<a href="/rust-docs/ab_core_primitives/pot/struct.PotOutput.html#method.seed_with_entropy"><code>seed_with_entropy()</code></a>). If it is earlier, the
+seed is the previous output.</li>
+</ol>
+<p>A node’s local Proof-of-Time state follows its best block (see <a href="../Slots.html#following-the-best-block">Following the best block</a>). When the best block changes,
+the node applies the rule to the block’s future slot, its future output and the change in its block header, and
+continues from there.</p>
+<h2 id="checking-the-checkpoints"><a class="header" href="#checking-the-checkpoints">Checking the checkpoints</a></h2>
+<p>To check the Proof-of-Time of a block for slot <code>s</code> whose parent is at slot <code>parent_slot</code>:</p>
+<ol>
+<li>The number of checkpoint sets must be the block’s future slot minus the parent’s future slot.</li>
+<li>The last checkpoint of the last set must be the block’s <code>future_proof_of_time</code>.</li>
+<li>The first set is for the slot after the parent’s future slot. Derive its input from the parent’s future output with
+the rule in <a href="#finding-the-next-slot-input">Finding the next slot input</a>. Use the <code>slot_iterations</code> and the parameters change, if any, of the
+parent’s block header.</li>
+<li>The input of each following set is derived the same way from the output of the set before it, its last checkpoint.</li>
+<li>Verify every set against its input (see <a href="../Primitives/Proof_of_Time.html">Proof-of-Time</a>).</li>
+<li>Start from the parent’s <code>proof_of_time</code> and follow the chain for <code>s - parent_slot</code> slots. The output reached must be
+the block’s <code>proof_of_time</code>. Every slot on the way was checked in step 5 or with the checkpoints of an ancestor.</li>
+</ol>
+<p>Steps 3 and 4 take each input from the claimed output of the previous slot. So the inputs of all sets are known before
+any of them is verified, and all sets can be verified at the same time. If any claimed output is wrong, the set of that
+slot fails to verify.</p>
+<blockquote class="blockquote-tag blockquote-tag-tip">
+<p class="blockquote-tag-title"><svg viewbox="0 0 16 16" width="18" height="18"><path d="M8 1.5c-2.363 0-4 1.69-4 3.75 0 .984.424 1.625.984 2.304l.214.253c.223.264.47.556.673.848.284.411.537.896.621 1.49a.75.75 0 0 1-1.484.211c-.04-.282-.163-.547-.37-.847a8.456 8.456 0 0 0-.542-.68c-.084-.1-.173-.205-.268-.32C3.201 7.75 2.5 6.766 2.5 5.25 2.5 2.31 4.863 0 8 0s5.5 2.31 5.5 5.25c0 1.516-.701 2.5-1.328 3.259-.095.115-.184.22-.268.319-.207.245-.383.453-.541.681-.208.3-.33.565-.37.847a.751.751 0 0 1-1.485-.212c.084-.593.337-1.078.621-1.489.203-.292.45-.584.673-.848.075-.088.147-.173.213-.253.561-.679.985-1.32.985-2.304 0-2.06-1.637-3.75-4-3.75ZM5.75 12h4.5a.75.75 0 0 1 0 1.5h-4.5a.75.75 0 0 1 0-1.5ZM6 15.25a.75.75 0 0 1 .75-.75h2.5a.75.75 0 0 1 0 1.5h-2.5a.75.75 0 0 1-.75-.75Z"></path></svg>Tip</p>
+<p><strong>With shards</strong></p>
+<p>Only beacon chain blocks carry checkpoints and parameters changes. So entropy enters the Proof-of-Time chain only
+through beacon chain blocks, and intermediate and leaf shard blocks claim slots of the same chain. See
+<a href="../Sharding/Shard_blocks.html">Shard blocks</a>.</p>
+</blockquote>
+<h2 id="implementation-notes"><a class="header" href="#implementation-notes">Implementation notes</a></h2>
+<p>The checks are in <a href="/rust-docs/ab_client_block_verification/beacon_chain/index.html"><code>ab_client_block_verification::beacon_chain</code></a>. The parameters change of a block is derived together
+with its other consensus parameters by <a href="/rust-docs/ab_client_consensus_common/consensus_parameters/fn.derive_consensus_parameters.html"><code>derive_consensus_parameters()</code></a>. Blocks are built and checked with the same
+function. The rule for the next slot input is <a href="/rust-docs/ab_client_proof_of_time/struct.PotNextSlotInput.html"><code>PotNextSlotInput</code></a>, in the crate that also holds the local
+Proof-of-Time state and the timekeeper.</p>
+
+                    </main>
+
+                    <nav class="nav-wrapper" aria-label="Page navigation">
+                        <!-- Mobile navigation buttons -->
+                            <a rel="prev" href="../../Consensus/Blocks.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                            </a>
+
+                            <a rel="next prefetch" href="../../Consensus/Blocks/Block_production_and_sealing.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                            </a>
+
+                        <div style="clear: both"></div>
+                    </nav>
+                </div>
+            </div>
+
+            <nav class="nav-wide-wrapper" aria-label="Page navigation">
+                    <a rel="prev" href="../../Consensus/Blocks.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                    </a>
+
+                    <a rel="next prefetch" href="../../Consensus/Blocks/Block_production_and_sealing.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                    </a>
+            </nav>
+
+        </div>
+
+        <template id=fa-eye><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M288 32c-80.8 0-145.5 36.8-192.6 80.6C48.6 156 17.3 208 2.5 243.7c-3.3 7.9-3.3 16.7 0 24.6C17.3 304 48.6 356 95.4 399.4C142.5 443.2 207.2 480 288 480s145.5-36.8 192.6-80.6c46.8-43.5 78.1-95.4 93-131.1c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C433.5 68.8 368.8 32 288 32zM432 256c0 79.5-64.5 144-144 144s-144-64.5-144-144s64.5-144 144-144s144 64.5 144 144zM288 192c0 35.3-28.7 64-64 64c-11.5 0-22.3-3-31.6-8.4c-.2 2.8-.4 5.5-.4 8.4c0 53 43 96 96 96s96-43 96-96s-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6z"/></svg></span></template>
+        <template id=fa-eye-slash><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M38.8 5.1C28.4-3.1 13.3-1.2 5.1 9.2S-1.2 34.7 9.2 42.9l592 464c10.4 8.2 25.5 6.3 33.7-4.1s6.3-25.5-4.1-33.7L525.6 386.7c39.6-40.6 66.4-86.1 79.9-118.4c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C465.5 68.8 400.8 32 320 32c-68.2 0-125 26.3-169.3 60.8L38.8 5.1zM223.1 149.5C248.6 126.2 282.7 112 320 112c79.5 0 144 64.5 144 144c0 24.9-6.3 48.3-17.4 68.7L408 294.5c5.2-11.8 8-24.8 8-38.5c0-53-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6c0 10.2-2.4 19.8-6.6 28.3l-90.3-70.8zm223.1 298L373 389.9c-16.4 6.5-34.3 10.1-53 10.1c-79.5 0-144-64.5-144-144c0-6.9 .5-13.6 1.4-20.2L83.1 161.5C60.3 191.2 44 220.8 34.5 243.7c-3.3 7.9-3.3 16.7 0 24.6c14.9 35.7 46.2 87.7 93 131.1C174.5 443.2 239.2 480 320 480c47.8 0 89.9-12.9 126.2-32.5z"/></svg></span></template>
+        <template id=fa-copy><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M502.6 70.63l-61.25-61.25C435.4 3.371 427.2 0 418.7 0H255.1c-35.35 0-64 28.66-64 64l.0195 256C192 355.4 220.7 384 256 384h192c35.2 0 64-28.8 64-64V93.25C512 84.77 508.6 76.63 502.6 70.63zM464 320c0 8.836-7.164 16-16 16H255.1c-8.838 0-16-7.164-16-16L239.1 64.13c0-8.836 7.164-16 16-16h128L384 96c0 17.67 14.33 32 32 32h47.1V320zM272 448c0 8.836-7.164 16-16 16H63.1c-8.838 0-16-7.164-16-16L47.98 192.1c0-8.836 7.164-16 16-16H160V128H63.99c-35.35 0-64 28.65-64 64l.0098 256C.002 483.3 28.66 512 64 512h192c35.2 0 64-28.8 64-64v-32h-47.1L272 448z"/></svg></span></template>
+        <template id=fa-play><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M73 39c-14.8-9.1-33.4-9.4-48.5-.9S0 62.6 0 80V432c0 17.4 9.4 33.4 24.5 41.9s33.7 8.1 48.5-.9L361 297c14.3-8.7 23-24.2 23-41s-8.7-32.2-23-41L73 39z"/></svg></span></template>
+        <template id=fa-clock-rotate-left><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M75 75L41 41C25.9 25.9 0 36.6 0 57.9V168c0 13.3 10.7 24 24 24H134.1c21.4 0 32.1-25.9 17-41l-30.8-30.8C155 85.5 203 64 256 64c106 0 192 86 192 192s-86 192-192 192c-40.8 0-78.6-12.7-109.7-34.4c-14.5-10.1-34.4-6.6-44.6 7.9s-6.6 34.4 7.9 44.6C151.2 495 201.7 512 256 512c141.4 0 256-114.6 256-256S397.4 0 256 0C185.3 0 121.3 28.7 75 75zm181 53c-13.3 0-24 10.7-24 24V256c0 6.4 2.5 12.5 7 17l72 72c9.4 9.4 24.6 9.4 33.9 0s9.4-24.6 0-33.9l-65-65V152c0-13.3-10.7-24-24-24z"/></svg></span></template>
+
+
+
+        <script>
+            window.playground_copyable = true;
+        </script>
+
+
+        <script src="../../elasticlunr-ef4e11c1.min.js"></script>
+        <script src="../../mark-09e88c2c.min.js"></script>
+        <script src="../../searcher-09f2665d.js"></script>
+
+        <script src="../../clipboard-1626706a.min.js"></script>
+        <script src="../../highlight-abc7f01d.js"></script>
+        <script src="../../book-609e4cb8.js"></script>
+
+        <!-- Custom JS scripts -->
+
+
+
+    </div>
+    </body>
+</html>

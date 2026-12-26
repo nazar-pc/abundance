@@ -1,0 +1,388 @@
+<!DOCTYPE HTML>
+<html lang="en" class="light sidebar-visible" dir="ltr">
+    <head>
+        <!-- Book generated using mdBook -->
+        <meta charset="UTF-8">
+        <title>Blocks - Project Abundance</title>
+
+
+        <!-- Custom HTML head -->
+
+        <meta name="description" content="">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="theme-color" content="#ffffff">
+
+        <link rel="icon" href="../favicon-de23e50b.svg">
+        <link rel="shortcut icon" href="../favicon-8114d1fc.png">
+        <link rel="stylesheet" href="../css/variables-8adf115d.css">
+        <link rel="stylesheet" href="../css/general-e96d0476.css">
+        <link rel="stylesheet" href="../css/chrome-d279d366.css">
+        <link rel="stylesheet" href="../css/print-9e4910d8.css" media="print">
+
+        <!-- Fonts -->
+        <link rel="stylesheet" href="../fonts/fonts-9644e21d.css">
+
+        <!-- Highlight.js Stylesheets -->
+        <link rel="stylesheet" id="mdbook-highlight-css" href="../highlight-493f70e1.css">
+        <link rel="stylesheet" id="mdbook-tomorrow-night-css" href="../tomorrow-night-4c0ae647.css">
+        <link rel="stylesheet" id="mdbook-ayu-highlight-css" href="../ayu-highlight-3fdfc3ac.css">
+
+        <!-- Custom theme stylesheets -->
+
+        <!-- MathJax -->
+        <script async src="https://cdnjs.cloudflare.com/ajax/libs/mathjax/2.7.1/MathJax.js?config=TeX-AMS-MML_HTMLorMML"></script>
+
+        <!-- Provide site root and default themes to javascript -->
+        <script>
+            const path_to_root = "../";
+            const default_light_theme = "light";
+            const default_dark_theme = "ayu";
+            window.path_to_searchindex_js = "../searchindex-31ae4a93.js";
+        </script>
+        <!-- Start loading toc.js asap -->
+        <script src="../toc-7b819d76.js"></script>
+    </head>
+    <body>
+    <div id="mdbook-help-container">
+        <div id="mdbook-help-popup">
+            <h2 class="mdbook-help-title">Keyboard shortcuts</h2>
+            <div>
+                <p>Press <kbd>←</kbd> or <kbd>→</kbd> to navigate between chapters</p>
+                <p>Press <kbd>S</kbd> or <kbd>/</kbd> to search in the book</p>
+                <p>Press <kbd>?</kbd> to show this help</p>
+                <p>Press <kbd>Esc</kbd> to hide this help</p>
+            </div>
+        </div>
+    </div>
+    <div id="mdbook-body-container">
+        <!-- Work around some values being stored in localStorage wrapped in quotes -->
+        <script>
+            try {
+                let theme = localStorage.getItem('mdbook-theme');
+                let sidebar = localStorage.getItem('mdbook-sidebar');
+
+                if (theme.startsWith('"') && theme.endsWith('"')) {
+                    localStorage.setItem('mdbook-theme', theme.slice(1, theme.length - 1));
+                }
+
+                if (sidebar.startsWith('"') && sidebar.endsWith('"')) {
+                    localStorage.setItem('mdbook-sidebar', sidebar.slice(1, sidebar.length - 1));
+                }
+            } catch (e) { }
+        </script>
+
+        <!-- Set the theme before any content is loaded, prevents flash -->
+        <script>
+            const default_theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? default_dark_theme : default_light_theme;
+            let theme;
+            try { theme = localStorage.getItem('mdbook-theme'); } catch(e) { }
+            if (theme === null || theme === undefined) { theme = default_theme; }
+            const html = document.documentElement;
+            html.classList.remove('light')
+            html.classList.add(theme);
+            html.classList.add("js");
+        </script>
+
+        <input type="checkbox" id="mdbook-sidebar-toggle-anchor" class="hidden">
+
+        <!-- Hide / unhide sidebar before it is displayed -->
+        <script>
+            let sidebar = null;
+            const sidebar_toggle = document.getElementById("mdbook-sidebar-toggle-anchor");
+            if (document.body.clientWidth >= 1080) {
+                try { sidebar = localStorage.getItem('mdbook-sidebar'); } catch(e) { }
+                sidebar = sidebar || 'visible';
+            } else {
+                sidebar = 'hidden';
+                sidebar_toggle.checked = false;
+            }
+            if (sidebar === 'visible') {
+                sidebar_toggle.checked = true;
+            } else {
+                html.classList.remove('sidebar-visible');
+            }
+        </script>
+
+        <nav id="mdbook-sidebar" class="sidebar" aria-label="Table of contents">
+            <!-- populated by js -->
+            <mdbook-sidebar-scrollbox class="sidebar-scrollbox"></mdbook-sidebar-scrollbox>
+            <noscript>
+                <iframe class="sidebar-iframe-outer" src="../toc.html"></iframe>
+            </noscript>
+            <div id="mdbook-sidebar-resize-handle" class="sidebar-resize-handle">
+                <div class="sidebar-resize-indicator"></div>
+            </div>
+        </nav>
+
+        <div id="mdbook-page-wrapper" class="page-wrapper">
+
+            <div class="page">
+                <div id="mdbook-menu-bar-hover-placeholder"></div>
+                <div id="mdbook-menu-bar" class="menu-bar sticky">
+                    <div class="left-buttons">
+                        <label id="mdbook-sidebar-toggle" class="icon-button" for="mdbook-sidebar-toggle-anchor" title="Toggle Table of Contents" aria-label="Toggle Table of Contents" aria-controls="mdbook-sidebar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M0 96C0 78.3 14.3 64 32 64H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32C14.3 128 0 113.7 0 96zM0 256c0-17.7 14.3-32 32-32H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32c-17.7 0-32-14.3-32-32zM448 416c0 17.7-14.3 32-32 32H32c-17.7 0-32-14.3-32-32s14.3-32 32-32H416c17.7 0 32 14.3 32 32z"/></svg></span>
+                        </label>
+                        <button id="mdbook-theme-toggle" class="icon-button" type="button" title="Change theme" aria-label="Change theme" aria-haspopup="true" aria-expanded="false" aria-controls="mdbook-theme-list">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M371.3 367.1c27.3-3.9 51.9-19.4 67.2-42.9L600.2 74.1c12.6-19.5 9.4-45.3-7.6-61.2S549.7-4.4 531.1 9.6L294.4 187.2c-24 18-38.2 46.1-38.4 76.1L371.3 367.1zm-19.6 25.4l-116-104.4C175.9 290.3 128 339.6 128 400c0 3.9 .2 7.8 .6 11.6c1.8 17.5-10.2 36.4-27.8 36.4H96c-17.7 0-32 14.3-32 32s14.3 32 32 32H240c61.9 0 112-50.1 112-112c0-2.5-.1-5-.2-7.5z"/></svg></span>
+                        </button>
+                        <ul id="mdbook-theme-list" class="theme-popup" aria-label="Themes" role="menu">
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-default_theme">Auto</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-light">Light</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-rust">Rust</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-coal">Coal</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-navy">Navy</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-ayu">Ayu</button></li>
+                        </ul>
+                        <button id="mdbook-search-toggle" class="icon-button" type="button" title="Search (`/`)" aria-label="Toggle Searchbar" aria-expanded="false" aria-keyshortcuts="/ s" aria-controls="mdbook-searchbar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M416 208c0 45.9-14.9 88.3-40 122.7L502.6 457.4c12.5 12.5 12.5 32.8 0 45.3s-32.8 12.5-45.3 0L330.7 376c-34.4 25.2-76.8 40-122.7 40C93.1 416 0 322.9 0 208S93.1 0 208 0S416 93.1 416 208zM208 352c79.5 0 144-64.5 144-144s-64.5-144-144-144S64 128.5 64 208s64.5 144 144 144z"/></svg></span>
+                        </button>
+                    </div>
+
+                    <h1 class="menu-title">Project Abundance</h1>
+
+                    <div class="right-buttons">
+                        <a href="../print.html" title="Print this book" aria-label="Print this book">
+                            <span class=fa-svg id="print-button"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M128 0C92.7 0 64 28.7 64 64v96h64V64H354.7L384 93.3V160h64V93.3c0-17-6.7-33.3-18.7-45.3L400 18.7C388 6.7 371.7 0 354.7 0H128zM384 352v32 64H128V384 368 352H384zm64 32h32c17.7 0 32-14.3 32-32V256c0-35.3-28.7-64-64-64H64c-35.3 0-64 28.7-64 64v96c0 17.7 14.3 32 32 32H64v64c0 35.3 28.7 64 64 64H384c35.3 0 64-28.7 64-64V384zm-16-88c-13.3 0-24-10.7-24-24s10.7-24 24-24s24 10.7 24 24s-10.7 24-24 24z"/></svg></span>
+                        </a>
+                        <a href="https://github.com/nazar-pc/abundance/tree/main/website/book" title="Git repository" aria-label="Git repository">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 496 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M165.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6zm-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3zm44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9zM244.8 8C106.1 8 0 113.3 0 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C428.2 457.8 496 362.9 496 252 496 113.3 383.5 8 244.8 8zM97.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1zm-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7zm32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1zm-11.4-14.7c-1.6 1-1.6 3.6 0 5.9 1.6 2.3 4.3 3.3 5.6 2.3 1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2z"/></svg></span>
+                        </a>
+
+                    </div>
+                </div>
+
+                <div id="mdbook-search-wrapper" class="hidden">
+                    <form id="mdbook-searchbar-outer" class="searchbar-outer">
+                        <div class="search-wrapper">
+                            <input type="search" id="mdbook-searchbar" name="searchbar" placeholder="Search this book ..." aria-controls="mdbook-searchresults-outer" aria-describedby="searchresults-header">
+                            <div class="spinner-wrapper">
+                                <span class=fa-svg id="fa-spin"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M304 48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zm0 416c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM48 304c26.5 0 48-21.5 48-48s-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48zm464-48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM142.9 437c18.7-18.7 18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zm0-294.2c18.7-18.7 18.7-49.1 0-67.9S93.7 56.2 75 75s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zM369.1 437c18.7 18.7 49.1 18.7 67.9 0s18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9z"/></svg></span>
+                            </div>
+                        </div>
+                    </form>
+                    <div id="mdbook-searchresults-outer" class="searchresults-outer hidden">
+                        <div id="mdbook-searchresults-header" class="searchresults-header"></div>
+                        <ul id="mdbook-searchresults">
+                        </ul>
+                    </div>
+                </div>
+
+                <!-- Apply ARIA attributes after the sidebar and the sidebar toggle button are added to the DOM -->
+                <script>
+                    document.getElementById('mdbook-sidebar-toggle').setAttribute('aria-expanded', sidebar === 'visible');
+                    document.getElementById('mdbook-sidebar').setAttribute('aria-hidden', sidebar !== 'visible');
+                    Array.from(document.querySelectorAll('#mdbook-sidebar a')).forEach(function(link) {
+                        link.setAttribute('tabIndex', sidebar === 'visible' ? 0 : -1);
+                    });
+                </script>
+
+                <div id="mdbook-content" class="content">
+                    <main>
+                        <h1 id="blocks"><a class="header" href="#blocks">Blocks</a></h1>
+<p>A block extends its chain by one step. Its header claims a slot with a solution, links to the parent block and commits
+to everything the block contains. Its body carries the data that the header commits to. Two needs shape the structure of
+a block. Light clients and other shards often need only one value from it, such as the state root, so any part of a
+header can be proven against the block root with a short Merkle proof. And every node checks every block it imports, so
+the encoding can be checked in place, without copying it into other data structures.</p>
+<p>This page describes what a block consists of and what each part commits to. The other pages of this chapter describe
+what happens to a block:</p>
+<ul>
+<li><a href="Blocks/Proof_of_Time_in_blocks.html">Proof-of-Time in blocks</a>: how blocks carry the Proof-of-Time chain forward and inject entropy into it.</li>
+<li><a href="Blocks/Block_production_and_sealing.html">Block production and sealing</a>: how a node builds a block with a farm’s solution, and how the farm seals it.</li>
+<li><a href="Blocks/Block_verification.html">Block verification</a>: every rule a block must satisfy before it is imported.</li>
+<li><a href="Blocks/Confirmation.html">Confirmation</a>: when a block can no longer be replaced, and what that enables.</li>
+<li><a href="Blocks/Genesis_and_bootstrap.html">Genesis and bootstrap</a>: how the chain starts.</li>
+</ul>
+<p>The chapter assumes <a href="Slots.html">Slots</a>, <a href="Archival_history.html">Archival history</a> and <a href="Farming.html">Farming</a>. This page describes beacon chain blocks. <a href="Sharding/Shard_blocks.html">Shard blocks</a>
+compares them with the blocks of other shards.</p>
+<h2 id="header-parts"><a class="header" href="#header-parts">Header parts</a></h2>
+<p>A block header is a sequence of parts. Each part is hashed on its own into the block root, as described below. Four
+parts are the same in the headers of every chain, the beacon chain included. The beacon chain header adds two parts of
+its own. The rustdoc of <a href="/rust-docs/ab_core_primitives/block/header/struct.BeaconChainHeader.html"><code>BeaconChainHeader</code></a> links the types of all parts.</p>
+<h3 id="parts-of-every-header"><a class="header" href="#parts-of-every-header">Parts of every header</a></h3>
+<ul>
+<li><strong>Prefix</strong> (<a href="/rust-docs/ab_core_primitives/block/header/struct.BlockHeaderPrefix.html"><code>BlockHeaderPrefix</code></a>): what is known about the block before building it starts. The block number and
+the shard index say where the block belongs. The shard index also determines which kind of header follows: the
+beacon chain is the shard with index 0. The timestamp is checked as described in <a href="Slots.html#block-timestamps">Block timestamps</a>. The parent root
+is the block root of the parent block. <code>mmr_root</code> commits to the block roots of all ancestors of the block in its
+chain, so that a recent header can prove that any earlier block is its ancestor (see <a href="Primitives/Hashing_and_Merkle_trees.html#merkle-mountain-range">Merkle Mountain Range</a>).</li>
+<li><strong>Result</strong> (<a href="/rust-docs/ab_core_primitives/block/header/struct.BlockHeaderResult.html"><code>BlockHeaderResult</code></a>): what can only be computed once the contents of the block are fixed. The body root
+commits to the body and the state root to the state of contracts. Both are described below.</li>
+<li><strong>Consensus info</strong> (<a href="/rust-docs/ab_core_primitives/block/header/struct.BlockHeaderConsensusInfo.html"><code>BlockHeaderConsensusInfo</code></a>): the slot that the block claims, the Proof-of-Time output of that
+slot, the Proof-of-Time output of its future slot, and the solution. The outputs tie the block to the Proof-of-Time
+chain (see <a href="Slots.html">Slots</a> and <a href="Blocks/Proof_of_Time_in_blocks.html">Proof-of-Time in blocks</a>). The solution proves that the farm’s plot holds a chunk of archived
+history that is close enough to the slot’s challenge (see <a href="Farming/Proving.html">Proving</a>).</li>
+<li><strong>Seal</strong> (<a href="/rust-docs/ab_core_primitives/block/header/enum.BlockHeaderSeal.html"><code>BlockHeaderSeal</code></a>): a byte with the seal type, followed by the seal. WOTS+C is the only seal type. The
+seal is a one-time signature of the pre-seal hash by the farm whose solution is in the header. It also carries the
+index of the seal key and the proof of its public key in the farm’s seal key commitments tree (see
+<a href="Primitives/One_time_signatures.html">One-time signatures</a> and <a href="Farming/Farm_identity_and_seal_keys.html">Farm identity and seal keys</a>).</li>
+</ul>
+<p>A beacon chain header takes 2662 to 2746 bytes, depending on which optional consensus parameters it carries. The
+1832-byte solution and the 589-byte seal make up most of it.</p>
+<h3 id="parts-of-beacon-chain-headers"><a class="header" href="#parts-of-beacon-chain-headers">Parts of beacon chain headers</a></h3>
+<p><strong>Intermediate shard blocks root.</strong> The root of a Merkle tree over the block roots of the intermediate shard blocks
+that the body includes (see <a href="Sharding/Shard_blocks.html">Shard blocks</a>). The body root commits to the same value. It is repeated in the header on
+purpose: a proof of an intermediate shard block against a beacon chain block root then goes through the header alone,
+which keeps it short. On a single chain the body includes no intermediate shard blocks, and this root is 32 zero bytes.</p>
+<p><strong>Consensus parameters</strong> (<a href="/rust-docs/ab_core_primitives/block/header/struct.BlockHeaderConsensusParameters.html"><code>BlockHeaderConsensusParameters</code></a>). Values that follow from the chain before the block.
+Every node derives them itself, and verification rejects a block whose header carries different ones (see
+<a href="Blocks/Block_verification.html">Block verification</a>). Three of them are always present (<a href="/rust-docs/ab_core_primitives/block/header/struct.BlockHeaderFixedConsensusParameters.html"><code>BlockHeaderFixedConsensusParameters</code></a>):</p>
+<ul>
+<li><code>solution_range</code>: the solution range that the solution of this block must be within (see <a href="Farming/Auditing.html">Auditing</a>).</li>
+<li><code>slot_iterations</code>: the number of Proof-of-Time iterations of the slot right after the parent block’s slot (see
+<a href="Slots.html">Slots</a>).</li>
+<li><code>num_shards</code>: the number of intermediate shards and the number of leaf shards per intermediate shard (see
+<a href="Sharding/Shard_hierarchy.html">Shard hierarchy</a>).</li>
+</ul>
+<p>A byte of flags follows. It says which of three optional values are present:</p>
+<ul>
+<li><code>super_segment_root</code>, in a block that creates a super segment (see <a href="Archival_history/Global_history.html">Global history</a>);</li>
+<li><code>next_solution_range</code>, in a block at a retarget: the solution range from the next block on (see <a href="Farming/Auditing.html">Auditing</a>);</li>
+<li><code>pot_parameters_change</code>, a pending change of Proof-of-Time parameters: the slot at which it takes effect, the number
+of iterations from that slot on, and the entropy injected there (see <a href="Blocks/Proof_of_Time_in_blocks.html">Proof-of-Time in blocks</a>).</li>
+</ul>
+<blockquote class="blockquote-tag blockquote-tag-tip">
+<p class="blockquote-tag-title"><svg viewbox="0 0 16 16" width="18" height="18"><path d="M8 1.5c-2.363 0-4 1.69-4 3.75 0 .984.424 1.625.984 2.304l.214.253c.223.264.47.556.673.848.284.411.537.896.621 1.49a.75.75 0 0 1-1.484.211c-.04-.282-.163-.547-.37-.847a8.456 8.456 0 0 0-.542-.68c-.084-.1-.173-.205-.268-.32C3.201 7.75 2.5 6.766 2.5 5.25 2.5 2.31 4.863 0 8 0s5.5 2.31 5.5 5.25c0 1.516-.701 2.5-1.328 3.259-.095.115-.184.22-.268.319-.207.245-.383.453-.541.681-.208.3-.33.565-.37.847a.751.751 0 0 1-1.485-.212c.084-.593.337-1.078.621-1.489.203-.292.45-.584.673-.848.075-.088.147-.173.213-.253.561-.679.985-1.32.985-2.304 0-2.06-1.637-3.75-4-3.75ZM5.75 12h4.5a.75.75 0 0 1 0 1.5h-4.5a.75.75 0 0 1 0-1.5ZM6 15.25a.75.75 0 0 1 .75-.75h2.5a.75.75 0 0 1 0 1.5h-2.5a.75.75 0 0 1-.75-.75Z"></path></svg>Tip</p>
+<p><strong>With shards</strong></p>
+<p>Intermediate and leaf shard block headers have the same four shared parts. Instead of the parts of beacon chain
+headers, they reference a beacon chain block by its block number and block root (<a href="/rust-docs/ab_core_primitives/block/header/struct.BlockHeaderBeaconChainInfo.html"><code>BlockHeaderBeaconChainInfo</code></a>),
+and an intermediate shard header also carries the root of the leaf shard blocks it includes. See <a href="Sharding/Shard_blocks.html">Shard blocks</a>.</p>
+</blockquote>
+<h2 id="the-block-root"><a class="header" href="#the-block-root">The block root</a></h2>
+<p>A block is identified by its block root (<a href="/rust-docs/ab_core_primitives/block/struct.BlockRoot.html"><code>BlockRoot</code></a>). Other blockchains call this value the block hash, but it is
+not a hash of the encoded header. It is the root of a Merkle tree with one leaf per header part. Each leaf is the
+BLAKE3 hash of the encoding of its part. The intermediate shard blocks root is already a hash, so it is a leaf as it
+is. The leaves are in this order:</p>
+<ol>
+<li>prefix;</li>
+<li>result;</li>
+<li>consensus info;</li>
+<li>seal;</li>
+<li>intermediate shard blocks root;</li>
+<li>consensus parameters.</li>
+</ol>
+<p>The tree is an unbalanced tree (see <a href="Primitives/Hashing_and_Merkle_trees.html#balanced-and-unbalanced-trees">Balanced and unbalanced trees</a>). Its inner nodes are hashed with a key that is
+different for each kind of header (see <a href="Primitives/Hashing_and_Merkle_trees.html#keys-as-domain-separators">Keys as domain separators</a>).</p>
+<pre><svg xmlns="http://www.w3.org/2000/svg" data-d2-version="v0.12.0" preserveaspectratio="xMinYMin meet" viewbox="0 0 696 414"><svg class="d2-2786762900 d2-svg" width="696" height="414" viewbox="-1 -1 696 414"><rect x="-1" y="-1" width="696" height="414" class=" fill-N7" stroke-width="0" /><style>.d2-2786762900 .text-bold{font-family:d2-2786762900-font-bold}@font-face{font-family:d2-2786762900-font-bold;src:url(data:font/woff2;base64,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)}.shape{shape-rendering:geometricPrecision;stroke-linejoin:round}.connection{stroke-linecap:round;stroke-linejoin:round}.d2-2786762900 .fill-N1{fill:#1c2128}.d2-2786762900 .fill-N7{fill:transparent}.d2-2786762900 .fill-B1{fill:#33597f}.d2-2786762900 .fill-B6{fill:#fafcfe}.d2-2786762900 .stroke-B1{stroke:#33597f}.d2-2786762900 .stroke-B2{stroke:#55799e}.appendix text.text{fill:#1c2128}@media screen and (prefers-color-scheme:dark){.d2-2786762900 .fill-N1{fill:#d5dae1}.d2-2786762900 .fill-N7{fill:transparent}.d2-2786762900 .fill-B1{fill:#82aedb}.d2-2786762900 .fill-B6{fill:#2a3c52}.d2-2786762900 .stroke-B1{stroke:#82aedb}.d2-2786762900 .stroke-B2{stroke:#5b81a8}.appendix text.text{fill:#d5dae1}} </style><g class="cHJlZml4"><g class="shape"><rect x="0" y="368" width="73" height="44" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="36.5" y="395.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">Prefix</text></g><g class="cmVzdWx0"><g class="shape"><rect x="93" y="368" width="75" height="44" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="130.5" y="395.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">Result</text></g><g class="Y29uc2Vuc3VzX2luZm8="><g class="shape"><rect x="188" y="368" width="138" height="44" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="257" y="395.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">Consensus info</text></g><g class="c2VhbA=="><g class="shape"><rect x="346" y="368" width="62" height="44" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="377" y="395.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">Seal</text></g><g class="c2hhcmRfYmxvY2tz"><g class="shape"><rect x="393" y="228" width="167" height="60" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="476.5" y="255.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px"><tspan x="476.5" dy="0">Intermediate shard</tspan><tspan x="476.5" dy="18.5">blocks root</tspan></text></g><g class="cGFyYW1ldGVycw=="><g class="shape"><rect x="580" y="228" width="114" height="60" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="637" y="255.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px"><tspan x="637" dy="0">Consensus</tspan><tspan x="637" dy="18.5">parameters</tspan></text></g><g class="cGFpcl8x"><g class="shape"><rect x="28" y="236" width="111" height="44" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="83.5" y="263.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">Keyed hash</text></g><g class="cGFpcl8y"><g class="shape"><rect x="262" y="236" width="111" height="44" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="317.5" y="263.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">Keyed hash</text></g><g class="cGFpcl8z"><g class="shape"><rect x="501" y="104" width="111" height="44" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="556.5" y="131.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">Keyed hash</text></g><g class="dXBwZXI="><g class="shape"><rect x="151" y="104" width="111" height="44" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="206.5" y="131.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">Keyed hash</text></g><g class="cm9vdA=="><g class="shape"><rect x="315" y="0" width="103" height="44" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="366.5" y="27.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">Block root</text></g><g class="KHByZWZpeCAtJmd0OyBwYWlyXzEpWzBd"><marker id="mk-2786762900-1bs1sx6_" markerwidth="10" markerheight="12" refx="7.75" refy="6" viewbox="0 0 10 12" orient="auto" markerunits="userSpaceOnUse"><polygon points="0,0 10,6 0,12" class="connection fill-B1" stroke-width="1.5" /></marker><path d="M 50 366.5 L 50 283" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-2786762900-1bs1sx6_)" mask="url(#d2-2786762900)" /></g><g class="KHJlc3VsdCAtJmd0OyBwYWlyXzEpWzBd"><path d="M 116 366.5 L 116 283" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-2786762900-1bs1sx6_)" mask="url(#d2-2786762900)" /></g><g class="KGNvbnNlbnN1c19pbmZvIC0mZ3Q7IHBhaXJfMilbMF0="><path d="M 279.5 366.5 L 279.5 283" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-2786762900-1bs1sx6_)" mask="url(#d2-2786762900)" /></g><g class="KHNlYWwgLSZndDsgcGFpcl8yKVswXQ=="><path d="M 355.5 366.5 L 355.5 283" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-2786762900-1bs1sx6_)" mask="url(#d2-2786762900)" /></g><g class="KHNoYXJkX2Jsb2NrcyAtJmd0OyBwYWlyXzMpWzBd"><path d="M 521 226.5 L 521 151" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-2786762900-1bs1sx6_)" mask="url(#d2-2786762900)" /></g><g class="KHBhcmFtZXRlcnMgLSZndDsgcGFpcl8zKVswXQ=="><path d="M 592 226.5 L 592 151" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-2786762900-1bs1sx6_)" mask="url(#d2-2786762900)" /></g><g class="KHBhaXJfMSAtJmd0OyB1cHBlcilbMF0="><path d="M 83 234.5 L 83 134 S 83 126 91 126 L 148 126" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-2786762900-1bs1sx6_)" mask="url(#d2-2786762900)" /></g><g class="KHBhaXJfMiAtJmd0OyB1cHBlcilbMF0="><path d="M 317 234.5 L 317 134 S 317 126 309 126 L 265 126" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-2786762900-1bs1sx6_)" mask="url(#d2-2786762900)" /></g><g class="KHVwcGVyIC0mZ3Q7IHJvb3QpWzBd"><path d="M 206 102.5 L 206 30 S 206 22 214 22 L 312 22" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-2786762900-1bs1sx6_)" mask="url(#d2-2786762900)" /></g><g class="KHBhaXJfMyAtJmd0OyByb290KVswXQ=="><path d="M 556 102.5 L 556 30 S 556 22 548 22 L 421 22" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-2786762900-1bs1sx6_)" mask="url(#d2-2786762900)" /></g><mask id="d2-2786762900" maskunits="userSpaceOnUse" x="-1" y="-1" width="696" height="414"><rect x="-1" y="-1" width="696" height="414" fill="white" /></mask></svg></svg>
+</pre>
+
+<p>A tree with six leaves has proofs of at most three hashes. Someone who trusts a block root can check one part with
+that part and its proof alone. For example, the state root comes with the 64-byte result part and a proof of three
+hashes, instead of a whole header of about 2.7 KB.</p>
+<p>The seal is one of the leaves, so the block root identifies the sealed block.</p>
+<p>Block roots are how blocks refer to each other. A header carries the block root of its parent, and the Merkle Mountain
+Range in the prefix is built from block roots. Shard blocks reference beacon chain blocks by block root, and a parent
+shard commits to the block roots of the child shard blocks it includes.</p>
+<h2 id="the-pre-seal-hash"><a class="header" href="#the-pre-seal-hash">The pre-seal hash</a></h2>
+<p>The seal signs the pre-seal hash. A seal can’t sign itself, so the pre-seal hash covers every part of the header except
+the seal. In the encoded header, the seal always comes last, whatever its position in the tree of the block root. So the
+pre-seal hash is simply the BLAKE3 hash of the encoded header up to the seal.</p>
+<p>Through the body root and the state root, the pre-seal hash covers the body and the state too. So the seal binds the
+farm’s solution to the whole contents of the block. <a href="Blocks/Block_production_and_sealing.html">Block production and sealing</a> describes how a farm seals a block.</p>
+<h2 id="the-body"><a class="header" href="#the-body">The body</a></h2>
+<p>A beacon chain block body (<a href="/rust-docs/ab_core_primitives/block/body/struct.BeaconChainBody.html"><code>BeaconChainBody</code></a>) has three parts:</p>
+<ul>
+<li><strong>Own segments</strong> (<a href="/rust-docs/ab_core_primitives/block/body/struct.OwnSegments.html"><code>OwnSegments</code></a>): the roots of the beacon chain’s own segments that the block includes, with the
+local segment index of the first of them. Most blocks include none. <a href="Archival_history/Segments.html#including-new-segments-in-blocks">Including new segments in blocks</a> describes
+which block includes which segments.</li>
+<li><strong>Intermediate shard blocks</strong> (<a href="/rust-docs/ab_core_primitives/block/body/struct.IntermediateShardBlocksInfo.html"><code>IntermediateShardBlocksInfo</code></a>): the headers of the intermediate shard blocks that
+the beacon chain block includes, with their own segments and the segments of the leaf shard blocks they include. See
+<a href="Sharding/Shard_blocks.html">Shard blocks</a>.</li>
+<li><strong>Proof-of-Time checkpoints</strong> (<a href="/rust-docs/ab_core_primitives/pot/struct.PotCheckpoints.html"><code>PotCheckpoints</code></a>): the checkpoints of every slot after the parent block’s future
+slot, up to and including the block’s own future slot. See <a href="Blocks/Proof_of_Time_in_blocks.html">Proof-of-Time in blocks</a>.</li>
+</ul>
+<p>The body root in the header is the root of a balanced Merkle tree with four leaves:</p>
+<ol>
+<li>the root of own segments, or 32 zero bytes if the block includes none;</li>
+<li>the root of the segments of the included intermediate shard blocks, including the segments of their leaf shards;</li>
+<li>the root of the block roots of the included intermediate shard blocks, the value that the header repeats;</li>
+<li>the BLAKE3 hash of all Proof-of-Time checkpoints.</li>
+</ol>
+<p>Segment roots are not stored in headers. A segment root is proven against the body root, and the body root against
+the block root through the result part. The segments of shards have a leaf of their own, so they can be proven without
+the headers of the shard blocks that carry them.</p>
+<h2 id="the-state-root"><a class="header" href="#the-state-root">The state root</a></h2>
+<p>The state root commits to the state of contracts. Contracts keep their state in storage slots, which have nothing to do
+with the slots of consensus. Each storage slot is owned by one contract and managed by one contract, which may be the
+same (see <a href="../Execution_environment/Contracts_overview.html#storage-model">Storage model</a>).</p>
+<p>The state root is the root of a sparse Merkle tree over the 128-bit addresses of owners (see <a href="Primitives/Hashing_and_Merkle_trees.html#sparse-merkle-trees">Sparse Merkle trees</a>). The
+leaf at the address of an owner is the root of that owner’s own sparse tree, which has a leaf at the address of each
+contract that manages one of its storage slots. That leaf is the BLAKE3 hash of the contents of the storage slot.</p>
+<!-- TODO: describe how executing the transactions of a block changes the state root once execution is specified, and
+     which contracts' storage slots the state root covers (today the state of system contracts) -->
+<h2 id="encoding"><a class="header" href="#encoding">Encoding</a></h2>
+<p>Blocks are not serialized with a general-purpose format. A block is its header, zero bytes up to the next 16-byte
+boundary, and its body. Headers and bodies have a fixed layout. Values are stored as they are in memory, as
+little-endian integers and byte arrays. Zero padding makes values that need alignment start at aligned addresses.
+Variable parts are preceded by their counts, and optional values by flags.</p>
+<p>So a parser doesn’t decode a block into new data structures. It checks the bytes in place and returns references into
+them. It checks lengths, counts, flags, padding and values for which not every bit pattern is valid. A block can be
+verified in the buffer that holds it, without copying it. Padding must be zero and unknown flags are rejected, so every
+block has exactly one encoding. Hashes of encoded bytes, such as the pre-seal hash, therefore depend only on the
+contents of the block. The same bytes of the header and body are what archiving copies into segments (see
+<a href="Archival_history/Segments.html">Segments</a>).</p>
+<p>The layout descriptions on the <code>try_from_bytes()</code> functions in <a href="/rust-docs/ab_core_primitives/block/index.html"><code>ab_core_primitives::block</code></a> are the specification of
+the encoding.</p>
+<h2 id="implementation-notes"><a class="header" href="#implementation-notes">Implementation notes</a></h2>
+<p>Headers are in <a href="/rust-docs/ab_core_primitives/block/header/index.html"><code>ab_core_primitives::block::header</code></a> and bodies in <a href="/rust-docs/ab_core_primitives/block/body/index.html"><code>ab_core_primitives::block::body</code></a>. The Merkle
+trees of block roots and body roots are type aliases in <a href="/rust-docs/ab_core_primitives/trees/index.html"><code>ab_core_primitives::trees</code></a>. <a href="/rust-docs/ab_client_consensus_common/state/struct.GlobalState.html"><code>GlobalState</code></a> computes the
+state root.</p>
+
+                    </main>
+
+                    <nav class="nav-wrapper" aria-label="Page navigation">
+                        <!-- Mobile navigation buttons -->
+                            <a rel="prev" href="../Consensus/Farming/Proving.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                            </a>
+
+                            <a rel="next prefetch" href="../Consensus/Blocks/Proof_of_Time_in_blocks.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                            </a>
+
+                        <div style="clear: both"></div>
+                    </nav>
+                </div>
+            </div>
+
+            <nav class="nav-wide-wrapper" aria-label="Page navigation">
+                    <a rel="prev" href="../Consensus/Farming/Proving.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                    </a>
+
+                    <a rel="next prefetch" href="../Consensus/Blocks/Proof_of_Time_in_blocks.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                    </a>
+            </nav>
+
+        </div>
+
+        <template id=fa-eye><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M288 32c-80.8 0-145.5 36.8-192.6 80.6C48.6 156 17.3 208 2.5 243.7c-3.3 7.9-3.3 16.7 0 24.6C17.3 304 48.6 356 95.4 399.4C142.5 443.2 207.2 480 288 480s145.5-36.8 192.6-80.6c46.8-43.5 78.1-95.4 93-131.1c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C433.5 68.8 368.8 32 288 32zM432 256c0 79.5-64.5 144-144 144s-144-64.5-144-144s64.5-144 144-144s144 64.5 144 144zM288 192c0 35.3-28.7 64-64 64c-11.5 0-22.3-3-31.6-8.4c-.2 2.8-.4 5.5-.4 8.4c0 53 43 96 96 96s96-43 96-96s-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6z"/></svg></span></template>
+        <template id=fa-eye-slash><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M38.8 5.1C28.4-3.1 13.3-1.2 5.1 9.2S-1.2 34.7 9.2 42.9l592 464c10.4 8.2 25.5 6.3 33.7-4.1s6.3-25.5-4.1-33.7L525.6 386.7c39.6-40.6 66.4-86.1 79.9-118.4c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C465.5 68.8 400.8 32 320 32c-68.2 0-125 26.3-169.3 60.8L38.8 5.1zM223.1 149.5C248.6 126.2 282.7 112 320 112c79.5 0 144 64.5 144 144c0 24.9-6.3 48.3-17.4 68.7L408 294.5c5.2-11.8 8-24.8 8-38.5c0-53-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6c0 10.2-2.4 19.8-6.6 28.3l-90.3-70.8zm223.1 298L373 389.9c-16.4 6.5-34.3 10.1-53 10.1c-79.5 0-144-64.5-144-144c0-6.9 .5-13.6 1.4-20.2L83.1 161.5C60.3 191.2 44 220.8 34.5 243.7c-3.3 7.9-3.3 16.7 0 24.6c14.9 35.7 46.2 87.7 93 131.1C174.5 443.2 239.2 480 320 480c47.8 0 89.9-12.9 126.2-32.5z"/></svg></span></template>
+        <template id=fa-copy><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M502.6 70.63l-61.25-61.25C435.4 3.371 427.2 0 418.7 0H255.1c-35.35 0-64 28.66-64 64l.0195 256C192 355.4 220.7 384 256 384h192c35.2 0 64-28.8 64-64V93.25C512 84.77 508.6 76.63 502.6 70.63zM464 320c0 8.836-7.164 16-16 16H255.1c-8.838 0-16-7.164-16-16L239.1 64.13c0-8.836 7.164-16 16-16h128L384 96c0 17.67 14.33 32 32 32h47.1V320zM272 448c0 8.836-7.164 16-16 16H63.1c-8.838 0-16-7.164-16-16L47.98 192.1c0-8.836 7.164-16 16-16H160V128H63.99c-35.35 0-64 28.65-64 64l.0098 256C.002 483.3 28.66 512 64 512h192c35.2 0 64-28.8 64-64v-32h-47.1L272 448z"/></svg></span></template>
+        <template id=fa-play><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M73 39c-14.8-9.1-33.4-9.4-48.5-.9S0 62.6 0 80V432c0 17.4 9.4 33.4 24.5 41.9s33.7 8.1 48.5-.9L361 297c14.3-8.7 23-24.2 23-41s-8.7-32.2-23-41L73 39z"/></svg></span></template>
+        <template id=fa-clock-rotate-left><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M75 75L41 41C25.9 25.9 0 36.6 0 57.9V168c0 13.3 10.7 24 24 24H134.1c21.4 0 32.1-25.9 17-41l-30.8-30.8C155 85.5 203 64 256 64c106 0 192 86 192 192s-86 192-192 192c-40.8 0-78.6-12.7-109.7-34.4c-14.5-10.1-34.4-6.6-44.6 7.9s-6.6 34.4 7.9 44.6C151.2 495 201.7 512 256 512c141.4 0 256-114.6 256-256S397.4 0 256 0C185.3 0 121.3 28.7 75 75zm181 53c-13.3 0-24 10.7-24 24V256c0 6.4 2.5 12.5 7 17l72 72c9.4 9.4 24.6 9.4 33.9 0s9.4-24.6 0-33.9l-65-65V152c0-13.3-10.7-24-24-24z"/></svg></span></template>
+
+
+
+        <script>
+            window.playground_copyable = true;
+        </script>
+
+
+        <script src="../elasticlunr-ef4e11c1.min.js"></script>
+        <script src="../mark-09e88c2c.min.js"></script>
+        <script src="../searcher-09f2665d.js"></script>
+
+        <script src="../clipboard-1626706a.min.js"></script>
+        <script src="../highlight-abc7f01d.js"></script>
+        <script src="../book-609e4cb8.js"></script>
+
+        <!-- Custom JS scripts -->
+
+
+
+    </div>
+    </body>
+</html>

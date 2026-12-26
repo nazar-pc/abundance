@@ -1,0 +1,358 @@
+<!DOCTYPE HTML>
+<html lang="en" class="light sidebar-visible" dir="ltr">
+    <head>
+        <!-- Book generated using mdBook -->
+        <meta charset="UTF-8">
+        <title>Proof-of-Time - Project Abundance</title>
+
+
+        <!-- Custom HTML head -->
+
+        <meta name="description" content="">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="theme-color" content="#ffffff">
+
+        <link rel="icon" href="../../favicon-de23e50b.svg">
+        <link rel="shortcut icon" href="../../favicon-8114d1fc.png">
+        <link rel="stylesheet" href="../../css/variables-8adf115d.css">
+        <link rel="stylesheet" href="../../css/general-e96d0476.css">
+        <link rel="stylesheet" href="../../css/chrome-d279d366.css">
+        <link rel="stylesheet" href="../../css/print-9e4910d8.css" media="print">
+
+        <!-- Fonts -->
+        <link rel="stylesheet" href="../../fonts/fonts-9644e21d.css">
+
+        <!-- Highlight.js Stylesheets -->
+        <link rel="stylesheet" id="mdbook-highlight-css" href="../../highlight-493f70e1.css">
+        <link rel="stylesheet" id="mdbook-tomorrow-night-css" href="../../tomorrow-night-4c0ae647.css">
+        <link rel="stylesheet" id="mdbook-ayu-highlight-css" href="../../ayu-highlight-3fdfc3ac.css">
+
+        <!-- Custom theme stylesheets -->
+
+        <!-- MathJax -->
+        <script async src="https://cdnjs.cloudflare.com/ajax/libs/mathjax/2.7.1/MathJax.js?config=TeX-AMS-MML_HTMLorMML"></script>
+
+        <!-- Provide site root and default themes to javascript -->
+        <script>
+            const path_to_root = "../../";
+            const default_light_theme = "light";
+            const default_dark_theme = "ayu";
+            window.path_to_searchindex_js = "../../searchindex-31ae4a93.js";
+        </script>
+        <!-- Start loading toc.js asap -->
+        <script src="../../toc-7b819d76.js"></script>
+    </head>
+    <body>
+    <div id="mdbook-help-container">
+        <div id="mdbook-help-popup">
+            <h2 class="mdbook-help-title">Keyboard shortcuts</h2>
+            <div>
+                <p>Press <kbd>←</kbd> or <kbd>→</kbd> to navigate between chapters</p>
+                <p>Press <kbd>S</kbd> or <kbd>/</kbd> to search in the book</p>
+                <p>Press <kbd>?</kbd> to show this help</p>
+                <p>Press <kbd>Esc</kbd> to hide this help</p>
+            </div>
+        </div>
+    </div>
+    <div id="mdbook-body-container">
+        <!-- Work around some values being stored in localStorage wrapped in quotes -->
+        <script>
+            try {
+                let theme = localStorage.getItem('mdbook-theme');
+                let sidebar = localStorage.getItem('mdbook-sidebar');
+
+                if (theme.startsWith('"') && theme.endsWith('"')) {
+                    localStorage.setItem('mdbook-theme', theme.slice(1, theme.length - 1));
+                }
+
+                if (sidebar.startsWith('"') && sidebar.endsWith('"')) {
+                    localStorage.setItem('mdbook-sidebar', sidebar.slice(1, sidebar.length - 1));
+                }
+            } catch (e) { }
+        </script>
+
+        <!-- Set the theme before any content is loaded, prevents flash -->
+        <script>
+            const default_theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? default_dark_theme : default_light_theme;
+            let theme;
+            try { theme = localStorage.getItem('mdbook-theme'); } catch(e) { }
+            if (theme === null || theme === undefined) { theme = default_theme; }
+            const html = document.documentElement;
+            html.classList.remove('light')
+            html.classList.add(theme);
+            html.classList.add("js");
+        </script>
+
+        <input type="checkbox" id="mdbook-sidebar-toggle-anchor" class="hidden">
+
+        <!-- Hide / unhide sidebar before it is displayed -->
+        <script>
+            let sidebar = null;
+            const sidebar_toggle = document.getElementById("mdbook-sidebar-toggle-anchor");
+            if (document.body.clientWidth >= 1080) {
+                try { sidebar = localStorage.getItem('mdbook-sidebar'); } catch(e) { }
+                sidebar = sidebar || 'visible';
+            } else {
+                sidebar = 'hidden';
+                sidebar_toggle.checked = false;
+            }
+            if (sidebar === 'visible') {
+                sidebar_toggle.checked = true;
+            } else {
+                html.classList.remove('sidebar-visible');
+            }
+        </script>
+
+        <nav id="mdbook-sidebar" class="sidebar" aria-label="Table of contents">
+            <!-- populated by js -->
+            <mdbook-sidebar-scrollbox class="sidebar-scrollbox"></mdbook-sidebar-scrollbox>
+            <noscript>
+                <iframe class="sidebar-iframe-outer" src="../../toc.html"></iframe>
+            </noscript>
+            <div id="mdbook-sidebar-resize-handle" class="sidebar-resize-handle">
+                <div class="sidebar-resize-indicator"></div>
+            </div>
+        </nav>
+
+        <div id="mdbook-page-wrapper" class="page-wrapper">
+
+            <div class="page">
+                <div id="mdbook-menu-bar-hover-placeholder"></div>
+                <div id="mdbook-menu-bar" class="menu-bar sticky">
+                    <div class="left-buttons">
+                        <label id="mdbook-sidebar-toggle" class="icon-button" for="mdbook-sidebar-toggle-anchor" title="Toggle Table of Contents" aria-label="Toggle Table of Contents" aria-controls="mdbook-sidebar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M0 96C0 78.3 14.3 64 32 64H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32C14.3 128 0 113.7 0 96zM0 256c0-17.7 14.3-32 32-32H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32c-17.7 0-32-14.3-32-32zM448 416c0 17.7-14.3 32-32 32H32c-17.7 0-32-14.3-32-32s14.3-32 32-32H416c17.7 0 32 14.3 32 32z"/></svg></span>
+                        </label>
+                        <button id="mdbook-theme-toggle" class="icon-button" type="button" title="Change theme" aria-label="Change theme" aria-haspopup="true" aria-expanded="false" aria-controls="mdbook-theme-list">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M371.3 367.1c27.3-3.9 51.9-19.4 67.2-42.9L600.2 74.1c12.6-19.5 9.4-45.3-7.6-61.2S549.7-4.4 531.1 9.6L294.4 187.2c-24 18-38.2 46.1-38.4 76.1L371.3 367.1zm-19.6 25.4l-116-104.4C175.9 290.3 128 339.6 128 400c0 3.9 .2 7.8 .6 11.6c1.8 17.5-10.2 36.4-27.8 36.4H96c-17.7 0-32 14.3-32 32s14.3 32 32 32H240c61.9 0 112-50.1 112-112c0-2.5-.1-5-.2-7.5z"/></svg></span>
+                        </button>
+                        <ul id="mdbook-theme-list" class="theme-popup" aria-label="Themes" role="menu">
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-default_theme">Auto</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-light">Light</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-rust">Rust</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-coal">Coal</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-navy">Navy</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-ayu">Ayu</button></li>
+                        </ul>
+                        <button id="mdbook-search-toggle" class="icon-button" type="button" title="Search (`/`)" aria-label="Toggle Searchbar" aria-expanded="false" aria-keyshortcuts="/ s" aria-controls="mdbook-searchbar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M416 208c0 45.9-14.9 88.3-40 122.7L502.6 457.4c12.5 12.5 12.5 32.8 0 45.3s-32.8 12.5-45.3 0L330.7 376c-34.4 25.2-76.8 40-122.7 40C93.1 416 0 322.9 0 208S93.1 0 208 0S416 93.1 416 208zM208 352c79.5 0 144-64.5 144-144s-64.5-144-144-144S64 128.5 64 208s64.5 144 144 144z"/></svg></span>
+                        </button>
+                    </div>
+
+                    <h1 class="menu-title">Project Abundance</h1>
+
+                    <div class="right-buttons">
+                        <a href="../../print.html" title="Print this book" aria-label="Print this book">
+                            <span class=fa-svg id="print-button"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M128 0C92.7 0 64 28.7 64 64v96h64V64H354.7L384 93.3V160h64V93.3c0-17-6.7-33.3-18.7-45.3L400 18.7C388 6.7 371.7 0 354.7 0H128zM384 352v32 64H128V384 368 352H384zm64 32h32c17.7 0 32-14.3 32-32V256c0-35.3-28.7-64-64-64H64c-35.3 0-64 28.7-64 64v96c0 17.7 14.3 32 32 32H64v64c0 35.3 28.7 64 64 64H384c35.3 0 64-28.7 64-64V384zm-16-88c-13.3 0-24-10.7-24-24s10.7-24 24-24s24 10.7 24 24s-10.7 24-24 24z"/></svg></span>
+                        </a>
+                        <a href="https://github.com/nazar-pc/abundance/tree/main/website/book" title="Git repository" aria-label="Git repository">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 496 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M165.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6zm-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3zm44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9zM244.8 8C106.1 8 0 113.3 0 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C428.2 457.8 496 362.9 496 252 496 113.3 383.5 8 244.8 8zM97.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1zm-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7zm32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1zm-11.4-14.7c-1.6 1-1.6 3.6 0 5.9 1.6 2.3 4.3 3.3 5.6 2.3 1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2z"/></svg></span>
+                        </a>
+
+                    </div>
+                </div>
+
+                <div id="mdbook-search-wrapper" class="hidden">
+                    <form id="mdbook-searchbar-outer" class="searchbar-outer">
+                        <div class="search-wrapper">
+                            <input type="search" id="mdbook-searchbar" name="searchbar" placeholder="Search this book ..." aria-controls="mdbook-searchresults-outer" aria-describedby="searchresults-header">
+                            <div class="spinner-wrapper">
+                                <span class=fa-svg id="fa-spin"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M304 48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zm0 416c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM48 304c26.5 0 48-21.5 48-48s-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48zm464-48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM142.9 437c18.7-18.7 18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zm0-294.2c18.7-18.7 18.7-49.1 0-67.9S93.7 56.2 75 75s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zM369.1 437c18.7 18.7 49.1 18.7 67.9 0s18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9z"/></svg></span>
+                            </div>
+                        </div>
+                    </form>
+                    <div id="mdbook-searchresults-outer" class="searchresults-outer hidden">
+                        <div id="mdbook-searchresults-header" class="searchresults-header"></div>
+                        <ul id="mdbook-searchresults">
+                        </ul>
+                    </div>
+                </div>
+
+                <!-- Apply ARIA attributes after the sidebar and the sidebar toggle button are added to the DOM -->
+                <script>
+                    document.getElementById('mdbook-sidebar-toggle').setAttribute('aria-expanded', sidebar === 'visible');
+                    document.getElementById('mdbook-sidebar').setAttribute('aria-hidden', sidebar !== 'visible');
+                    Array.from(document.querySelectorAll('#mdbook-sidebar a')).forEach(function(link) {
+                        link.setAttribute('tabIndex', sidebar === 'visible' ? 0 : -1);
+                    });
+                </script>
+
+                <div id="mdbook-content" class="content">
+                    <main>
+                        <h1 id="proof-of-time"><a class="header" href="#proof-of-time">Proof-of-Time</a></h1>
+<p>Proof-of-Time is a function that takes a fixed amount of sequential computation to evaluate. Checking its result takes
+much less wall-clock time. Consensus uses it as a clock. A chain of its outputs is cut into slots and measures how much
+time has passed. Each output also provides randomness that nobody could know before it was computed.</p>
+<p>This page describes the function by itself: how it is evaluated, how its result is checked, and why it is built from
+AES. <a href="../Slots.html">Slots</a> describes how the chain of outputs becomes slots and challenges. <a href="../Blocks/Proof_of_Time_in_blocks.html">Proof-of-Time in blocks</a> describes how
+blocks carry Proof-of-Time.</p>
+<blockquote class="blockquote-tag blockquote-tag-tip">
+<p class="blockquote-tag-title"><svg viewbox="0 0 16 16" width="18" height="18"><path d="M8 1.5c-2.363 0-4 1.69-4 3.75 0 .984.424 1.625.984 2.304l.214.253c.223.264.47.556.673.848.284.411.537.896.621 1.49a.75.75 0 0 1-1.484.211c-.04-.282-.163-.547-.37-.847a8.456 8.456 0 0 0-.542-.68c-.084-.1-.173-.205-.268-.32C3.201 7.75 2.5 6.766 2.5 5.25 2.5 2.31 4.863 0 8 0s5.5 2.31 5.5 5.25c0 1.516-.701 2.5-1.328 3.259-.095.115-.184.22-.268.319-.207.245-.383.453-.541.681-.208.3-.33.565-.37.847a.751.751 0 0 1-1.485-.212c.084-.593.337-1.078.621-1.489.203-.292.45-.584.673-.848.075-.088.147-.173.213-.253.561-.679.985-1.32.985-2.304 0-2.06-1.637-3.75-4-3.75ZM5.75 12h4.5a.75.75 0 0 1 0 1.5h-4.5a.75.75 0 0 1 0-1.5ZM6 15.25a.75.75 0 0 1 .75-.75h2.5a.75.75 0 0 1 0 1.5h-2.5a.75.75 0 0 1-.75-.75Z"></path></svg>Tip</p>
+<p><strong>From Subspace</strong></p>
+<p>The function and its implementation are the same as in Subspace: iterated AES-128 with a key derived from the seed,
+eight checkpoints, and verification of the checkpoints in parallel. AES was chosen after a joint study with the
+hardware acceleration lab Supranational, described in the <a href="https://academy.autonomys.xyz/autonomys-network/consensus/proof-of-time">Subspace documentation</a>.</p>
+</blockquote>
+<h2 id="what-a-delay-function-has-to-provide"><a class="header" href="#what-a-delay-function-has-to-provide">What a delay function has to provide</a></h2>
+<p>Proof-of-Space alone does not stop anyone from producing blocks quickly. A farm’s eligibility comes from storage that it
+already holds, so nothing physical limits how fast blocks could be produced. An attacker could grow an alternative chain
+from some point in the past to the present in a short time. Proof-of-Time adds the missing physical limit. Each slot
+requires a computation that cannot be split across many processors. A chain covering a thousand slots therefore needs a
+thousand slots’ worth of sequential work, no matter how much hardware is available.</p>
+<p>The function therefore needs:</p>
+<ul>
+<li><strong>Sequentiality.</strong> The output must not be computable faster with more processors, only with a faster processor.</li>
+<li><strong>Small advantage for special hardware.</strong> If a custom chip were much faster than a commodity CPU, its owner would see
+future outputs long before everyone else.</li>
+<li><strong>Cheap verification.</strong> A node checks the Proof-of-Time of the slots covered by the blocks it imports. Checking must
+take much less time than computing.</li>
+<li><strong>Unpredictable output.</strong> The output serves as randomness for challenges. It must look random to anyone who has not
+done the computation.</li>
+<li><strong>No secrets and no trusted setup.</strong> Anyone must be able to compute and check it from public inputs alone.</li>
+</ul>
+<p>Iterated AES-128 encryption, published together with intermediate checkpoints, has all five properties.</p>
+<h2 id="proving"><a class="header" href="#proving">Proving</a></h2>
+<p>The input is a 16-byte seed (<a href="/rust-docs/ab_core_primitives/pot/struct.PotSeed.html"><code>PotSeed</code></a>). The AES key (<a href="/rust-docs/ab_core_primitives/pot/struct.PotKey.html"><code>PotKey</code></a>) is derived from it: the first 16 bytes of the
+BLAKE3 hash of the seed. The prover takes the seed as a 16-byte block and encrypts it with this key. Then it encrypts
+the result again, and so on, <code>slot_iterations</code> times in total. Each step is one standard AES-128 block encryption, all
+with the same key. Each step needs the result of the previous one, so the steps can only run one after another.</p>
+<p>The chain of encryptions is cut into eight equal segments of <code>checkpoint_iterations = slot_iterations / 8</code> steps. The
+block reached at the end of each segment is recorded as a checkpoint, a 16-byte <a href="/rust-docs/ab_core_primitives/pot/struct.PotOutput.html"><code>PotOutput</code></a>. The eight checkpoints
+together (<a href="/rust-docs/ab_core_primitives/pot/struct.PotCheckpoints.html"><code>PotCheckpoints</code></a>, 128 bytes) are the proof. The last of them is the output of the evaluation.</p>
+<pre><svg xmlns="http://www.w3.org/2000/svg" data-d2-version="v0.12.0" preserveaspectratio="xMinYMin meet" viewbox="0 0 611 146"><svg class="d2-335565767 d2-svg" width="611" height="146" viewbox="-1 -1 611 146"><rect x="-1" y="-1" width="611" height="146" class=" fill-N7" stroke-width="0" /><style>.d2-335565767 .text-bold{font-family:d2-335565767-font-bold}@font-face{font-family:d2-335565767-font-bold;src:url(data:font/woff2;base64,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)}.shape{shape-rendering:geometricPrecision;stroke-linejoin:round}.connection{stroke-linecap:round;stroke-linejoin:round}.d2-335565767 .fill-N1{fill:#1c2128}.d2-335565767 .fill-N7{fill:transparent}.d2-335565767 .fill-B1{fill:#33597f}.d2-335565767 .fill-B6{fill:#fafcfe}.d2-335565767 .stroke-B1{stroke:#33597f}.d2-335565767 .stroke-B2{stroke:#55799e}.appendix text.text{fill:#1c2128}@media screen and (prefers-color-scheme:dark){.d2-335565767 .fill-N1{fill:#d5dae1}.d2-335565767 .fill-N7{fill:transparent}.d2-335565767 .fill-B1{fill:#82aedb}.d2-335565767 .fill-B6{fill:#2a3c52}.d2-335565767 .stroke-B1{stroke:#82aedb}.d2-335565767 .stroke-B2{stroke:#5b81a8}.appendix text.text{fill:#d5dae1}} </style><g class="c2VlZA=="><g class="shape"><rect x="0" y="0" width="122" height="44" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="61" y="27.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">seed</text></g><g class="YzE="><g class="shape"><rect x="162" y="0" width="122" height="44" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="223" y="27.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">checkpoint 1</text></g><g class="YzI="><g class="shape"><rect x="324" y="0" width="122" height="44" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="385" y="27.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">checkpoint 2</text></g><g class="YzM="><g class="shape"><rect x="486" y="0" width="123" height="44" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="547.5" y="27.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">checkpoint 3</text></g><g class="Yzg="><g class="shape"><rect x="0" y="84" width="122" height="60" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="61" y="111.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px"><tspan x="61" dy="0">checkpoint 8</tspan><tspan x="61" dy="18.5">(output)</tspan></text></g><g class="Yzc="><g class="shape"><rect x="162" y="84" width="122" height="60" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="223" y="119.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">checkpoint 7</text></g><g class="ZG90cw=="><g class="shape"><rect x="324" y="84" width="122" height="60" rx="6" fill="transparent" class=" stroke-B1" style="stroke-width:0;" /></g><text x="385" y="119.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">…</text></g><g class="YzQ="><g class="shape"><rect x="486" y="84" width="123" height="60" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="547.5" y="119.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">checkpoint 4</text></g><g class="KHNlZWQgLSZndDsgYzEpWzBd"><marker id="mk-335565767-1bs1sx6_" markerwidth="10" markerheight="12" refx="7.75" refy="6" viewbox="0 0 10 12" orient="auto" markerunits="userSpaceOnUse"><polygon points="0,0 10,6 0,12" class="connection fill-B1" stroke-width="1.5" /></marker><path d="M 123.5 22 L 159 22" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-335565767-1bs1sx6_)" mask="url(#d2-335565767)" /></g><g class="KGMxIC0mZ3Q7IGMyKVswXQ=="><path d="M 285.5 22 L 321 22" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-335565767-1bs1sx6_)" mask="url(#d2-335565767)" /></g><g class="KGMyIC0mZ3Q7IGMzKVswXQ=="><path d="M 447.5 22 L 483 22" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-335565767-1bs1sx6_)" mask="url(#d2-335565767)" /></g><g class="KGMzIC0mZ3Q7IGM0KVswXQ=="><path d="M 547.5 45.5 L 547.5 81" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-335565767-1bs1sx6_)" mask="url(#d2-335565767)" /></g><g class="KGM0IC0mZ3Q7IGRvdHMpWzBd"><path d="M 484.5 114 L 448.25 114" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-335565767-1bs1sx6_)" mask="url(#d2-335565767)" /></g><g class="KGRvdHMgLSZndDsgYzcpWzBd"><path d="M 323.25 114 L 287 114" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-335565767-1bs1sx6_)" mask="url(#d2-335565767)" /></g><g class="KGM3IC0mZ3Q7IGM4KVswXQ=="><path d="M 160.5 114 L 125 114" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-335565767-1bs1sx6_)" mask="url(#d2-335565767)" /></g><mask id="d2-335565767" maskunits="userSpaceOnUse" x="-1" y="-1" width="611" height="146"><rect x="-1" y="-1" width="611" height="146" fill="white" /></mask></svg></svg>
+</pre>
+
+<p>Each arrow is <code>checkpoint_iterations</code> encryptions.</p>
+<p>The whole evaluation is determined by the seed and the number of iterations. There is no secret involved. Anyone who
+knows the seed derives the key and can repeat the computation. The function does not guarantee that the output is
+hidden. It guarantees that obtaining the output takes <code>slot_iterations</code> AES encryptions done one after another.</p>
+<p>The number of iterations must be a multiple of 16, which is twice the number of checkpoints. The next section explains
+why. <a href="/rust-docs/ab_proof_of_time/fn.prove.html"><code>prove()</code></a> and <a href="/rust-docs/ab_proof_of_time/fn.verify.html"><code>verify()</code></a> both reject any other value. The planned value is about 206.5 million iterations per
+slot. That takes about one second on a 6.2 GHz Raptor Lake desktop CPU. It is a regular consumer part, and a
+relatively affordable one. Its AES-NI engine is highly optimized, and few CPUs reach such a high clock frequency, newer
+ones included. So it is one of the lowest-latency AES implementations that exist without a custom chip.</p>
+<h2 id="verifying"><a class="header" href="#verifying">Verifying</a></h2>
+<p>Without checkpoints, the only way to check an output would be to recompute the whole chain. That takes as long as
+proving it. Checkpoints break this dependency. Each segment starts from a known block and must end at the next
+checkpoint. The first segment starts from the seed, the others from the previous checkpoint. A verifier checks the
+eight segments independently, so all of them can be computed at the same time.</p>
+<p>Each segment is then split once more, in the middle. The verifier encrypts <code>checkpoint_iterations / 2</code> times forward
+from the start of the segment. It also decrypts <code>checkpoint_iterations / 2</code> times backward from the checkpoint at the
+end. Then it checks that both halves arrive at the same block. With a fixed key, AES encryption is a permutation of
+16-byte blocks, so decryption undoes it exactly. The two halves therefore meet if and only if encrypting the full
+segment from its start gives the checkpoint. This is why the number of iterations must be a multiple of 16: there are
+eight segments, and each needs an even number of steps.</p>
+<pre><svg xmlns="http://www.w3.org/2000/svg" data-d2-version="v0.12.0" preserveaspectratio="xMinYMin meet" viewbox="0 0 676 82"><svg class="d2-4135326586 d2-svg" width="676" height="82" viewbox="-1 -1 676 82"><rect x="-1" y="-1" width="676" height="82" class=" fill-N7" stroke-width="0" /><style>.d2-4135326586 .text{font-family:d2-4135326586-font-regular}@font-face{font-family:d2-4135326586-font-regular;src:url(data:font/woff2;base64,d09GMgABAAAAAAUsAAoAAAAAB3gAAAThAAILhQAAAAAAAAAAAAAAAAAAAAAAAAAABmAAXAqJXIdhCyAAATYCJAM8BCAFPAcgA9cCAICqqqrqn9XMIjLC1D08Misi0xMyIzzSoyIzPDIzIjIyKzPKLcIzwsMiIzIjwsPSfEt3r4x0j8xwz6jMyiiLyqyqhLq4V2ZGFphVFBQUVCREJmRVRC5LZRVUAVRUFWRVQFVBRkICRGZFZVVBmrsnQEEeqgoyqiqrILPqUJVZsIT5/c7/61XqY4wOw2GAh2F7YwnDw3AY4MBxgNNTHWdjNYZkNYBl8snryAEYldkGoMN3K6QHdaQcYGgOy3Isw3BRMA8BsABvbhbd3WhCmWEw941cgL1N5peBjF1BQ2aZNwGUZdBCwIIAMIGDBKAQhTFa49iDZzGI/XgBBw0DQAx7sI+NE2PcOGmcMI4bo8YxY6QOb0AsNMelAIoAkgKYXJYV4ABOMWBA4LmM3em9ZAlfZC4pMi+et9BcXGgqMi+w2pf61QxJZYOpD7/gVb2ybjJLtTQY3s5f1gPaNwLRdSS/jqmZKr6Mz6HwTWaplkZS1wNalqQyvDpTj3eux9RMhqSyWaqlHU2XPuNVXUcyTbWvVjZf1v3P0Jql2nVHgFCOt/MX9YAWJJdu8OrMXfQVFJKjRaZ0NnesuaiHzakMr+qU5UmQpLJU+7i49jyvAhQ8Q3MoQ4PUF+IDPlCW+umXA/iGTU3x6kwDUztd2251JNP+HLqMDhQ0r2acfkTGiqZPr1OW+ukHWapV+I6d51W9llkXcjclSHugLXmFahcWLTv7EQ3T0FvpEjqWtUVOaWUbH347U8qf1Jdu86vnFwZHzlHtls0WpqHjCfxFlkToU+/p+hXaKLU3S6/5ThTa5p2urNpsu/qouLfSGereG6kS+9klkqO4ufy76qMvFkSFGkcRKqm9vew/NuaelqdI0ORZXrkjdkTxOg/0NLaKDZ54WHL2ttr+rDH+ncV82pQQBEWSm5SnBVetuGxoxP1zySqxermv3ivHW+wnvetN3WV4SCPPHD7Y7RyMNm6ouvMPK096p8Xd7GRHpVVsEtxzvw2VrrhfIdcHW3uxkDb3NzQq3ZJL2dm4Yfuul3ab86ztXGcgsqn87Pi1nzwlNyq4La7OJ9dKHkTPuF3NXNcWMbB50ejfpe8uFXu6Ei2JM5Cnt/7I3jQip6cu28PDv4b7k5BnxdxW1t5VXde1Kbp9newQP6+tOCdGUUCFuOBSJNmlxAWhoU9wKbLkUvoEoWVjZ9zr60xsdHUlfN6uOLbOTIgJlnpWrOyJDSnyYjCot7tLFhPf2edzFhTUDxsNmsGb+IwgO9z2hKOk39I2sdZic68Zrsc96mkItZvbXR1c/tHWVw61HCpYjSrz7Yn/19/D2NBdX5tVMbtjnGJxp7ZYpQ5rqtCtcEqBO7bJ6knd3dXKvVzQcpjbbxHfaGER+rbw2oSlSVmX7wj/fmZq1t9ret/adoobf6xtLGCSPjFbqjvEVfi/zNIxY+iRC5eujuywNPyVx7K/xFBvbx8/5WN4J16zfs45933eADstTxTGKESQMJx7AOSNzjnnnHkD8nH0lIUZRog8wjrGAZlMo5pZiRryB6rJ4yglDyAz5ZCZ0hjnMolAJjKszE1YyS2YKrK14FWYEMc8hh0UDiKJk2CB8GEHl49cVAHwYgAHMIid6IMXMezDc5AwiAGshow+JHAAexHDICpAAzBuos7HFAAAAAAAYAAAAA==)}.d2-4135326586 .text-bold{font-family:d2-4135326586-font-bold}@font-face{font-family:d2-4135326586-font-bold;src:url(data:font/woff2;base64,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)}.shape{shape-rendering:geometricPrecision;stroke-linejoin:round}.connection{stroke-linecap:round;stroke-linejoin:round}.edge-label-wash{fill-opacity:0.86}.d2-4135326586 .fill-N1{fill:#1c2128}.d2-4135326586 .fill-N2{fill:#535c69}.d2-4135326586 .fill-N4{fill:#cdd3dc}.d2-4135326586 .fill-N7{fill:transparent}.d2-4135326586 .fill-B1{fill:#33597f}.d2-4135326586 .fill-B6{fill:#fafcfe}.d2-4135326586 .stroke-B1{stroke:#33597f}.d2-4135326586 .stroke-B2{stroke:#55799e}.appendix text.text{fill:#1c2128}@media screen and (prefers-color-scheme:dark){.d2-4135326586 .fill-N1{fill:#d5dae1}.d2-4135326586 .fill-N2{fill:#9aa3b0}.d2-4135326586 .fill-N4{fill:#3e4654}.d2-4135326586 .fill-N7{fill:transparent}.d2-4135326586 .fill-B1{fill:#82aedb}.d2-4135326586 .fill-B6{fill:#2a3c52}.d2-4135326586 .stroke-B1{stroke:#82aedb}.d2-4135326586 .stroke-B2{stroke:#5b81a8}.appendix text.text{fill:#d5dae1}} </style><g class="c3RhcnQ="><g class="shape"><rect x="0" y="0" width="153" height="80" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="76.5" y="29.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px"><tspan x="76.5" dy="0">start of segment</tspan><tspan x="76.5" dy="17.666667">(seed or previous</tspan><tspan x="76.5" dy="17.666667">checkpoint)</tspan></text></g><g class="bWVldA=="><g class="shape"><path d="M 338 80 C 337 80 337 80 336 80 L 237 41 C 236 41 236 40 237 40 L 336 0 C 337 0 339 0 340 0 L 439 39 C 440 39 440 40 439 40 L 340 80 C 339 80 339 80 338 80 Z" class=" stroke-B1 fill-N4" style="stroke-width:1.5;" /></g><text x="338" y="45.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">same block?</text></g><g class="ZW5k"><g class="shape"><rect x="534" y="0" width="140" height="80" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="604" y="37.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px"><tspan x="604" dy="0">end of segment</tspan><tspan x="604" dy="18.5">(checkpoint)</tspan></text></g><g class="KHN0YXJ0IC0mZ3Q7IG1lZXQpWzBd"><marker id="mk-4135326586-1bs1sx6_" markerwidth="10" markerheight="12" refx="7.75" refy="6" viewbox="0 0 10 12" orient="auto" markerunits="userSpaceOnUse"><polygon points="0,0 10,6 0,12" class="connection fill-B1" stroke-width="1.5" /></marker><path d="M 154.5 40 L 234 40" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-4135326586-1bs1sx6_)" mask="url(#d2-4135326586)" /><rect x="169" y="2" width="53" height="34" rx="4" class="edge-label-wash fill-N7" /><text x="195.5" y="17" class="text fill-N2" style="text-anchor:middle;font-size:13px"><tspan x="195.5" dy="0">encrypt</tspan><tspan x="195.5" dy="15">forward</tspan></text></g><g class="KGVuZCAtJmd0OyBtZWV0KVswXQ=="><path d="M 532.5 40 L 442 40" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-4135326586-1bs1sx6_)" mask="url(#d2-4135326586)" /><rect x="455" y="44" width="64" height="34" rx="4" class="edge-label-wash fill-N7" /><text x="487" y="59" class="text fill-N2" style="text-anchor:middle;font-size:13px"><tspan x="487" dy="0">decrypt</tspan><tspan x="487" dy="15">backward</tspan></text></g><mask id="d2-4135326586" maskunits="userSpaceOnUse" x="-1" y="-1" width="676" height="82"><rect x="-1" y="-1" width="676" height="82" fill="white" /><rect x="170" y="3" width="51" height="32" fill="rgba(0,0,0,0.75)" /><rect x="456" y="45" width="62" height="32" fill="rgba(0,0,0,0.75)" /></mask></svg></svg>
+</pre>
+
+<p>Each half is <code>checkpoint_iterations / 2</code> steps.</p>
+<p>Verification thus consists of 16 independent chains of <code>checkpoint_iterations / 2</code> steps each. Decrypting a block costs
+about as much as encrypting it, so the total number of AES operations is the same as for proving. The longest chain,
+however, is 16 times shorter.</p>
+<p>Proving is limited by the latency of one AES operation, because every step waits for the previous one. Verification is
+limited by throughput. AES hardware is pipelined: it starts a new operation before the previous one finishes, so it can
+work on many independent blocks at once. Vector AES instructions go further and encrypt or decrypt several blocks in
+one instruction. With enough independent work to keep the hardware busy, verifying a slot takes a fraction of the time
+it took to prove it. How large a fraction depends on the CPU, not on the number of chains. In one
+<a href="https://abundance.build/blog/2025-06-02-path-to-block-production-and-procrastination/">benchmark from June 2025</a>, verification took about a sixteenth of the time of proving. It ran on a Zen 4 CPU using the
+VAES with AVX-512 path.</p>
+<p>The split in the middle doubles the parallelism without making the proof larger. Checkpoints are the only data a proof
+carries. Beacon chain blocks carry the checkpoints of every slot they cover, so more checkpoints would cost space in
+every block.</p>
+<p>A verifier has to know the seed and the number of iterations of the slot it checks. <a href="../Slots.html">Slots</a> describes where they come
+from.</p>
+<h2 id="why-aes"><a class="header" href="#why-aes">Why AES</a></h2>
+<p>The usual verifiable delay functions in the literature are built on repeated squaring in a group of unknown order. Such
+groups are RSA groups or class groups of imaginary quadratic fields. These functions have a short proof that is checked
+in a tiny fraction of the proving time, which iterated AES does not have. They pay for this in other ways:</p>
+<ul>
+<li>Their delay depends on nobody knowing the order of the group. Whoever knows it can skip most of the squarings. An RSA
+modulus needs a trusted setup to make sure nobody knows its factors.</li>
+<li>A quantum computer running Shor’s algorithm, or its extensions to class groups, computes the group order. That
+removes the delay.</li>
+<li>Modular squaring of large numbers is a computation where custom hardware can gain a large advantage over a CPU.</li>
+</ul>
+<p>Iterated AES avoids all three. It is built from a permutation with no algebraic shortcut known after more than two
+decades of public analysis. It needs no setup, and its inputs are all public. The key is not a secret either. Attacks
+that recover AES keys, including Grover’s quantum search, are therefore irrelevant to the delay. Nothing in it depends
+on factoring or discrete logarithms, so a quantum computer offers no known way to evaluate the chain faster. Like the
+other primitives, it relies only on symmetric primitives: a block cipher and a hash function.</p>
+<p>The remaining concern is hardware. Common x86-64 and ARM CPUs already compute AES rounds with dedicated circuits, and
+the Supranational study mentioned above did not expect a custom chip to be significantly faster than the best CPU. To
+take away even that margin, the plan is to develop a Proof-of-Time ASIC and distribute it to the community. It doesn’t
+have to be the fastest chip possible: the faster it is, the less anyone gains from a chip of their own. <a href="../Security.html">Security</a>
+analyzes how much of a head start a faster timekeeper gives and how the protocol limits it.</p>
+<p>The price of AES is that verification is not succinct. It costs as many AES operations as proving. It is cheaper only
+in wall-clock time, by using parallel hardware. Slots are planned at about one second, and verification takes a
+fraction of that on current CPUs. This is affordable for every node.</p>
+<h2 id="implementation-notes"><a class="header" href="#implementation-notes">Implementation notes</a></h2>
+<p>The crate <a href="/rust-docs/ab_proof_of_time/index.html"><code>ab-proof-of-time</code></a> has two functions, <a href="/rust-docs/ab_proof_of_time/fn.prove.html"><code>prove()</code></a> and <a href="/rust-docs/ab_proof_of_time/fn.verify.html"><code>verify()</code></a>. The types are in
+<a href="/rust-docs/ab_core_primitives/pot/index.html"><code>ab_core_primitives::pot</code></a>. The crate is <code>no_std</code>.</p>
+<p>Proving uses the single-block AES instructions of x86-64 or ARMv8 when the CPU has them. Verification picks the widest
+instructions available at run time:</p>
+<ul>
+<li>VAES with AVX-512, four blocks per instruction;</li>
+<li>VAES with AVX2, two blocks per instruction;</li>
+<li>AES-NI with SSE4.1;</li>
+<li>the ARMv8 AES instructions.</li>
+</ul>
+<p>On other CPUs both functions fall back to a portable AES implementation. All variants compute standard AES-128. Tests
+check that they agree with each other.</p>
+
+                    </main>
+
+                    <nav class="nav-wrapper" aria-label="Page navigation">
+                        <!-- Mobile navigation buttons -->
+                            <a rel="prev" href="../../Consensus/Primitives/Proof_of_Space.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                            </a>
+
+                            <a rel="next prefetch" href="../../Consensus/Primitives/One_time_signatures.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                            </a>
+
+                        <div style="clear: both"></div>
+                    </nav>
+                </div>
+            </div>
+
+            <nav class="nav-wide-wrapper" aria-label="Page navigation">
+                    <a rel="prev" href="../../Consensus/Primitives/Proof_of_Space.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                    </a>
+
+                    <a rel="next prefetch" href="../../Consensus/Primitives/One_time_signatures.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                    </a>
+            </nav>
+
+        </div>
+
+        <template id=fa-eye><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M288 32c-80.8 0-145.5 36.8-192.6 80.6C48.6 156 17.3 208 2.5 243.7c-3.3 7.9-3.3 16.7 0 24.6C17.3 304 48.6 356 95.4 399.4C142.5 443.2 207.2 480 288 480s145.5-36.8 192.6-80.6c46.8-43.5 78.1-95.4 93-131.1c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C433.5 68.8 368.8 32 288 32zM432 256c0 79.5-64.5 144-144 144s-144-64.5-144-144s64.5-144 144-144s144 64.5 144 144zM288 192c0 35.3-28.7 64-64 64c-11.5 0-22.3-3-31.6-8.4c-.2 2.8-.4 5.5-.4 8.4c0 53 43 96 96 96s96-43 96-96s-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6z"/></svg></span></template>
+        <template id=fa-eye-slash><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M38.8 5.1C28.4-3.1 13.3-1.2 5.1 9.2S-1.2 34.7 9.2 42.9l592 464c10.4 8.2 25.5 6.3 33.7-4.1s6.3-25.5-4.1-33.7L525.6 386.7c39.6-40.6 66.4-86.1 79.9-118.4c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C465.5 68.8 400.8 32 320 32c-68.2 0-125 26.3-169.3 60.8L38.8 5.1zM223.1 149.5C248.6 126.2 282.7 112 320 112c79.5 0 144 64.5 144 144c0 24.9-6.3 48.3-17.4 68.7L408 294.5c5.2-11.8 8-24.8 8-38.5c0-53-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6c0 10.2-2.4 19.8-6.6 28.3l-90.3-70.8zm223.1 298L373 389.9c-16.4 6.5-34.3 10.1-53 10.1c-79.5 0-144-64.5-144-144c0-6.9 .5-13.6 1.4-20.2L83.1 161.5C60.3 191.2 44 220.8 34.5 243.7c-3.3 7.9-3.3 16.7 0 24.6c14.9 35.7 46.2 87.7 93 131.1C174.5 443.2 239.2 480 320 480c47.8 0 89.9-12.9 126.2-32.5z"/></svg></span></template>
+        <template id=fa-copy><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M502.6 70.63l-61.25-61.25C435.4 3.371 427.2 0 418.7 0H255.1c-35.35 0-64 28.66-64 64l.0195 256C192 355.4 220.7 384 256 384h192c35.2 0 64-28.8 64-64V93.25C512 84.77 508.6 76.63 502.6 70.63zM464 320c0 8.836-7.164 16-16 16H255.1c-8.838 0-16-7.164-16-16L239.1 64.13c0-8.836 7.164-16 16-16h128L384 96c0 17.67 14.33 32 32 32h47.1V320zM272 448c0 8.836-7.164 16-16 16H63.1c-8.838 0-16-7.164-16-16L47.98 192.1c0-8.836 7.164-16 16-16H160V128H63.99c-35.35 0-64 28.65-64 64l.0098 256C.002 483.3 28.66 512 64 512h192c35.2 0 64-28.8 64-64v-32h-47.1L272 448z"/></svg></span></template>
+        <template id=fa-play><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M73 39c-14.8-9.1-33.4-9.4-48.5-.9S0 62.6 0 80V432c0 17.4 9.4 33.4 24.5 41.9s33.7 8.1 48.5-.9L361 297c14.3-8.7 23-24.2 23-41s-8.7-32.2-23-41L73 39z"/></svg></span></template>
+        <template id=fa-clock-rotate-left><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M75 75L41 41C25.9 25.9 0 36.6 0 57.9V168c0 13.3 10.7 24 24 24H134.1c21.4 0 32.1-25.9 17-41l-30.8-30.8C155 85.5 203 64 256 64c106 0 192 86 192 192s-86 192-192 192c-40.8 0-78.6-12.7-109.7-34.4c-14.5-10.1-34.4-6.6-44.6 7.9s-6.6 34.4 7.9 44.6C151.2 495 201.7 512 256 512c141.4 0 256-114.6 256-256S397.4 0 256 0C185.3 0 121.3 28.7 75 75zm181 53c-13.3 0-24 10.7-24 24V256c0 6.4 2.5 12.5 7 17l72 72c9.4 9.4 24.6 9.4 33.9 0s9.4-24.6 0-33.9l-65-65V152c0-13.3-10.7-24-24-24z"/></svg></span></template>
+
+
+
+        <script>
+            window.playground_copyable = true;
+        </script>
+
+
+        <script src="../../elasticlunr-ef4e11c1.min.js"></script>
+        <script src="../../mark-09e88c2c.min.js"></script>
+        <script src="../../searcher-09f2665d.js"></script>
+
+        <script src="../../clipboard-1626706a.min.js"></script>
+        <script src="../../highlight-abc7f01d.js"></script>
+        <script src="../../book-609e4cb8.js"></script>
+
+        <!-- Custom JS scripts -->
+
+
+
+    </div>
+    </body>
+</html>

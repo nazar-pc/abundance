@@ -1,0 +1,275 @@
+<!DOCTYPE HTML>
+<html lang="en" class="light sidebar-visible" dir="ltr">
+    <head>
+        <!-- Book generated using mdBook -->
+        <meta charset="UTF-8">
+        <title>Archival history - Project Abundance</title>
+
+
+        <!-- Custom HTML head -->
+
+        <meta name="description" content="">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="theme-color" content="#ffffff">
+
+        <link rel="icon" href="../favicon-de23e50b.svg">
+        <link rel="shortcut icon" href="../favicon-8114d1fc.png">
+        <link rel="stylesheet" href="../css/variables-8adf115d.css">
+        <link rel="stylesheet" href="../css/general-e96d0476.css">
+        <link rel="stylesheet" href="../css/chrome-d279d366.css">
+        <link rel="stylesheet" href="../css/print-9e4910d8.css" media="print">
+
+        <!-- Fonts -->
+        <link rel="stylesheet" href="../fonts/fonts-9644e21d.css">
+
+        <!-- Highlight.js Stylesheets -->
+        <link rel="stylesheet" id="mdbook-highlight-css" href="../highlight-493f70e1.css">
+        <link rel="stylesheet" id="mdbook-tomorrow-night-css" href="../tomorrow-night-4c0ae647.css">
+        <link rel="stylesheet" id="mdbook-ayu-highlight-css" href="../ayu-highlight-3fdfc3ac.css">
+
+        <!-- Custom theme stylesheets -->
+
+        <!-- MathJax -->
+        <script async src="https://cdnjs.cloudflare.com/ajax/libs/mathjax/2.7.1/MathJax.js?config=TeX-AMS-MML_HTMLorMML"></script>
+
+        <!-- Provide site root and default themes to javascript -->
+        <script>
+            const path_to_root = "../";
+            const default_light_theme = "light";
+            const default_dark_theme = "ayu";
+            window.path_to_searchindex_js = "../searchindex-31ae4a93.js";
+        </script>
+        <!-- Start loading toc.js asap -->
+        <script src="../toc-7b819d76.js"></script>
+    </head>
+    <body>
+    <div id="mdbook-help-container">
+        <div id="mdbook-help-popup">
+            <h2 class="mdbook-help-title">Keyboard shortcuts</h2>
+            <div>
+                <p>Press <kbd>←</kbd> or <kbd>→</kbd> to navigate between chapters</p>
+                <p>Press <kbd>S</kbd> or <kbd>/</kbd> to search in the book</p>
+                <p>Press <kbd>?</kbd> to show this help</p>
+                <p>Press <kbd>Esc</kbd> to hide this help</p>
+            </div>
+        </div>
+    </div>
+    <div id="mdbook-body-container">
+        <!-- Work around some values being stored in localStorage wrapped in quotes -->
+        <script>
+            try {
+                let theme = localStorage.getItem('mdbook-theme');
+                let sidebar = localStorage.getItem('mdbook-sidebar');
+
+                if (theme.startsWith('"') && theme.endsWith('"')) {
+                    localStorage.setItem('mdbook-theme', theme.slice(1, theme.length - 1));
+                }
+
+                if (sidebar.startsWith('"') && sidebar.endsWith('"')) {
+                    localStorage.setItem('mdbook-sidebar', sidebar.slice(1, sidebar.length - 1));
+                }
+            } catch (e) { }
+        </script>
+
+        <!-- Set the theme before any content is loaded, prevents flash -->
+        <script>
+            const default_theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? default_dark_theme : default_light_theme;
+            let theme;
+            try { theme = localStorage.getItem('mdbook-theme'); } catch(e) { }
+            if (theme === null || theme === undefined) { theme = default_theme; }
+            const html = document.documentElement;
+            html.classList.remove('light')
+            html.classList.add(theme);
+            html.classList.add("js");
+        </script>
+
+        <input type="checkbox" id="mdbook-sidebar-toggle-anchor" class="hidden">
+
+        <!-- Hide / unhide sidebar before it is displayed -->
+        <script>
+            let sidebar = null;
+            const sidebar_toggle = document.getElementById("mdbook-sidebar-toggle-anchor");
+            if (document.body.clientWidth >= 1080) {
+                try { sidebar = localStorage.getItem('mdbook-sidebar'); } catch(e) { }
+                sidebar = sidebar || 'visible';
+            } else {
+                sidebar = 'hidden';
+                sidebar_toggle.checked = false;
+            }
+            if (sidebar === 'visible') {
+                sidebar_toggle.checked = true;
+            } else {
+                html.classList.remove('sidebar-visible');
+            }
+        </script>
+
+        <nav id="mdbook-sidebar" class="sidebar" aria-label="Table of contents">
+            <!-- populated by js -->
+            <mdbook-sidebar-scrollbox class="sidebar-scrollbox"></mdbook-sidebar-scrollbox>
+            <noscript>
+                <iframe class="sidebar-iframe-outer" src="../toc.html"></iframe>
+            </noscript>
+            <div id="mdbook-sidebar-resize-handle" class="sidebar-resize-handle">
+                <div class="sidebar-resize-indicator"></div>
+            </div>
+        </nav>
+
+        <div id="mdbook-page-wrapper" class="page-wrapper">
+
+            <div class="page">
+                <div id="mdbook-menu-bar-hover-placeholder"></div>
+                <div id="mdbook-menu-bar" class="menu-bar sticky">
+                    <div class="left-buttons">
+                        <label id="mdbook-sidebar-toggle" class="icon-button" for="mdbook-sidebar-toggle-anchor" title="Toggle Table of Contents" aria-label="Toggle Table of Contents" aria-controls="mdbook-sidebar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M0 96C0 78.3 14.3 64 32 64H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32C14.3 128 0 113.7 0 96zM0 256c0-17.7 14.3-32 32-32H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32c-17.7 0-32-14.3-32-32zM448 416c0 17.7-14.3 32-32 32H32c-17.7 0-32-14.3-32-32s14.3-32 32-32H416c17.7 0 32 14.3 32 32z"/></svg></span>
+                        </label>
+                        <button id="mdbook-theme-toggle" class="icon-button" type="button" title="Change theme" aria-label="Change theme" aria-haspopup="true" aria-expanded="false" aria-controls="mdbook-theme-list">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M371.3 367.1c27.3-3.9 51.9-19.4 67.2-42.9L600.2 74.1c12.6-19.5 9.4-45.3-7.6-61.2S549.7-4.4 531.1 9.6L294.4 187.2c-24 18-38.2 46.1-38.4 76.1L371.3 367.1zm-19.6 25.4l-116-104.4C175.9 290.3 128 339.6 128 400c0 3.9 .2 7.8 .6 11.6c1.8 17.5-10.2 36.4-27.8 36.4H96c-17.7 0-32 14.3-32 32s14.3 32 32 32H240c61.9 0 112-50.1 112-112c0-2.5-.1-5-.2-7.5z"/></svg></span>
+                        </button>
+                        <ul id="mdbook-theme-list" class="theme-popup" aria-label="Themes" role="menu">
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-default_theme">Auto</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-light">Light</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-rust">Rust</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-coal">Coal</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-navy">Navy</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-ayu">Ayu</button></li>
+                        </ul>
+                        <button id="mdbook-search-toggle" class="icon-button" type="button" title="Search (`/`)" aria-label="Toggle Searchbar" aria-expanded="false" aria-keyshortcuts="/ s" aria-controls="mdbook-searchbar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M416 208c0 45.9-14.9 88.3-40 122.7L502.6 457.4c12.5 12.5 12.5 32.8 0 45.3s-32.8 12.5-45.3 0L330.7 376c-34.4 25.2-76.8 40-122.7 40C93.1 416 0 322.9 0 208S93.1 0 208 0S416 93.1 416 208zM208 352c79.5 0 144-64.5 144-144s-64.5-144-144-144S64 128.5 64 208s64.5 144 144 144z"/></svg></span>
+                        </button>
+                    </div>
+
+                    <h1 class="menu-title">Project Abundance</h1>
+
+                    <div class="right-buttons">
+                        <a href="../print.html" title="Print this book" aria-label="Print this book">
+                            <span class=fa-svg id="print-button"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M128 0C92.7 0 64 28.7 64 64v96h64V64H354.7L384 93.3V160h64V93.3c0-17-6.7-33.3-18.7-45.3L400 18.7C388 6.7 371.7 0 354.7 0H128zM384 352v32 64H128V384 368 352H384zm64 32h32c17.7 0 32-14.3 32-32V256c0-35.3-28.7-64-64-64H64c-35.3 0-64 28.7-64 64v96c0 17.7 14.3 32 32 32H64v64c0 35.3 28.7 64 64 64H384c35.3 0 64-28.7 64-64V384zm-16-88c-13.3 0-24-10.7-24-24s10.7-24 24-24s24 10.7 24 24s-10.7 24-24 24z"/></svg></span>
+                        </a>
+                        <a href="https://github.com/nazar-pc/abundance/tree/main/website/book" title="Git repository" aria-label="Git repository">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 496 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M165.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6zm-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3zm44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9zM244.8 8C106.1 8 0 113.3 0 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C428.2 457.8 496 362.9 496 252 496 113.3 383.5 8 244.8 8zM97.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1zm-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7zm32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1zm-11.4-14.7c-1.6 1-1.6 3.6 0 5.9 1.6 2.3 4.3 3.3 5.6 2.3 1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2z"/></svg></span>
+                        </a>
+
+                    </div>
+                </div>
+
+                <div id="mdbook-search-wrapper" class="hidden">
+                    <form id="mdbook-searchbar-outer" class="searchbar-outer">
+                        <div class="search-wrapper">
+                            <input type="search" id="mdbook-searchbar" name="searchbar" placeholder="Search this book ..." aria-controls="mdbook-searchresults-outer" aria-describedby="searchresults-header">
+                            <div class="spinner-wrapper">
+                                <span class=fa-svg id="fa-spin"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M304 48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zm0 416c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM48 304c26.5 0 48-21.5 48-48s-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48zm464-48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM142.9 437c18.7-18.7 18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zm0-294.2c18.7-18.7 18.7-49.1 0-67.9S93.7 56.2 75 75s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zM369.1 437c18.7 18.7 49.1 18.7 67.9 0s18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9z"/></svg></span>
+                            </div>
+                        </div>
+                    </form>
+                    <div id="mdbook-searchresults-outer" class="searchresults-outer hidden">
+                        <div id="mdbook-searchresults-header" class="searchresults-header"></div>
+                        <ul id="mdbook-searchresults">
+                        </ul>
+                    </div>
+                </div>
+
+                <!-- Apply ARIA attributes after the sidebar and the sidebar toggle button are added to the DOM -->
+                <script>
+                    document.getElementById('mdbook-sidebar-toggle').setAttribute('aria-expanded', sidebar === 'visible');
+                    document.getElementById('mdbook-sidebar').setAttribute('aria-hidden', sidebar !== 'visible');
+                    Array.from(document.querySelectorAll('#mdbook-sidebar a')).forEach(function(link) {
+                        link.setAttribute('tabIndex', sidebar === 'visible' ? 0 : -1);
+                    });
+                </script>
+
+                <div id="mdbook-content" class="content">
+                    <main>
+                        <h1 id="archival-history"><a class="header" href="#archival-history">Archival history</a></h1>
+<p>A farm wins blocks by proving that it stores pieces of the blockchain’s own history. Such a proof only means something
+if everyone agrees on what that history is, down to the byte, and on how any part of it is found and checked. Archival
+history is that agreed form of the chain. It has three properties:</p>
+<ul>
+<li><strong>Canonical.</strong> Only confirmed blocks are archived, with the genesis block as the only exception, archived right away.
+All chains that can still be extended contain the same genesis block and the same confirmed blocks. So there is a
+single archived history, and it is append-only.</li>
+<li><strong>Deterministic.</strong> Archiving depends only on the blocks. Every node cuts the same blocks into the same segments and
+computes the same roots. Blocks include these roots, and a block that includes different ones is invalid.</li>
+<li><strong>Piece-addressable.</strong> History is cut into pieces of equal size. Each piece has an index in the global history and
+proofs against a super segment root. Plotting selects pieces by their index. Anyone with the super segment headers
+can check a single piece without the rest of history.</li>
+</ul>
+<p>This chapter describes how blocks become such history:</p>
+<pre><svg xmlns="http://www.w3.org/2000/svg" data-d2-version="v0.12.0" preserveaspectratio="xMinYMin meet" viewbox="0 0 920 348"><svg class="d2-3088998481 d2-svg" width="920" height="348" viewbox="-1 -1 920 348"><rect x="-1" y="-1" width="920" height="348" class=" fill-N7" stroke-width="0" /><style>.d2-3088998481 .text{font-family:d2-3088998481-font-regular}@font-face{font-family:d2-3088998481-font-regular;src:url(data:font/woff2;base64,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)}.d2-3088998481 .text-bold{font-family:d2-3088998481-font-bold}@font-face{font-family:d2-3088998481-font-bold;src:url(data:font/woff2;base64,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)}.shape{shape-rendering:geometricPrecision;stroke-linejoin:round}.connection{stroke-linecap:round;stroke-linejoin:round}.edge-label-wash{fill-opacity:0.86}.d2-3088998481 .fill-N1{fill:#1c2128}.d2-3088998481 .fill-N2{fill:#535c69}.d2-3088998481 .fill-N7{fill:transparent}.d2-3088998481 .fill-B1{fill:#33597f}.d2-3088998481 .fill-B4{fill:#e3ebf4}.d2-3088998481 .fill-B5{fill:#eef3f9}.d2-3088998481 .stroke-B1{stroke:#33597f}.d2-3088998481 .stroke-B2{stroke:#55799e}.appendix text.text{fill:#1c2128}@media screen and (prefers-color-scheme:dark){.d2-3088998481 .fill-N1{fill:#d5dae1}.d2-3088998481 .fill-N2{fill:#9aa3b0}.d2-3088998481 .fill-N7{fill:transparent}.d2-3088998481 .fill-B1{fill:#82aedb}.d2-3088998481 .fill-B4{fill:#1b2633}.d2-3088998481 .fill-B5{fill:#223144}.d2-3088998481 .stroke-B1{stroke:#82aedb}.d2-3088998481 .stroke-B2{stroke:#5b81a8}.appendix text.text{fill:#d5dae1}} </style><g class="YmxvY2tz"><g class="shape"><rect x="0" y="0" width="225" height="346" rx="10" class=" stroke-B1 fill-B4" style="stroke-width:1;stroke-opacity:0.3;" /></g><text x="112.5" y="33" class="text fill-N1" style="text-anchor:middle;font-size:28px"><tspan x="112.5" dy="0">Confirmed</tspan><tspan x="112.5" dy="32">blocks</tspan></text></g><g class="cmVjb3JkZWQ="><g class="shape"><rect x="346" y="76" width="226" height="194" rx="10" class=" stroke-B1 fill-B4" style="stroke-width:1;stroke-opacity:0.3;" /></g><text x="459" y="109" class="text fill-N1" style="text-anchor:middle;font-size:28px"><tspan x="459" dy="0">Recorded</tspan><tspan x="459" dy="32">history segment</tspan></text></g><g class="YXJjaGl2ZWQ="><g class="shape"><rect x="692" y="26" width="226" height="294" rx="10" class=" stroke-B1 fill-B4" style="stroke-width:1;stroke-opacity:0.3;" /></g><text x="805" y="59" class="text fill-N1" style="text-anchor:middle;font-size:28px"><tspan x="805" dy="0">Archived</tspan><tspan x="805" dy="32">history segment</tspan></text></g><g class="YmxvY2tzLmIx"><g class="shape"><rect x="60" y="74" width="105" height="44" rx="6" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="112.5" y="101.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">Block n</text></g><g class="YmxvY2tzLmIy"><g class="shape"><rect x="60" y="158" width="105" height="44" rx="6" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="112.5" y="185.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">Block n + 1</text></g><g class="YmxvY2tzLmIz"><g class="shape"><rect x="60" y="242" width="105" height="44" rx="6" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="112.5" y="269.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">…</text></g><g class="cmVjb3JkZWQuc291cmNl"><g class="shape"><rect x="406" y="150" width="106" height="60" rx="6" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="459" y="177.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px"><tspan x="459" dy="0">128 source</tspan><tspan x="459" dy="18.5">records</tspan></text></g><g class="YXJjaGl2ZWQuc291cmNl"><g class="shape"><rect x="752" y="100" width="106" height="60" rx="6" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="805" y="127.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px"><tspan x="805" dy="0">128 source</tspan><tspan x="805" dy="18.5">pieces</tspan></text></g><g class="YXJjaGl2ZWQucGFyaXR5"><g class="shape"><rect x="752" y="200" width="106" height="60" rx="6" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="805" y="227.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px"><tspan x="805" dy="0">128 parity</tspan><tspan x="805" dy="18.5">pieces</tspan></text></g><g class="KGJsb2NrcyAtJmd0OyByZWNvcmRlZClbMF0="><marker id="mk-3088998481-1bs1sx6_" markerwidth="10" markerheight="12" refx="7.75" refy="6" viewbox="0 0 10 12" orient="auto" markerunits="userSpaceOnUse"><polygon points="0,0 10,6 0,12" class="connection fill-B1" stroke-width="1.5" /></marker><path d="M 226.25 173 L 343.25 173" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-3088998481-1bs1sx6_)" mask="url(#d2-3088998481)" /><rect x="261" y="148" width="50" height="21" rx="4" class="edge-label-wash fill-N7" /><text x="286" y="163" class="text fill-N2" style="text-anchor:middle;font-size:13px">archive</text></g><g class="KHJlY29yZGVkIC0mZ3Q7IGFyY2hpdmVkKVswXQ=="><path d="M 573.25 173 L 689.25 173" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-3088998481-1bs1sx6_)" mask="url(#d2-3088998481)" /><rect x="592" y="148" width="80" height="21" rx="4" class="edge-label-wash fill-N7" /><text x="632" y="163" class="text fill-N2" style="text-anchor:middle;font-size:13px">erasure code</text></g><mask id="d2-3088998481" maskunits="userSpaceOnUse" x="-1" y="-1" width="920" height="348"><rect x="-1" y="-1" width="920" height="348" fill="white" /><rect x="262" y="149" width="48" height="19" fill="rgba(0,0,0,0.75)" /><rect x="593" y="149" width="78" height="19" fill="rgba(0,0,0,0.75)" /></mask></svg></svg>
+</pre>
+
+<p>Confirmed blocks are appended to recorded history segments of a fixed size (<a href="Archival_history/Segments.html">Segments</a>). Each recorded history segment
+is split into records, and erasure coding adds as many parity records. Each record, together with its proofs, becomes a
+piece of the archived history segment (<a href="Archival_history/Pieces.html">Pieces</a>). A segment root commits to all records of the segment. “Segment” alone
+refers to both the recorded and the archived history segment, which share an index, a header and a root.</p>
+<p>Segment roots enter the global history through super segments (<a href="Archival_history/Global_history.html">Global history</a>). A beacon chain block creates a super
+segment from the roots of newly confirmed segments, which gives each of these segments and their pieces a place in the
+global history.</p>
+<p>Super segments also make history cheap to verify. A super segment header takes less than 100 bytes and covers at least
+one segment, 128 MiB of recorded history. So even light clients can store all of them while the global history grows to
+a planetary scale.</p>
+<p>Nodes and farmers don’t keep all of history. <a href="Archival_history/Retrieval_and_storage.html">Retrieval and storage</a> describes who stores which parts and how any piece
+is found and checked.</p>
+<blockquote class="blockquote-tag blockquote-tag-tip">
+<p class="blockquote-tag-title"><svg viewbox="0 0 16 16" width="18" height="18"><path d="M8 1.5c-2.363 0-4 1.69-4 3.75 0 .984.424 1.625.984 2.304l.214.253c.223.264.47.556.673.848.284.411.537.896.621 1.49a.75.75 0 0 1-1.484.211c-.04-.282-.163-.547-.37-.847a8.456 8.456 0 0 0-.542-.68c-.084-.1-.173-.205-.268-.32C3.201 7.75 2.5 6.766 2.5 5.25 2.5 2.31 4.863 0 8 0s5.5 2.31 5.5 5.25c0 1.516-.701 2.5-1.328 3.259-.095.115-.184.22-.268.319-.207.245-.383.453-.541.681-.208.3-.33.565-.37.847a.751.751 0 0 1-1.485-.212c.084-.593.337-1.078.621-1.489.203-.292.45-.584.673-.848.075-.088.147-.173.213-.253.561-.679.985-1.32.985-2.304 0-2.06-1.637-3.75-4-3.75ZM5.75 12h4.5a.75.75 0 0 1 0 1.5h-4.5a.75.75 0 0 1 0-1.5ZM6 15.25a.75.75 0 0 1 .75-.75h2.5a.75.75 0 0 1 0 1.5h-2.5a.75.75 0 0 1-.75-.75Z"></path></svg>Tip</p>
+<p><strong>With shards</strong></p>
+<p>Every shard archives its own blocks into segments of its own. The segment roots of all shards end up in super
+segments, so all shards share one global history (see <a href="Sharding/Sharded_history.html">Sharded history</a>).</p>
+</blockquote>
+
+                    </main>
+
+                    <nav class="nav-wrapper" aria-label="Page navigation">
+                        <!-- Mobile navigation buttons -->
+                            <a rel="prev" href="../Consensus/Slots.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                            </a>
+
+                            <a rel="next prefetch" href="../Consensus/Archival_history/Segments.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                            </a>
+
+                        <div style="clear: both"></div>
+                    </nav>
+                </div>
+            </div>
+
+            <nav class="nav-wide-wrapper" aria-label="Page navigation">
+                    <a rel="prev" href="../Consensus/Slots.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                    </a>
+
+                    <a rel="next prefetch" href="../Consensus/Archival_history/Segments.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                    </a>
+            </nav>
+
+        </div>
+
+        <template id=fa-eye><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M288 32c-80.8 0-145.5 36.8-192.6 80.6C48.6 156 17.3 208 2.5 243.7c-3.3 7.9-3.3 16.7 0 24.6C17.3 304 48.6 356 95.4 399.4C142.5 443.2 207.2 480 288 480s145.5-36.8 192.6-80.6c46.8-43.5 78.1-95.4 93-131.1c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C433.5 68.8 368.8 32 288 32zM432 256c0 79.5-64.5 144-144 144s-144-64.5-144-144s64.5-144 144-144s144 64.5 144 144zM288 192c0 35.3-28.7 64-64 64c-11.5 0-22.3-3-31.6-8.4c-.2 2.8-.4 5.5-.4 8.4c0 53 43 96 96 96s96-43 96-96s-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6z"/></svg></span></template>
+        <template id=fa-eye-slash><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M38.8 5.1C28.4-3.1 13.3-1.2 5.1 9.2S-1.2 34.7 9.2 42.9l592 464c10.4 8.2 25.5 6.3 33.7-4.1s6.3-25.5-4.1-33.7L525.6 386.7c39.6-40.6 66.4-86.1 79.9-118.4c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C465.5 68.8 400.8 32 320 32c-68.2 0-125 26.3-169.3 60.8L38.8 5.1zM223.1 149.5C248.6 126.2 282.7 112 320 112c79.5 0 144 64.5 144 144c0 24.9-6.3 48.3-17.4 68.7L408 294.5c5.2-11.8 8-24.8 8-38.5c0-53-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6c0 10.2-2.4 19.8-6.6 28.3l-90.3-70.8zm223.1 298L373 389.9c-16.4 6.5-34.3 10.1-53 10.1c-79.5 0-144-64.5-144-144c0-6.9 .5-13.6 1.4-20.2L83.1 161.5C60.3 191.2 44 220.8 34.5 243.7c-3.3 7.9-3.3 16.7 0 24.6c14.9 35.7 46.2 87.7 93 131.1C174.5 443.2 239.2 480 320 480c47.8 0 89.9-12.9 126.2-32.5z"/></svg></span></template>
+        <template id=fa-copy><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M502.6 70.63l-61.25-61.25C435.4 3.371 427.2 0 418.7 0H255.1c-35.35 0-64 28.66-64 64l.0195 256C192 355.4 220.7 384 256 384h192c35.2 0 64-28.8 64-64V93.25C512 84.77 508.6 76.63 502.6 70.63zM464 320c0 8.836-7.164 16-16 16H255.1c-8.838 0-16-7.164-16-16L239.1 64.13c0-8.836 7.164-16 16-16h128L384 96c0 17.67 14.33 32 32 32h47.1V320zM272 448c0 8.836-7.164 16-16 16H63.1c-8.838 0-16-7.164-16-16L47.98 192.1c0-8.836 7.164-16 16-16H160V128H63.99c-35.35 0-64 28.65-64 64l.0098 256C.002 483.3 28.66 512 64 512h192c35.2 0 64-28.8 64-64v-32h-47.1L272 448z"/></svg></span></template>
+        <template id=fa-play><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M73 39c-14.8-9.1-33.4-9.4-48.5-.9S0 62.6 0 80V432c0 17.4 9.4 33.4 24.5 41.9s33.7 8.1 48.5-.9L361 297c14.3-8.7 23-24.2 23-41s-8.7-32.2-23-41L73 39z"/></svg></span></template>
+        <template id=fa-clock-rotate-left><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M75 75L41 41C25.9 25.9 0 36.6 0 57.9V168c0 13.3 10.7 24 24 24H134.1c21.4 0 32.1-25.9 17-41l-30.8-30.8C155 85.5 203 64 256 64c106 0 192 86 192 192s-86 192-192 192c-40.8 0-78.6-12.7-109.7-34.4c-14.5-10.1-34.4-6.6-44.6 7.9s-6.6 34.4 7.9 44.6C151.2 495 201.7 512 256 512c141.4 0 256-114.6 256-256S397.4 0 256 0C185.3 0 121.3 28.7 75 75zm181 53c-13.3 0-24 10.7-24 24V256c0 6.4 2.5 12.5 7 17l72 72c9.4 9.4 24.6 9.4 33.9 0s9.4-24.6 0-33.9l-65-65V152c0-13.3-10.7-24-24-24z"/></svg></span></template>
+
+
+
+        <script>
+            window.playground_copyable = true;
+        </script>
+
+
+        <script src="../elasticlunr-ef4e11c1.min.js"></script>
+        <script src="../mark-09e88c2c.min.js"></script>
+        <script src="../searcher-09f2665d.js"></script>
+
+        <script src="../clipboard-1626706a.min.js"></script>
+        <script src="../highlight-abc7f01d.js"></script>
+        <script src="../book-609e4cb8.js"></script>
+
+        <!-- Custom JS scripts -->
+
+
+
+    </div>
+    </body>
+</html>

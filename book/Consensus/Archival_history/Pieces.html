@@ -1,0 +1,344 @@
+<!DOCTYPE HTML>
+<html lang="en" class="light sidebar-visible" dir="ltr">
+    <head>
+        <!-- Book generated using mdBook -->
+        <meta charset="UTF-8">
+        <title>Pieces - Project Abundance</title>
+
+
+        <!-- Custom HTML head -->
+
+        <meta name="description" content="">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="theme-color" content="#ffffff">
+
+        <link rel="icon" href="../../favicon-de23e50b.svg">
+        <link rel="shortcut icon" href="../../favicon-8114d1fc.png">
+        <link rel="stylesheet" href="../../css/variables-8adf115d.css">
+        <link rel="stylesheet" href="../../css/general-e96d0476.css">
+        <link rel="stylesheet" href="../../css/chrome-d279d366.css">
+        <link rel="stylesheet" href="../../css/print-9e4910d8.css" media="print">
+
+        <!-- Fonts -->
+        <link rel="stylesheet" href="../../fonts/fonts-9644e21d.css">
+
+        <!-- Highlight.js Stylesheets -->
+        <link rel="stylesheet" id="mdbook-highlight-css" href="../../highlight-493f70e1.css">
+        <link rel="stylesheet" id="mdbook-tomorrow-night-css" href="../../tomorrow-night-4c0ae647.css">
+        <link rel="stylesheet" id="mdbook-ayu-highlight-css" href="../../ayu-highlight-3fdfc3ac.css">
+
+        <!-- Custom theme stylesheets -->
+
+        <!-- MathJax -->
+        <script async src="https://cdnjs.cloudflare.com/ajax/libs/mathjax/2.7.1/MathJax.js?config=TeX-AMS-MML_HTMLorMML"></script>
+
+        <!-- Provide site root and default themes to javascript -->
+        <script>
+            const path_to_root = "../../";
+            const default_light_theme = "light";
+            const default_dark_theme = "ayu";
+            window.path_to_searchindex_js = "../../searchindex-31ae4a93.js";
+        </script>
+        <!-- Start loading toc.js asap -->
+        <script src="../../toc-7b819d76.js"></script>
+    </head>
+    <body>
+    <div id="mdbook-help-container">
+        <div id="mdbook-help-popup">
+            <h2 class="mdbook-help-title">Keyboard shortcuts</h2>
+            <div>
+                <p>Press <kbd>←</kbd> or <kbd>→</kbd> to navigate between chapters</p>
+                <p>Press <kbd>S</kbd> or <kbd>/</kbd> to search in the book</p>
+                <p>Press <kbd>?</kbd> to show this help</p>
+                <p>Press <kbd>Esc</kbd> to hide this help</p>
+            </div>
+        </div>
+    </div>
+    <div id="mdbook-body-container">
+        <!-- Work around some values being stored in localStorage wrapped in quotes -->
+        <script>
+            try {
+                let theme = localStorage.getItem('mdbook-theme');
+                let sidebar = localStorage.getItem('mdbook-sidebar');
+
+                if (theme.startsWith('"') && theme.endsWith('"')) {
+                    localStorage.setItem('mdbook-theme', theme.slice(1, theme.length - 1));
+                }
+
+                if (sidebar.startsWith('"') && sidebar.endsWith('"')) {
+                    localStorage.setItem('mdbook-sidebar', sidebar.slice(1, sidebar.length - 1));
+                }
+            } catch (e) { }
+        </script>
+
+        <!-- Set the theme before any content is loaded, prevents flash -->
+        <script>
+            const default_theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? default_dark_theme : default_light_theme;
+            let theme;
+            try { theme = localStorage.getItem('mdbook-theme'); } catch(e) { }
+            if (theme === null || theme === undefined) { theme = default_theme; }
+            const html = document.documentElement;
+            html.classList.remove('light')
+            html.classList.add(theme);
+            html.classList.add("js");
+        </script>
+
+        <input type="checkbox" id="mdbook-sidebar-toggle-anchor" class="hidden">
+
+        <!-- Hide / unhide sidebar before it is displayed -->
+        <script>
+            let sidebar = null;
+            const sidebar_toggle = document.getElementById("mdbook-sidebar-toggle-anchor");
+            if (document.body.clientWidth >= 1080) {
+                try { sidebar = localStorage.getItem('mdbook-sidebar'); } catch(e) { }
+                sidebar = sidebar || 'visible';
+            } else {
+                sidebar = 'hidden';
+                sidebar_toggle.checked = false;
+            }
+            if (sidebar === 'visible') {
+                sidebar_toggle.checked = true;
+            } else {
+                html.classList.remove('sidebar-visible');
+            }
+        </script>
+
+        <nav id="mdbook-sidebar" class="sidebar" aria-label="Table of contents">
+            <!-- populated by js -->
+            <mdbook-sidebar-scrollbox class="sidebar-scrollbox"></mdbook-sidebar-scrollbox>
+            <noscript>
+                <iframe class="sidebar-iframe-outer" src="../../toc.html"></iframe>
+            </noscript>
+            <div id="mdbook-sidebar-resize-handle" class="sidebar-resize-handle">
+                <div class="sidebar-resize-indicator"></div>
+            </div>
+        </nav>
+
+        <div id="mdbook-page-wrapper" class="page-wrapper">
+
+            <div class="page">
+                <div id="mdbook-menu-bar-hover-placeholder"></div>
+                <div id="mdbook-menu-bar" class="menu-bar sticky">
+                    <div class="left-buttons">
+                        <label id="mdbook-sidebar-toggle" class="icon-button" for="mdbook-sidebar-toggle-anchor" title="Toggle Table of Contents" aria-label="Toggle Table of Contents" aria-controls="mdbook-sidebar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M0 96C0 78.3 14.3 64 32 64H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32C14.3 128 0 113.7 0 96zM0 256c0-17.7 14.3-32 32-32H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32c-17.7 0-32-14.3-32-32zM448 416c0 17.7-14.3 32-32 32H32c-17.7 0-32-14.3-32-32s14.3-32 32-32H416c17.7 0 32 14.3 32 32z"/></svg></span>
+                        </label>
+                        <button id="mdbook-theme-toggle" class="icon-button" type="button" title="Change theme" aria-label="Change theme" aria-haspopup="true" aria-expanded="false" aria-controls="mdbook-theme-list">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M371.3 367.1c27.3-3.9 51.9-19.4 67.2-42.9L600.2 74.1c12.6-19.5 9.4-45.3-7.6-61.2S549.7-4.4 531.1 9.6L294.4 187.2c-24 18-38.2 46.1-38.4 76.1L371.3 367.1zm-19.6 25.4l-116-104.4C175.9 290.3 128 339.6 128 400c0 3.9 .2 7.8 .6 11.6c1.8 17.5-10.2 36.4-27.8 36.4H96c-17.7 0-32 14.3-32 32s14.3 32 32 32H240c61.9 0 112-50.1 112-112c0-2.5-.1-5-.2-7.5z"/></svg></span>
+                        </button>
+                        <ul id="mdbook-theme-list" class="theme-popup" aria-label="Themes" role="menu">
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-default_theme">Auto</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-light">Light</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-rust">Rust</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-coal">Coal</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-navy">Navy</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-ayu">Ayu</button></li>
+                        </ul>
+                        <button id="mdbook-search-toggle" class="icon-button" type="button" title="Search (`/`)" aria-label="Toggle Searchbar" aria-expanded="false" aria-keyshortcuts="/ s" aria-controls="mdbook-searchbar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M416 208c0 45.9-14.9 88.3-40 122.7L502.6 457.4c12.5 12.5 12.5 32.8 0 45.3s-32.8 12.5-45.3 0L330.7 376c-34.4 25.2-76.8 40-122.7 40C93.1 416 0 322.9 0 208S93.1 0 208 0S416 93.1 416 208zM208 352c79.5 0 144-64.5 144-144s-64.5-144-144-144S64 128.5 64 208s64.5 144 144 144z"/></svg></span>
+                        </button>
+                    </div>
+
+                    <h1 class="menu-title">Project Abundance</h1>
+
+                    <div class="right-buttons">
+                        <a href="../../print.html" title="Print this book" aria-label="Print this book">
+                            <span class=fa-svg id="print-button"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M128 0C92.7 0 64 28.7 64 64v96h64V64H354.7L384 93.3V160h64V93.3c0-17-6.7-33.3-18.7-45.3L400 18.7C388 6.7 371.7 0 354.7 0H128zM384 352v32 64H128V384 368 352H384zm64 32h32c17.7 0 32-14.3 32-32V256c0-35.3-28.7-64-64-64H64c-35.3 0-64 28.7-64 64v96c0 17.7 14.3 32 32 32H64v64c0 35.3 28.7 64 64 64H384c35.3 0 64-28.7 64-64V384zm-16-88c-13.3 0-24-10.7-24-24s10.7-24 24-24s24 10.7 24 24s-10.7 24-24 24z"/></svg></span>
+                        </a>
+                        <a href="https://github.com/nazar-pc/abundance/tree/main/website/book" title="Git repository" aria-label="Git repository">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 496 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M165.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6zm-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3zm44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9zM244.8 8C106.1 8 0 113.3 0 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C428.2 457.8 496 362.9 496 252 496 113.3 383.5 8 244.8 8zM97.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1zm-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7zm32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1zm-11.4-14.7c-1.6 1-1.6 3.6 0 5.9 1.6 2.3 4.3 3.3 5.6 2.3 1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2z"/></svg></span>
+                        </a>
+
+                    </div>
+                </div>
+
+                <div id="mdbook-search-wrapper" class="hidden">
+                    <form id="mdbook-searchbar-outer" class="searchbar-outer">
+                        <div class="search-wrapper">
+                            <input type="search" id="mdbook-searchbar" name="searchbar" placeholder="Search this book ..." aria-controls="mdbook-searchresults-outer" aria-describedby="searchresults-header">
+                            <div class="spinner-wrapper">
+                                <span class=fa-svg id="fa-spin"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M304 48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zm0 416c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM48 304c26.5 0 48-21.5 48-48s-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48zm464-48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM142.9 437c18.7-18.7 18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zm0-294.2c18.7-18.7 18.7-49.1 0-67.9S93.7 56.2 75 75s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zM369.1 437c18.7 18.7 49.1 18.7 67.9 0s18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9z"/></svg></span>
+                            </div>
+                        </div>
+                    </form>
+                    <div id="mdbook-searchresults-outer" class="searchresults-outer hidden">
+                        <div id="mdbook-searchresults-header" class="searchresults-header"></div>
+                        <ul id="mdbook-searchresults">
+                        </ul>
+                    </div>
+                </div>
+
+                <!-- Apply ARIA attributes after the sidebar and the sidebar toggle button are added to the DOM -->
+                <script>
+                    document.getElementById('mdbook-sidebar-toggle').setAttribute('aria-expanded', sidebar === 'visible');
+                    document.getElementById('mdbook-sidebar').setAttribute('aria-hidden', sidebar !== 'visible');
+                    Array.from(document.querySelectorAll('#mdbook-sidebar a')).forEach(function(link) {
+                        link.setAttribute('tabIndex', sidebar === 'visible' ? 0 : -1);
+                    });
+                </script>
+
+                <div id="mdbook-content" class="content">
+                    <main>
+                        <h1 id="pieces"><a class="header" href="#pieces">Pieces</a></h1>
+<p>A complete recorded history segment is turned into an archived history segment of 256 pieces. Each piece holds one
+record of 1 MiB and a header with the proofs that place the record in the global history. Pieces are what farms plot,
+and what anyone can retrieve and check one at a time.</p>
+<p>This page describes how the archiver turns the bytes of a recorded history segment into records, which roots it computes
+over them, what a piece contains, and how a piece is verified. It assumes <a href="Segments.html">Segments</a>, <a href="../Primitives/Hashing_and_Merkle_trees.html">Hashing and Merkle trees</a> and
+<a href="../Primitives/Erasure_coding.html">Erasure coding</a>.</p>
+<blockquote class="blockquote-tag blockquote-tag-tip">
+<p class="blockquote-tag-title"><svg viewbox="0 0 16 16" width="18" height="18"><path d="M8 1.5c-2.363 0-4 1.69-4 3.75 0 .984.424 1.625.984 2.304l.214.253c.223.264.47.556.673.848.284.411.537.896.621 1.49a.75.75 0 0 1-1.484.211c-.04-.282-.163-.547-.37-.847a8.456 8.456 0 0 0-.542-.68c-.084-.1-.173-.205-.268-.32C3.201 7.75 2.5 6.766 2.5 5.25 2.5 2.31 4.863 0 8 0s5.5 2.31 5.5 5.25c0 1.516-.701 2.5-1.328 3.259-.095.115-.184.22-.268.319-.207.245-.383.453-.541.681-.208.3-.33.565-.37.847a.751.751 0 0 1-1.485-.212c.084-.593.337-1.078.621-1.489.203-.292.45-.584.673-.848.075-.088.147-.173.213-.253.561-.679.985-1.32.985-2.304 0-2.06-1.637-3.75-4-3.75ZM5.75 12h4.5a.75.75 0 0 1 0 1.5h-4.5a.75.75 0 0 1 0-1.5ZM6 15.25a.75.75 0 0 1 .75-.75h2.5a.75.75 0 0 1 0 1.5h-2.5a.75.75 0 0 1-.75-.75Z"></path></svg>Tip</p>
+<p><strong>From Subspace</strong></p>
+<p>Records, segment-level erasure coding and pieces come from Subspace. Subspace commits to records with KZG, which lets
+farmers prove parity chunks that were never committed to directly. Abundance uses BLAKE3 Merkle trees, so the
+archiver also erasure codes every record to commit to its parity chunks, and pieces carry logarithmic Merkle proofs
+that end in a super segment root.</p>
+</blockquote>
+<h2 id="records-and-chunks"><a class="header" href="#records-and-chunks">Records and chunks</a></h2>
+<p>A record is \(2^{15} \) chunks of 32 bytes, 1 MiB in total (<a href="/rust-docs/ab_core_primitives/pieces/struct.Record.html"><code>Record</code></a>). A chunk is the smallest unit that
+consensus proves: a solution proves one chunk of one record.</p>
+<h2 id="from-a-segment-to-roots"><a class="header" href="#from-a-segment-to-roots">From a segment to roots</a></h2>
+<p>The archiver turns each complete recorded history segment into 256 records and their roots. In its simple reference
+form, it takes these steps:</p>
+<ol>
+<li>Cut the recorded history segment into 128 source records of 1 MiB, in order.</li>
+<li><strong>Segment-level coding.</strong> Extend the 128 source records with 128 parity records. The records are laid out source
+first: positions 0 to 127 hold the source records, and positions 128 to 255 hold the parity records.</li>
+<li><strong>Record-level coding.</strong> For each of the 256 records, source and parity alike, extend its \(2^{15} \) chunks
+with \(2^{15} \) parity chunks.</li>
+<li>For each record, compute the <strong>source chunks root</strong>, the root of the tree over its \(2^{15} \) source chunks, and
+the <strong>parity chunks root</strong>, the root of the tree over its \(2^{15} \) parity chunks.</li>
+<li>For each record, compute the <strong>record root</strong>, the root of the two-leaf tree over its source chunks root and its
+parity chunks root.</li>
+<li>Compute the <strong>segment root</strong>, the root of the tree over the 256 record roots, in order of their positions.</li>
+<li>Keep the parity chunks root of each record for the piece headers, and drop the parity chunks themselves.</li>
+</ol>
+<p>The segment root goes into the segment header (see <a href="Segments.html">Segments</a>). <a href="../Primitives/Erasure_coding.html">Erasure coding</a> describes the code that both levels
+use.</p>
+<p>It helps to picture the chunks of a segment as the leaves of the tree under its segment root. The top level of the tree
+separates the 128 source records from the 128 parity records. In every record, the record root separates its
+\(2^{15} \) source chunks from its \(2^{15} \) parity chunks. That gives four groups of chunks:</p>
+<pre><svg xmlns="http://www.w3.org/2000/svg" data-d2-version="v0.12.0" preserveaspectratio="xMinYMin meet" viewbox="0 0 670 123"><svg class="d2-2153330590 d2-svg" width="670" height="123" viewbox="-1 0 670 123"><rect x="-1" y="0" width="670" height="123" class=" fill-N7" stroke-width="0" /><style>.d2-2153330590 .text{font-family:d2-2153330590-font-regular}@font-face{font-family:d2-2153330590-font-regular;src:url(data:font/woff2;base64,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)}.d2-2153330590 .text-bold{font-family:d2-2153330590-font-bold}@font-face{font-family:d2-2153330590-font-bold;src:url(data:font/woff2;base64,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)}.shape{shape-rendering:geometricPrecision;stroke-linejoin:round}.connection{stroke-linecap:round;stroke-linejoin:round}.d2-2153330590 .fill-N1{fill:#1c2128}.d2-2153330590 .fill-N7{fill:transparent}.d2-2153330590 .fill-B5{fill:#eef3f9}.d2-2153330590 .stroke-B1{stroke:#33597f}.d2-2153330590 .stroke-B2{stroke:#55799e}.appendix text.text{fill:#1c2128}@media screen and (prefers-color-scheme:dark){.d2-2153330590 .fill-N1{fill:#d5dae1}.d2-2153330590 .fill-N7{fill:transparent}.d2-2153330590 .fill-B5{fill:#223144}.d2-2153330590 .stroke-B1{stroke:#82aedb}.d2-2153330590 .stroke-B2{stroke:#5b81a8}.appendix text.text{fill:#d5dae1}} </style><g class="c2VnbWVudA=="><g class="shape"><rect x="0" y="0" width="668" height="122" rx="10" fill="transparent" class=" stroke-B1" style="stroke-width:0;stroke-opacity:0.3;" /></g><text x="334" y="33" class="text fill-N1" style="text-anchor:middle;font-size:28px">256 records × 2¹⁶ chunks</text></g><g class="c2VnbWVudC5zb3VyY2Vfc291cmNl"><g class="shape"><rect x="0" y="46" width="169" height="76" rx="6" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="84.5" y="73.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px"><tspan x="84.5" dy="0">128 source records,</tspan><tspan x="84.5" dy="17.666667">2¹⁵ source chunks</tspan><tspan x="84.5" dy="17.666667">(in pieces)</tspan></text></g><g class="c2VnbWVudC5zb3VyY2VfcGFyaXR5"><g class="shape"><rect x="169" y="46" width="169" height="76" rx="6" class=" stroke-B2 fill-B5" style="stroke-width:1.5;stroke-dasharray:6,5.960315;" /></g><text x="253.5" y="73.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px"><tspan x="253.5" dy="0">128 source records,</tspan><tspan x="253.5" dy="17.666667">2¹⁵ parity chunks</tspan><tspan x="253.5" dy="17.666667">(root only)</tspan></text></g><g class="c2VnbWVudC5wYXJpdHlfc291cmNl"><g class="shape"><rect x="338" y="46" width="165" height="76" rx="6" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="420.5" y="73.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px"><tspan x="420.5" dy="0">128 parity records,</tspan><tspan x="420.5" dy="17.666667">2¹⁵ source chunks</tspan><tspan x="420.5" dy="17.666667">(in pieces)</tspan></text></g><g class="c2VnbWVudC5wYXJpdHlfcGFyaXR5"><g class="shape"><rect x="503" y="46" width="165" height="76" rx="6" class=" stroke-B2 fill-B5" style="stroke-width:1.5;stroke-dasharray:6,5.960315;" /></g><text x="585.5" y="73.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px"><tspan x="585.5" dy="0">128 parity records,</tspan><tspan x="585.5" dy="17.666667">2¹⁵ parity chunks</tspan><tspan x="585.5" dy="17.666667">(root only)</tspan></text></g></svg></svg>
+</pre>
+
+<p>The segment root commits to all \(2^{24} \) chunks. Pieces carry the source chunks of all 256 records, and the root of
+the parity chunks of each record.</p>
+<p><a href="../Primitives/Erasure_coding.html#two-levels">Two levels</a> describes what each level is for.</p>
+<p>The archiver does record-level coding only so that the record root commits to the parity chunks, which solutions can
+prove. It keeps nothing but their root, and pieces carry it as described below. Farmers redo the same coding when they
+plot a record (see <a href="../Farming/Plotting.html">Plotting</a>).</p>
+<p>All these trees use the same key. So the segment root is also the root of one tree over all \(2^{24} \) chunks of
+the segment, and proofs compose across the levels (see <a href="../Primitives/Hashing_and_Merkle_trees.html#composability">Composability</a>).</p>
+<h2 id="what-a-piece-contains"><a class="header" href="#what-a-piece-contains">What a piece contains</a></h2>
+<p>A piece is a header followed by a record (<a href="/rust-docs/ab_core_primitives/pieces/struct.Piece.html"><code>Piece</code></a>, <a href="/rust-docs/ab_core_primitives/pieces/struct.PieceHeader.html"><code>PieceHeader</code></a>). The record of the piece at position <code>i</code> of a
+segment is record <code>i</code> of that segment. So the first 128 pieces hold the bytes of the recorded history segment as they
+are, and reading history needs no decoding while those pieces are available.</p>
+<p>The piece header proves two things: that the record is part of its segment, and that the segment is part of its super
+segment. For the first, it carries the parity chunks root of the record and the proof of the record root in the
+segment. For the second, it carries the segment root, the shard index and local segment index of the segment, and the
+proof of the segment in its super segment. The exact layout is in the rustdoc of <a href="/rust-docs/ab_core_primitives/pieces/struct.PieceHeader.html"><code>PieceHeader</code></a>.</p>
+<p>The piece header takes less than 0.1% of the piece, and every field has a fixed size, so all pieces have the same size.
+The record proof always has 8 nodes, one per level of the tree over 256 record roots. The length of the segment proof
+depends on the super segment, so its field has room for the largest one, and a shorter proof is followed by zero nodes
+(see <a href="../Primitives/Hashing_and_Merkle_trees.html#fixed-size-proofs">Fixed-size proofs</a>).</p>
+<p>The parity chunks root could be recomputed from the record, by erasure coding it again. Carrying it in the piece header
+lets a verifier check a piece by hashing its record, without running erasure coding. The source chunks root is not
+carried, because hashing the record is part of checking it anyway.</p>
+<h3 id="when-a-piece-is-complete"><a class="header" href="#when-a-piece-is-complete">When a piece is complete</a></h3>
+<p>The segment proof depends on the other segments in the same super segment, which exists only once a beacon chain block
+includes the segment (see <a href="Global_history.html">Global history</a>). So archiving a segment yields only its segment header. Once the super
+segment exists, complete pieces are derived from the blocks of the segment, by archiving that one segment again from its
+parent segment header (<a href="/rust-docs/ab_archiving/archiver/struct.SegmentDeriver.html"><code>SegmentDeriver</code></a>).</p>
+<p>The super segment of the genesis segment contains no other segment, so the segment proof in its pieces is empty and the
+field holds only zeros.</p>
+<!-- TODO: describe when pieces of non-beacon shards are derived once shard block production exists -->
+<h2 id="verifying-a-piece"><a class="header" href="#verifying-a-piece">Verifying a piece</a></h2>
+<p>A piece is verified as the piece at a given piece index (<a href="/rust-docs/ab_core_primitives/pieces/struct.InnerPiece.html#method.is_valid"><code>InnerPiece::is_valid()</code></a>). The verifier knows the index,
+because it asked for that piece or selected it for plotting. It also needs the header of the super segment that
+contains the segment of the piece. Nodes keep all super segment headers, and their roots are in beacon chain headers
+(see <a href="Global_history.html">Global history</a>).</p>
+<p>The checks form a chain from the record up to the super segment root:</p>
+<pre><svg xmlns="http://www.w3.org/2000/svg" data-d2-version="v0.12.0" preserveaspectratio="xMinYMin meet" viewbox="0 0 721 770"><svg class="d2-3434903282 d2-svg" width="721" height="770" viewbox="-1 -1 721 770"><rect x="-1" y="-1" width="721" height="770" class=" fill-N7" stroke-width="0" /><style>.d2-3434903282 .text{font-family:d2-3434903282-font-regular}@font-face{font-family:d2-3434903282-font-regular;src:url(data:font/woff2;base64,d09GMgABAAAAAAXMAAoAAAAACIwAAAWEAAILhQAAAAAAAAAAAAAAAAAAAAAAAAAABmAATAqLYIkvCyoAATYCJANQBCAFPAcgA0ADAICqqqrqn1XNPTLC1CMjM8sjwyMhFs+ICo/w8AiPJSM8o9w9PDzCzSOiwsMjvMw9PDaIKI+MDPfMgoyK8kiIKkioOrhXVkYWuFcCJBRkFWQBZEFlQWZGRUTWHpUBlRWZlZBZC0RGBmRlVvmSUFUJWQkFEFWQWxUsuRRAVRj8lxe+n8xNVcuczrSLwcNiMBi8K9NicPGweHgCWMC66QyROUX4DQbA0TRyEHKARmgPAEeejpBBVJNCgDI5x8k4SmU+0IcAOEAONwpNnbBCLUn0npQCcNfIejXIOxQGskIPAVBPyCfgQAAoIIM11zwVFDKo4cJOPIcJSeIr4sIwRjEuSdJN6VPpqPS2dGRWH8CUJfklAFQA+RGgvboqHk9oFAQ0U8+BSBJIbXnhtRRpucr07DUbqxXrMgsy1ymU6Rt0qkyZgslZNB5HKMbzlGPRJAkneH4okkiQcDLJonGtdfYLPhKLIRRn0Uu6xs9jXZFEP4Uuar2EyfgCfjrmjXaT2SU+ssxlq9AjdFipiMenOV41HetLDyf4SIxxPOkm4SSLnsqsnOIjAANPu6RxvzKRqQ9J+FwxmU0YpdCpTAb+xCcIxWJ8xHhoGqHTTFzficX6oj+Q8Pd85ApCV3ujSRJe4vnI/Mbp9xGKMzmD51ySTYzyXPgCH1k2U8axLvZRkkWv5rbvzUPL5mGlfX9dNtM/3SzujXn9KJ9xEIp3ydlmtpD04vHKljB2oZ+T23IdTl/0XYYiz5tTfCRW+VlmRttMnEXPkfCXS5r5xIV9qGzbXeIjZxCaOV10Kn7ejbKXsrDazdakMXSeRd/L2nz8s54qozX+O981cIzyXv5MjHGMyiOzJHySRWcQmu47uNA2WljvaQ3sG961S9a6zStam1u8Bu8g1jNrwGQKukRr8BmTpVLYPPlG02+5ZYJe46lzi35bwRG3QdGpxkPWP/rKnk7juK9+a+n1fzlxwb0o7OAWHCUqwWpqWr09mVd8r0is67Zvw0bWuNNcH+x0WYLD9VsHtr+4Iz1V1Spr9/Y3Fx4/+s2vHblLRbI2S/sTW1wd8B1rsjTKnG2C98msww/yTuYIg86ALXAM92/0jtka8nvksk37c/Jzy2S7NTZdbZXTra1SGr6eadiesT2/psLRWVJdvG5pkzLLWTXY5THUl5sco3rHx6WXa2sXdLqF2trLtS80u82aAm2FZy339+t7MovbyiEuihfosLpdX+1s9g3UiFrhbGXRCcEHcUVIsXN/OfS6ul9u9zi3lDlafQM1olY4qzfY2nyiVjhbYbC1+SCuCCl2rsCpr3Y2+wZqmtTKIhWuupaZ/CZL0CVagn6TyTxisgRFlyU4YjLZGtr9bk97oMHiDHjcTj+eWp4TAhzrKNYNDk0GRePEYH1dQVNuNvEcf15u7vD3uYzb7Pk3GySWgCe/rZs70FKrzd2Z0TK3JSO/qepAHa6wmgGNbvKRTa2r/C8/m2hmchrVh7Smno7Ocmf+/O6Xu9X6mZysn/+ZLbOpv9UXlzR2FOMW6zD3tqa3WhyytP32V/fa9q4tR2n6tbn/DbdwgzlbfAM1bq3wQaVmalOvuCKkOLgsRwXEFXEFbao72aq7KtVdVfYdUA02AEjBYy/hyKm3A5ij8wdMM8r2veWxFj2dYb6fynG/B+9rA0ffzfGv+ysMq8bVn1LHuEUcV4yGjJxT3NU/gNTDq8ZVY+qYlnZwhpIeQC8WAWpAH1mEnupQQf6EnjyOPPII5VQNEQ9g5+oh0kKINI+nuEj6IZJjyCEiVFQNBx5ABKSLLhqVeA0K+LGmog2Y7JDnszaAA5GlIQWlANwYwwTGMYwRuDGEZ7EbLoxjDOUQMYIAJrALQxhXUA9AuozqnCkAAAAAAMA=)}.d2-3434903282 .text-bold{font-family:d2-3434903282-font-bold}@font-face{font-family:d2-3434903282-font-bold;src:url(data:font/woff2;base64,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)}.shape{shape-rendering:geometricPrecision;stroke-linejoin:round}.connection{stroke-linecap:round;stroke-linejoin:round}.edge-label-wash{fill-opacity:0.86}.d2-3434903282 .fill-N1{fill:#1c2128}.d2-3434903282 .fill-N2{fill:#535c69}.d2-3434903282 .fill-N7{fill:transparent}.d2-3434903282 .fill-B1{fill:#33597f}.d2-3434903282 .fill-B4{fill:#e3ebf4}.d2-3434903282 .fill-B5{fill:#eef3f9}.d2-3434903282 .fill-B6{fill:#fafcfe}.d2-3434903282 .stroke-B1{stroke:#33597f}.d2-3434903282 .stroke-B2{stroke:#55799e}.appendix text.text{fill:#1c2128}@media screen and (prefers-color-scheme:dark){.d2-3434903282 .fill-N1{fill:#d5dae1}.d2-3434903282 .fill-N2{fill:#9aa3b0}.d2-3434903282 .fill-N7{fill:transparent}.d2-3434903282 .fill-B1{fill:#82aedb}.d2-3434903282 .fill-B4{fill:#1b2633}.d2-3434903282 .fill-B5{fill:#223144}.d2-3434903282 .fill-B6{fill:#2a3c52}.d2-3434903282 .stroke-B1{stroke:#82aedb}.d2-3434903282 .stroke-B2{stroke:#5b81a8}.appendix text.text{fill:#d5dae1}} </style><g class="cGllY2U="><g class="shape"><rect x="0" y="0" width="719" height="164" rx="10" class=" stroke-B1 fill-B4" style="stroke-width:1;stroke-opacity:0.3;" /></g><text x="359.5" y="33" class="text fill-N1" style="text-anchor:middle;font-size:28px">Piece</text></g><g class="cGllY2VfaW5kZXg="><g class="shape"><rect x="358" y="469" width="111" height="44" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="413.5" y="496.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">Piece index</text></g><g class="c291cmNlX3Jvb3Q="><g class="shape"><rect x="47" y="244" width="168" height="44" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="131" y="271.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">Source chunks root</text></g><g class="cmVjb3JkX3Jvb3Q="><g class="shape"><rect x="113" y="348" width="114" height="44" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="170" y="375.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">Record root</text></g><g class="c2VnbWVudF9yb290"><g class="shape"><rect x="66" y="469" width="232" height="44" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="182" y="496.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">Segment root (piece header)</text></g><g class="bGVhZg=="><g class="shape"><rect x="244" y="603" width="168" height="44" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="328" y="630.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">Super segment leaf</text></g><g class="c3VwZXJfc2VnbWVudF9yb290"><g class="shape"><rect x="163" y="724" width="331" height="44" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="328.5" y="751.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">Super segment root (beacon chain header)</text></g><g class="cGllY2Uuc2hhcmRfaW5kZXg="><g class="shape"><rect x="315" y="60" width="175" height="44" rx="6" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="402.5" y="87.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">Shard index</text></g><g class="cGllY2UubG9jYWxfc2VnbWVudF9pbmRleA=="><g class="shape"><rect x="510" y="60" width="175" height="44" rx="6" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="597.5" y="87.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">Local segment index</text></g><g class="cGllY2UucGFyaXR5X2NodW5rc19yb290"><g class="shape"><rect x="134" y="60" width="161" height="44" rx="6" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="214.5" y="87.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">Parity chunks root</text></g><g class="cGllY2UucmVjb3Jk"><g class="shape"><rect x="34" y="60" width="80" height="44" rx="6" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="74" y="87.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">Record</text></g><g class="KHBpZWNlLnJlY29yZCAtJmd0OyBzb3VyY2Vfcm9vdClbMF0="><marker id="mk-3434903282-1bs1sx6_" markerwidth="10" markerheight="12" refx="7.75" refy="6" viewbox="0 0 10 12" orient="auto" markerunits="userSpaceOnUse"><polygon points="0,0 10,6 0,12" class="connection fill-B1" stroke-width="1.5" /></marker><path d="M 80 105.5 L 80 241" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-3434903282-1bs1sx6_)" mask="url(#d2-3434903282)" /><rect x="81" y="164" width="59" height="21" rx="4" class="edge-label-wash fill-N7" /><text x="110.5" y="179" class="text fill-N2" style="text-anchor:middle;font-size:13px">tree root</text></g><g class="KHNvdXJjZV9yb290IC0mZ3Q7IHJlY29yZF9yb290KVswXQ=="><path d="M 164 289.5 L 164 345" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-3434903282-1bs1sx6_)" mask="url(#d2-3434903282)" /></g><g class="KHBpZWNlLnBhcml0eV9jaHVua3Nfcm9vdCAtJmd0OyByZWNvcmRfcm9vdClbMF0="><path d="M 261 105.5 L 261 362 S 261 370 253 370 L 230 370" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-3434903282-1bs1sx6_)" mask="url(#d2-3434903282)" /></g><g class="KHJlY29yZF9yb290IC0mZ3Q7IHNlZ21lbnRfcm9vdClbMF0="><path d="M 170 393.5 L 170 466" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-3434903282-1bs1sx6_)" mask="url(#d2-3434903282)" /><rect x="171" y="420" width="79" height="21" rx="4" class="edge-label-wash fill-N7" /><text x="210.5" y="435" class="text fill-N2" style="text-anchor:middle;font-size:13px">record proof</text></g><g class="KHNlZ21lbnRfcm9vdCAtJmd0OyBsZWFmKVswXQ=="><path d="M 286 514.5 L 286 600" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-3434903282-1bs1sx6_)" mask="url(#d2-3434903282)" /></g><g class="KHBpZWNlLnNoYXJkX2luZGV4IC0mZ3Q7IGxlYWYpWzBd"><path d="M 409 105.5 L 409 308 S 409 316 401 316 L 336 316 S 328 316 328 324 L 328 600" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-3434903282-1bs1sx6_)" mask="url(#d2-3434903282)" /></g><g class="KHBpZWNlLmxvY2FsX3NlZ21lbnRfaW5kZXggLSZndDsgbGVhZilbMF0="><path d="M 597 105.5 L 597 565 S 597 573 589 573 L 392 573 S 384 573 384 581 L 384 600" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-3434903282-1bs1sx6_)" mask="url(#d2-3434903282)" /></g><g class="KHBpZWNlX2luZGV4IC0mZ3Q7IGxlYWYpWzBd"><path d="M 440 514.5 L 440 535 S 440 543 432 543 L 364 543 S 356 543 356 551 L 356 600" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-3434903282-1bs1sx6_)" mask="url(#d2-3434903282)" /><rect x="337" y="526" width="92" height="34" rx="4" class="edge-label-wash fill-N7" /><text x="383" y="541" class="text fill-N2" style="text-anchor:middle;font-size:13px"><tspan x="383" dy="0">position in the</tspan><tspan x="383" dy="15">super segment</tspan></text></g><g class="KGxlYWYgLSZndDsgc3VwZXJfc2VnbWVudF9yb290KVswXQ=="><path d="M 328 648.5 L 328 721" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-3434903282-1bs1sx6_)" mask="url(#d2-3434903282)" /><rect x="329" y="675" width="91" height="21" rx="4" class="edge-label-wash fill-N7" /><text x="374.5" y="690" class="text fill-N2" style="text-anchor:middle;font-size:13px">segment proof</text></g><mask id="d2-3434903282" maskunits="userSpaceOnUse" x="-1" y="-1" width="721" height="770"><rect x="-1" y="-1" width="721" height="770" fill="white" /><rect x="82" y="165" width="57" height="19" fill="rgba(0,0,0,0.75)" /><rect x="172" y="421" width="77" height="19" fill="rgba(0,0,0,0.75)" /><rect x="338" y="527" width="90" height="32" fill="black" /><rect x="330" y="676" width="89" height="19" fill="rgba(0,0,0,0.75)" /></mask></svg></svg>
+</pre>
+
+<p>Step by step:</p>
+<ol>
+<li>Split the piece index into the global segment index and the position in the segment. An archived history segment has
+256 pieces, so the segment index is the piece index divided by 256, and the position is the remainder.</li>
+<li>Find the position of the segment in the super segment from its segment index and the super segment header. If the
+super segment doesn’t contain the segment, the piece is invalid.</li>
+<li>Compute the source chunks root from the record.</li>
+<li>Compute the record root from the source chunks root and the parity chunks root in the piece header.</li>
+<li>Check the record proof of the record root at its position in the segment against the segment root in the piece
+header.</li>
+<li>Check the segment proof of the segment root against the super segment root, at the position of the segment in the
+super segment. The super segment leaf is built from the segment root, the shard index and the local segment index
+in the piece header, and the position of the segment. <a href="Global_history.html">Global history</a> describes the leaf and the tree.</li>
+</ol>
+<p>The piece is valid if both proofs check out. The cost is one tree over the \(2^{15} \) chunks of the record, plus
+about one hash per proof node.</p>
+<h3 id="piece-indices-that-are-not-carried"><a class="header" href="#piece-indices-that-are-not-carried">Piece indices that are not carried</a></h3>
+<p>A piece doesn’t carry its piece index, or anything that follows from it, such as its position in the segment. The
+verifier knows which piece index it asked for and derives the rest from super segment headers. A carried index would
+only be one more value to check. The proofs are checked at the derived positions, so a piece is accepted only as the
+piece at its own index.</p>
+<p>The shard index and local segment index can’t be derived from the piece index, so the piece header carries them. On a
+single chain, the shard index is always 0 and the local segment index equals the global one.</p>
+
+                    </main>
+
+                    <nav class="nav-wrapper" aria-label="Page navigation">
+                        <!-- Mobile navigation buttons -->
+                            <a rel="prev" href="../../Consensus/Archival_history/Segments.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                            </a>
+
+                            <a rel="next prefetch" href="../../Consensus/Archival_history/Global_history.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                            </a>
+
+                        <div style="clear: both"></div>
+                    </nav>
+                </div>
+            </div>
+
+            <nav class="nav-wide-wrapper" aria-label="Page navigation">
+                    <a rel="prev" href="../../Consensus/Archival_history/Segments.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                    </a>
+
+                    <a rel="next prefetch" href="../../Consensus/Archival_history/Global_history.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                    </a>
+            </nav>
+
+        </div>
+
+        <template id=fa-eye><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M288 32c-80.8 0-145.5 36.8-192.6 80.6C48.6 156 17.3 208 2.5 243.7c-3.3 7.9-3.3 16.7 0 24.6C17.3 304 48.6 356 95.4 399.4C142.5 443.2 207.2 480 288 480s145.5-36.8 192.6-80.6c46.8-43.5 78.1-95.4 93-131.1c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C433.5 68.8 368.8 32 288 32zM432 256c0 79.5-64.5 144-144 144s-144-64.5-144-144s64.5-144 144-144s144 64.5 144 144zM288 192c0 35.3-28.7 64-64 64c-11.5 0-22.3-3-31.6-8.4c-.2 2.8-.4 5.5-.4 8.4c0 53 43 96 96 96s96-43 96-96s-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6z"/></svg></span></template>
+        <template id=fa-eye-slash><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M38.8 5.1C28.4-3.1 13.3-1.2 5.1 9.2S-1.2 34.7 9.2 42.9l592 464c10.4 8.2 25.5 6.3 33.7-4.1s6.3-25.5-4.1-33.7L525.6 386.7c39.6-40.6 66.4-86.1 79.9-118.4c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C465.5 68.8 400.8 32 320 32c-68.2 0-125 26.3-169.3 60.8L38.8 5.1zM223.1 149.5C248.6 126.2 282.7 112 320 112c79.5 0 144 64.5 144 144c0 24.9-6.3 48.3-17.4 68.7L408 294.5c5.2-11.8 8-24.8 8-38.5c0-53-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6c0 10.2-2.4 19.8-6.6 28.3l-90.3-70.8zm223.1 298L373 389.9c-16.4 6.5-34.3 10.1-53 10.1c-79.5 0-144-64.5-144-144c0-6.9 .5-13.6 1.4-20.2L83.1 161.5C60.3 191.2 44 220.8 34.5 243.7c-3.3 7.9-3.3 16.7 0 24.6c14.9 35.7 46.2 87.7 93 131.1C174.5 443.2 239.2 480 320 480c47.8 0 89.9-12.9 126.2-32.5z"/></svg></span></template>
+        <template id=fa-copy><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M502.6 70.63l-61.25-61.25C435.4 3.371 427.2 0 418.7 0H255.1c-35.35 0-64 28.66-64 64l.0195 256C192 355.4 220.7 384 256 384h192c35.2 0 64-28.8 64-64V93.25C512 84.77 508.6 76.63 502.6 70.63zM464 320c0 8.836-7.164 16-16 16H255.1c-8.838 0-16-7.164-16-16L239.1 64.13c0-8.836 7.164-16 16-16h128L384 96c0 17.67 14.33 32 32 32h47.1V320zM272 448c0 8.836-7.164 16-16 16H63.1c-8.838 0-16-7.164-16-16L47.98 192.1c0-8.836 7.164-16 16-16H160V128H63.99c-35.35 0-64 28.65-64 64l.0098 256C.002 483.3 28.66 512 64 512h192c35.2 0 64-28.8 64-64v-32h-47.1L272 448z"/></svg></span></template>
+        <template id=fa-play><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M73 39c-14.8-9.1-33.4-9.4-48.5-.9S0 62.6 0 80V432c0 17.4 9.4 33.4 24.5 41.9s33.7 8.1 48.5-.9L361 297c14.3-8.7 23-24.2 23-41s-8.7-32.2-23-41L73 39z"/></svg></span></template>
+        <template id=fa-clock-rotate-left><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M75 75L41 41C25.9 25.9 0 36.6 0 57.9V168c0 13.3 10.7 24 24 24H134.1c21.4 0 32.1-25.9 17-41l-30.8-30.8C155 85.5 203 64 256 64c106 0 192 86 192 192s-86 192-192 192c-40.8 0-78.6-12.7-109.7-34.4c-14.5-10.1-34.4-6.6-44.6 7.9s-6.6 34.4 7.9 44.6C151.2 495 201.7 512 256 512c141.4 0 256-114.6 256-256S397.4 0 256 0C185.3 0 121.3 28.7 75 75zm181 53c-13.3 0-24 10.7-24 24V256c0 6.4 2.5 12.5 7 17l72 72c9.4 9.4 24.6 9.4 33.9 0s9.4-24.6 0-33.9l-65-65V152c0-13.3-10.7-24-24-24z"/></svg></span></template>
+
+
+
+        <script>
+            window.playground_copyable = true;
+        </script>
+
+
+        <script src="../../elasticlunr-ef4e11c1.min.js"></script>
+        <script src="../../mark-09e88c2c.min.js"></script>
+        <script src="../../searcher-09f2665d.js"></script>
+
+        <script src="../../clipboard-1626706a.min.js"></script>
+        <script src="../../highlight-abc7f01d.js"></script>
+        <script src="../../book-609e4cb8.js"></script>
+
+        <!-- Custom JS scripts -->
+
+
+
+    </div>
+    </body>
+</html>

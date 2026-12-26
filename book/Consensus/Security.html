@@ -1,0 +1,693 @@
+<!DOCTYPE HTML>
+<html lang="en" class="light sidebar-visible" dir="ltr">
+    <head>
+        <!-- Book generated using mdBook -->
+        <meta charset="UTF-8">
+        <title>Security - Project Abundance</title>
+
+
+        <!-- Custom HTML head -->
+
+        <meta name="description" content="">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="theme-color" content="#ffffff">
+
+        <link rel="icon" href="../favicon-de23e50b.svg">
+        <link rel="shortcut icon" href="../favicon-8114d1fc.png">
+        <link rel="stylesheet" href="../css/variables-8adf115d.css">
+        <link rel="stylesheet" href="../css/general-e96d0476.css">
+        <link rel="stylesheet" href="../css/chrome-d279d366.css">
+        <link rel="stylesheet" href="../css/print-9e4910d8.css" media="print">
+
+        <!-- Fonts -->
+        <link rel="stylesheet" href="../fonts/fonts-9644e21d.css">
+
+        <!-- Highlight.js Stylesheets -->
+        <link rel="stylesheet" id="mdbook-highlight-css" href="../highlight-493f70e1.css">
+        <link rel="stylesheet" id="mdbook-tomorrow-night-css" href="../tomorrow-night-4c0ae647.css">
+        <link rel="stylesheet" id="mdbook-ayu-highlight-css" href="../ayu-highlight-3fdfc3ac.css">
+
+        <!-- Custom theme stylesheets -->
+
+        <!-- MathJax -->
+        <script async src="https://cdnjs.cloudflare.com/ajax/libs/mathjax/2.7.1/MathJax.js?config=TeX-AMS-MML_HTMLorMML"></script>
+
+        <!-- Provide site root and default themes to javascript -->
+        <script>
+            const path_to_root = "../";
+            const default_light_theme = "light";
+            const default_dark_theme = "ayu";
+            window.path_to_searchindex_js = "../searchindex-31ae4a93.js";
+        </script>
+        <!-- Start loading toc.js asap -->
+        <script src="../toc-7b819d76.js"></script>
+    </head>
+    <body>
+    <div id="mdbook-help-container">
+        <div id="mdbook-help-popup">
+            <h2 class="mdbook-help-title">Keyboard shortcuts</h2>
+            <div>
+                <p>Press <kbd>←</kbd> or <kbd>→</kbd> to navigate between chapters</p>
+                <p>Press <kbd>S</kbd> or <kbd>/</kbd> to search in the book</p>
+                <p>Press <kbd>?</kbd> to show this help</p>
+                <p>Press <kbd>Esc</kbd> to hide this help</p>
+            </div>
+        </div>
+    </div>
+    <div id="mdbook-body-container">
+        <!-- Work around some values being stored in localStorage wrapped in quotes -->
+        <script>
+            try {
+                let theme = localStorage.getItem('mdbook-theme');
+                let sidebar = localStorage.getItem('mdbook-sidebar');
+
+                if (theme.startsWith('"') && theme.endsWith('"')) {
+                    localStorage.setItem('mdbook-theme', theme.slice(1, theme.length - 1));
+                }
+
+                if (sidebar.startsWith('"') && sidebar.endsWith('"')) {
+                    localStorage.setItem('mdbook-sidebar', sidebar.slice(1, sidebar.length - 1));
+                }
+            } catch (e) { }
+        </script>
+
+        <!-- Set the theme before any content is loaded, prevents flash -->
+        <script>
+            const default_theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? default_dark_theme : default_light_theme;
+            let theme;
+            try { theme = localStorage.getItem('mdbook-theme'); } catch(e) { }
+            if (theme === null || theme === undefined) { theme = default_theme; }
+            const html = document.documentElement;
+            html.classList.remove('light')
+            html.classList.add(theme);
+            html.classList.add("js");
+        </script>
+
+        <input type="checkbox" id="mdbook-sidebar-toggle-anchor" class="hidden">
+
+        <!-- Hide / unhide sidebar before it is displayed -->
+        <script>
+            let sidebar = null;
+            const sidebar_toggle = document.getElementById("mdbook-sidebar-toggle-anchor");
+            if (document.body.clientWidth >= 1080) {
+                try { sidebar = localStorage.getItem('mdbook-sidebar'); } catch(e) { }
+                sidebar = sidebar || 'visible';
+            } else {
+                sidebar = 'hidden';
+                sidebar_toggle.checked = false;
+            }
+            if (sidebar === 'visible') {
+                sidebar_toggle.checked = true;
+            } else {
+                html.classList.remove('sidebar-visible');
+            }
+        </script>
+
+        <nav id="mdbook-sidebar" class="sidebar" aria-label="Table of contents">
+            <!-- populated by js -->
+            <mdbook-sidebar-scrollbox class="sidebar-scrollbox"></mdbook-sidebar-scrollbox>
+            <noscript>
+                <iframe class="sidebar-iframe-outer" src="../toc.html"></iframe>
+            </noscript>
+            <div id="mdbook-sidebar-resize-handle" class="sidebar-resize-handle">
+                <div class="sidebar-resize-indicator"></div>
+            </div>
+        </nav>
+
+        <div id="mdbook-page-wrapper" class="page-wrapper">
+
+            <div class="page">
+                <div id="mdbook-menu-bar-hover-placeholder"></div>
+                <div id="mdbook-menu-bar" class="menu-bar sticky">
+                    <div class="left-buttons">
+                        <label id="mdbook-sidebar-toggle" class="icon-button" for="mdbook-sidebar-toggle-anchor" title="Toggle Table of Contents" aria-label="Toggle Table of Contents" aria-controls="mdbook-sidebar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M0 96C0 78.3 14.3 64 32 64H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32C14.3 128 0 113.7 0 96zM0 256c0-17.7 14.3-32 32-32H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32c-17.7 0-32-14.3-32-32zM448 416c0 17.7-14.3 32-32 32H32c-17.7 0-32-14.3-32-32s14.3-32 32-32H416c17.7 0 32 14.3 32 32z"/></svg></span>
+                        </label>
+                        <button id="mdbook-theme-toggle" class="icon-button" type="button" title="Change theme" aria-label="Change theme" aria-haspopup="true" aria-expanded="false" aria-controls="mdbook-theme-list">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M371.3 367.1c27.3-3.9 51.9-19.4 67.2-42.9L600.2 74.1c12.6-19.5 9.4-45.3-7.6-61.2S549.7-4.4 531.1 9.6L294.4 187.2c-24 18-38.2 46.1-38.4 76.1L371.3 367.1zm-19.6 25.4l-116-104.4C175.9 290.3 128 339.6 128 400c0 3.9 .2 7.8 .6 11.6c1.8 17.5-10.2 36.4-27.8 36.4H96c-17.7 0-32 14.3-32 32s14.3 32 32 32H240c61.9 0 112-50.1 112-112c0-2.5-.1-5-.2-7.5z"/></svg></span>
+                        </button>
+                        <ul id="mdbook-theme-list" class="theme-popup" aria-label="Themes" role="menu">
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-default_theme">Auto</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-light">Light</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-rust">Rust</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-coal">Coal</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-navy">Navy</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-ayu">Ayu</button></li>
+                        </ul>
+                        <button id="mdbook-search-toggle" class="icon-button" type="button" title="Search (`/`)" aria-label="Toggle Searchbar" aria-expanded="false" aria-keyshortcuts="/ s" aria-controls="mdbook-searchbar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M416 208c0 45.9-14.9 88.3-40 122.7L502.6 457.4c12.5 12.5 12.5 32.8 0 45.3s-32.8 12.5-45.3 0L330.7 376c-34.4 25.2-76.8 40-122.7 40C93.1 416 0 322.9 0 208S93.1 0 208 0S416 93.1 416 208zM208 352c79.5 0 144-64.5 144-144s-64.5-144-144-144S64 128.5 64 208s64.5 144 144 144z"/></svg></span>
+                        </button>
+                    </div>
+
+                    <h1 class="menu-title">Project Abundance</h1>
+
+                    <div class="right-buttons">
+                        <a href="../print.html" title="Print this book" aria-label="Print this book">
+                            <span class=fa-svg id="print-button"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M128 0C92.7 0 64 28.7 64 64v96h64V64H354.7L384 93.3V160h64V93.3c0-17-6.7-33.3-18.7-45.3L400 18.7C388 6.7 371.7 0 354.7 0H128zM384 352v32 64H128V384 368 352H384zm64 32h32c17.7 0 32-14.3 32-32V256c0-35.3-28.7-64-64-64H64c-35.3 0-64 28.7-64 64v96c0 17.7 14.3 32 32 32H64v64c0 35.3 28.7 64 64 64H384c35.3 0 64-28.7 64-64V384zm-16-88c-13.3 0-24-10.7-24-24s10.7-24 24-24s24 10.7 24 24s-10.7 24-24 24z"/></svg></span>
+                        </a>
+                        <a href="https://github.com/nazar-pc/abundance/tree/main/website/book" title="Git repository" aria-label="Git repository">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 496 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M165.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6zm-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3zm44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9zM244.8 8C106.1 8 0 113.3 0 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C428.2 457.8 496 362.9 496 252 496 113.3 383.5 8 244.8 8zM97.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1zm-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7zm32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1zm-11.4-14.7c-1.6 1-1.6 3.6 0 5.9 1.6 2.3 4.3 3.3 5.6 2.3 1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2z"/></svg></span>
+                        </a>
+
+                    </div>
+                </div>
+
+                <div id="mdbook-search-wrapper" class="hidden">
+                    <form id="mdbook-searchbar-outer" class="searchbar-outer">
+                        <div class="search-wrapper">
+                            <input type="search" id="mdbook-searchbar" name="searchbar" placeholder="Search this book ..." aria-controls="mdbook-searchresults-outer" aria-describedby="searchresults-header">
+                            <div class="spinner-wrapper">
+                                <span class=fa-svg id="fa-spin"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M304 48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zm0 416c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM48 304c26.5 0 48-21.5 48-48s-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48zm464-48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM142.9 437c18.7-18.7 18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zm0-294.2c18.7-18.7 18.7-49.1 0-67.9S93.7 56.2 75 75s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zM369.1 437c18.7 18.7 49.1 18.7 67.9 0s18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9z"/></svg></span>
+                            </div>
+                        </div>
+                    </form>
+                    <div id="mdbook-searchresults-outer" class="searchresults-outer hidden">
+                        <div id="mdbook-searchresults-header" class="searchresults-header"></div>
+                        <ul id="mdbook-searchresults">
+                        </ul>
+                    </div>
+                </div>
+
+                <!-- Apply ARIA attributes after the sidebar and the sidebar toggle button are added to the DOM -->
+                <script>
+                    document.getElementById('mdbook-sidebar-toggle').setAttribute('aria-expanded', sidebar === 'visible');
+                    document.getElementById('mdbook-sidebar').setAttribute('aria-hidden', sidebar !== 'visible');
+                    Array.from(document.querySelectorAll('#mdbook-sidebar a')).forEach(function(link) {
+                        link.setAttribute('tabIndex', sidebar === 'visible' ? 0 : -1);
+                    });
+                </script>
+
+                <div id="mdbook-content" class="content">
+                    <main>
+                        <h1 id="security"><a class="header" href="#security">Security</a></h1>
+<p>The protocol has to guarantee three things. One chain grows at the target rate, a block in about <code>slot_probability</code> of
+slots, and honest nodes agree on it. Blocks are won in proportion to plotted space, and that space stores the history of
+the chain. History stays available, so that anyone can retrieve it and check it. This page goes through the attacks on
+these guarantees and what stops each of them.</p>
+<p>The arguments assume that the attacker has less plotted space than honest farms have together, and that a timekeeper
+that publishes its outputs is about as fast as any the attacker has (see <a href="Slots.html#timekeepers">Timekeepers</a>). <a href="#a-faster-timekeeper">A faster timekeeper</a> shows
+what a faster one is worth.</p>
+<!-- TODO: analyze bribing and other attacks that depend on rewards once rewards are decided -->
+<p>Subspace documentation covers many of these attacks too (see <a href="https://academy.autonomys.xyz/autonomys-network/consensus/security">Subspace security analysis</a>).</p>
+<h2 id="attacks-on-storage"><a class="header" href="#attacks-on-storage">Attacks on storage</a></h2>
+<p>A farm’s chance to win a slot has to come from data it stores, not from computation it can do after the challenge is
+known. And the stored data has to be history that the network needs.</p>
+<h3 id="plotting-on-demand"><a class="header" href="#plotting-on-demand">Plotting on demand</a></h3>
+<p><strong>Threat:</strong> a farm answers challenges for sectors it never stored, by creating their encoded chunks once the challenge
+is known.</p>
+<p>To answer an audit of a sector it doesn’t store, a farm has to build Proof-of-Space tables of its records again (see
+<a href="Farming/Auditing.html#why-an-audit-is-cheap">Why an audit is cheap</a>). It can’t do that in advance. The audited s-bucket follows from the global challenge, which
+nobody knows before the slot’s Proof-of-Time output, and keeping the results for all s-buckets is plotting.</p>
+<p>The farm doesn’t need the tables of all records, though. If it plotted the sector once and kept its sector contents map
+(see <a href="Farming/Plotting.html">Plotting</a>), it knows which half of the records has a chunk in the audited s-bucket. Verification accepts any valid
+proof, not only the one that plotting uses (see <a href="#choosing-among-proofs">Choosing among proofs</a>). An s-bucket with a proof has 1.5 of them on
+average, so the tables of such a record give 1.5 chances instead of one. So a third of the records give as many chances
+as the stored sector.</p>
+<p>That is a third of the table building of plotting the sector, in every slot, for as long as the farm wants to win with
+it. Storing the sector costs that table building once (see <a href="Primitives/Proof_of_Space.html#why-generating-costs-more-than-storing">Why generating costs more than storing</a>).</p>
+<h3 id="compressing-plots"><a class="header" href="#compressing-plots">Compressing plots</a></h3>
+<p><strong>Threat:</strong> a farm stores its sectors in less space than their encoded chunks take, and reconstructs what an audit
+reads.</p>
+<p>An encoded chunk is a chunk XOR the 32-byte hash of a Proof-of-Space proof. The chunk comes from history, and a farm
+that stores the same piece in several sectors can keep one copy of it for all of them. The hash doesn’t compress. So a
+farm that doesn’t keep the hash has to produce the proof again for every audit that reads the chunk.</p>
+<p>Producing a proof from nothing means building the tables of its record (see <a href="Primitives/Proof_of_Space.html#why-generating-costs-more-than-storing">Why generating costs more than storing</a>),
+which is <a href="#plotting-on-demand">plotting on demand</a>. Keeping the proofs instead takes five times the space of the plot
+(see <a href="Farming/Proving.html">Proving</a>). In between, a farm can keep part of each proof and search for the rest when an audit needs it. The
+search is what costs. A match depends on the <code>y</code> values of both entries, and <code>y</code> is the output of a hash. So the entries
+that match a given one are only found by computing all entries of its table, and the farm has to build every table in
+which a partner is missing.</p>
+<p>For example, a farm can keep one of every 8 <code>x</code> values of a proof: 8 values of <code>K</code> bits, 20 bytes instead of the 32 of
+the encoded chunk. Each kept value is a leaf of the 8 under a table-4 entry. To find the other 7, the farm builds tables
+1 to 3 of the record and follows matches up from the kept value: its partner in table 1, the partner of that pair in
+table 2, and the partner of that in table 3. That gives all 64 <code>x</code> values. Where an entry has more than one partner, the
+matches from table 4 up show which one belongs to the proof, with a few hashes as in verification. Building tables
+1 to 3 is 2 of the 6 rounds of matching, roughly a third of building all tables. The farm also needs the chunks
+themselves for every audit, so it keeps a copy of its pieces as well, and saves space only if it holds every piece in at
+least three sectors (20 + 32/3 &lt; 32 bytes per chunk), and close to 3/8 only with many more.</p>
+<p>Audits read chunks too often for that to pay off. A record has \( 2^{15} \) chunks in \( 2^{16} \) s-buckets, so it
+has a chunk in the audited s-bucket of its sector in half of all slots, at an s-bucket that the challenge picks at
+random. A proof produced for one audit is of no use for the next, and the tables built on the way are larger than the
+record, so they can’t be kept either. With the example above, a third of a table build in every second slot adds up to
+all tables of the record every 6 slots. Across the farm, that is the table building of plotting all of it again every
+6 slots, where a farm that stores its sectors does it once per replot. Even a way that needed only a hundredth of a
+table build would mean plotting again every 200 slots, about three minutes, to save part of the 1 MiB of each record.
+Compressing only some chunks of a record saves that share of the space for that share of the work, because every chunk
+is as likely to be audited as any other.</p>
+<p>Dropping part of a sector loses its chances in proportion (see <a href="Farming/Auditing.html#why-an-audit-is-cheap">Why an audit is cheap</a>).</p>
+<p>Dropping bits of the encoded chunks themselves needs no Proof-of-Space. The farm then computes the audit hash of every
+value a chunk could have, in every slot: 2 values for one dropped bit, 256 for 8 bits. The audit hash is keyed with the
+sector slot challenge, so none of this can be done in advance (see <a href="Farming/Auditing.html">Auditing</a>). Every dropped bit saves the same 1/256
+of the space, about 0.4%, while it doubles the hashing, so each bit costs as much hashing as all bits before it
+together. 8 bits save about 3%, 32 GiB of every TiB, for about 128 million compressions per slot for 1 TiB instead of
+500,000 (see <a href="Farming/Auditing.html#why-an-audit-is-cheap">Why an audit is cheap</a>). A Zen 4 core of an AMD Threadripper 7970X hashes about 77 million 32-byte inputs
+per second with BLAKE3 (see <a href="https://github.com/BLAKE3-team/BLAKE3/pull/575">BLAKE3 benchmarks</a>), so with slots of 1 s that is about 1.7 CPU cores per TiB, busy all the
+time. Every halving of the energy of a hash pays for one more bit, so hardware a thousand times as efficient as a CPU
+would allow about 10 more bits (\( 2^{10} \approx 1000 \)). But even 16 bits save only about 6%, for 256 times the
+hashing of 8 bits.</p>
+<p>A farm that drops bits can’t recover its records from the plot anymore. A record keeps exactly as many chunks as
+recovering it needs (see <a href="Farming/Plotting.html">Plotting</a>), so erasure coding can’t tell which of the possible values of a chunk is the real
+one. The record root can, but checking one chunk against it needs the rest of the record, which is uncertain in the same
+way, so all dropped bits of the record have to be guessed at once. So the farm needs each piece from elsewhere to prove
+a solution.</p>
+<p>Each dropped bit also doubles the values that land in the solution range, and only the real one makes a solution. The
+farm finds out which one is real by building the tables of the record and comparing with the chunk of the piece. All
+farms together get <code>slot_probability</code> candidates per slot, planned to be 1/12 (see <a href="Farming/Auditing.html#the-solution-range">The solution range</a>), so with 8 bits
+a farm with 1% of all space builds tables for 256 · 1% · 1/12 ≈ 0.2 candidates per slot, little next to the hashing.</p>
+<p>So dropping bits isn’t worth it. Whatever the hardware, it saves a few percent of space at most, and the farm pays for
+it in hashing for as long as it farms. A farm that keeps a copy of its pieces next to the plot, one for all sectors with
+the same piece, pays for the copy as well: 8 dropped bits save 1/32 of the plot, so the copy takes more space than they
+save unless the farm holds every piece in more than 32 sectors. A farm that instead downloads each piece within the time
+that proving has (see <a href="Farming/Proving.html#time-budget">Time budget</a>) keeps no history in its plot, but gets no more than the same few percent for it,
+and misses a block whenever a download is late. Storing whole encoded chunks stays the cheapest way to farm.</p>
+<!-- TODO: quantify the cheapest known way to produce a proof from a part of it, as a share of building the tables of
+     its record, if an analysis is done -->
+<h3 id="choosing-among-proofs"><a class="header" href="#choosing-among-proofs">Choosing among proofs</a></h3>
+<p><strong>Threat:</strong> a farm stores more encoded chunks per record than plotting prescribes, to get more chances from the same
+records.</p>
+<p>Verification only checks that the proof of a solution is valid for the audited s-bucket. Which valid proofs mask which
+chunks is a convention of the farmer (see <a href="Primitives/Proof_of_Space.html#which-proofs-are-used">Which proofs are used</a>). So a farm can also store:</p>
+<ul>
+<li>The chunks of s-buckets that have a proof candidate but come after the first \( 2^{15} \).</li>
+<li>Copies of a chunk masked with other valid proofs of its s-bucket. An s-bucket with a proof candidate has 1.5 of them
+on average.</li>
+</ul>
+<p>With the reference table builder, that is up to 1.77 times the chunks of a record. A builder that doesn’t drop any proof
+candidates finds up to 1.96 times the chunks, but takes about 1.57 times as long. Each extra chunk takes as much space
+as a chunk of another record and gives the same chance, so the farm wins no more per byte. Copies don’t compress better
+than other chunks: deriving one from another needs both proofs. The farm only saves table building, downloading pieces
+and erasure coding, about 43% per byte with the reference table builder (\( 1 - 1 / 1.77 \)). That is a one-time cost
+of a sector, small compared to storing and auditing it until history has grown about four times (see <a href="Farming/Replot_schedule.html">Replot schedule</a>).</p>
+<p>The protocol accounts for two effects:</p>
+<ul>
+<li><strong>History density.</strong> Extra chunks store no new history, because any \( 2^{15} \) chunks recover the record. A farm
+that stores all of them holds about half as many pieces in the same space. The solution range measures space, not
+pieces, so the space it shows can hold as little as about half as many copies of history.</li>
+<li><strong>Farm size.</strong> With more chunks per record, a farm can take up to about 123 TiB instead of about 64 TiB. The space
+that one shard assignment moves into a shard grows accordingly (see <a href="#how-much-space-a-leaf-shard-needs">How much space a leaf shard needs</a>).</li>
+</ul>
+<!-- TODO: decide whether to define a canonical proof for each s-bucket and reject blocks whose chunks are masked with
+     another one. Nodes that follow the chain could check it by building the tables of the winning record, which takes
+     well under a second. A specified table builder would make its optimizations part of consensus, while a canonical
+     proof defined by all valid proofs, for example the one with the smallest hash, would forbid dropping candidates
+     while building tables -->
+<h3 id="keeping-only-part-of-history"><a class="header" href="#keeping-only-part-of-history">Keeping only part of history</a></h3>
+<p><strong>Threat:</strong> farms store some of history, for example only old segments, and the rest is lost.</p>
+<p>A farm doesn’t choose which pieces its sectors need. They follow from the sector ID, uniformly from all of history at
+the sector’s history size, with a share from its newest segments (see <a href="Farming/Plotting.html">Plotting</a>). The inputs of the sector ID leave
+little choice: the farm commitments root, a 16-bit sector index, and the history size that the <a href="Farming/Replot_schedule.html">replot schedule</a> allows
+for that index. Other pieces take other sector indices or another farm commitments root, which is a new farm plotted
+from scratch. Either way, the pieces are again chosen by a hash.</p>
+<p>A farm does choose which records of a sector it stores. Only the record of a winning solution is checked, so a farm can
+leave out records and use their space for records of other sectors. It wins as much per byte as with complete sectors.
+A farm that leaves out the records of pieces it can’t obtain saves their recovery. The reference farmer recovers such a
+piece from other pieces of its segment instead, which also repairs history that is missing elsewhere (see
+<a href="Archival_history/Retrieval_and_storage.html#recovering-a-missing-piece">Recovering a missing piece</a>).</p>
+<p>Leaving out records doesn’t remove copies of history, it moves them, because the records that take their place hold
+pieces chosen by the hash as well. If farms leave out new pieces that are hard to get, anyone can see it in block
+headers: a solution shows whether its piece is from recent history, and about <code>recent_history_fraction</code> of all solutions
+should be.</p>
+<p>The replot schedule stops farms from keeping old sectors forever: each sector index has to be replotted once per period.
+A farm that chooses which indices to use still doesn’t replot less (see <a href="Farming/Replot_schedule.html#how-the-schedule-spreads-replotting">How the schedule spreads replotting</a>).</p>
+<p>History stays checkable whoever provides it. Every piece is checked against a super segment root, so a provider can’t
+substitute other data. Any 128 of the 256 pieces of an archived history segment recover the others (see
+<a href="Archival_history/Retrieval_and_storage.html">Retrieval and storage</a>).</p>
+<!-- TODO: describe how storage pricing and the minimum replication factor keep enough space for history once they are
+     designed, the replication factor has to assume farms that store more chunks per record than the reference farmer
+     (see Choosing among proofs) -->
+<h2 id="attacks-on-randomness-and-time"><a class="header" href="#attacks-on-randomness-and-time">Attacks on randomness and time</a></h2>
+<h3 id="grinding-challenges"><a class="header" href="#grinding-challenges">Grinding challenges</a></h3>
+<p><strong>Threat:</strong> a farm influences future challenges, so that its own sectors win.</p>
+<p>If the challenge came from the previous block, a farm could produce many variants of its block and keep the one that
+gives its sectors the next win. Variants cost nothing, because eligibility comes from stored data, not from block
+contents. Here the global challenge is a hash of the slot’s Proof-of-Time output and the slot number (see <a href="Slots.html#the-proof-of-time-chain">Slots</a>).
+Block contents and the choice of a solution don’t enter it.</p>
+<p>Blocks influence the Proof-of-Time chain only through entropy injection (see <a href="Blocks/Proof_of_Time_in_blocks.html#entropy-injection">Entropy injection</a>). Two rules keep that
+from being ground:</p>
+<ul>
+<li><strong>The entropy is fixed in advance.</strong> It comes from a block that is already confirmed, so the producer of the injection
+block can’t change it (see <a href="Blocks/Proof_of_Time_in_blocks.html#why-the-lookback">Why the lookback</a>). The producer of the source block could choose among its own solutions.
+But to see what a choice does, it would have to know the injection slot, about 2400 slots later with the planned
+values, and compute Proof-of-Time up to there.</li>
+<li><strong>The effect comes too late to be seen.</strong> The producer of the injection block can change the injection slot, by
+claiming another slot or by withholding the block. But when it builds the block, the first output that changes is
+still <code>entropy_injection_delay - block_authoring_delay</code> slots (currently 11) ahead. So it chooses blind, unless it
+computes Proof-of-Time that far ahead of everyone, for every alternative.</li>
+</ul>
+<!-- TODO: quantify what withholding an injection block gives a farm that also runs a faster timekeeper -->
+<h3 id="a-faster-timekeeper"><a class="header" href="#a-faster-timekeeper">A faster timekeeper</a></h3>
+<p><strong>Threat:</strong> a timekeeper with a faster CPU or a custom chip computes Proof-of-Time ahead of everyone else.</p>
+<p>A timekeeper that publishes its outputs gives nobody an advantage. Other nodes check its checkpoints and move their
+chain forward with them (see <a href="Slots.html#timekeepers">Timekeepers</a>). The fastest public timekeeper sets the pace for everyone.</p>
+<p>A timekeeper that keeps its outputs to itself sees the challenges of the public chain early. Its farms can prove early
+and build their blocks as soon as its own chain reaches their future slots. But a block carries checkpoints up to its
+future slot, so publishing it hands the lead to every node that imports it (see <a href="Slots.html#following-the-best-block">Following the best block</a>). What the
+lead does give is more time to plot on demand, on top of <code>block_authoring_delay</code>.</p>
+<p>Entropy injection limits that lead. Outputs from the injection slot on need the injected entropy, and nobody knows the
+injection slot before the injection block exists. A block for slot <code>s</code> is built when the public chain reaches slot
+<code>s + block_authoring_delay</code>, and its entropy is mixed in at slot <code>s + entropy_injection_delay</code>. So whatever the private
+timekeeper computed from the injection slot on is lost, and its lead shrinks to at most
+<code>entropy_injection_delay - block_authoring_delay - 1</code> slots, currently 10, unless its own farm produced the injection
+block. Until the next injection, about 1200 slots later with the planned values, the lead grows again by its speed
+advantage. To keep it across an injection, a timekeeper would need one chain for every slot the injection block might
+claim, each on its own core as fast as the first.</p>
+<p>A private fork is different, because it has injection blocks of its own, which the attacker knows at once. There a
+faster timekeeper counts like space. A timekeeper twice as fast gives the fork twice as many slots in the same time, and
+every slot is another chance to win. So a fork with less space can outgrow the chain if its space, multiplied by the
+speed advantage of its timekeeper, exceeds the space of honest farms (see <a href="#attacks-with-forks">Attacks with forks</a> for the premise). The
+planned Proof-of-Time ASIC narrows the speed difference that anyone can buy (see <a href="Primitives/Proof_of_Time.html#why-aes">Why AES</a>).</p>
+<!-- TODO: describe how increases of `slot_iterations` keep slots at about 1 s once the mechanism is decided -->
+<h3 id="manipulating-timestamps"><a class="header" href="#manipulating-timestamps">Manipulating timestamps</a></h3>
+<p><strong>Threat:</strong> a block producer writes a false timestamp into its block.</p>
+<p>Timestamps feed nothing that consensus uses: the order of blocks, the time between them and the retarget come from slots
+(see <a href="Slots.html#block-timestamps">Block timestamps</a>). The limit on the drift keeps timestamps from running ahead of real time, so the next block can
+always have a valid one.</p>
+<h2 id="attacks-with-forks"><a class="header" href="#attacks-with-forks">Attacks with forks</a></h2>
+<p>The arguments in this section assume a fork choice rule that prefers the chain that took more plotted space to build.</p>
+<!-- TODO: link the fork choice rule once it is decided, these arguments assume that it prefers the chain that took more
+     plotted space to build, which counting blocks doesn't do once forks retarget to different solution ranges -->
+<h3 id="simulating-many-forks"><a class="header" href="#simulating-many-forks">Simulating many forks</a></h3>
+<p><strong>Threat:</strong> producing a block costs a farm nothing but the storage it already has, so it extends many forks at once and
+keeps whichever turns out best.</p>
+<p>Challenges come from Proof-of-Time. So on forks with the same Proof-of-Time chain, a farm audits its sectors against the
+same challenges, and extending many forks gives it the same chances as extending one, apart from differences between
+their solution ranges. A fork gets challenges of its own only once its Proof-of-Time chain differs. That happens at its
+first injection block whose slot differs from the chain’s, and at the latest once its injected entropy comes from its
+own blocks (see <a href="Blocks/Confirmation.html#why-a-fixed-depth-is-safe">Why a fixed depth is safe</a>). From then on, each fork needs its own Proof-of-Time chain, computed one
+slot after another in real time. Simulating forks with different challenges costs one timekeeper per fork, and the
+challenges of forks can split only at injection blocks, every <code>entropy_injection_interval</code> blocks.</p>
+<p>What the attacker can choose is the slot of an injection block. Every slot it wins could hold the block, and each choice
+gives a fork with other challenges, of which it keeps the luckiest. In the long run, this is worth about 1.21 times the
+attacker’s space if challenges change every 100 blocks, as planned (following the analysis of
+<a href="https://arxiv.org/abs/1910.02218">Bagaria et al.</a>, where the randomness of a chain changes every \( c \) blocks). A fork that is not deeper than
+<code>block_confirmation_depth</code> contains only a few injection blocks, so it gains less.</p>
+<h3 id="deep-forks-and-long-range-attacks"><a class="header" href="#deep-forks-and-long-range-attacks">Deep forks and long-range attacks</a></h3>
+<p><strong>Threat:</strong> an attacker builds a fork that replaces many blocks, racing the chain or building the fork later from far in
+the past.</p>
+<p>To replace blocks, a fork has to take more plotted space to build than the chain. With timekeepers of equal speed, a
+fork with less space than honest farms falls behind on average. Its race is then the gambler’s ruin of the
+<a href="https://bitcoin.org/bitcoin.pdf">Bitcoin paper</a>. Each block goes to the fork with a probability equal to the attacker’s share of all space, ignoring
+network delay. The chance that the fork ever catches up from some number of blocks behind is the ratio of the attacker’s
+space to the honest space, raised to that number. For example, an attacker with a third of all space has a ratio of 1/2,
+so a fork 20 blocks behind catches up with a chance of \( 2^{-20} \).</p>
+<p>A fork that the attacker builds in secret from the start isn’t behind at first. To replace as many blocks as possible,
+it has to reach <code>block_confirmation_depth</code> blocks before the chain does, because after that nodes reject it. The
+attacker can try again and again, so what counts is how often one of the forks succeeds (see
+<a href="#how-much-space-has-to-be-honest">How much space has to be honest</a>).</p>
+<p>A fork built later from far in the past can’t catch up without a faster timekeeper, which counts like extra space (see
+<a href="#a-faster-timekeeper">A faster timekeeper</a>). And nodes that follow the chain reject any fork that branches off below the archiving point,
+however it was built (see <a href="Blocks/Confirmation.html#why-a-fixed-depth-is-safe">Why a fixed depth is safe</a>).</p>
+<!-- TODO: describe how a node that joins the network tells the chain from a long-range fork once sync is decided -->
+<h2 id="how-much-space-has-to-be-honest"><a class="header" href="#how-much-space-has-to-be-honest">How much space has to be honest</a></h2>
+<p>The protocol is designed for at least 70% of all plotted space being honest. A simple majority isn’t enough, for three
+reasons:</p>
+<ul>
+<li><strong>Luck.</strong> Blocks are won at random, so a fork with less space is sometimes ahead for a while. Deeper confirmation
+makes that rarer.</li>
+<li><strong>Network delay.</strong> Honest farms that win before they have seen each other’s blocks extend the same parent, and only
+one of these blocks stays on the chain. An attacker that builds its own fork wastes none.</li>
+<li><strong>Many forks.</strong> The attacker can farm several forks and keep the best one (see <a href="#simulating-many-forks">Simulating many forks</a>).</li>
+</ul>
+<p>The last two set a limit that no confirmation depth can overcome. Honest farms need more than about 55% of all space if
+blocks reach all farms instantly, and more than about 59% if that takes 2 s. The closer the honest share is to the
+limit, the deeper confirmation has to be. The table shows the <code>block_confirmation_depth</code> at which an attacker that tries
+all the time succeeds at most once in 1000 years:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Honest space</th><th>No delay</th><th>1 s of delay</th><th>2 s of delay</th><th>3 s of delay</th></tr>
+</thead>
+<tbody>
+<tr><td>65%</td><td>210</td><td>280</td><td>410</td><td>850</td></tr>
+<tr><td>67%</td><td>160</td><td>200</td><td>280</td><td>450</td></tr>
+<tr><td>70%</td><td>110</td><td>130</td><td>160</td><td>210</td></tr>
+<tr><td>75%</td><td>70</td><td>70</td><td>80</td><td>100</td></tr>
+</tbody>
+</table>
+</div>
+<p>So the planned depth of 200 blocks is enough for 70% with up to 2.8 s of delay. The rest is a margin, for example for an
+attacker whose timekeeper is somewhat faster (see <a href="#a-faster-timekeeper">A faster timekeeper</a>).</p>
+<details>
+<summary>How the confirmation depths were computed</summary>
+<p>Inputs: <code>slot_probability</code> of 1/12 and slots of 1 s, so a block every 12 s or about 2.6 million blocks a year, and
+<code>entropy_injection_interval</code> of 100 blocks. <code>delay</code> is the time in seconds that a block takes to reach all honest farms.
+It is an assumption, not a measurement. The attacker builds its forks in private, has as many timekeepers as it needs,
+all as fast as the public one, and its blocks have no delay.</p>
+<p><strong>Speed of both sides.</strong> In the worst case, honest farms waste all wins in the <code>delay</code> slots after each block. Retargets
+keep the chain at <code>slot_probability</code> blocks per slot regardless, so honest farms win more often in the remaining slots.
+The attacker’s forks benefit from the same solution range:</p>
+<ul>
+<li><code>honest_wins_per_slot = slot_probability / (1 - slot_probability · delay)</code></li>
+<li><code>attacker_wins_per_slot = honest_wins_per_slot · attacker_share / honest_share</code></li>
+</ul>
+<p><strong>The limit.</strong> The chain outgrows all forks of the attacker if <code>slot_probability</code> is larger than
+<code>1.21 · attacker_wins_per_slot</code>. That is the same as
+<code>honest_share · (1 - slot_probability · delay) &gt; 1.21 · attacker_share</code>. A faster timekeeper multiplies the right side
+by its speed advantage.</p>
+<p><strong>One fork.</strong> A fork succeeds if it has <code>block_confirmation_depth</code> blocks before the chain has as many after the point
+where the fork branched off. Both times are sums of random waiting times (Gamma distributions). For the chain, <code>delay</code>
+is added for each block.</p>
+<p><strong>Many forks.</strong> A fork contains an injection block every <code>entropy_injection_interval</code> blocks. From each of them on,
+every further win of the attacker starts another fork with challenges of its own, which the calculation treats as
+independent. The chance that at least one of them succeeds is computed from the last injection block backwards, and
+averaged over the positions where the fork can branch off.</p>
+<p><strong>Successes per year.</strong> The attacker can start a fork from every block, so the chance is multiplied by the number of
+blocks in a year. Forks from neighbouring blocks tend to succeed together and count as one success. In simulations with
+a single fork from every block, about one in 6 successful forks is a separate success if the attacker wins 30% of all
+blocks, and one in 4 at 25%. Simulations of all forks at once, with an interval of 50 blocks, give about twice as many
+separate successes, so the result is multiplied by 2. With longer intervals the factor is likely smaller, so the result
+errs on the safe side.</p>
+<p><strong>The depth</strong> is then the smallest one with at most 0.001 successes a year. It isn’t proven that a private fork is the
+best attack on this protocol, only on similar ones.</p>
+</details>
+<details>
+<summary>How the block time, confirmation depth and injection interval were chosen</summary>
+<p>The three are chosen together with the model above, for 70% honest space and at most one success in 1000 years.</p>
+<p><strong>Block time.</strong> What matters is network delay as a share of the time between blocks, so shorter blocks need a smaller
+delay to be as safe. This is the depth needed with an injection interval of 100 blocks:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Block time</th><th>1 s of delay</th><th>2 s of delay</th><th>3 s of delay</th></tr>
+</thead>
+<tbody>
+<tr><td>6 s</td><td>163</td><td>346</td><td>over 1300</td></tr>
+<tr><td>8 s</td><td>143</td><td>215</td><td>488</td></tr>
+<tr><td>10 s</td><td>133</td><td>175</td><td>272</td></tr>
+<tr><td>12 s</td><td>127</td><td>157</td><td>210</td></tr>
+<tr><td>15 s</td><td>121</td><td>141</td><td>172</td></tr>
+<tr><td>20 s</td><td>115</td><td>128</td><td>145</td></tr>
+</tbody>
+</table>
+</div>
+<p>Shorter blocks don’t confirm sooner unless the delay is well below 1 s, and they fail first if it turns out higher than
+expected. Longer blocks tolerate more delay but make every confirmation take longer. A block every 12 s with a depth of
+200 confirms in about 40 minutes and stays within the target up to about 2.8 s of delay, which is the largest unknown
+until block propagation can be measured.</p>
+<p><strong>Injection interval.</strong> The gain from many forks comes from choosing the slots of injection blocks, so fewer injection
+blocks within the confirmation depth mean less gain. This is the depth needed at a block every 12 s:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th><code>entropy_injection_interval</code></th><th>2 s of delay</th><th>3 s of delay</th></tr>
+</thead>
+<tbody>
+<tr><td>25 blocks</td><td>204</td><td>324</td></tr>
+<tr><td>50 blocks</td><td>170</td><td>238</td></tr>
+<tr><td>100 blocks</td><td>157</td><td>210</td></tr>
+<tr><td>200 blocks</td><td>151</td><td>197</td></tr>
+</tbody>
+</table>
+</div>
+<p>A longer interval lets a faster private timekeeper build up a longer lead before the next injection resets it, and
+fresh entropy enters the chain less often (see <a href="#a-faster-timekeeper">A faster timekeeper</a>). 100 blocks gets most of the gain of longer
+intervals. <code>entropy_injection_lookback_depth</code> is then 2, the smallest value that keeps the source block confirmed.</p>
+</details>
+<h3 id="how-much-space-a-leaf-shard-needs"><a class="header" href="#how-much-space-a-leaf-shard-needs">How much space a leaf shard needs</a></h3>
+<p>Every rotation assigns whole farms to random leaf shards (see <a href="Sharding/Shard_assignment.html">Shard assignment</a>). So an attacker with less than half of
+all space sometimes gets a majority in one of them. The more farms a leaf shard has, the closer it is to the mix of all
+farms, and the rarer that gets. The table shows how much space a leaf shard needs so that it happens in any of 1024 leaf
+shards at most once in 1000 years, with 2 s of delay and planned rotations of 360 blocks. Farms are assumed full and
+storing as many chunks per record as they can, about 123 TiB each (see <a href="#choosing-among-proofs">Choosing among proofs</a>):</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Honest space</th><th>Full farms per leaf shard</th><th>Space per leaf shard</th></tr>
+</thead>
+<tbody>
+<tr><td>65%</td><td>580</td><td>70 PiB</td></tr>
+<tr><td>70%</td><td>290</td><td>35 PiB</td></tr>
+<tr><td>75%</td><td>170</td><td>20 PiB</td></tr>
+</tbody>
+</table>
+</div>
+<p>So a leaf shard needs about 35 PiB. The number of shards doesn’t change by itself: it only ever increases, by a decision
+of the community, and this is the space to plan with. An increase stays in place even if plotted space drops later.</p>
+<p>A majority in a leaf shard lasts for one rotation. It can replace blocks that the shard has already confirmed itself. To
+get a wrong segment into global history, its fork also has to stay ahead until the beacon chain confirms the segment.
+The planned <code>shard_confirmation_depth</code> spans three rotations, each with other farms.</p>
+<details>
+<summary>How the space per leaf shard was computed</summary>
+<p>Inputs: <code>slot_probability</code>, <code>delay</code> and slots as above, rotations of 360 blocks or 72 minutes, and 1024 leaf shards. All
+farms are full and store as many chunks per record as they can, which is the worst case: smaller farms make the mix of
+farms in a shard more even. Farms that store only the chunks that plotting prescribes need 0.52 times the space for the
+same number of farms.</p>
+<ol>
+<li><strong>What counts as a majority.</strong> Honest farms of a leaf shard waste some of their blocks because of the delay, so its
+chain grows in proportion to <code>honest_share / (1 + slot_probability · delay · honest_share)</code>. With 2 s of delay, an
+attacker with 48% of the space of the shard is as fast. All forks of a shard use the challenges of the beacon chain,
+so many forks don’t help.</li>
+<li><strong>How often shards change.</strong> 1024 leaf shards with 7305 rotations a year get about 7.5 million random sets of farms.
+For at most 0.001 failures a year, a single one may fail with a chance of about \( 10^{-10} \).</li>
+<li><strong>The chance for one shard in one rotation.</strong> The numbers of farms of both sides in a leaf shard are random (Poisson
+distributions), with averages of <code>farms_per_leaf_shard · attacker_share</code> and <code>farms_per_leaf_shard · honest_share</code>.
+The chance is the sum over all combinations where the attacker has at least 48% of the farms.</li>
+<li><strong>The result</strong> is the smallest <code>farms_per_leaf_shard</code> for which the chance is low enough.</li>
+</ol>
+<p>The honest share matters most. At 70%, allowing one failure in 100 years instead of 1000 takes 260 farms instead of 290,
+and 64 leaf shards instead of 1024 take 250.</p>
+<p>For the fork that has to stay ahead for the whole <code>shard_confirmation_depth</code>, the attacker’s share is the average of its
+shares in all rotations, and the number of blocks of both sides is random too. With 70% honest space and 290 farms per
+leaf shard, this succeeds less than once in 1000 years over two rotations, and less than once in a million years over
+three.</p>
+</details>
+<h2 id="attacks-on-seals-and-keys"><a class="header" href="#attacks-on-seals-and-keys">Attacks on seals and keys</a></h2>
+<h3 id="stealing-a-solution"><a class="header" href="#stealing-a-solution">Stealing a solution</a></h3>
+<p><strong>Threat:</strong> someone takes a published solution and puts it into a block with other contents.</p>
+<p>The new block needs a seal of its own pre-seal hash that leads to the same farm commitments root. The thief has three
+options (see <a href="Farming/Farm_commitments.html#how-verifiers-get-the-roots">How verifiers get the roots</a> for what the seal is checked against):</p>
+<ol>
+<li><strong>Forge a seal with one of the farm’s keys.</strong> The thief has to find a digest with exactly the digits of a known
+signature, or invert a hash chain (see <a href="Primitives/One_time_signatures.html#security-level">Security level</a>).</li>
+<li><strong>Use a key of its own with a proof that ends at the farm’s seal key commitments root.</strong> The thief has to find a key
+whose public key, or a node computed from it, equals a node of the farm’s tree. It can’t aim at many nodes at once.
+The key index is part of every hash of a key and also its position in the tree, so each key it tries can only match
+the nodes above that one position. The hash function of the tree is different for every farm, so a search can’t
+target many farms either (see <a href="Farming/Farm_commitments.html#why-only-seal-keys-depend-on-the-farm-and-the-chain">Why only seal keys depend on the farm and the chain</a>).</li>
+<li><strong>Find another sector ID for which the published proofs still verify.</strong> That amounts to finding a new solution, with
+storage of one’s own. It isn’t theft anymore, and it is the cheapest option.</li>
+</ol>
+<p>The first two take about \( 2^{128} \) hashes, or \( 2^{64} \) for a quantum computer.</p>
+<p>Seals can’t be altered either. To seal the same block again with the same key, an outsider needs another randomizer
+whose digest has the same digits. A randomizer has 9 bytes, so there are \( 2^{72} \) of them against \( 2^{128} \)
+digests. Such a randomizer exists only with a probability of about \( 2^{-56} \). So nobody but the farm can change
+the root of a sealed block.</p>
+<h3 id="reusing-a-seal-key"><a class="header" href="#reusing-a-seal-key">Reusing a seal key</a></h3>
+<p><strong>Threat:</strong> a farm signs two different pre-seal hashes with one seal key, and anyone can then forge seals with it.</p>
+<p>A reused key lets anyone seal any solution of that farm (see <a href="Farming/Farm_identity_and_seal_keys.html#a-seal-key-never-signs-two-messages">A seal key never signs two messages</a>). The damage stops at
+that farm: a forged seal leads only to its own farm commitments root, and the keys of other farms are unrelated (see
+<a href="Primitives/One_time_signatures.html#hashing-inside-a-signature">Hashing inside a signature</a>).</p>
+<!-- TODO: describe what happens to blocks sealed with a reused key once equivocation is decided -->
+<h3 id="grinding-farm-commitments"><a class="header" href="#grinding-farm-commitments">Grinding farm commitments</a></h3>
+<p><strong>Threat:</strong> a farm searches for farm commitments that open in two ways, or for a farm commitments root with useful
+properties.</p>
+<p>The farm commitments root has 32 bytes, so two sets of commitments with the same root cost about \( 2^{128} \) hashes.
+The shard membership commitments tree beneath it has 16-byte nodes, so a collision inside it costs only about
+\( 2^{65} \) hashes. The farm needs two chain ends for the same chain index that lead to the same root. It tries many
+values for the neighbouring node of each of them, until both pairs have the same parent node.</p>
+<p>With such a tree, the farm has two values for each of the \( 2^{10} \) rotations of the chain, and can choose between
+two shards. But the neighbouring node came from the search, so it isn’t the end of a real chain. In the \( 2^{10} \)
+rotations of that other chain, the farm has no value to reveal and can’t produce blocks.</p>
+<p>So the search buys little: a choice between two shards for one farm, paid for with as many rotations without blocks. The
+keys of this tree are fixed, so the search can start before launch, and any farm can reuse a collision found in it. On
+the beacon chain it has no effect, because it accepts farms of all shards.</p>
+<p>Trying many roots doesn’t make sectors win more often. A root fixes the farm’s sector IDs, which decide pieces, seeds
+and audits. But audits use challenges that don’t exist yet when the farm plots. Every root gives each sector index one
+replot point per period, so no root replots less.</p>
+<h2 id="hash-sizes"><a class="header" href="#hash-sizes">Hash sizes</a></h2>
+<p>Most hashes in consensus have 32 bytes, including every hash that others rely on to identify content, such as block
+roots and roots of history. Seals and the trees of farm commitments use 16-byte hashes, because their signatures and
+proofs are in every block header (see <a href="Primitives/Hashing_and_Merkle_trees.html#node-sizes">Node sizes</a>). There an attack has to hit a fixed target: a preimage or a second
+preimage, for which 16 bytes give 128 bits of security against classical attackers. Collisions of seal digests don’t
+help, because randomizers can’t be predicted and the signed message is a 32-byte hash (see <a href="Primitives/One_time_signatures.html#randomizers">Randomizers</a>). Every key
+index, chain and position of a seal key has its own hash function, and so does the seal key commitments tree of each
+farm. So a search targets one value at a time (see <a href="Primitives/One_time_signatures.html#hashing-inside-a-signature">Hashing inside a signature</a>). Collisions matter only in the shard
+membership commitments tree (see <a href="#grinding-farm-commitments">Grinding farm commitments</a>).</p>
+<p>Proof-of-Time values have 16 bytes because an AES block does. The inputs of Proof-of-Time are public, so neither
+preimages nor collisions of its values give anything. What matters is that an output can’t be obtained without the
+sequential computation, for which no quantum speed-up is known (see <a href="Primitives/Proof_of_Time.html#why-aes">Why AES</a>). The global challenge, injected entropy
+and Proof-of-Space seeds (32 bytes) and the audit value (8 bytes) are used as random values, not to identify anything.
+So no collision or preimage of them helps an attacker either.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Size</th><th>Values</th><th>Attack, and what it gives</th><th>Classical</th><th>Quantum</th></tr>
+</thead>
+<tbody>
+<tr><td>16 B</td><td>Hashes inside seals, seal key commitments tree</td><td>Preimage or second preimage: steal solutions</td><td>\( 2^{128} \)</td><td>\( 2^{64} \)</td></tr>
+<tr><td>16 B</td><td>Shard membership commitments</td><td>Preimage: the next shard of some farm</td><td>~\( 2^{108} \)</td><td>~\( 2^{54} \)</td></tr>
+<tr><td>16 B</td><td>Shard membership commitments</td><td>Preimage: the next shard of a chosen farm</td><td>\( 2^{128} \)</td><td>\( 2^{64} \)</td></tr>
+<tr><td>16 B</td><td>Shard membership commitments tree</td><td>Collision: a choice of two shards</td><td>~\( 2^{65} \)</td><td>~\( 2^{64} \)</td></tr>
+<tr><td>32 B</td><td>Farm commitments root</td><td>Collision: a choice of two shards</td><td>\( 2^{128} \)</td><td>~\( 2^{128} \)</td></tr>
+<tr><td>32 B</td><td>Sector IDs</td><td>Collision: one sector counted twice</td><td>\( 2^{128} \)</td><td>~\( 2^{128} \)</td></tr>
+<tr><td>32 B</td><td>Pre-seal hash</td><td>Collision: one seal, two headers</td><td>\( 2^{128} \)</td><td>~\( 2^{128} \)</td></tr>
+<tr><td>32 B</td><td>Block, history and state roots</td><td>Collision: other contents</td><td>\( 2^{128} \)</td><td>~\( 2^{128} \)</td></tr>
+</tbody>
+</table>
+</div>
+<p>The classical costs follow from the output size. A collision takes about as many hashes as the square root of the number
+of possible outputs, and a preimage about as many as the number itself. The shard membership commitments of all farms
+share one hash function, so a preimage search targets all farms at once. With about \( 2^{20} \) farms, it hits some
+farm after about \( 2^{108} \) hashes (see <a href="Farming/Farm_commitments.html#why-only-seal-keys-depend-on-the-farm-and-the-chain">Why only seal keys depend on the farm and the chain</a>). Grover’s algorithm
+halves the bits of preimage searches. Quantum collision search does little better than classical search in realistic
+cost models, which count the hardware it needs.</p>
+<!-- TODO: describe quantum speed-ups of Proof-of-Space table building or time-memory trade-offs if an analysis is done
+     -->
+
+                    </main>
+
+                    <nav class="nav-wrapper" aria-label="Page navigation">
+                        <!-- Mobile navigation buttons -->
+                            <a rel="prev" href="../Consensus/Sharding/Sharded_history.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                            </a>
+
+                            <a rel="next prefetch" href="../Consensus/Parameters.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                            </a>
+
+                        <div style="clear: both"></div>
+                    </nav>
+                </div>
+            </div>
+
+            <nav class="nav-wide-wrapper" aria-label="Page navigation">
+                    <a rel="prev" href="../Consensus/Sharding/Sharded_history.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                    </a>
+
+                    <a rel="next prefetch" href="../Consensus/Parameters.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                    </a>
+            </nav>
+
+        </div>
+
+        <template id=fa-eye><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M288 32c-80.8 0-145.5 36.8-192.6 80.6C48.6 156 17.3 208 2.5 243.7c-3.3 7.9-3.3 16.7 0 24.6C17.3 304 48.6 356 95.4 399.4C142.5 443.2 207.2 480 288 480s145.5-36.8 192.6-80.6c46.8-43.5 78.1-95.4 93-131.1c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C433.5 68.8 368.8 32 288 32zM432 256c0 79.5-64.5 144-144 144s-144-64.5-144-144s64.5-144 144-144s144 64.5 144 144zM288 192c0 35.3-28.7 64-64 64c-11.5 0-22.3-3-31.6-8.4c-.2 2.8-.4 5.5-.4 8.4c0 53 43 96 96 96s96-43 96-96s-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6z"/></svg></span></template>
+        <template id=fa-eye-slash><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M38.8 5.1C28.4-3.1 13.3-1.2 5.1 9.2S-1.2 34.7 9.2 42.9l592 464c10.4 8.2 25.5 6.3 33.7-4.1s6.3-25.5-4.1-33.7L525.6 386.7c39.6-40.6 66.4-86.1 79.9-118.4c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C465.5 68.8 400.8 32 320 32c-68.2 0-125 26.3-169.3 60.8L38.8 5.1zM223.1 149.5C248.6 126.2 282.7 112 320 112c79.5 0 144 64.5 144 144c0 24.9-6.3 48.3-17.4 68.7L408 294.5c5.2-11.8 8-24.8 8-38.5c0-53-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6c0 10.2-2.4 19.8-6.6 28.3l-90.3-70.8zm223.1 298L373 389.9c-16.4 6.5-34.3 10.1-53 10.1c-79.5 0-144-64.5-144-144c0-6.9 .5-13.6 1.4-20.2L83.1 161.5C60.3 191.2 44 220.8 34.5 243.7c-3.3 7.9-3.3 16.7 0 24.6c14.9 35.7 46.2 87.7 93 131.1C174.5 443.2 239.2 480 320 480c47.8 0 89.9-12.9 126.2-32.5z"/></svg></span></template>
+        <template id=fa-copy><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M502.6 70.63l-61.25-61.25C435.4 3.371 427.2 0 418.7 0H255.1c-35.35 0-64 28.66-64 64l.0195 256C192 355.4 220.7 384 256 384h192c35.2 0 64-28.8 64-64V93.25C512 84.77 508.6 76.63 502.6 70.63zM464 320c0 8.836-7.164 16-16 16H255.1c-8.838 0-16-7.164-16-16L239.1 64.13c0-8.836 7.164-16 16-16h128L384 96c0 17.67 14.33 32 32 32h47.1V320zM272 448c0 8.836-7.164 16-16 16H63.1c-8.838 0-16-7.164-16-16L47.98 192.1c0-8.836 7.164-16 16-16H160V128H63.99c-35.35 0-64 28.65-64 64l.0098 256C.002 483.3 28.66 512 64 512h192c35.2 0 64-28.8 64-64v-32h-47.1L272 448z"/></svg></span></template>
+        <template id=fa-play><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M73 39c-14.8-9.1-33.4-9.4-48.5-.9S0 62.6 0 80V432c0 17.4 9.4 33.4 24.5 41.9s33.7 8.1 48.5-.9L361 297c14.3-8.7 23-24.2 23-41s-8.7-32.2-23-41L73 39z"/></svg></span></template>
+        <template id=fa-clock-rotate-left><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M75 75L41 41C25.9 25.9 0 36.6 0 57.9V168c0 13.3 10.7 24 24 24H134.1c21.4 0 32.1-25.9 17-41l-30.8-30.8C155 85.5 203 64 256 64c106 0 192 86 192 192s-86 192-192 192c-40.8 0-78.6-12.7-109.7-34.4c-14.5-10.1-34.4-6.6-44.6 7.9s-6.6 34.4 7.9 44.6C151.2 495 201.7 512 256 512c141.4 0 256-114.6 256-256S397.4 0 256 0C185.3 0 121.3 28.7 75 75zm181 53c-13.3 0-24 10.7-24 24V256c0 6.4 2.5 12.5 7 17l72 72c9.4 9.4 24.6 9.4 33.9 0s9.4-24.6 0-33.9l-65-65V152c0-13.3-10.7-24-24-24z"/></svg></span></template>
+
+
+
+        <script>
+            window.playground_copyable = true;
+        </script>
+
+
+        <script src="../elasticlunr-ef4e11c1.min.js"></script>
+        <script src="../mark-09e88c2c.min.js"></script>
+        <script src="../searcher-09f2665d.js"></script>
+
+        <script src="../clipboard-1626706a.min.js"></script>
+        <script src="../highlight-abc7f01d.js"></script>
+        <script src="../book-609e4cb8.js"></script>
+
+        <!-- Custom JS scripts -->
+
+
+
+    </div>
+    </body>
+</html>

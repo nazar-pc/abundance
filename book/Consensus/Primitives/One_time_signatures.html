@@ -1,0 +1,425 @@
+<!DOCTYPE HTML>
+<html lang="en" class="light sidebar-visible" dir="ltr">
+    <head>
+        <!-- Book generated using mdBook -->
+        <meta charset="UTF-8">
+        <title>One-time signatures - Project Abundance</title>
+
+
+        <!-- Custom HTML head -->
+
+        <meta name="description" content="">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="theme-color" content="#ffffff">
+
+        <link rel="icon" href="../../favicon-de23e50b.svg">
+        <link rel="shortcut icon" href="../../favicon-8114d1fc.png">
+        <link rel="stylesheet" href="../../css/variables-8adf115d.css">
+        <link rel="stylesheet" href="../../css/general-e96d0476.css">
+        <link rel="stylesheet" href="../../css/chrome-d279d366.css">
+        <link rel="stylesheet" href="../../css/print-9e4910d8.css" media="print">
+
+        <!-- Fonts -->
+        <link rel="stylesheet" href="../../fonts/fonts-9644e21d.css">
+
+        <!-- Highlight.js Stylesheets -->
+        <link rel="stylesheet" id="mdbook-highlight-css" href="../../highlight-493f70e1.css">
+        <link rel="stylesheet" id="mdbook-tomorrow-night-css" href="../../tomorrow-night-4c0ae647.css">
+        <link rel="stylesheet" id="mdbook-ayu-highlight-css" href="../../ayu-highlight-3fdfc3ac.css">
+
+        <!-- Custom theme stylesheets -->
+
+        <!-- MathJax -->
+        <script async src="https://cdnjs.cloudflare.com/ajax/libs/mathjax/2.7.1/MathJax.js?config=TeX-AMS-MML_HTMLorMML"></script>
+
+        <!-- Provide site root and default themes to javascript -->
+        <script>
+            const path_to_root = "../../";
+            const default_light_theme = "light";
+            const default_dark_theme = "ayu";
+            window.path_to_searchindex_js = "../../searchindex-31ae4a93.js";
+        </script>
+        <!-- Start loading toc.js asap -->
+        <script src="../../toc-7b819d76.js"></script>
+    </head>
+    <body>
+    <div id="mdbook-help-container">
+        <div id="mdbook-help-popup">
+            <h2 class="mdbook-help-title">Keyboard shortcuts</h2>
+            <div>
+                <p>Press <kbd>←</kbd> or <kbd>→</kbd> to navigate between chapters</p>
+                <p>Press <kbd>S</kbd> or <kbd>/</kbd> to search in the book</p>
+                <p>Press <kbd>?</kbd> to show this help</p>
+                <p>Press <kbd>Esc</kbd> to hide this help</p>
+            </div>
+        </div>
+    </div>
+    <div id="mdbook-body-container">
+        <!-- Work around some values being stored in localStorage wrapped in quotes -->
+        <script>
+            try {
+                let theme = localStorage.getItem('mdbook-theme');
+                let sidebar = localStorage.getItem('mdbook-sidebar');
+
+                if (theme.startsWith('"') && theme.endsWith('"')) {
+                    localStorage.setItem('mdbook-theme', theme.slice(1, theme.length - 1));
+                }
+
+                if (sidebar.startsWith('"') && sidebar.endsWith('"')) {
+                    localStorage.setItem('mdbook-sidebar', sidebar.slice(1, sidebar.length - 1));
+                }
+            } catch (e) { }
+        </script>
+
+        <!-- Set the theme before any content is loaded, prevents flash -->
+        <script>
+            const default_theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? default_dark_theme : default_light_theme;
+            let theme;
+            try { theme = localStorage.getItem('mdbook-theme'); } catch(e) { }
+            if (theme === null || theme === undefined) { theme = default_theme; }
+            const html = document.documentElement;
+            html.classList.remove('light')
+            html.classList.add(theme);
+            html.classList.add("js");
+        </script>
+
+        <input type="checkbox" id="mdbook-sidebar-toggle-anchor" class="hidden">
+
+        <!-- Hide / unhide sidebar before it is displayed -->
+        <script>
+            let sidebar = null;
+            const sidebar_toggle = document.getElementById("mdbook-sidebar-toggle-anchor");
+            if (document.body.clientWidth >= 1080) {
+                try { sidebar = localStorage.getItem('mdbook-sidebar'); } catch(e) { }
+                sidebar = sidebar || 'visible';
+            } else {
+                sidebar = 'hidden';
+                sidebar_toggle.checked = false;
+            }
+            if (sidebar === 'visible') {
+                sidebar_toggle.checked = true;
+            } else {
+                html.classList.remove('sidebar-visible');
+            }
+        </script>
+
+        <nav id="mdbook-sidebar" class="sidebar" aria-label="Table of contents">
+            <!-- populated by js -->
+            <mdbook-sidebar-scrollbox class="sidebar-scrollbox"></mdbook-sidebar-scrollbox>
+            <noscript>
+                <iframe class="sidebar-iframe-outer" src="../../toc.html"></iframe>
+            </noscript>
+            <div id="mdbook-sidebar-resize-handle" class="sidebar-resize-handle">
+                <div class="sidebar-resize-indicator"></div>
+            </div>
+        </nav>
+
+        <div id="mdbook-page-wrapper" class="page-wrapper">
+
+            <div class="page">
+                <div id="mdbook-menu-bar-hover-placeholder"></div>
+                <div id="mdbook-menu-bar" class="menu-bar sticky">
+                    <div class="left-buttons">
+                        <label id="mdbook-sidebar-toggle" class="icon-button" for="mdbook-sidebar-toggle-anchor" title="Toggle Table of Contents" aria-label="Toggle Table of Contents" aria-controls="mdbook-sidebar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M0 96C0 78.3 14.3 64 32 64H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32C14.3 128 0 113.7 0 96zM0 256c0-17.7 14.3-32 32-32H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32c-17.7 0-32-14.3-32-32zM448 416c0 17.7-14.3 32-32 32H32c-17.7 0-32-14.3-32-32s14.3-32 32-32H416c17.7 0 32 14.3 32 32z"/></svg></span>
+                        </label>
+                        <button id="mdbook-theme-toggle" class="icon-button" type="button" title="Change theme" aria-label="Change theme" aria-haspopup="true" aria-expanded="false" aria-controls="mdbook-theme-list">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M371.3 367.1c27.3-3.9 51.9-19.4 67.2-42.9L600.2 74.1c12.6-19.5 9.4-45.3-7.6-61.2S549.7-4.4 531.1 9.6L294.4 187.2c-24 18-38.2 46.1-38.4 76.1L371.3 367.1zm-19.6 25.4l-116-104.4C175.9 290.3 128 339.6 128 400c0 3.9 .2 7.8 .6 11.6c1.8 17.5-10.2 36.4-27.8 36.4H96c-17.7 0-32 14.3-32 32s14.3 32 32 32H240c61.9 0 112-50.1 112-112c0-2.5-.1-5-.2-7.5z"/></svg></span>
+                        </button>
+                        <ul id="mdbook-theme-list" class="theme-popup" aria-label="Themes" role="menu">
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-default_theme">Auto</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-light">Light</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-rust">Rust</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-coal">Coal</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-navy">Navy</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-ayu">Ayu</button></li>
+                        </ul>
+                        <button id="mdbook-search-toggle" class="icon-button" type="button" title="Search (`/`)" aria-label="Toggle Searchbar" aria-expanded="false" aria-keyshortcuts="/ s" aria-controls="mdbook-searchbar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M416 208c0 45.9-14.9 88.3-40 122.7L502.6 457.4c12.5 12.5 12.5 32.8 0 45.3s-32.8 12.5-45.3 0L330.7 376c-34.4 25.2-76.8 40-122.7 40C93.1 416 0 322.9 0 208S93.1 0 208 0S416 93.1 416 208zM208 352c79.5 0 144-64.5 144-144s-64.5-144-144-144S64 128.5 64 208s64.5 144 144 144z"/></svg></span>
+                        </button>
+                    </div>
+
+                    <h1 class="menu-title">Project Abundance</h1>
+
+                    <div class="right-buttons">
+                        <a href="../../print.html" title="Print this book" aria-label="Print this book">
+                            <span class=fa-svg id="print-button"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M128 0C92.7 0 64 28.7 64 64v96h64V64H354.7L384 93.3V160h64V93.3c0-17-6.7-33.3-18.7-45.3L400 18.7C388 6.7 371.7 0 354.7 0H128zM384 352v32 64H128V384 368 352H384zm64 32h32c17.7 0 32-14.3 32-32V256c0-35.3-28.7-64-64-64H64c-35.3 0-64 28.7-64 64v96c0 17.7 14.3 32 32 32H64v64c0 35.3 28.7 64 64 64H384c35.3 0 64-28.7 64-64V384zm-16-88c-13.3 0-24-10.7-24-24s10.7-24 24-24s24 10.7 24 24s-10.7 24-24 24z"/></svg></span>
+                        </a>
+                        <a href="https://github.com/nazar-pc/abundance/tree/main/website/book" title="Git repository" aria-label="Git repository">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 496 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M165.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6zm-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3zm44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9zM244.8 8C106.1 8 0 113.3 0 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C428.2 457.8 496 362.9 496 252 496 113.3 383.5 8 244.8 8zM97.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1zm-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7zm32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1zm-11.4-14.7c-1.6 1-1.6 3.6 0 5.9 1.6 2.3 4.3 3.3 5.6 2.3 1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2z"/></svg></span>
+                        </a>
+
+                    </div>
+                </div>
+
+                <div id="mdbook-search-wrapper" class="hidden">
+                    <form id="mdbook-searchbar-outer" class="searchbar-outer">
+                        <div class="search-wrapper">
+                            <input type="search" id="mdbook-searchbar" name="searchbar" placeholder="Search this book ..." aria-controls="mdbook-searchresults-outer" aria-describedby="searchresults-header">
+                            <div class="spinner-wrapper">
+                                <span class=fa-svg id="fa-spin"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M304 48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zm0 416c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM48 304c26.5 0 48-21.5 48-48s-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48zm464-48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM142.9 437c18.7-18.7 18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zm0-294.2c18.7-18.7 18.7-49.1 0-67.9S93.7 56.2 75 75s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zM369.1 437c18.7 18.7 49.1 18.7 67.9 0s18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9z"/></svg></span>
+                            </div>
+                        </div>
+                    </form>
+                    <div id="mdbook-searchresults-outer" class="searchresults-outer hidden">
+                        <div id="mdbook-searchresults-header" class="searchresults-header"></div>
+                        <ul id="mdbook-searchresults">
+                        </ul>
+                    </div>
+                </div>
+
+                <!-- Apply ARIA attributes after the sidebar and the sidebar toggle button are added to the DOM -->
+                <script>
+                    document.getElementById('mdbook-sidebar-toggle').setAttribute('aria-expanded', sidebar === 'visible');
+                    document.getElementById('mdbook-sidebar').setAttribute('aria-hidden', sidebar !== 'visible');
+                    Array.from(document.querySelectorAll('#mdbook-sidebar a')).forEach(function(link) {
+                        link.setAttribute('tabIndex', sidebar === 'visible' ? 0 : -1);
+                    });
+                </script>
+
+                <div id="mdbook-content" class="content">
+                    <main>
+                        <h1 id="one-time-signatures"><a class="header" href="#one-time-signatures">One-time signatures</a></h1>
+<p>Every block is sealed. The farm whose solution won the slot signs the hash of the block header without the seal, called
+the pre-seal hash. This way nobody else can attach different contents to its solution. The signature scheme is WOTS+C,
+a hash-based one-time signature.</p>
+<p>This page describes the scheme by itself: how hash chains make a signature, why a key may sign only once, what WOTS+C
+changes compared to WOTS+, and the parameters used for seals. <a href="../Farming/Farm_identity_and_seal_keys.html">Farm identity and seal keys</a> and <a href="../Farming/Farm_commitments.html">Farm commitments</a>
+describe which keys a farm has and how they are committed to. <a href="../Blocks/Block_production_and_sealing.html">Block production and sealing</a> describes the act of
+sealing a block.</p>
+<h2 id="why-hash-based-one-time-signatures"><a class="header" href="#why-hash-based-one-time-signatures">Why hash-based one-time signatures</a></h2>
+<p>Elliptic-curve signatures such as Ed25519 are broken by a quantum computer (see <a href="../Primitives.html">Primitives</a>). The rest of consensus
+relies only on BLAKE3, AES and ChaCha8, so a seal built from BLAKE3 alone adds no new assumption.</p>
+<p>Signatures whose security rests only on a hash function exist, but they are large. The seal is part of every block
+header, so its size is paid by everything that stores or verifies headers, including light clients. Header size was
+the main cost to minimize.</p>
+<p>Sizes of post-quantum options at the 128-bit security level, from their specifications:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Scheme</th><th>Signature</th><th>Public key</th><th>Kind</th></tr>
+</thead>
+<tbody>
+<tr><td>ML-DSA-44 (FIPS 204)</td><td>2420 B</td><td>1312 B</td><td>lattice-based</td></tr>
+<tr><td>Falcon-512</td><td>about 666 B</td><td>897 B</td><td>lattice-based</td></tr>
+<tr><td>SLH-DSA-128s (FIPS 205)</td><td>7856 B</td><td>32 B</td><td>stateless hash-based</td></tr>
+<tr><td>SLH-DSA-128f (FIPS 205)</td><td>17088 B</td><td>32 B</td><td>stateless hash-based</td></tr>
+<tr><td>WOTS+C with the seal parameters</td><td>265 B</td><td>recovered from the signature</td><td>one-time hash-based</td></tr>
+</tbody>
+</table>
+</div>
+<p>SLH-DSA is large because it is stateless. A single public key can sign any number of messages. Each signature therefore
+carries a few-time signature and a chain of one-time signatures, with their Merkle proofs through a hypertree of keys.
+Its small variants also sign slowly, because FIPS 205 trades signing time for size.</p>
+<p>A seal doesn’t need any of that. Each key seals one block. A farm can prepare many keys in advance and commit to all of
+them in a Merkle tree. A one-time signature is then enough, as long as the farm never uses a key twice. That duty falls
+on the farmer, which keeps a durable count of used keys (see <a href="../Farming/Farm_identity_and_seal_keys.html">Farm identity and seal keys</a>).</p>
+<p>The second property that made WOTS+C fit is that its public key doesn’t have to be sent. The verifier computes it from
+the signature and the message (see <a href="#what-the-verifier-recovers">What the verifier recovers</a>).</p>
+<h2 id="hash-chains"><a class="header" href="#hash-chains">Hash chains</a></h2>
+<p>A Winternitz one-time key consists of several secret values, one for each chain. Each secret is the start of a hash
+chain. Hashing it gives the value at position 1, hashing that gives position 2, and so on up to position <code>w - 1</code>. Here
+<code>w</code> is the Winternitz parameter. The ends of all chains are hashed together into the public key.</p>
+<p>To sign, the message is split into digits of <code>log2(w)</code> bits, one digit per chain. For a digit <code>d</code>, the signature
+contains the value at position <code>d</code> of its chain. The verifier hashes each revealed value the remaining <code>w - 1 - d</code> times
+and arrives at the chain ends. It then hashes the chain ends into the public key. If the signature was made with the
+right key for this message, the result is the signer’s public key.</p>
+<pre><svg xmlns="http://www.w3.org/2000/svg" data-d2-version="v0.12.0" preserveaspectratio="xMinYMin meet" viewbox="0 0 832 69"><svg class="d2-969167502 d2-svg" width="832" height="69" viewbox="-1 -2 832 69"><rect x="-1" y="-2" width="832" height="69" class=" fill-N7" stroke-width="0" /><style>.d2-969167502 .text{font-family:d2-969167502-font-regular}@font-face{font-family:d2-969167502-font-regular;src:url(data:font/woff2;base64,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)}.d2-969167502 .text-bold{font-family:d2-969167502-font-bold}@font-face{font-family:d2-969167502-font-bold;src:url(data:font/woff2;base64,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)}.shape{shape-rendering:geometricPrecision;stroke-linejoin:round}.connection{stroke-linecap:round;stroke-linejoin:round}.edge-label-wash{fill-opacity:0.86}.d2-969167502 .fill-N1{fill:#1c2128}.d2-969167502 .fill-N2{fill:#535c69}.d2-969167502 .fill-N7{fill:transparent}.d2-969167502 .fill-B1{fill:#33597f}.d2-969167502 .fill-B6{fill:#fafcfe}.d2-969167502 .stroke-B1{stroke:#33597f}.d2-969167502 .stroke-B2{stroke:#55799e}.appendix text.text{fill:#1c2128}@media screen and (prefers-color-scheme:dark){.d2-969167502 .fill-N1{fill:#d5dae1}.d2-969167502 .fill-N2{fill:#9aa3b0}.d2-969167502 .fill-N7{fill:transparent}.d2-969167502 .fill-B1{fill:#82aedb}.d2-969167502 .fill-B6{fill:#2a3c52}.d2-969167502 .stroke-B1{stroke:#82aedb}.d2-969167502 .stroke-B2{stroke:#5b81a8}.appendix text.text{fill:#d5dae1}} </style><g class="c2VjcmV0"><g class="shape"><rect x="0" y="6" width="117" height="60" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="58.5" y="33.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px"><tspan x="58.5" dy="0">position 0</tspan><tspan x="58.5" dy="18.5">chain secret</tspan></text></g><g class="cmV2ZWFsZWQ="><g class="shape"><rect x="219" y="6" width="142" height="60" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="290" y="33.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px"><tspan x="290" dy="0">position d</tspan><tspan x="290" dy="18.5">in the signature</tspan></text></g><g class="ZW5k"><g class="shape"><rect x="462" y="6" width="125" height="60" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="524.5" y="33.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px"><tspan x="524.5" dy="0">position w - 1</tspan><tspan x="524.5" dy="18.5">chain end</tspan></text></g><g class="cGs="><g class="shape"><rect x="726" y="14" width="104" height="44" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="778" y="41.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">public key</text></g><g class="KHNlY3JldCAtJmd0OyByZXZlYWxlZClbMF0="><marker id="mk-969167502-1bs1sx6_" markerwidth="10" markerheight="12" refx="7.75" refy="6" viewbox="0 0 10 12" orient="auto" markerunits="userSpaceOnUse"><polygon points="0,0 10,6 0,12" class="connection fill-B1" stroke-width="1.5" /></marker><path d="M 118.5 36 L 216 36" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-969167502-1bs1sx6_)" mask="url(#d2-969167502)" /><rect x="143" y="-2" width="51" height="34" rx="4" class="edge-label-wash fill-N7" /><text x="168.5" y="13" class="text fill-N2" style="text-anchor:middle;font-size:13px"><tspan x="168.5" dy="0">d steps</tspan><tspan x="168.5" dy="15">(signer)</tspan></text></g><g class="KHJldmVhbGVkIC0mZ3Q7IGVuZClbMF0="><path d="M 362.5 36 L 459 36" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-969167502-1bs1sx6_)" mask="url(#d2-969167502)" /><rect x="370" y="-2" width="84" height="34" rx="4" class="edge-label-wash fill-N7" /><text x="412" y="13" class="text fill-N2" style="text-anchor:middle;font-size:13px"><tspan x="412" dy="0">w - 1 - d steps</tspan><tspan x="412" dy="15">(verifier)</tspan></text></g><g class="KGVuZCAtJmd0OyBwaylbMF0="><path d="M 588.5 36 L 723 36" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-969167502-1bs1sx6_)" mask="url(#d2-969167502)" /><rect x="596" y="-2" width="122" height="34" rx="4" class="edge-label-wash fill-N7" /><text x="657" y="13" class="text fill-N2" style="text-anchor:middle;font-size:13px"><tspan x="657" dy="0">compressed with</tspan><tspan x="657" dy="15">the other chain ends</tspan></text></g><mask id="d2-969167502" maskunits="userSpaceOnUse" x="-1" y="-2" width="832" height="69"><rect x="-1" y="-2" width="832" height="69" fill="white" /><rect x="144" y="-1" width="49" height="32" fill="rgba(0,0,0,0.75)" /><rect x="371" y="-1" width="82" height="32" fill="rgba(0,0,0,0.75)" /><rect x="597" y="-1" width="120" height="32" fill="rgba(0,0,0,0.75)" /></mask></svg></svg>
+</pre>
+
+<p>A hash can only be computed forward, so a revealed value tells nothing about the positions before it. A larger <code>w</code>
+means fewer, longer chains. Each digit covers more bits of the message, so the signature has fewer values. In exchange,
+signing, verifying and generating keys take more hashing.</p>
+<p>Anyone can hash a revealed value one more step, which turns digit <code>d</code> into <code>d + 1</code>. On their own, hash chains would
+therefore let a forger raise digits of a valid signature. It could then sign any message whose digits are all at least
+as large. A Winternitz scheme must make sure that no digit can be raised without lowering another. Lowering a digit
+requires computing a chain backwards. WOTS+ and WOTS+C differ in how they achieve this.</p>
+<h2 id="wots-and-wotsc"><a class="header" href="#wots-and-wotsc">WOTS+ and WOTS+C</a></h2>
+<p>WOTS+ (the variant used inside SLH-DSA) appends checksum digits. The checksum is the sum of <code>w - 1 - d</code> over all message
+digits. It is written in base <code>w</code> and signed with extra chains. Raising a message digit lowers the checksum. A forger
+would then have to lower a checksum digit, which means going backwards in a checksum chain. With 16-byte messages and
+<code>w = 256</code>, WOTS+ needs 16 message chains and 2 checksum chains.</p>
+<p>WOTS+C, from the <a href="https://eprint.iacr.org/2022/778">SPHINCS+C</a> paper, removes the checksum chains. The signer doesn’t sign the message directly. It hashes
+the message with a randomizer into a message digest. It accepts the digest only if its digits sum up to a fixed target
+sum. Raising one digit of a valid digest would then require lowering another to keep the sum. The fixed sum thus plays
+the role of the checksum. A forger holding one signature can use it only for a digest with exactly the same digits. To
+forge, it therefore needs another message and randomizer whose digest has those digits.</p>
+<p>The signer finds a valid digest by trying randomizers of attempts 0, 1, 2 and so on. The randomizer of the first valid
+attempt becomes part of the signature. The verifier computes the same digest from the randomizer and the message. It
+rejects the signature if the digits don’t sum up to the target. The expected number of attempts follows from the
+parameters. It is the inverse of the share of digests whose digits have the target sum.</p>
+<p>Two consequences shape the choice:</p>
+<ul>
+<li><strong>Smaller signatures.</strong> The checksum chains are replaced by a randomizer, which is shorter than two chain values.</li>
+<li><strong>Constant verification cost.</strong> Signing walks exactly <code>target_sum</code> chain steps from the secrets. Verification walks
+the rest, <code>chains * (w - 1) - target_sum</code>, whatever the message. With WOTS+ the cost of verification depends on the
+digits.</li>
+</ul>
+<p>WOTS+C can also shrink signatures further by removing chains. The corresponding bits of the digest must then be zero.
+Each removed chain costs <code>w</code> times more signing attempts. Block seals don’t use this option.</p>
+<h2 id="why-a-key-signs-only-once"><a class="header" href="#why-a-key-signs-only-once">Why a key signs only once</a></h2>
+<p>A single signature reveals one position per chain. The checksum or the fixed digit sum stops anyone from moving those
+positions up.</p>
+<p>Two signatures of different messages with the same key reveal, in each chain, the lower of the two positions. Every
+position above it can be computed from there. In every chain where the two digits differ, the forger can now choose any
+digit from the lower one upwards. It can raise a digit in one chain and compensate with a lower digit in another, taken
+from the other message. That keeps the checksum or the digit sum intact. Finding a digest that fits takes little work,
+so a key that signed two different messages is practically broken.</p>
+<p>Signing the same message twice is harmless. Signing is deterministic and gives the same signature again.</p>
+<h2 id="randomizers"><a class="header" href="#randomizers">Randomizers</a></h2>
+<p>In SPHINCS+C, the randomizer is the attempt number. That is only safe when attackers can’t influence the signed message.
+The pre-seal hash commits to block contents that others can influence. On the beacon chain these include information
+about child shard blocks, and on leaf shards they include transactions.</p>
+<p>With predictable randomizers, an attacker could search for two messages whose digests have the same digits. It would get
+one of them sealed and reuse the signature for the other. That is a birthday search. It takes about \(2^{64} \) hash
+evaluations for a 128-bit digest instead of \(2^{128} \).</p>
+<p>Seal randomizers are therefore derived with a hash keyed with the farm’s secret seed. Its input is the attempt number,
+the message, the key index and part of the public seed. Nobody without the secret seed can predict the randomizers. The
+signatures of one key reveal nothing about the randomizers of another.</p>
+<p>Being unpredictable only helps if there are enough randomizers. Only some of them give a valid digest of a message. If
+there were few, an attacker who found a collision for one of them would have a good chance that the signer uses exactly
+that one. <a href="/rust-docs/ab_wots/wots_plus_c/constant.MIN_RANDOMIZER_BITS.html"><code>MIN_RANDOMIZER_BITS</code></a> computes the length from which this is no cheaper than breaking the signature itself.
+For the block seal parameters it is 69 bits, rounded up to 9 bytes.</p>
+<p>The same reasoning applies to the message itself. If attackers can influence what is signed, the signed hash must be
+twice as long as the security level. Otherwise a collision of it would be enough. The pre-seal hash is a 32-byte BLAKE3
+hash, twice the 16-byte security level.</p>
+<p>How long signing takes reveals how many attempts were needed. That doesn’t help a forger.</p>
+<h2 id="what-the-verifier-recovers"><a class="header" href="#what-the-verifier-recovers">What the verifier recovers</a></h2>
+<p>Seal verification doesn’t take a public key as input. It recovers one (<a href="/rust-docs/ab_core_primitives/wots_plus_c_seal/struct.WotsPlusCSealSignature.html#method.public_key"><code>WotsPlusCSealSignature::public_key()</code></a>). It
+takes the key index, the message and the signature, and computes the digest. It checks the digit sum, walks the chains
+to their ends and compresses them. The output is a public key. It is the signer’s if the signature is valid, and an
+unrelated value otherwise. Only a digest with the wrong digit sum is rejected outright. Whether the recovered key is the
+right one is decided by whatever the caller compares it with.</p>
+<p>For seals, the comparison is indirect. A seal carries the key index, the signature and a Merkle proof that connects the
+public key of that key index to a root. The sector ID of the solution depends on that root, so a seal that wasn’t made
+with one of the farm’s own keys makes the solution invalid. <a href="../Farming/Farm_commitments.html#how-verifiers-get-the-roots">How verifiers get the roots</a> describes the whole chain.</p>
+<h2 id="parameters-of-seals"><a class="header" href="#parameters-of-seals">Parameters of seals</a></h2>
+<p>The module <a href="/rust-docs/ab_core_primitives/wots_plus_c_seal/index.html"><code>ab_core_primitives::wots_plus_c_seal</code></a> fixes the parameters and the hasher of seals and keeps them private.
+The rest of the code only sees seal types.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Parameter</th><th>Value</th></tr>
+</thead>
+<tbody>
+<tr><td>Hash length <code>n</code></td><td>16 bytes, every chain value, public key and message digest</td></tr>
+<tr><td>Winternitz parameter <code>w</code></td><td>256: digits of 8 bits, chains of 255 steps</td></tr>
+<tr><td>Chains</td><td>16, one per byte of the 16-byte message digest; all 128 bits of the digest are checked</td></tr>
+<tr><td>Target sum</td><td>2040, the average sum of 16 digits</td></tr>
+<tr><td>Randomizer</td><td>9 bytes</td></tr>
+<tr><td>Signature</td><td>9 + 16 × 16 = 265 bytes, randomizer followed by one value per chain</td></tr>
+<tr><td>Expected signing attempts</td><td>about 748</td></tr>
+<tr><td>Maximum signing attempts</td><td>\( 2^{17} \); failing all of them has a probability below \( 2^{-250} \)</td></tr>
+<tr><td>Chain steps</td><td>4080 to generate a key, 2040 to sign, 2040 to verify</td></tr>
+<tr><td>Seal keys per farm</td><td>\( 2^{20} \), identified by a 3-byte key index</td></tr>
+</tbody>
+</table>
+</div>
+<p>The parameters were chosen for the smallest signature whose signing stays well within a block’s time budget. The design
+set a limit of 50 ms for signing in the worst case (single thread, at a failure probability of \(10^{-9} \)).
+<code>w = 256</code> without removed chains is the smallest option within it, and it is far below the limit. On the machine used
+for the design’s benchmarks, signing took about 60 µs on average and under half a millisecond in that worst case.
+Verification took about 45 µs.</p>
+<p>Removing one chain would save 15 bytes. It would also take about 256 times as many attempts, about 90 ms in the worst
+case. A smaller <code>w</code> makes key generation and verification cheaper, and usually signing too, at the cost of larger
+signatures. None of that speed was needed, so size decided.</p>
+<p>A seal in a header consists of one byte of seal type, the 3-byte key index, the proof and the 265-byte signature. The
+proof has 20 nodes of 16 bytes (<a href="/rust-docs/ab_core_primitives/block/header/struct.SealKeyCommitmentProof.html"><code>SealKeyCommitmentProof</code></a>, 320 bytes). The whole seal is 589 bytes, about a fifth of a
+beacon chain header. Verifying a seal takes about 2,070 BLAKE3 compressions: 2040 chain steps, one for the digest, five
+for compressing the 16 chain ends and 20 for the proof.</p>
+<h2 id="hashing-inside-a-signature"><a class="header" href="#hashing-inside-a-signature">Hashing inside a signature</a></h2>
+<p>All hashes of a seal key are keyed BLAKE3 hashes truncated to their output size. Two seeds serve as keys:</p>
+<ul>
+<li>The <strong>public seed</strong> keys the chain steps, the compression of chain ends into the public key and the message digest.
+Verifiers compute all of these. The public seed is different for every farm on every chain (see
+<a href="../Farming/Farm_commitments.html#keys-bound-to-the-chain-and-the-farm">Keys bound to the chain and the farm</a>).</li>
+<li>The <strong>secret seed</strong> keys the derivation of chain secrets and of randomizers. Only the signer computes these. In the
+reference farmer, the secret seed is derived from the farm’s identity secret. Verifiers never see it.</li>
+</ul>
+<p>Every hash input starts with a byte naming its kind: chain secrets, chain step, public key, message digest or
+randomizer. The key index follows, then the chain index and position where they apply. Each hash call therefore acts as
+a separate function. A value computed for one key, chain or position can’t be reused for another. An attacker who
+targets many keys at once gains nothing from their number.</p>
+<p>The key index is also the leaf index of the public key in the seal key commitments tree. This ties each leaf to its
+position, which matters for <a href="../Security.html#stealing-a-solution">stealing solutions</a>.</p>
+<p>Chain secrets and randomizers also take the public seed as input. The same secret seed used with another public seed
+therefore gives unrelated secrets and randomizers. Every input except the public key fits into a single 64-byte BLAKE3
+block, so up to 16 of them are hashed at once with SIMD. The <a href="/rust-docs/ab_core_primitives/wots_plus_c_seal/index.html">module documentation</a> gives the exact layouts, and
+known-answer tests pin them.</p>
+<h2 id="security-level"><a class="header" href="#security-level">Security level</a></h2>
+<p>With 16-byte hashes, forging a seal takes about \(2^{128} \) hash evaluations for a classical attacker. The attacker
+has to find a digest with exactly the digits of a known signature, or a preimage of a chain value. Grover’s algorithm
+reduces this to about \(2^{64} \) for a quantum attacker. That is NIST security category 1, the same level as
+SLH-DSA-128. An outsider can’t produce a second valid seal of the same message with the same key either. Seals, and with
+them block roots, can’t be altered by anyone but the signer.</p>
+<p>All of this assumes that no key signs two different messages, which is up to the farmer (see
+<a href="../Farming/Farm_identity_and_seal_keys.html">Farm identity and seal keys</a>). <a href="../Security.html">Security</a> analyzes the sizes of all hashes and the cost of attacks against them.</p>
+<h2 id="implementation-notes"><a class="header" href="#implementation-notes">Implementation notes</a></h2>
+<p>The generic schemes are in <a href="/rust-docs/ab_wots/index.html"><code>ab-wots</code></a>, written for Abundance. WOTS+ is in <a href="/rust-docs/ab_wots/wots_plus/index.html"><code>ab_wots::wots_plus</code></a> and WOTS+C in
+<a href="/rust-docs/ab_wots/wots_plus_c/index.html"><code>ab_wots::wots_plus_c</code></a>. Both are generic over the hash length, the Winternitz parameter and the hash functions. A
+hasher that processes many inputs at once declares its number of lanes. Chains are walked in batches that keep all lanes
+busy.</p>
+<p>Optional features provide the WOTS+ of FIPS 205 with SHA2 and SHAKE, and the WOTS+C of SPHINCS+C with SHAKE. Tests
+check them against test vectors of those specifications. The crate is <code>no_std</code> and needs no allocator. It never panics
+as long as its hasher doesn’t.</p>
+<p>The seal instantiation, with its BLAKE3 hasher of 16 lanes, is <a href="/rust-docs/ab_core_primitives/wots_plus_c_seal/index.html"><code>ab_core_primitives::wots_plus_c_seal</code></a>. Its main types
+are <a href="/rust-docs/ab_core_primitives/wots_plus_c_seal/struct.WotsPlusCSealSecretSeed.html"><code>WotsPlusCSealSecretSeed</code></a> (key generation and signing), <a href="/rust-docs/ab_core_primitives/wots_plus_c_seal/struct.WotsPlusCSealSignature.html"><code>WotsPlusCSealSignature</code></a> (recovering the public key) and
+<a href="/rust-docs/ab_core_primitives/wots_plus_c_seal/struct.WotsPlusCSealKeyIndex.html"><code>WotsPlusCSealKeyIndex</code></a>. The seal in a header is <a href="/rust-docs/ab_core_primitives/block/header/struct.BlockHeaderWotsPlusCSeal.html"><code>BlockHeaderWotsPlusCSeal</code></a>.</p>
+
+                    </main>
+
+                    <nav class="nav-wrapper" aria-label="Page navigation">
+                        <!-- Mobile navigation buttons -->
+                            <a rel="prev" href="../../Consensus/Primitives/Proof_of_Time.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                            </a>
+
+                            <a rel="next prefetch" href="../../Consensus/Slots.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                            </a>
+
+                        <div style="clear: both"></div>
+                    </nav>
+                </div>
+            </div>
+
+            <nav class="nav-wide-wrapper" aria-label="Page navigation">
+                    <a rel="prev" href="../../Consensus/Primitives/Proof_of_Time.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                    </a>
+
+                    <a rel="next prefetch" href="../../Consensus/Slots.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                    </a>
+            </nav>
+
+        </div>
+
+        <template id=fa-eye><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M288 32c-80.8 0-145.5 36.8-192.6 80.6C48.6 156 17.3 208 2.5 243.7c-3.3 7.9-3.3 16.7 0 24.6C17.3 304 48.6 356 95.4 399.4C142.5 443.2 207.2 480 288 480s145.5-36.8 192.6-80.6c46.8-43.5 78.1-95.4 93-131.1c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C433.5 68.8 368.8 32 288 32zM432 256c0 79.5-64.5 144-144 144s-144-64.5-144-144s64.5-144 144-144s144 64.5 144 144zM288 192c0 35.3-28.7 64-64 64c-11.5 0-22.3-3-31.6-8.4c-.2 2.8-.4 5.5-.4 8.4c0 53 43 96 96 96s96-43 96-96s-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6z"/></svg></span></template>
+        <template id=fa-eye-slash><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M38.8 5.1C28.4-3.1 13.3-1.2 5.1 9.2S-1.2 34.7 9.2 42.9l592 464c10.4 8.2 25.5 6.3 33.7-4.1s6.3-25.5-4.1-33.7L525.6 386.7c39.6-40.6 66.4-86.1 79.9-118.4c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C465.5 68.8 400.8 32 320 32c-68.2 0-125 26.3-169.3 60.8L38.8 5.1zM223.1 149.5C248.6 126.2 282.7 112 320 112c79.5 0 144 64.5 144 144c0 24.9-6.3 48.3-17.4 68.7L408 294.5c5.2-11.8 8-24.8 8-38.5c0-53-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6c0 10.2-2.4 19.8-6.6 28.3l-90.3-70.8zm223.1 298L373 389.9c-16.4 6.5-34.3 10.1-53 10.1c-79.5 0-144-64.5-144-144c0-6.9 .5-13.6 1.4-20.2L83.1 161.5C60.3 191.2 44 220.8 34.5 243.7c-3.3 7.9-3.3 16.7 0 24.6c14.9 35.7 46.2 87.7 93 131.1C174.5 443.2 239.2 480 320 480c47.8 0 89.9-12.9 126.2-32.5z"/></svg></span></template>
+        <template id=fa-copy><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M502.6 70.63l-61.25-61.25C435.4 3.371 427.2 0 418.7 0H255.1c-35.35 0-64 28.66-64 64l.0195 256C192 355.4 220.7 384 256 384h192c35.2 0 64-28.8 64-64V93.25C512 84.77 508.6 76.63 502.6 70.63zM464 320c0 8.836-7.164 16-16 16H255.1c-8.838 0-16-7.164-16-16L239.1 64.13c0-8.836 7.164-16 16-16h128L384 96c0 17.67 14.33 32 32 32h47.1V320zM272 448c0 8.836-7.164 16-16 16H63.1c-8.838 0-16-7.164-16-16L47.98 192.1c0-8.836 7.164-16 16-16H160V128H63.99c-35.35 0-64 28.65-64 64l.0098 256C.002 483.3 28.66 512 64 512h192c35.2 0 64-28.8 64-64v-32h-47.1L272 448z"/></svg></span></template>
+        <template id=fa-play><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M73 39c-14.8-9.1-33.4-9.4-48.5-.9S0 62.6 0 80V432c0 17.4 9.4 33.4 24.5 41.9s33.7 8.1 48.5-.9L361 297c14.3-8.7 23-24.2 23-41s-8.7-32.2-23-41L73 39z"/></svg></span></template>
+        <template id=fa-clock-rotate-left><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M75 75L41 41C25.9 25.9 0 36.6 0 57.9V168c0 13.3 10.7 24 24 24H134.1c21.4 0 32.1-25.9 17-41l-30.8-30.8C155 85.5 203 64 256 64c106 0 192 86 192 192s-86 192-192 192c-40.8 0-78.6-12.7-109.7-34.4c-14.5-10.1-34.4-6.6-44.6 7.9s-6.6 34.4 7.9 44.6C151.2 495 201.7 512 256 512c141.4 0 256-114.6 256-256S397.4 0 256 0C185.3 0 121.3 28.7 75 75zm181 53c-13.3 0-24 10.7-24 24V256c0 6.4 2.5 12.5 7 17l72 72c9.4 9.4 24.6 9.4 33.9 0s9.4-24.6 0-33.9l-65-65V152c0-13.3-10.7-24-24-24z"/></svg></span></template>
+
+
+
+        <script>
+            window.playground_copyable = true;
+        </script>
+
+
+        <script src="../../elasticlunr-ef4e11c1.min.js"></script>
+        <script src="../../mark-09e88c2c.min.js"></script>
+        <script src="../../searcher-09f2665d.js"></script>
+
+        <script src="../../clipboard-1626706a.min.js"></script>
+        <script src="../../highlight-abc7f01d.js"></script>
+        <script src="../../book-609e4cb8.js"></script>
+
+        <!-- Custom JS scripts -->
+
+
+
+    </div>
+    </body>
+</html>

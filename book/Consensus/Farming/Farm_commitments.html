@@ -1,0 +1,424 @@
+<!DOCTYPE HTML>
+<html lang="en" class="light sidebar-visible" dir="ltr">
+    <head>
+        <!-- Book generated using mdBook -->
+        <meta charset="UTF-8">
+        <title>Farm commitments - Project Abundance</title>
+
+
+        <!-- Custom HTML head -->
+
+        <meta name="description" content="">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="theme-color" content="#ffffff">
+
+        <link rel="icon" href="../../favicon-de23e50b.svg">
+        <link rel="shortcut icon" href="../../favicon-8114d1fc.png">
+        <link rel="stylesheet" href="../../css/variables-8adf115d.css">
+        <link rel="stylesheet" href="../../css/general-e96d0476.css">
+        <link rel="stylesheet" href="../../css/chrome-d279d366.css">
+        <link rel="stylesheet" href="../../css/print-9e4910d8.css" media="print">
+
+        <!-- Fonts -->
+        <link rel="stylesheet" href="../../fonts/fonts-9644e21d.css">
+
+        <!-- Highlight.js Stylesheets -->
+        <link rel="stylesheet" id="mdbook-highlight-css" href="../../highlight-493f70e1.css">
+        <link rel="stylesheet" id="mdbook-tomorrow-night-css" href="../../tomorrow-night-4c0ae647.css">
+        <link rel="stylesheet" id="mdbook-ayu-highlight-css" href="../../ayu-highlight-3fdfc3ac.css">
+
+        <!-- Custom theme stylesheets -->
+
+        <!-- MathJax -->
+        <script async src="https://cdnjs.cloudflare.com/ajax/libs/mathjax/2.7.1/MathJax.js?config=TeX-AMS-MML_HTMLorMML"></script>
+
+        <!-- Provide site root and default themes to javascript -->
+        <script>
+            const path_to_root = "../../";
+            const default_light_theme = "light";
+            const default_dark_theme = "ayu";
+            window.path_to_searchindex_js = "../../searchindex-31ae4a93.js";
+        </script>
+        <!-- Start loading toc.js asap -->
+        <script src="../../toc-7b819d76.js"></script>
+    </head>
+    <body>
+    <div id="mdbook-help-container">
+        <div id="mdbook-help-popup">
+            <h2 class="mdbook-help-title">Keyboard shortcuts</h2>
+            <div>
+                <p>Press <kbd>←</kbd> or <kbd>→</kbd> to navigate between chapters</p>
+                <p>Press <kbd>S</kbd> or <kbd>/</kbd> to search in the book</p>
+                <p>Press <kbd>?</kbd> to show this help</p>
+                <p>Press <kbd>Esc</kbd> to hide this help</p>
+            </div>
+        </div>
+    </div>
+    <div id="mdbook-body-container">
+        <!-- Work around some values being stored in localStorage wrapped in quotes -->
+        <script>
+            try {
+                let theme = localStorage.getItem('mdbook-theme');
+                let sidebar = localStorage.getItem('mdbook-sidebar');
+
+                if (theme.startsWith('"') && theme.endsWith('"')) {
+                    localStorage.setItem('mdbook-theme', theme.slice(1, theme.length - 1));
+                }
+
+                if (sidebar.startsWith('"') && sidebar.endsWith('"')) {
+                    localStorage.setItem('mdbook-sidebar', sidebar.slice(1, sidebar.length - 1));
+                }
+            } catch (e) { }
+        </script>
+
+        <!-- Set the theme before any content is loaded, prevents flash -->
+        <script>
+            const default_theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? default_dark_theme : default_light_theme;
+            let theme;
+            try { theme = localStorage.getItem('mdbook-theme'); } catch(e) { }
+            if (theme === null || theme === undefined) { theme = default_theme; }
+            const html = document.documentElement;
+            html.classList.remove('light')
+            html.classList.add(theme);
+            html.classList.add("js");
+        </script>
+
+        <input type="checkbox" id="mdbook-sidebar-toggle-anchor" class="hidden">
+
+        <!-- Hide / unhide sidebar before it is displayed -->
+        <script>
+            let sidebar = null;
+            const sidebar_toggle = document.getElementById("mdbook-sidebar-toggle-anchor");
+            if (document.body.clientWidth >= 1080) {
+                try { sidebar = localStorage.getItem('mdbook-sidebar'); } catch(e) { }
+                sidebar = sidebar || 'visible';
+            } else {
+                sidebar = 'hidden';
+                sidebar_toggle.checked = false;
+            }
+            if (sidebar === 'visible') {
+                sidebar_toggle.checked = true;
+            } else {
+                html.classList.remove('sidebar-visible');
+            }
+        </script>
+
+        <nav id="mdbook-sidebar" class="sidebar" aria-label="Table of contents">
+            <!-- populated by js -->
+            <mdbook-sidebar-scrollbox class="sidebar-scrollbox"></mdbook-sidebar-scrollbox>
+            <noscript>
+                <iframe class="sidebar-iframe-outer" src="../../toc.html"></iframe>
+            </noscript>
+            <div id="mdbook-sidebar-resize-handle" class="sidebar-resize-handle">
+                <div class="sidebar-resize-indicator"></div>
+            </div>
+        </nav>
+
+        <div id="mdbook-page-wrapper" class="page-wrapper">
+
+            <div class="page">
+                <div id="mdbook-menu-bar-hover-placeholder"></div>
+                <div id="mdbook-menu-bar" class="menu-bar sticky">
+                    <div class="left-buttons">
+                        <label id="mdbook-sidebar-toggle" class="icon-button" for="mdbook-sidebar-toggle-anchor" title="Toggle Table of Contents" aria-label="Toggle Table of Contents" aria-controls="mdbook-sidebar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M0 96C0 78.3 14.3 64 32 64H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32C14.3 128 0 113.7 0 96zM0 256c0-17.7 14.3-32 32-32H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32c-17.7 0-32-14.3-32-32zM448 416c0 17.7-14.3 32-32 32H32c-17.7 0-32-14.3-32-32s14.3-32 32-32H416c17.7 0 32 14.3 32 32z"/></svg></span>
+                        </label>
+                        <button id="mdbook-theme-toggle" class="icon-button" type="button" title="Change theme" aria-label="Change theme" aria-haspopup="true" aria-expanded="false" aria-controls="mdbook-theme-list">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M371.3 367.1c27.3-3.9 51.9-19.4 67.2-42.9L600.2 74.1c12.6-19.5 9.4-45.3-7.6-61.2S549.7-4.4 531.1 9.6L294.4 187.2c-24 18-38.2 46.1-38.4 76.1L371.3 367.1zm-19.6 25.4l-116-104.4C175.9 290.3 128 339.6 128 400c0 3.9 .2 7.8 .6 11.6c1.8 17.5-10.2 36.4-27.8 36.4H96c-17.7 0-32 14.3-32 32s14.3 32 32 32H240c61.9 0 112-50.1 112-112c0-2.5-.1-5-.2-7.5z"/></svg></span>
+                        </button>
+                        <ul id="mdbook-theme-list" class="theme-popup" aria-label="Themes" role="menu">
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-default_theme">Auto</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-light">Light</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-rust">Rust</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-coal">Coal</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-navy">Navy</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-ayu">Ayu</button></li>
+                        </ul>
+                        <button id="mdbook-search-toggle" class="icon-button" type="button" title="Search (`/`)" aria-label="Toggle Searchbar" aria-expanded="false" aria-keyshortcuts="/ s" aria-controls="mdbook-searchbar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M416 208c0 45.9-14.9 88.3-40 122.7L502.6 457.4c12.5 12.5 12.5 32.8 0 45.3s-32.8 12.5-45.3 0L330.7 376c-34.4 25.2-76.8 40-122.7 40C93.1 416 0 322.9 0 208S93.1 0 208 0S416 93.1 416 208zM208 352c79.5 0 144-64.5 144-144s-64.5-144-144-144S64 128.5 64 208s64.5 144 144 144z"/></svg></span>
+                        </button>
+                    </div>
+
+                    <h1 class="menu-title">Project Abundance</h1>
+
+                    <div class="right-buttons">
+                        <a href="../../print.html" title="Print this book" aria-label="Print this book">
+                            <span class=fa-svg id="print-button"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M128 0C92.7 0 64 28.7 64 64v96h64V64H354.7L384 93.3V160h64V93.3c0-17-6.7-33.3-18.7-45.3L400 18.7C388 6.7 371.7 0 354.7 0H128zM384 352v32 64H128V384 368 352H384zm64 32h32c17.7 0 32-14.3 32-32V256c0-35.3-28.7-64-64-64H64c-35.3 0-64 28.7-64 64v96c0 17.7 14.3 32 32 32H64v64c0 35.3 28.7 64 64 64H384c35.3 0 64-28.7 64-64V384zm-16-88c-13.3 0-24-10.7-24-24s10.7-24 24-24s24 10.7 24 24s-10.7 24-24 24z"/></svg></span>
+                        </a>
+                        <a href="https://github.com/nazar-pc/abundance/tree/main/website/book" title="Git repository" aria-label="Git repository">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 496 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M165.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6zm-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3zm44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9zM244.8 8C106.1 8 0 113.3 0 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C428.2 457.8 496 362.9 496 252 496 113.3 383.5 8 244.8 8zM97.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1zm-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7zm32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1zm-11.4-14.7c-1.6 1-1.6 3.6 0 5.9 1.6 2.3 4.3 3.3 5.6 2.3 1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2z"/></svg></span>
+                        </a>
+
+                    </div>
+                </div>
+
+                <div id="mdbook-search-wrapper" class="hidden">
+                    <form id="mdbook-searchbar-outer" class="searchbar-outer">
+                        <div class="search-wrapper">
+                            <input type="search" id="mdbook-searchbar" name="searchbar" placeholder="Search this book ..." aria-controls="mdbook-searchresults-outer" aria-describedby="searchresults-header">
+                            <div class="spinner-wrapper">
+                                <span class=fa-svg id="fa-spin"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M304 48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zm0 416c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM48 304c26.5 0 48-21.5 48-48s-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48zm464-48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM142.9 437c18.7-18.7 18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zm0-294.2c18.7-18.7 18.7-49.1 0-67.9S93.7 56.2 75 75s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zM369.1 437c18.7 18.7 49.1 18.7 67.9 0s18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9z"/></svg></span>
+                            </div>
+                        </div>
+                    </form>
+                    <div id="mdbook-searchresults-outer" class="searchresults-outer hidden">
+                        <div id="mdbook-searchresults-header" class="searchresults-header"></div>
+                        <ul id="mdbook-searchresults">
+                        </ul>
+                    </div>
+                </div>
+
+                <!-- Apply ARIA attributes after the sidebar and the sidebar toggle button are added to the DOM -->
+                <script>
+                    document.getElementById('mdbook-sidebar-toggle').setAttribute('aria-expanded', sidebar === 'visible');
+                    document.getElementById('mdbook-sidebar').setAttribute('aria-hidden', sidebar !== 'visible');
+                    Array.from(document.querySelectorAll('#mdbook-sidebar a')).forEach(function(link) {
+                        link.setAttribute('tabIndex', sidebar === 'visible' ? 0 : -1);
+                    });
+                </script>
+
+                <div id="mdbook-content" class="content">
+                    <main>
+                        <h1 id="farm-commitments"><a class="header" href="#farm-commitments">Farm commitments</a></h1>
+<p>Farms don’t register anywhere, yet verifiers have to know two things about a farm that finds a solution: which shard it
+belongs to and which keys may seal its blocks. A farm fixes both before it plots its first sector, by committing to
+them:</p>
+<ul>
+<li><strong>Shard membership commitments</strong> decide the shard of the farm. Anyone can farm without permission, and space has to be
+spread roughly evenly over all shards, so a farm must not be able to choose its shard. The assignment also has to stay
+hidden until the farm finds a solution. If it was known in advance, the farms of one shard could be attacked together,
+which would threaten the safety of that shard. So each shard rotation has its own secret value, which the farm reveals
+only in a solution.</li>
+<li><strong>Seal key commitments</strong> decide who can seal blocks. Each seal key signs only once, so a farm has a large but limited
+number of them. The farm commits to the public keys of all of them, and a seal shows that its key is one of them.</li>
+</ul>
+<p>Every block header carries a revealed value and a seal key, both with a proof, so the proofs have to be small. This is
+why both sets of values are committed to with trees, and why the shard membership commitments also use hash chains.</p>
+<p>The roots of both are then hashed into a single farm commitments root, which is an input of the ID of every sector of
+the farm. This ties the shard, the seal keys and the plotted space together. A farm can’t change its shard assignment or
+its seal keys without replotting everything, and nobody else can seal blocks with its solutions.</p>
+<p>This page describes the two commitments, how they combine, and how verifiers recompute the root from a block without the
+root ever being sent. <a href="Farm_identity_and_seal_keys.html">Farm identity and seal keys</a> describes the identity and the keys the commitments are made
+from.</p>
+<pre><svg xmlns="http://www.w3.org/2000/svg" data-d2-version="v0.12.0" preserveaspectratio="xMinYMin meet" viewbox="0 0 514 480"><svg class="d2-4088468750 d2-svg" width="514" height="480" viewbox="-1 -1 514 480"><rect x="-1" y="-1" width="514" height="480" class=" fill-N7" stroke-width="0" /><style>.d2-4088468750 .text{font-family:d2-4088468750-font-regular}@font-face{font-family:d2-4088468750-font-regular;src:url(data:font/woff2;base64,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)}.d2-4088468750 .text-bold{font-family:d2-4088468750-font-bold}@font-face{font-family:d2-4088468750-font-bold;src:url(data:font/woff2;base64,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)}.shape{shape-rendering:geometricPrecision;stroke-linejoin:round}.connection{stroke-linecap:round;stroke-linejoin:round}.edge-label-wash{fill-opacity:0.86}.d2-4088468750 .fill-N1{fill:#1c2128}.d2-4088468750 .fill-N2{fill:#535c69}.d2-4088468750 .fill-N7{fill:transparent}.d2-4088468750 .fill-B1{fill:#33597f}.d2-4088468750 .fill-B6{fill:#fafcfe}.d2-4088468750 .stroke-B1{stroke:#33597f}.d2-4088468750 .stroke-B2{stroke:#55799e}.appendix text.text{fill:#1c2128}@media screen and (prefers-color-scheme:dark){.d2-4088468750 .fill-N1{fill:#d5dae1}.d2-4088468750 .fill-N2{fill:#9aa3b0}.d2-4088468750 .fill-N7{fill:transparent}.d2-4088468750 .fill-B1{fill:#82aedb}.d2-4088468750 .fill-B6{fill:#2a3c52}.d2-4088468750 .stroke-B1{stroke:#82aedb}.d2-4088468750 .stroke-B2{stroke:#5b81a8}.appendix text.text{fill:#d5dae1}} </style><g class="Y2hhaW5z"><g class="shape"><rect x="0" y="0" width="193" height="76" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="96.5" y="27.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px"><tspan x="96.5" dy="0">2⁸ chains of</tspan><tspan x="96.5" dy="17.666667">2¹⁰ shard membership</tspan><tspan x="96.5" dy="17.666667">commitments</tspan></text></g><g class="cHVibGljX2tleXM="><g class="shape"><rect x="213" y="16" width="200" height="44" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="313" y="43.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">2²⁰ seal key public keys</text></g><g class="c2hhcmRfcm9vdA=="><g class="shape"><rect x="14" y="178" width="166" height="60" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="97" y="205.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px"><tspan x="97" dy="0">Shard membership</tspan><tspan x="97" dy="18.5">commitments root</tspan></text></g><g class="c2VhbF9yb290"><g class="shape"><rect x="231" y="178" width="164" height="60" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="313" y="205.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px"><tspan x="313" dy="0">Seal key</tspan><tspan x="313" dy="18.5">commitments root</tspan></text></g><g class="c2VhbF90eXBl"><g class="shape"><rect x="415" y="186" width="97" height="44" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="463.5" y="213.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">Seal type</text></g><g class="ZmFybV9yb290"><g class="shape"><rect x="248" y="298" width="130" height="76" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="313" y="325.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px"><tspan x="313" dy="0">Farm</tspan><tspan x="313" dy="17.666667">commitments</tspan><tspan x="313" dy="17.666667">root</tspan></text></g><g class="c2VjdG9y"><g class="shape"><rect x="103" y="306" width="125" height="60" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="165.5" y="333.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px"><tspan x="165.5" dy="0">Sector index,</tspan><tspan x="165.5" dy="18.5">history size</tspan></text></g><g class="c2VjdG9yX2lk"><g class="shape"><rect x="191" y="434" width="96" height="44" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="239" y="461.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">Sector ID</text></g><g class="KGNoYWlucyAtJmd0OyBzaGFyZF9yb290KVswXQ=="><marker id="mk-4088468750-1bs1sx6_" markerwidth="10" markerheight="12" refx="7.75" refy="6" viewbox="0 0 10 12" orient="auto" markerunits="userSpaceOnUse"><polygon points="0,0 10,6 0,12" class="connection fill-B1" stroke-width="1.5" /></marker><path d="M 97 77.5 L 97 175" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-4088468750-1bs1sx6_)" mask="url(#d2-4088468750)" /><rect x="98" y="110" width="70" height="34" rx="4" class="edge-label-wash fill-N7" /><text x="133" y="125" class="text fill-N2" style="text-anchor:middle;font-size:13px"><tspan x="133" dy="0">tree over</tspan><tspan x="133" dy="15">chain ends</tspan></text></g><g class="KHB1YmxpY19rZXlzIC0mZ3Q7IHNlYWxfcm9vdClbMF0="><path d="M 313 61.5 L 313 175" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-4088468750-1bs1sx6_)" mask="url(#d2-4088468750)" /><rect x="314" y="109" width="32" height="21" rx="4" class="edge-label-wash fill-N7" /><text x="330" y="124" class="text fill-N2" style="text-anchor:middle;font-size:13px">tree</text></g><g class="KHNoYXJkX3Jvb3QgLSZndDsgZmFybV9yb290KVswXQ=="><path d="M 97 239.5 L 97 260 S 97 268 105 268 L 283 268 S 291 268 291 276 L 291 295" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-4088468750-1bs1sx6_)" mask="url(#d2-4088468750)" /></g><g class="KHNlYWxfcm9vdCAtJmd0OyBmYXJtX3Jvb3QpWzBd"><path d="M 334 239.5 L 334 295" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-4088468750-1bs1sx6_)" mask="url(#d2-4088468750)" /></g><g class="KHNlYWxfdHlwZSAtJmd0OyBmYXJtX3Jvb3QpWzBd"><path d="M 463 231.5 L 463 256 S 463 264 455 264 L 358 264 S 350 264 350 272 L 350 295" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-4088468750-1bs1sx6_)" mask="url(#d2-4088468750)" /></g><g class="KGZhcm1fcm9vdCAtJmd0OyBzZWN0b3JfaWQpWzBd"><path d="M 267.5 375.5 L 267.5 431" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-4088468750-1bs1sx6_)" mask="url(#d2-4088468750)" /></g><g class="KHNlY3RvciAtJmd0OyBzZWN0b3JfaWQpWzBd"><path d="M 209.5 367.5 L 209.5 431" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-4088468750-1bs1sx6_)" mask="url(#d2-4088468750)" /></g><mask id="d2-4088468750" maskunits="userSpaceOnUse" x="-1" y="-1" width="514" height="480"><rect x="-1" y="-1" width="514" height="480" fill="white" /><rect x="99" y="111" width="68" height="32" fill="rgba(0,0,0,0.75)" /><rect x="315" y="110" width="30" height="19" fill="rgba(0,0,0,0.75)" /></mask></svg></svg>
+</pre>
+
+<h2 id="shard-membership-commitments"><a class="header" href="#shard-membership-commitments">Shard membership commitments</a></h2>
+<p>A shard membership commitment is a 16-byte value. A farm reveals one of them in every solution, and the value depends
+only on the shard rotation of the block. Together with <code>shard_membership_entropy</code>, a random value that all farms share
+in a rotation (see <a href="../Sharding/Shard_assignment.html">Shard assignment</a>), it decides which leaf shard the farm is assigned to in that rotation. The value
+must be secret until it is revealed, so that nobody can tell a farm’s next shard in advance. Yet every revealed value
+must be checkable against a root that the farm fixed before plotting.</p>
+<h3 id="hash-chains"><a class="header" href="#hash-chains">Hash chains</a></h3>
+<p>The values come from <a href="/rust-docs/ab_core_primitives/solutions/struct.ShardMembershipCommitment.html#associatedconstant.NUM_CHAINS"><code>ShardMembershipCommitment::NUM_CHAINS</code></a> hash chains, \(2^8 \) of them. Each chain has
+<a href="/rust-docs/ab_core_primitives/solutions/struct.ShardMembershipCommitment.html#associatedconstant.CHAIN_LENGTH"><code>ShardMembershipCommitment::CHAIN_LENGTH</code></a> values, \(2^{10} \), followed by its chain end. That is \(2^{18} \)
+values in all. A chain is computed as follows:</p>
+<ol>
+<li>Value 0 is a hash keyed with the farm’s secret <a href="/rust-docs/ab_core_primitives/farm_commitments/struct.ShardMembershipCommitmentsSeed.html"><code>ShardMembershipCommitmentsSeed</code></a>. Its input is the chain index.</li>
+<li>Each next value is a hash keyed with the fixed chain step key. Its input is the chain index, the index of the
+previous value and the previous value.</li>
+<li>The value after the last one, at index \(2^{10} \), is the chain end. It is never revealed.</li>
+</ol>
+<p>Every hash is truncated to 16 bytes. The farmer derives the seed from the farm’s identity secret (see
+<a href="Farm_identity_and_seal_keys.html">Farm identity and seal keys</a>). The seed is private to the farm and to the node it trusts, which needs it to follow the
+farm’s shard assignment (see <a href="../Farming.html#the-farmer-and-its-node">The farmer and its node</a>).</p>
+<p>The chain index and the step index make every step a different function. Without them, all steps of all chains would
+be the same function. One preimage search would then target every value the farm ever reveals at once. Two chains
+that reached the same value would continue identically from there. Seals put the key index, the chain index and the
+position into the hashes of their chains for the same reason (see <a href="../Primitives/One_time_signatures.html">One-time signatures</a>).</p>
+<h3 id="the-tree-over-chain-ends"><a class="header" href="#the-tree-over-chain-ends">The tree over chain ends</a></h3>
+<p>The \(2^8 \) chain ends are the leaves of the shard membership commitments tree
+(<a href="/rust-docs/ab_core_primitives/trees/type.ShardMembershipCommitmentsMerkleTree.html"><code>ShardMembershipCommitmentsMerkleTree</code></a>). It is a balanced tree with 16-byte nodes, keyed with a fixed key shared by
+all farms (see <a href="../Primitives/Hashing_and_Merkle_trees.html#node-sizes">node sizes</a>). Its 16-byte root is the shard membership commitments root. The proof of a chain end has 8
+nodes.</p>
+<p>The leaves are chain ends, not values that will be revealed. So the sibling nodes in a revealed proof tell nothing about
+the values of other chains.</p>
+<h3 id="which-value-a-rotation-reveals"><a class="header" href="#which-value-a-rotation-reveals">Which value a rotation reveals</a></h3>
+<p>Shard rotations are counted by the <a href="/rust-docs/ab_core_primitives/solutions/struct.ShardRotationIndex.html"><code>ShardRotationIndex</code></a>. For a beacon chain block with block number <code>n</code>, it is
+<code>(n - shard_rotation_delay) / shard_rotation_interval</code>, rounded down, where the subtraction stops at zero. All blocks
+before <code>shard_rotation_interval + shard_rotation_delay</code> are therefore in rotation 0. With the planned values, a rotation
+lasts 360 blocks, about 72 minutes. <a href="../Sharding/Shard_assignment.html#rotations">Rotations</a> describes when rotations start and why.</p>
+<p>The rotation index selects a chain and a value in it, with integer division:</p>
+<pre><code class="language-text">chain_index = (rotation_index / CHAIN_LENGTH) % NUM_CHAINS
+value_index = CHAIN_LENGTH - 1 - rotation_index % CHAIN_LENGTH
+</code></pre>
+<p>Each chain serves \(2^{10} \) consecutive rotations, and its values are revealed backwards. Rotation 0 reveals value
+1023 of chain 0, one step before its chain end, and rotation 1023 reveals value 0. Then rotation 1024 reveals value 1023
+of chain 1, and so on.</p>
+<p>Revealing backwards keeps the next value secret. A verifier hashes the revealed value forward to the chain end and
+checks it against the root. The values it passes on the way belong to earlier rotations and are already public. The
+value of the next rotation is a preimage of the revealed one, so computing it means inverting the hash.</p>
+<p>The revealed value depends only on the rotation index, not on when the farm plotted or how often it wins. The number of
+steps to the chain end is therefore the same for all farms, and no farm can make its blocks more expensive to verify
+than those of others.</p>
+<p>After \(2^{18} \) rotations, chain 0 is used again, and the values of the previous cycle are revealed again. At about
+72 minutes per rotation, that takes about 36 years. From then on, anyone who recorded a farm’s earlier solutions can
+compute its shard as soon as a rotation’s entropy is known, before the farm reveals anything. That affects only the
+privacy of the assignment. Producing a block still needs a seal from the farm.</p>
+<h3 id="why-chains-and-a-tree"><a class="header" href="#why-chains-and-a-tree">Why chains and a tree</a></h3>
+<p>The simplest construction is one tree with a leaf for every rotation. With \(2^{18} \) leaves of 16 bytes, a solution
+would carry a proof of 18 nodes, 288 bytes, in addition to the value. Chains move part of that cost from proof size to
+hashing. Each 4 times longer chain removes two levels of the tree, 32 bytes of proof. In exchange, verification takes up
+to 4 times as many chain steps. At the other extreme, a single chain of \(2^{18} \) values needs no proof at all,
+but takes up to \(2^{18} \) sequential hashes to verify.</p>
+<p>\(2^8 \) chains of \(2^{10} \) values put the revealed value and its proof at 144 bytes. A verifier hashes at most
+\(2^{10} \) chain steps, plus 8 tree nodes. That is the same order of work as recovering the public key from a seal,
+which takes 2040 chain steps (see <a href="../Primitives/One_time_signatures.html">One-time signatures</a>). The steps of one chain depend on each other, so they can’t be
+hashed in parallel. The chains of several blocks can still be hashed at once.</p>
+<h3 id="what-a-solution-reveals"><a class="header" href="#what-a-solution-reveals">What a solution reveals</a></h3>
+<p>A <a href="/rust-docs/ab_core_primitives/solutions/struct.Solution.html"><code>Solution</code></a> carries the revealed shard membership commitment and the proof of its chain end. It doesn’t carry the
+rotation index or the chain index. The verifier derives the rotation index from the block. Every solution reveals the
+value, also on the beacon chain, because the verifier recomputes the farm commitments root from it (see
+<a href="#how-verifiers-get-the-roots">How verifiers get the roots</a>).</p>
+<h2 id="seal-key-commitments"><a class="header" href="#seal-key-commitments">Seal key commitments</a></h2>
+<p>A farm has <a href="/rust-docs/ab_core_primitives/wots_plus_c_seal/struct.WotsPlusCSealKeyIndex.html#associatedconstant.NUM_KEYS"><code>WotsPlusCSealKeyIndex::NUM_KEYS</code></a> WOTS+C seal keys, \(2^{20} \) of them, and seals every block with a new
+one (<a href="Farm_identity_and_seal_keys.html">Farm identity and seal keys</a> describes how they are derived and used). The seal key commitments tree
+(<a href="/rust-docs/ab_core_primitives/trees/type.SealKeyCommitmentsMerkleTree.html"><code>SealKeyCommitmentsMerkleTree</code></a>) has one leaf per seal key. The leaf at index <code>k</code> is the compressed 16-byte WOTS+C
+public key of the seal key with index <code>k</code>. The tree is balanced, with 16-byte nodes, and keyed with a key of the farm’s
+own (see <a href="#keys-bound-to-the-chain-and-the-farm">Keys bound to the chain and the farm</a>). Its 16-byte root is the seal
+key commitments root.</p>
+<p>A seal carries the key index, the signature and the proof of the public key in the tree, 20 nodes
+(<a href="/rust-docs/ab_core_primitives/block/header/struct.SealKeyCommitmentProof.html"><code>SealKeyCommitmentProof</code></a>). <a href="../Primitives/One_time_signatures.html">One-time signatures</a> describes how a verifier recovers the public key from the signature.</p>
+<h2 id="the-farm-commitments-root"><a class="header" href="#the-farm-commitments-root">The farm commitments root</a></h2>
+<p>The farm commitments root is a keyed hash of both roots and the seal type (<a href="/rust-docs/ab_core_primitives/solutions/struct.FarmCommitmentsRoot.html#method.derive"><code>FarmCommitmentsRoot::derive()</code></a>), with the
+fixed key <code>hash("farm-commitments-root")</code>:</p>
+<pre><code class="language-text">farm_commitments_root = keyed_hash(
+    farm_commitments_root_key,
+    shard_membership_commitments_root ‖ seal_key_commitments_root ‖ seal_type
+)
+</code></pre>
+<p>The seal type (<a href="/rust-docs/ab_core_primitives/block/header/enum.BlockHeaderSealType.html"><code>BlockHeaderSealType</code></a>) is an input, so one root can’t be opened with seals of two different types.</p>
+<p>The root is 32 bytes, because two sets of commitments with the same root would let a farm choose between two shards. It
+is never sent, so its size costs no header bytes. <a href="../Security.html#grinding-farm-commitments">Grinding farm commitments</a> describes what a collision in the 16-byte
+tree beneath it takes and gives.</p>
+<p>The root determines three things:</p>
+<ul>
+<li><strong>Sector IDs.</strong> A sector ID is the hash of the sector index, the history size and the farm commitments root, keyed
+with a fixed key (<a href="/rust-docs/ab_core_primitives/sectors/struct.SectorId.html#method.new"><code>SectorId::new()</code></a>). Everything about the encoding of a sector derives from its ID (see
+<a href="Plotting.html">Plotting</a>).</li>
+<li><strong>Replot points.</strong> The key that positions the replot points of the farm’s sectors is derived from the root (see
+<a href="Replot_schedule.html">Replot schedule</a>).</li>
+<li><strong>Shard assignment.</strong> The farm’s leaf shard is derived with a hash keyed with the root (see <a href="../Sharding/Shard_assignment.html">Shard assignment</a>).</li>
+</ul>
+<p>All three use the same root, so none of them can change without the others. A farm that wants other seal keys, other
+shard membership commitments or another shard needs a new root, and with it new sector IDs, so the whole farm has to be
+replotted. The reverse matters too: all sectors with the same root are on the same shard (see
+<a href="../Sharding/Farming_on_many_chains.html#why-the-size-of-a-farm-is-limited">Why the size of a farm is limited</a>).</p>
+<h2 id="keys-bound-to-the-chain-and-the-farm"><a class="header" href="#keys-bound-to-the-chain-and-the-farm">Keys bound to the chain and the farm</a></h2>
+<p>Every hash of farm commitments is keyed, with one key per purpose:</p>
+<ul>
+<li>The steps of shard membership commitment chains, the shard membership commitments tree and the farm commitments root
+use fixed keys, the same on every chain. The farm’s secret seed keys only value 0 of each chain.</li>
+<li>The WOTS+C public seed of the farm’s seal keys and the seal key commitments tree use keys derived with BLAKE3’s
+<code>derive_key</code> from the genesis root and the farm’s shard membership commitments root (<a href="/rust-docs/ab_core_primitives/farm_commitments/struct.SealKeyHashingKeys.html"><code>SealKeyHashingKeys</code></a>). They are
+different for every chain, and for every farm with its own shard membership commitments.</li>
+</ul>
+<p>All inputs are public, so anyone can derive these keys. Each purpose has its own key (see <a href="../Primitives/Hashing_and_Merkle_trees.html#keys-as-domain-separators">Keys as domain separators</a>).
+The farm commitments root commits to the seal keys, so another chain gives another farm commitments root, and plots made
+for one chain are useless on any other.</p>
+<p>The genesis root matters for launch. It becomes known only shortly before launch, and without it no farm can compute its
+seal key commitments. So nothing can be plotted before the chain starts (see <a href="../Blocks/Genesis_and_bootstrap.html">Genesis and bootstrap</a>).</p>
+<h3 id="why-only-seal-keys-depend-on-the-farm-and-the-chain"><a class="header" href="#why-only-seal-keys-depend-on-the-farm-and-the-chain">Why only seal keys depend on the farm and the chain</a></h3>
+<p>If all farms used the same hash functions, a single search for a preimage or a second preimage would target the values
+of all of them at once, and each attempt would be more likely to hit one. With about \(2^{20} \) farms, an attack that
+costs \(2^{128} \) hashes against one farm costs about \(2^{108} \) against some farm. Keys that differ between
+farms prevent that.</p>
+<p>For seal keys, such a search would be fatal. An attacker could build a path from a key of their own and vary its last
+node until it matches the seal key commitments root of any farm. That key would then seal every solution of that farm.
+So the keys of seal keys depend on the farm.</p>
+<p>Shard membership commitments can’t have keys of their own per farm. Their root is the first value of the farm that a
+verifier computes, so there is nothing to derive such keys from, and every solution would have to carry another value.
+Sharing the keys costs little. A preimage search for the next value targets all farms at once, but about \(2^{108} \)
+hashes only reveal the next shard of one farm, which the search can’t choose, for one rotation, and only if the search
+ends before the farm reveals the value itself. <a href="../Security.html">Security</a> also covers collisions in the tree. Deriving the keys from the
+genesis root would only stop a search from starting before launch, which is short compared to the life of the chain.</p>
+<h2 id="how-verifiers-get-the-roots"><a class="header" href="#how-verifiers-get-the-roots">How verifiers get the roots</a></h2>
+<p>No root is sent. A block header carries the solution and the seal, as it would anyway. The verifier recomputes the farm
+commitments root from them (<a href="/rust-docs/ab_core_primitives/solutions/struct.Solution.html#method.farm_commitments_root"><code>Solution::farm_commitments_root()</code></a>):</p>
+<ol>
+<li>It derives the rotation index from the block, for a beacon chain block from its block number. It hashes the
+revealed shard membership commitment forward to its chain end. It computes the shard membership commitments root from
+the proof at the chain’s index (<a href="/rust-docs/ab_core_primitives/solutions/struct.Solution.html#method.shard_membership_commitments_root"><code>Solution::shard_membership_commitments_root()</code></a>).</li>
+<li>It derives the keys of the farm’s seal keys from that root and the genesis root of the chain.</li>
+<li>It recovers the seal’s public key from the signature and the pre-seal hash. It computes the seal key commitments root
+from the proof at the key index.</li>
+<li>It hashes both roots and the seal type into the farm commitments root.</li>
+</ol>
+<p>With that root, the verifier derives the sector ID and checks the rest of the solution. The revealed value, both proofs
+and the recovered public key have no checks of their own. If any of them is wrong, the root is different, and with it
+the sector ID and the Proof-of-Space seed, so the Proof-of-Space check fails. On an intermediate or leaf shard block, a
+wrong root usually fails earlier, because it gives another shard.</p>
+<p>Only two things are rejected directly: a key index out of range, when the header is parsed, and a signature whose
+message digest doesn’t have the required digit sum, because no public key can be recovered from it (see
+<a href="../Primitives/One_time_signatures.html">One-time signatures</a>). The latter is also what usually happens if the revealed value or its proof is wrong, because the
+seal is then checked with other keys. <a href="../Blocks/Block_verification.html">Block verification</a> describes the order of all checks.</p>
+<p>Sending the roots would only add bytes, and a check that they match what the seal and the solution prove anyway.</p>
+<h2 id="implementation-notes"><a class="header" href="#implementation-notes">Implementation notes</a></h2>
+<p>The farmer doesn’t keep all of a farm’s commitments. <a href="/rust-docs/ab_farmer_components/farm_commitments/struct.ShardMembershipCommitments.html"><code>ShardMembershipCommitments</code></a> holds the 256 chain ends, 4 KiB, and
+their root, and <a href="/rust-docs/ab_farmer_components/farm_commitments/struct.FarmCommitments.html"><code>FarmCommitments</code></a> adds the farm commitments root. The farmer computes the chain ends when the farm
+starts, about \(2^{18} \) hashes, before it opens its seal keys, whose keys depend on their root. When a solution
+needs a shard membership commitment, the farmer hashes its chain from value 0 up to the revealed value, at most
+\(2^{10} \) steps. It computes the proof from the chain ends.</p>
+<p>Generating all \(2^{20} \) seal key public keys is far more expensive. It is done once per identity and chain. Only
+the roots of \(2^{12} \) subtrees of 256 consecutive keys are stored, together with the root. The tree over the
+subtree roots has the same root as the whole tree (see <a href="../Primitives/Hashing_and_Merkle_trees.html#composability">Composability</a>). Before a key of a subtree is
+used, the farmer generates the public keys of that subtree again to compute the proofs. The <a href="/rust-docs/ab_farmer_components/seal_keys/index.html"><code>seal_keys</code></a> module
+describes the storage.</p>
+
+                    </main>
+
+                    <nav class="nav-wrapper" aria-label="Page navigation">
+                        <!-- Mobile navigation buttons -->
+                            <a rel="prev" href="../../Consensus/Farming/Farm_identity_and_seal_keys.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                            </a>
+
+                            <a rel="next prefetch" href="../../Consensus/Farming/Plotting.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                            </a>
+
+                        <div style="clear: both"></div>
+                    </nav>
+                </div>
+            </div>
+
+            <nav class="nav-wide-wrapper" aria-label="Page navigation">
+                    <a rel="prev" href="../../Consensus/Farming/Farm_identity_and_seal_keys.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                    </a>
+
+                    <a rel="next prefetch" href="../../Consensus/Farming/Plotting.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                    </a>
+            </nav>
+
+        </div>
+
+        <template id=fa-eye><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M288 32c-80.8 0-145.5 36.8-192.6 80.6C48.6 156 17.3 208 2.5 243.7c-3.3 7.9-3.3 16.7 0 24.6C17.3 304 48.6 356 95.4 399.4C142.5 443.2 207.2 480 288 480s145.5-36.8 192.6-80.6c46.8-43.5 78.1-95.4 93-131.1c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C433.5 68.8 368.8 32 288 32zM432 256c0 79.5-64.5 144-144 144s-144-64.5-144-144s64.5-144 144-144s144 64.5 144 144zM288 192c0 35.3-28.7 64-64 64c-11.5 0-22.3-3-31.6-8.4c-.2 2.8-.4 5.5-.4 8.4c0 53 43 96 96 96s96-43 96-96s-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6z"/></svg></span></template>
+        <template id=fa-eye-slash><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M38.8 5.1C28.4-3.1 13.3-1.2 5.1 9.2S-1.2 34.7 9.2 42.9l592 464c10.4 8.2 25.5 6.3 33.7-4.1s6.3-25.5-4.1-33.7L525.6 386.7c39.6-40.6 66.4-86.1 79.9-118.4c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C465.5 68.8 400.8 32 320 32c-68.2 0-125 26.3-169.3 60.8L38.8 5.1zM223.1 149.5C248.6 126.2 282.7 112 320 112c79.5 0 144 64.5 144 144c0 24.9-6.3 48.3-17.4 68.7L408 294.5c5.2-11.8 8-24.8 8-38.5c0-53-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6c0 10.2-2.4 19.8-6.6 28.3l-90.3-70.8zm223.1 298L373 389.9c-16.4 6.5-34.3 10.1-53 10.1c-79.5 0-144-64.5-144-144c0-6.9 .5-13.6 1.4-20.2L83.1 161.5C60.3 191.2 44 220.8 34.5 243.7c-3.3 7.9-3.3 16.7 0 24.6c14.9 35.7 46.2 87.7 93 131.1C174.5 443.2 239.2 480 320 480c47.8 0 89.9-12.9 126.2-32.5z"/></svg></span></template>
+        <template id=fa-copy><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M502.6 70.63l-61.25-61.25C435.4 3.371 427.2 0 418.7 0H255.1c-35.35 0-64 28.66-64 64l.0195 256C192 355.4 220.7 384 256 384h192c35.2 0 64-28.8 64-64V93.25C512 84.77 508.6 76.63 502.6 70.63zM464 320c0 8.836-7.164 16-16 16H255.1c-8.838 0-16-7.164-16-16L239.1 64.13c0-8.836 7.164-16 16-16h128L384 96c0 17.67 14.33 32 32 32h47.1V320zM272 448c0 8.836-7.164 16-16 16H63.1c-8.838 0-16-7.164-16-16L47.98 192.1c0-8.836 7.164-16 16-16H160V128H63.99c-35.35 0-64 28.65-64 64l.0098 256C.002 483.3 28.66 512 64 512h192c35.2 0 64-28.8 64-64v-32h-47.1L272 448z"/></svg></span></template>
+        <template id=fa-play><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M73 39c-14.8-9.1-33.4-9.4-48.5-.9S0 62.6 0 80V432c0 17.4 9.4 33.4 24.5 41.9s33.7 8.1 48.5-.9L361 297c14.3-8.7 23-24.2 23-41s-8.7-32.2-23-41L73 39z"/></svg></span></template>
+        <template id=fa-clock-rotate-left><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M75 75L41 41C25.9 25.9 0 36.6 0 57.9V168c0 13.3 10.7 24 24 24H134.1c21.4 0 32.1-25.9 17-41l-30.8-30.8C155 85.5 203 64 256 64c106 0 192 86 192 192s-86 192-192 192c-40.8 0-78.6-12.7-109.7-34.4c-14.5-10.1-34.4-6.6-44.6 7.9s-6.6 34.4 7.9 44.6C151.2 495 201.7 512 256 512c141.4 0 256-114.6 256-256S397.4 0 256 0C185.3 0 121.3 28.7 75 75zm181 53c-13.3 0-24 10.7-24 24V256c0 6.4 2.5 12.5 7 17l72 72c9.4 9.4 24.6 9.4 33.9 0s9.4-24.6 0-33.9l-65-65V152c0-13.3-10.7-24-24-24z"/></svg></span></template>
+
+
+
+        <script>
+            window.playground_copyable = true;
+        </script>
+
+
+        <script src="../../elasticlunr-ef4e11c1.min.js"></script>
+        <script src="../../mark-09e88c2c.min.js"></script>
+        <script src="../../searcher-09f2665d.js"></script>
+
+        <script src="../../clipboard-1626706a.min.js"></script>
+        <script src="../../highlight-abc7f01d.js"></script>
+        <script src="../../book-609e4cb8.js"></script>
+
+        <!-- Custom JS scripts -->
+
+
+
+    </div>
+    </body>
+</html>

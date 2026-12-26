@@ -1,0 +1,479 @@
+<!DOCTYPE HTML>
+<html lang="en" class="light sidebar-visible" dir="ltr">
+    <head>
+        <!-- Book generated using mdBook -->
+        <meta charset="UTF-8">
+        <title>Proof-of-Space - Project Abundance</title>
+
+
+        <!-- Custom HTML head -->
+
+        <meta name="description" content="">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="theme-color" content="#ffffff">
+
+        <link rel="icon" href="../../favicon-de23e50b.svg">
+        <link rel="shortcut icon" href="../../favicon-8114d1fc.png">
+        <link rel="stylesheet" href="../../css/variables-8adf115d.css">
+        <link rel="stylesheet" href="../../css/general-e96d0476.css">
+        <link rel="stylesheet" href="../../css/chrome-d279d366.css">
+        <link rel="stylesheet" href="../../css/print-9e4910d8.css" media="print">
+
+        <!-- Fonts -->
+        <link rel="stylesheet" href="../../fonts/fonts-9644e21d.css">
+
+        <!-- Highlight.js Stylesheets -->
+        <link rel="stylesheet" id="mdbook-highlight-css" href="../../highlight-493f70e1.css">
+        <link rel="stylesheet" id="mdbook-tomorrow-night-css" href="../../tomorrow-night-4c0ae647.css">
+        <link rel="stylesheet" id="mdbook-ayu-highlight-css" href="../../ayu-highlight-3fdfc3ac.css">
+
+        <!-- Custom theme stylesheets -->
+
+        <!-- MathJax -->
+        <script async src="https://cdnjs.cloudflare.com/ajax/libs/mathjax/2.7.1/MathJax.js?config=TeX-AMS-MML_HTMLorMML"></script>
+
+        <!-- Provide site root and default themes to javascript -->
+        <script>
+            const path_to_root = "../../";
+            const default_light_theme = "light";
+            const default_dark_theme = "ayu";
+            window.path_to_searchindex_js = "../../searchindex-31ae4a93.js";
+        </script>
+        <!-- Start loading toc.js asap -->
+        <script src="../../toc-7b819d76.js"></script>
+    </head>
+    <body>
+    <div id="mdbook-help-container">
+        <div id="mdbook-help-popup">
+            <h2 class="mdbook-help-title">Keyboard shortcuts</h2>
+            <div>
+                <p>Press <kbd>←</kbd> or <kbd>→</kbd> to navigate between chapters</p>
+                <p>Press <kbd>S</kbd> or <kbd>/</kbd> to search in the book</p>
+                <p>Press <kbd>?</kbd> to show this help</p>
+                <p>Press <kbd>Esc</kbd> to hide this help</p>
+            </div>
+        </div>
+    </div>
+    <div id="mdbook-body-container">
+        <!-- Work around some values being stored in localStorage wrapped in quotes -->
+        <script>
+            try {
+                let theme = localStorage.getItem('mdbook-theme');
+                let sidebar = localStorage.getItem('mdbook-sidebar');
+
+                if (theme.startsWith('"') && theme.endsWith('"')) {
+                    localStorage.setItem('mdbook-theme', theme.slice(1, theme.length - 1));
+                }
+
+                if (sidebar.startsWith('"') && sidebar.endsWith('"')) {
+                    localStorage.setItem('mdbook-sidebar', sidebar.slice(1, sidebar.length - 1));
+                }
+            } catch (e) { }
+        </script>
+
+        <!-- Set the theme before any content is loaded, prevents flash -->
+        <script>
+            const default_theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? default_dark_theme : default_light_theme;
+            let theme;
+            try { theme = localStorage.getItem('mdbook-theme'); } catch(e) { }
+            if (theme === null || theme === undefined) { theme = default_theme; }
+            const html = document.documentElement;
+            html.classList.remove('light')
+            html.classList.add(theme);
+            html.classList.add("js");
+        </script>
+
+        <input type="checkbox" id="mdbook-sidebar-toggle-anchor" class="hidden">
+
+        <!-- Hide / unhide sidebar before it is displayed -->
+        <script>
+            let sidebar = null;
+            const sidebar_toggle = document.getElementById("mdbook-sidebar-toggle-anchor");
+            if (document.body.clientWidth >= 1080) {
+                try { sidebar = localStorage.getItem('mdbook-sidebar'); } catch(e) { }
+                sidebar = sidebar || 'visible';
+            } else {
+                sidebar = 'hidden';
+                sidebar_toggle.checked = false;
+            }
+            if (sidebar === 'visible') {
+                sidebar_toggle.checked = true;
+            } else {
+                html.classList.remove('sidebar-visible');
+            }
+        </script>
+
+        <nav id="mdbook-sidebar" class="sidebar" aria-label="Table of contents">
+            <!-- populated by js -->
+            <mdbook-sidebar-scrollbox class="sidebar-scrollbox"></mdbook-sidebar-scrollbox>
+            <noscript>
+                <iframe class="sidebar-iframe-outer" src="../../toc.html"></iframe>
+            </noscript>
+            <div id="mdbook-sidebar-resize-handle" class="sidebar-resize-handle">
+                <div class="sidebar-resize-indicator"></div>
+            </div>
+        </nav>
+
+        <div id="mdbook-page-wrapper" class="page-wrapper">
+
+            <div class="page">
+                <div id="mdbook-menu-bar-hover-placeholder"></div>
+                <div id="mdbook-menu-bar" class="menu-bar sticky">
+                    <div class="left-buttons">
+                        <label id="mdbook-sidebar-toggle" class="icon-button" for="mdbook-sidebar-toggle-anchor" title="Toggle Table of Contents" aria-label="Toggle Table of Contents" aria-controls="mdbook-sidebar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M0 96C0 78.3 14.3 64 32 64H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32C14.3 128 0 113.7 0 96zM0 256c0-17.7 14.3-32 32-32H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32c-17.7 0-32-14.3-32-32zM448 416c0 17.7-14.3 32-32 32H32c-17.7 0-32-14.3-32-32s14.3-32 32-32H416c17.7 0 32 14.3 32 32z"/></svg></span>
+                        </label>
+                        <button id="mdbook-theme-toggle" class="icon-button" type="button" title="Change theme" aria-label="Change theme" aria-haspopup="true" aria-expanded="false" aria-controls="mdbook-theme-list">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M371.3 367.1c27.3-3.9 51.9-19.4 67.2-42.9L600.2 74.1c12.6-19.5 9.4-45.3-7.6-61.2S549.7-4.4 531.1 9.6L294.4 187.2c-24 18-38.2 46.1-38.4 76.1L371.3 367.1zm-19.6 25.4l-116-104.4C175.9 290.3 128 339.6 128 400c0 3.9 .2 7.8 .6 11.6c1.8 17.5-10.2 36.4-27.8 36.4H96c-17.7 0-32 14.3-32 32s14.3 32 32 32H240c61.9 0 112-50.1 112-112c0-2.5-.1-5-.2-7.5z"/></svg></span>
+                        </button>
+                        <ul id="mdbook-theme-list" class="theme-popup" aria-label="Themes" role="menu">
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-default_theme">Auto</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-light">Light</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-rust">Rust</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-coal">Coal</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-navy">Navy</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-ayu">Ayu</button></li>
+                        </ul>
+                        <button id="mdbook-search-toggle" class="icon-button" type="button" title="Search (`/`)" aria-label="Toggle Searchbar" aria-expanded="false" aria-keyshortcuts="/ s" aria-controls="mdbook-searchbar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M416 208c0 45.9-14.9 88.3-40 122.7L502.6 457.4c12.5 12.5 12.5 32.8 0 45.3s-32.8 12.5-45.3 0L330.7 376c-34.4 25.2-76.8 40-122.7 40C93.1 416 0 322.9 0 208S93.1 0 208 0S416 93.1 416 208zM208 352c79.5 0 144-64.5 144-144s-64.5-144-144-144S64 128.5 64 208s64.5 144 144 144z"/></svg></span>
+                        </button>
+                    </div>
+
+                    <h1 class="menu-title">Project Abundance</h1>
+
+                    <div class="right-buttons">
+                        <a href="../../print.html" title="Print this book" aria-label="Print this book">
+                            <span class=fa-svg id="print-button"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M128 0C92.7 0 64 28.7 64 64v96h64V64H354.7L384 93.3V160h64V93.3c0-17-6.7-33.3-18.7-45.3L400 18.7C388 6.7 371.7 0 354.7 0H128zM384 352v32 64H128V384 368 352H384zm64 32h32c17.7 0 32-14.3 32-32V256c0-35.3-28.7-64-64-64H64c-35.3 0-64 28.7-64 64v96c0 17.7 14.3 32 32 32H64v64c0 35.3 28.7 64 64 64H384c35.3 0 64-28.7 64-64V384zm-16-88c-13.3 0-24-10.7-24-24s10.7-24 24-24s24 10.7 24 24s-10.7 24-24 24z"/></svg></span>
+                        </a>
+                        <a href="https://github.com/nazar-pc/abundance/tree/main/website/book" title="Git repository" aria-label="Git repository">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 496 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M165.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6zm-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3zm44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9zM244.8 8C106.1 8 0 113.3 0 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C428.2 457.8 496 362.9 496 252 496 113.3 383.5 8 244.8 8zM97.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1zm-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7zm32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1zm-11.4-14.7c-1.6 1-1.6 3.6 0 5.9 1.6 2.3 4.3 3.3 5.6 2.3 1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2z"/></svg></span>
+                        </a>
+
+                    </div>
+                </div>
+
+                <div id="mdbook-search-wrapper" class="hidden">
+                    <form id="mdbook-searchbar-outer" class="searchbar-outer">
+                        <div class="search-wrapper">
+                            <input type="search" id="mdbook-searchbar" name="searchbar" placeholder="Search this book ..." aria-controls="mdbook-searchresults-outer" aria-describedby="searchresults-header">
+                            <div class="spinner-wrapper">
+                                <span class=fa-svg id="fa-spin"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M304 48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zm0 416c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM48 304c26.5 0 48-21.5 48-48s-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48zm464-48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM142.9 437c18.7-18.7 18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zm0-294.2c18.7-18.7 18.7-49.1 0-67.9S93.7 56.2 75 75s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zM369.1 437c18.7 18.7 49.1 18.7 67.9 0s18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9z"/></svg></span>
+                            </div>
+                        </div>
+                    </form>
+                    <div id="mdbook-searchresults-outer" class="searchresults-outer hidden">
+                        <div id="mdbook-searchresults-header" class="searchresults-header"></div>
+                        <ul id="mdbook-searchresults">
+                        </ul>
+                    </div>
+                </div>
+
+                <!-- Apply ARIA attributes after the sidebar and the sidebar toggle button are added to the DOM -->
+                <script>
+                    document.getElementById('mdbook-sidebar-toggle').setAttribute('aria-expanded', sidebar === 'visible');
+                    document.getElementById('mdbook-sidebar').setAttribute('aria-hidden', sidebar !== 'visible');
+                    Array.from(document.querySelectorAll('#mdbook-sidebar a')).forEach(function(link) {
+                        link.setAttribute('tabIndex', sidebar === 'visible' ? 0 : -1);
+                    });
+                </script>
+
+                <div id="mdbook-content" class="content">
+                    <main>
+                        <h1 id="proof-of-space"><a class="header" href="#proof-of-space">Proof-of-Space</a></h1>
+<p>Proof-of-Space is a function that turns a 32-byte seed into a set of proofs. Generating the proofs takes tens of MiB of
+memory and millions of hashes. Checking any one of them takes less than a hundred hashes and no memory to
+speak of.</p>
+<p>Consensus uses it as a <strong>masking function</strong>. When a farm plots archived history, every stored chunk is combined with the
+hash of a proof. The proof is derived from a seed unique to that record of that farm. So the plot is a replica nobody
+else holds, and nobody can produce it on demand.</p>
+<p>This page describes the function by itself: how its tables are built, how proofs are found and verified, and why
+generating them costs far more than storing what they encode. It assumes <a href="Hashing_and_Merkle_trees.html">Hashing and Merkle trees</a>. <a href="../Farming/Plotting.html">Plotting</a>
+describes how the proofs are applied to records, and <a href="../Farming/Proving.html">Proving</a> how a proof ends up in a solution.</p>
+<blockquote class="blockquote-tag blockquote-tag-tip">
+<p class="blockquote-tag-title"><svg viewbox="0 0 16 16" width="18" height="18"><path d="M8 1.5c-2.363 0-4 1.69-4 3.75 0 .984.424 1.625.984 2.304l.214.253c.223.264.47.556.673.848.284.411.537.896.621 1.49a.75.75 0 0 1-1.484.211c-.04-.282-.163-.547-.37-.847a8.456 8.456 0 0 0-.542-.68c-.084-.1-.173-.205-.268-.32C3.201 7.75 2.5 6.766 2.5 5.25 2.5 2.31 4.863 0 8 0s5.5 2.31 5.5 5.25c0 1.516-.701 2.5-1.328 3.259-.095.115-.184.22-.268.319-.207.245-.383.453-.541.681-.208.3-.33.565-.37.847a.751.751 0 0 1-1.485-.212c.084-.593.337-1.078.621-1.489.203-.292.45-.584.673-.848.075-.088.147-.173.213-.253.561-.679.985-1.32.985-2.304 0-2.06-1.637-3.75-4-3.75ZM5.75 12h4.5a.75.75 0 0 1 0 1.5h-4.5a.75.75 0 0 1 0-1.5ZM6 15.25a.75.75 0 0 1 .75-.75h2.5a.75.75 0 0 1 0 1.5h-2.5a.75.75 0 0 1-.75-.75Z"></path></svg>Tip</p>
+<p><strong>From Chia</strong></p>
+<p>The tables, the matching function and the proof format are those of <a href="https://www.chia.net/assets/proof_of_space.pdf">Chia’s Proof-of-Space</a>, and masking archived
+history with its proofs comes from Subspace. Only Chia’s first phase is used, building the tables, because tables are
+never stored. Subspace uses the same implementation. The only difference is which proof belongs to which s-bucket:
+Abundance uses the s-bucket index as the challenge directly, while Subspace converts its byte order first.</p>
+</blockquote>
+<h2 id="the-interface"><a class="header" href="#the-interface">The interface</a></h2>
+<p>From the outside, Proof-of-Space has two operations, provided by the <a href="/rust-docs/ab_proof_of_space/index.html"><code>ab-proof-of-space</code></a> crate:</p>
+<ul>
+<li><strong>Create proofs:</strong> given a seed (<a href="/rust-docs/ab_core_primitives/pos/struct.PosSeed.html"><code>PosSeed</code></a>, 32 bytes), produce exactly \(2^{15} \) proofs, each for a distinct
+s-bucket, together with a map of which s-buckets have one (<a href="/rust-docs/ab_proof_of_space/struct.PosProofs.html"><code>PosProofs</code></a>).</li>
+<li><strong>Verify:</strong> given a seed, an s-bucket and a proof (<a href="/rust-docs/ab_core_primitives/pos/struct.PosProof.html"><code>PosProof</code></a>, 160 bytes), return whether the proof is valid.</li>
+</ul>
+<p>An s-bucket is a 16-bit index (<a href="/rust-docs/ab_core_primitives/sectors/struct.SBucket.html"><code>SBucket</code></a>), so there are \(2^{16} \) of them. Records are erasure coded to match: an
+extended record has one chunk per s-bucket (see <a href="Erasure_coding.html">Erasure coding</a>), and the s-bucket of a proof is the position of the
+chunk it masks. Half of the chunks are enough to recover a record, so a farm keeps \(2^{15} \) of them, one per
+proof.</p>
+<p>In consensus, the seed of a record is derived from its sector ID and its offset in the sector
+(<a href="/rust-docs/ab_core_primitives/sectors/struct.SectorId.html"><code>SectorId::derive_evaluation_seed()</code></a>). So every record of every sector of every farm gets its own proofs.</p>
+<h2 id="parameters"><a class="header" href="#parameters">Parameters</a></h2>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Parameter</th><th>Value</th><th>Meaning</th></tr>
+</thead>
+<tbody>
+<tr><td><code>K</code></td><td>20</td><td>Size parameter: the first table has \( 2^K \) entries</td></tr>
+<tr><td><code>PARAM_EXT</code></td><td>6</td><td>Extra bits appended to every <code>y</code> to make collisions rarer</td></tr>
+<tr><td><code>PARAM_M</code></td><td>64 (\( 2^{PARAM\_EXT} \))</td><td>Number of matching targets of every entry</td></tr>
+<tr><td><code>PARAM_B</code></td><td>119</td><td>Matching function parameter</td></tr>
+<tr><td><code>PARAM_C</code></td><td>127</td><td>Matching function parameter</td></tr>
+<tr><td><code>PARAM_BC</code></td><td>15113 (<code>PARAM_B · PARAM_C</code>)</td><td>Bucket size: the range of <code>y</code> values in one bucket</td></tr>
+</tbody>
+</table>
+</div>
+<p><code>K</code> is a constant of the protocol (<a href="/rust-docs/ab_core_primitives/pos/struct.PosProof.html"><code>PosProof::K</code></a>), not a chain parameter. Changing it would change every proof and its
+size. The other parameters are Chia’s.</p>
+<h2 id="tables"><a class="header" href="#tables">Tables</a></h2>
+<p>Proofs come from seven tables \(t_1, \dots, t_7 \), each derived from the previous one. Every entry has a value <code>y</code>
+of <code>K + PARAM_EXT</code> bits. Entries of \(t_2, \dots, t_7 \) also point to the two entries of the previous table they
+were made from. Each table has about \(2^K \) entries.</p>
+<h3 id="the-first-table"><a class="header" href="#the-first-table">The first table</a></h3>
+<p>The first table has an entry for every <code>x</code> from 0 to \(2^K - 1 \). Its value is \(y = f_1(x) \):</p>
+<ol>
+<li>Generate the keystream of the ChaCha8 stream cipher, keyed with the seed, with a zero nonce.</li>
+<li>Take the <code>K</code> bits of the keystream that start at bit \(x \cdot K \).</li>
+<li>Append the <code>PARAM_EXT</code> most significant bits of <code>x</code>.</li>
+</ol>
+<p>So <code>y</code> has <code>K + PARAM_EXT</code> bits. The appended bits of <code>x</code> make collisions between <code>y</code> values rarer. Every <code>x</code> reads its
+own slice of the keystream. So \(f_1 \) of a single <code>x</code> can be computed without the keystream before it, which is
+what verification relies on.</p>
+<h3 id="buckets-and-matching"><a class="header" href="#buckets-and-matching">Buckets and matching</a></h3>
+<p>Each table after the first is built from pairs of matching entries of the previous table:</p>
+<ol>
+<li><strong>Buckets.</strong> The range of <code>y</code> values is split into consecutive buckets of <code>PARAM_BC</code> values each. Bucket 0 holds the
+entries with <code>y</code> from 0 to <code>PARAM_BC - 1</code>, bucket 1 those with the next <code>PARAM_BC</code> values, and so on. With entries
+sorted by <code>y</code>, every bucket is a run of consecutive entries.</li>
+<li><strong>Sliding window.</strong> Matches are only searched within a window of two adjacent buckets. The window slides over the
+table one bucket at a time: buckets 0 and 1, then buckets 1 and 2, and so on.</li>
+<li><strong>Matching function.</strong> For every entry of the left bucket, the matching function gives <code>PARAM_M</code> target values in
+the right bucket. Every right entry with one of those values matches. A left entry can match several right entries,
+or none.</li>
+<li><strong>New entries.</strong> Every match becomes an entry of the next table, as described below.</li>
+</ol>
+<pre><svg xmlns="http://www.w3.org/2000/svg" data-d2-version="v0.12.0" preserveaspectratio="xMinYMin meet" viewbox="0 0 628 600"><svg class="d2-156933966 d2-svg" width="628" height="600" viewbox="11 11 628 600"><rect x="11" y="11" width="628" height="600" class=" fill-N7" stroke-width="0" /><style>.d2-156933966 .text-bold{font-family:d2-156933966-font-bold}@font-face{font-family:d2-156933966-font-bold;src:url(data:font/woff2;base64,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)}.shape{shape-rendering:geometricPrecision;stroke-linejoin:round}.connection{stroke-linecap:round;stroke-linejoin:round}.d2-156933966 .fill-N1{fill:#1c2128}.d2-156933966 .fill-N7{fill:transparent}.d2-156933966 .fill-B1{fill:#33597f}.d2-156933966 .fill-B6{fill:#fafcfe}.d2-156933966 .fill-AA4{fill:#f6e1d0}.d2-156933966 .stroke-B1{stroke:#33597f}.d2-156933966 .stroke-B2{stroke:#55799e}.appendix text.text{fill:#1c2128}@media screen and (prefers-color-scheme:dark){.d2-156933966 .fill-N1{fill:#d5dae1}.d2-156933966 .fill-N7{fill:transparent}.d2-156933966 .fill-B1{fill:#82aedb}.d2-156933966 .fill-B6{fill:#2a3c52}.d2-156933966 .fill-AA4{fill:#4a3426}.d2-156933966 .stroke-B1{stroke:#82aedb}.d2-156933966 .stroke-B2{stroke:#5b81a8}.appendix text.text{fill:#d5dae1}} </style><g class="eTE2"><g class="shape"><rect x="22" y="22" width="47" height="44" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="45.5" y="49.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">16</text></g><g class="eTQy"><g class="shape"><rect x="21" y="86" width="48" height="44" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="45" y="113.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">42</text></g><g class="eTEzMQ=="><g class="shape"><rect x="14" y="171" width="55" height="44" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="41.5" y="198.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">131</text></g><g class="eTE3NQ=="><g class="shape"><rect x="14" y="235" width="55" height="44" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="41.5" y="262.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">175</text></g><g class="eTIwOA=="><g class="shape"><rect x="13" y="299" width="56" height="44" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="41" y="326.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">208</text></g><g class="eTI1NA=="><g class="shape"><rect x="12" y="363" width="57" height="44" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="40.5" y="390.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">254</text></g><g class="eTI5MA=="><g class="shape"><rect x="13" y="427" width="56" height="44" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="41" y="454.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">290</text></g><g class="eTMxNw=="><g class="shape"><rect x="13" y="491" width="56" height="44" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="41" y="518.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">317</text></g><g class="eTM2Mg=="><g class="shape"><rect x="13" y="555" width="56" height="44" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="41" y="582.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">362</text></g><g class="YjA="><g class="shape"><path d="M 149 36 C 149 12 203 12 209 12 C 215 12 269 12 269 36 V 117 C 269 141 215 141 209 141 C 203 141 149 141 149 117 V 36 Z" class=" stroke-B1 fill-AA4" style="stroke-width:1.5;" /><path d="M 149 36 C 149 60 203 60 209 60 C 215 60 269 60 269 36" class=" stroke-B1 fill-AA4" style="stroke-width:1.5;" /></g><text x="209" y="86" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px"><tspan x="209" dy="0">bucket 0</tspan><tspan x="209" dy="18.5">16, 42</tspan></text></g><g class="YjE="><g class="shape"><path d="M 149 185 C 149 161 203 161 209 161 C 215 161 269 161 269 185 V 266 C 269 290 215 290 209 290 C 203 290 149 290 149 266 V 185 Z" class=" stroke-B1 fill-AA4" style="stroke-width:1.5;" /><path d="M 149 185 C 149 209 203 209 209 209 C 215 209 269 209 269 185" class=" stroke-B1 fill-AA4" style="stroke-width:1.5;" /></g><text x="209" y="235" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px"><tspan x="209" dy="0">bucket 1</tspan><tspan x="209" dy="18.5">131, 175</tspan></text></g><g class="YjI="><g class="shape"><path d="M 149 345 C 149 321 203 321 209 321 C 215 321 269 321 269 345 V 426 C 269 450 215 450 209 450 C 203 450 149 450 149 426 V 345 Z" class=" stroke-B1 fill-AA4" style="stroke-width:1.5;" /><path d="M 149 345 C 149 369 203 369 209 369 C 215 369 269 369 269 345" class=" stroke-B1 fill-AA4" style="stroke-width:1.5;" /></g><text x="209" y="395" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px"><tspan x="209" dy="0">bucket 2</tspan><tspan x="209" dy="18.5">208, 254, 290</tspan></text></g><g class="YjM="><g class="shape"><path d="M 149 505 C 149 481 203 481 209 481 C 215 481 269 481 269 505 V 586 C 269 610 215 610 209 610 C 203 610 149 610 149 586 V 505 Z" class=" stroke-B1 fill-AA4" style="stroke-width:1.5;" /><path d="M 149 505 C 149 529 203 529 209 529 C 215 529 269 529 269 505" class=" stroke-B1 fill-AA4" style="stroke-width:1.5;" /></g><text x="209" y="555" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px"><tspan x="209" dy="0">bucket 3</tspan><tspan x="209" dy="18.5">317, 362</tspan></text></g><g class="bTAx"><g class="shape"><ellipse rx="54.5" ry="40" cx="403.5" cy="135" class="shape stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="403.5" y="140.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">M(0, 1)</text></g><g class="bTEy"><g class="shape"><ellipse rx="54.5" ry="40" cx="403.5" cy="300" class="shape stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="403.5" y="305.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">M(1, 2)</text></g><g class="bTIz"><g class="shape"><ellipse rx="54.5" ry="40" cx="403.5" cy="481" class="shape stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="403.5" y="486.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">M(2, 3)</text></g><g class="ZTE="><g class="shape"><rect x="538" y="113" width="91" height="44" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="583.5" y="140.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">(16, 175)</text></g><g class="ZTI="><g class="shape"><rect x="538" y="246" width="100" height="44" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="588" y="273.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">(131, 208)</text></g><g class="ZTM="><g class="shape"><rect x="538" y="310" width="100" height="44" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="588" y="337.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">(175, 290)</text></g><g class="ZTQ="><g class="shape"><rect x="538" y="427" width="100" height="44" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="588" y="454.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">(254, 317)</text></g><g class="ZTU="><g class="shape"><rect x="538" y="491" width="100" height="44" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="588" y="518.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">(290, 362)</text></g><g class="KHkxNiAtJmd0OyBiMClbMF0="><marker id="mk-156933966-1bs1sx6_" markerwidth="10" markerheight="12" refx="7.75" refy="6" viewbox="0 0 10 12" orient="auto" markerunits="userSpaceOnUse"><polygon points="0,0 10,6 0,12" class="connection fill-B1" stroke-width="1.5" /></marker><path d="M 70.499971 44.490625 L 146.000059 44.01875" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-156933966-1bs1sx6_)" mask="url(#d2-156933966)" /></g><g class="KHk0MiAtJmd0OyBiMClbMF0="><path d="M 70.499971 108.490625 L 146.000059 108.01875" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-156933966-1bs1sx6_)" mask="url(#d2-156933966)" /></g><g class="KHkxMzEgLSZndDsgYjEpWzBd"><path d="M 70.499971 193.490625 L 146.000059 193.01875" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-156933966-1bs1sx6_)" mask="url(#d2-156933966)" /></g><g class="KHkxNzUgLSZndDsgYjEpWzBd"><path d="M 70.499971 257.490625 L 146.000059 257.01875" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-156933966-1bs1sx6_)" mask="url(#d2-156933966)" /></g><g class="KHkyMDggLSZndDsgYjIpWzBd"><path d="M 70.5 321.5 L 101 321.5 S 109 321.5 109 329.5 L 109 345.25 S 109 353.25 116.999844 353.200001 L 146.000059 353.01875" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-156933966-1bs1sx6_)" mask="url(#d2-156933966)" /></g><g class="KHkyNTQgLSZndDsgYjIpWzBd"><path d="M 70.499971 385.490625 L 146.000059 385.01875" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-156933966-1bs1sx6_)" mask="url(#d2-156933966)" /></g><g class="KHkyOTAgLSZndDsgYjIpWzBd"><path d="M 70.5 449.5 L 101 449.5 S 109 449.5 109 441.5 L 109 425.75 S 109 417.75 116.999844 417.799999 L 146.000059 417.98125" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-156933966-1bs1sx6_)" mask="url(#d2-156933966)" /></g><g class="KHkzMTcgLSZndDsgYjMpWzBd"><path d="M 70.499971 513.490625 L 146.000059 513.01875" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-156933966-1bs1sx6_)" mask="url(#d2-156933966)" /></g><g class="KHkzNjIgLSZndDsgYjMpWzBd"><path d="M 70.499971 577.490625 L 146.000059 577.01875" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-156933966-1bs1sx6_)" mask="url(#d2-156933966)" /></g><g class="KGIwIC0mZ3Q7IG0wMSlbMF0="><path d="M 270.499883 76.981251 L 301.000625 76.599992 S 309 76.5 309 84.5 L 309 113.791 S 309 121.791 316.999906 121.829884 L 349.000035 121.985419" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-156933966-1bs1sx6_)" mask="url(#d2-156933966)" /></g><g class="KGIxIC0mZ3Q7IG0wMSlbMF0="><path d="M 270.5 204 L 301 204 S 309 204 309 196 L 309 156.457993 S 309 148.457993 316.999546 148.372789 L 349.00017 148.031951" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-156933966-1bs1sx6_)" mask="url(#d2-156933966)" /></g><g class="KGIxIC0mZ3Q7IG0xMilbMF0="><path d="M 270.5 247 L 301 247 S 309 247 309 255 L 309 278.915985 S 309 286.915985 316.999985 286.931616 L 349.000006 286.994139" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-156933966-1bs1sx6_)" mask="url(#d2-156933966)" /></g><g class="KGIyIC0mZ3Q7IG0xMilbMF0="><path d="M 270.5 364 L 301 364 S 309 364 309 356 L 309 321.583008 S 309 313.583008 316.999624 313.660584 L 349.000141 313.970909" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-156933966-1bs1sx6_)" mask="url(#d2-156933966)" /></g><g class="KGIyIC0mZ3Q7IG0yMylbMF0="><path d="M 270.5 407 L 301 407 S 309 407 309 415 L 309 460.165985 S 309 468.165985 316.99994 468.135104 L 349.000022 468.01158" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-156933966-1bs1sx6_)" mask="url(#d2-156933966)" /></g><g class="KGIzIC0mZ3Q7IG0yMylbMF0="><path d="M 266.5 495 L 349 495" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-156933966-1bs1sx6_)" mask="url(#d2-156933966)" /></g><g class="KG0wMSAtJmd0OyBlMSlbMF0="><path d="M 459.5 135 L 535 135" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-156933966-1bs1sx6_)" mask="url(#d2-156933966)" /></g><g class="KG0xMiAtJmd0OyBlMilbMF0="><path d="M 456.499997 286.997069 L 490.000015 286.931616 S 498 286.915985 498 278.915985 L 498 276.25 S 498 268.25 506 268.25 L 535 268.25" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-156933966-1bs1sx6_)" mask="url(#d2-156933966)" /></g><g class="KG0xMiAtJmd0OyBlMylbMF0="><path d="M 456.499929 313.985454 L 490.000376 313.660584 S 498 313.583008 498 321.583008 L 498 324.25 S 498 332.25 506 332.25 L 535 332.25" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-156933966-1bs1sx6_)" mask="url(#d2-156933966)" /></g><g class="KG0yMyAtJmd0OyBlNClbMF0="><path d="M 456.499989 468.00579 L 490.00006 468.135104 S 498 468.165985 498 460.165985 L 498 457.5 S 498 449.5 506 449.5 L 535 449.5" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-156933966-1bs1sx6_)" mask="url(#d2-156933966)" /></g><g class="KG0yMyAtJmd0OyBlNSlbMF0="><path d="M 456.499989 494.994175 L 490.00006 494.864076 S 498 494.833008 498 502.833008 L 498 505.5 S 498 513.5 506 513.5 L 535 513.5" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-156933966-1bs1sx6_)" mask="url(#d2-156933966)" /></g><mask id="d2-156933966" maskunits="userSpaceOnUse" x="11" y="11" width="628" height="600"><rect x="11" y="11" width="628" height="600" fill="white" /></mask></svg></svg>
+</pre>
+
+<p>From left to right, the diagram shows the sorted <code>y</code> values of one table, the buckets they fall into, the matching
+function <code>M</code> applied to every window of two adjacent buckets, and the matches found, which become entries of the next
+table. The numbers are made up for illustration, with buckets of 100 values. Real buckets cover <code>PARAM_BC</code> = 15113
+values and hold about 236 entries each, and a pair of buckets has about 236 matches on average. So every table has about
+as many entries as the one before it.</p>
+<p>The targets depend only on the position of the left entry within its bucket, \(r = y \bmod PARAM\_BC \), and on
+whether the left bucket’s number is even or odd (<code>parity</code> is 0 or 1). With \(B \) for <code>PARAM_B</code> and \(C \) for
+<code>PARAM_C</code>, the target number <code>m</code>, for <code>m</code> from 0 to <code>PARAM_M - 1</code>, is a position within the right bucket:</p>
+<p>\[ target_m = b_m \cdot C + c_m \]</p>
+<p>\[ b_m = \left(\lfloor r / C \rfloor + m \right) \bmod B \]</p>
+<p>\[ c_m = \left(r + (2m + parity)^2 \right) \bmod C \]</p>
+<p>A right entry matches if its own position within its bucket equals one of the targets. To find matches quickly, a table
+builder notes for every position in the right bucket which entries have it. Equal <code>y</code> values are next to each other, so
+the first entry and the number of entries are enough. Then it looks up the targets of every left entry there.</p>
+<p>The shape of this function avoids short cycles in the graph of matches. Such cycles would let an attacker store fewer
+entries and derive the rest. <a href="https://www.chia.net/assets/proof_of_space.pdf">Chia’s Proof-of-Space</a> construction document explains this and the choice of <code>PARAM_B</code>
+and <code>PARAM_C</code>.</p>
+<h3 id="the-following-tables"><a class="header" href="#the-following-tables">The following tables</a></h3>
+<p>Every match of two entries of table \(t_{n-1} \) becomes an entry of table \(t_n \). Besides <code>y</code>, entries carry
+<em>metadata</em>. The metadata of a first-table entry is its <code>x</code>. For a match of a left entry with value \(y_l \) and
+metadata \(m_l \) and a right entry with metadata \(m_r \):</p>
+<ol>
+<li>Compute the BLAKE3 hash of the bit string \(y_l \Vert m_l \Vert m_r \).</li>
+<li>The new <code>y</code> is the first <code>K + PARAM_EXT</code> bits of the hash.</li>
+<li>The new metadata is \(m_l \Vert m_r \) for tables 2 and 3. From table 4 on, it is taken from the bits of the hash
+after <code>y</code>.</li>
+<li>The new entry points to the positions of both matched entries in the previous table.</li>
+</ol>
+<p>The size of metadata in each table is a multiple of <code>K</code>:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Table</th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th><th>6</th><th>7</th></tr>
+</thead>
+<tbody>
+<tr><td>Metadata bits</td><td>K</td><td>2K</td><td>4K</td><td>4K</td><td>3K</td><td>2K</td><td>0</td></tr>
+</tbody>
+</table>
+</div>
+<p>In tables 2 and 3 the metadata is the concatenation of all <code>x</code> values below an entry. From table 4 on it is derived from
+the hash, so every <code>y</code> depends on all <code>x</code> values below it. The extra bits make shortcuts that trade space for time more
+expensive.</p>
+<p>Because every entry after the first table points to two entries of the table before it, every entry of table 7 is the
+root of a binary tree with 64 leaves in the first table.</p>
+<h2 id="proofs"><a class="header" href="#proofs">Proofs</a></h2>
+<p>A proof is <em>for</em> an s-bucket if the first <code>K</code> bits of the <code>y</code> of its table-7 entry, read as a number, equal the
+s-bucket index. The proof is the list of the 64 <code>x</code> values at the leaves of the tree under that entry, in tree order:
+left before right at every level. Each <code>x</code> is written with <code>K</code> bits, and they are packed without padding:
+\(64 \cdot 20 \) bits = 160 bytes. The first table doesn’t need to be kept to find proofs, because the position of an
+entry in it is its <code>x</code>.</p>
+<pre><svg xmlns="http://www.w3.org/2000/svg" data-d2-version="v0.12.0" preserveaspectratio="xMinYMin meet" viewbox="0 0 851 338"><svg class="d2-495702537 d2-svg" width="851" height="338" viewbox="11 11 851 338"><rect x="11" y="11" width="851" height="338" class=" fill-N7" stroke-width="0" /><style>.d2-495702537 .text{font-family:d2-495702537-font-regular}@font-face{font-family:d2-495702537-font-regular;src:url(data:font/woff2;base64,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)}.d2-495702537 .text-bold{font-family:d2-495702537-font-bold}@font-face{font-family:d2-495702537-font-bold;src:url(data:font/woff2;base64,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)}.shape{shape-rendering:geometricPrecision;stroke-linejoin:round}.connection{stroke-linecap:round;stroke-linejoin:round}.d2-495702537 .fill-N1{fill:#1c2128}.d2-495702537 .fill-N7{fill:transparent}.d2-495702537 .fill-B1{fill:#33597f}.d2-495702537 .fill-B6{fill:#fafcfe}.d2-495702537 .stroke-B1{stroke:#33597f}.d2-495702537 .stroke-B2{stroke:#55799e}.appendix text.text{fill:#1c2128}@media screen and (prefers-color-scheme:dark){.d2-495702537 .fill-N1{fill:#d5dae1}.d2-495702537 .fill-N7{fill:transparent}.d2-495702537 .fill-B1{fill:#82aedb}.d2-495702537 .fill-B6{fill:#2a3c52}.d2-495702537 .stroke-B1{stroke:#82aedb}.d2-495702537 .stroke-B2{stroke:#5b81a8}.appendix text.text{fill:#d5dae1}} </style><g class="ZzE="><g class="shape"><rect x="16" y="30" width="105" height="60" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="68.5" y="57.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px"><tspan x="68.5" dy="0">table 1</tspan><tspan x="68.5" dy="18.5"> x₁ … x₁₆  </tspan></text></g><g class="ZzI="><g class="shape"><rect x="12" y="110" width="109" height="60" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="66.5" y="137.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px"><tspan x="66.5" dy="0">table 1</tspan><tspan x="66.5" dy="18.5">x₁₇ … x₃₂</tspan></text></g><g class="ZzM="><g class="shape"><rect x="12" y="190" width="109" height="60" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="66.5" y="217.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px"><tspan x="66.5" dy="0">table 1</tspan><tspan x="66.5" dy="18.5">x₃₃ … x₄₈</tspan></text></g><g class="ZzQ="><g class="shape"><rect x="12" y="270" width="109" height="60" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="66.5" y="297.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px"><tspan x="66.5" dy="0">table 1</tspan><tspan x="66.5" dy="18.5">x₄₉ … x₆₄</tspan></text></g><g class="dDJfNA=="><g class="shape"><rect x="206" y="12" width="173" height="336" rx="10" fill="transparent" class=" stroke-B2" style="stroke-width:1;stroke-opacity:0.3;stroke-dasharray:4,4;" /></g><text x="292.5" y="45" class="text fill-N1" style="text-anchor:middle;font-size:28px">tables 2 to 4</text></g><g class="dDVh"><g class="shape"><rect x="464" y="30" width="79" height="60" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="503.5" y="57.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px"><tspan x="503.5" dy="0">table 5</tspan><tspan x="503.5" dy="18.5">entry</tspan></text></g><g class="dDVi"><g class="shape"><rect x="464" y="110" width="79" height="60" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="503.5" y="137.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px"><tspan x="503.5" dy="0">table 5</tspan><tspan x="503.5" dy="18.5">entry</tspan></text></g><g class="dDVj"><g class="shape"><rect x="464" y="190" width="79" height="60" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="503.5" y="217.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px"><tspan x="503.5" dy="0">table 5</tspan><tspan x="503.5" dy="18.5">entry</tspan></text></g><g class="dDVk"><g class="shape"><rect x="464" y="270" width="79" height="60" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="503.5" y="297.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px"><tspan x="503.5" dy="0">table 5</tspan><tspan x="503.5" dy="18.5">entry</tspan></text></g><g class="dDZh"><g class="shape"><rect x="623" y="59" width="79" height="80" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="662.5" y="96.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px"><tspan x="662.5" dy="0">table 6</tspan><tspan x="662.5" dy="18.5">entry</tspan></text></g><g class="dDZi"><g class="shape"><rect x="623" y="220" width="79" height="80" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="662.5" y="257.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px"><tspan x="662.5" dy="0">table 6</tspan><tspan x="662.5" dy="18.5">entry</tspan></text></g><g class="dDc="><g class="shape"><rect x="782" y="140" width="79" height="80" rx="6" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="821.5" y="177.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px"><tspan x="821.5" dy="0">table 7</tspan><tspan x="821.5" dy="18.5">entry</tspan></text></g><g class="dDJfNC5kMQ=="><g class="shape"><rect x="272" y="62" width="40" height="44" rx="6" fill="transparent" class=" stroke-B1" style="stroke-width:0;" /></g><text x="292" y="89.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">⋯</text></g><g class="dDJfNC5kMg=="><g class="shape"><rect x="272" y="126" width="40" height="44" rx="6" fill="transparent" class=" stroke-B1" style="stroke-width:0;" /></g><text x="292" y="153.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">⋯</text></g><g class="dDJfNC5kMw=="><g class="shape"><rect x="272" y="190" width="40" height="44" rx="6" fill="transparent" class=" stroke-B1" style="stroke-width:0;" /></g><text x="292" y="217.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">⋯</text></g><g class="dDJfNC5kNA=="><g class="shape"><rect x="272" y="254" width="40" height="44" rx="6" fill="transparent" class=" stroke-B1" style="stroke-width:0;" /></g><text x="292" y="281.5" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">⋯</text></g><g class="KGcxIC0mZ3Q7IHQyXzQuZDEpWzBd"><path d="M 122.5 60 L 153 60 S 161 60 161 68 L 161 76 S 161 84 169 84 L 272.25 84" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" mask="url(#d2-495702537)" /></g><g class="KGcyIC0mZ3Q7IHQyXzQuZDIpWzBd"><path d="M 122.5 148 L 272.25 148" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" mask="url(#d2-495702537)" /></g><g class="KGczIC0mZ3Q7IHQyXzQuZDMpWzBd"><path d="M 122.5 212 L 272.25 212" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" mask="url(#d2-495702537)" /></g><g class="KGc0IC0mZ3Q7IHQyXzQuZDQpWzBd"><path d="M 122.5 300 L 153 300 S 161 300 161 292 L 161 284 S 161 276 169 276 L 272.25 276" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" mask="url(#d2-495702537)" /></g><g class="KHQyXzQuZDEgLSZndDsgdDVhKVswXQ=="><marker id="mk-495702537-1bs1sx6_" markerwidth="10" markerheight="12" refx="7.75" refy="6" viewbox="0 0 10 12" orient="auto" markerunits="userSpaceOnUse"><polygon points="0,0 10,6 0,12" class="connection fill-B1" stroke-width="1.5" /></marker><path d="M 312.75 84 L 416 84 S 424 84 424 76 L 424 68 S 424 60 432 60 L 461 60" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-495702537-1bs1sx6_)" mask="url(#d2-495702537)" /></g><g class="KHQ1YSAtJmd0OyB0NmEpWzBd"><path d="M 544.5 60 L 575 60 S 583 60 583 68 L 583 78.666 S 583 86.666 591 86.666 L 620 86.666" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-495702537-1bs1sx6_)" mask="url(#d2-495702537)" /></g><g class="KHQyXzQuZDIgLSZndDsgdDViKVswXQ=="><path d="M 312.75 148 L 461 148" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-495702537-1bs1sx6_)" mask="url(#d2-495702537)" /></g><g class="KHQ1YiAtJmd0OyB0NmEpWzBd"><path d="M 544.5 140 L 575 140 S 583 140 583 132 L 583 121.333 S 583 113.333 591 113.333 L 620 113.333" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-495702537-1bs1sx6_)" mask="url(#d2-495702537)" /></g><g class="KHQ2YSAtJmd0OyB0NylbMF0="><path d="M 703.5 100 L 734 100 S 742 100 742 108 L 742 158.666 S 742 166.666 750 166.666 L 779 166.666" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-495702537-1bs1sx6_)" mask="url(#d2-495702537)" /></g><g class="KHQyXzQuZDMgLSZndDsgdDVjKVswXQ=="><path d="M 312.75 212 L 461 212" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-495702537-1bs1sx6_)" mask="url(#d2-495702537)" /></g><g class="KHQ1YyAtJmd0OyB0NmIpWzBd"><path d="M 544.5 220 L 575 220 S 583 220 583 228 L 583 238.666 S 583 246.666 591 246.666 L 620 246.666" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-495702537-1bs1sx6_)" mask="url(#d2-495702537)" /></g><g class="KHQyXzQuZDQgLSZndDsgdDVkKVswXQ=="><path d="M 312.75 276 L 416 276 S 424 276 424 284 L 424 292 S 424 300 432 300 L 461 300" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-495702537-1bs1sx6_)" mask="url(#d2-495702537)" /></g><g class="KHQ1ZCAtJmd0OyB0NmIpWzBd"><path d="M 544.5 300 L 575 300 S 583 300 583 292 L 583 281.333008 S 583 273.333008 591 273.333008 L 620 273.333008" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-495702537-1bs1sx6_)" mask="url(#d2-495702537)" /></g><g class="KHQ2YiAtJmd0OyB0NylbMF0="><path d="M 703.5 260 L 734 260 S 742 260 742 252 L 742 201.332993 S 742 193.332993 750 193.332993 L 779 193.332993" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-495702537-1bs1sx6_)" mask="url(#d2-495702537)" /></g><mask id="d2-495702537" maskunits="userSpaceOnUse" x="11" y="11" width="851" height="338"><rect x="11" y="11" width="851" height="338" fill="white" /></mask></svg></svg>
+</pre>
+
+<p>S-bucket indices are below \(2^{16} \) and <code>K</code> is 20, so only table-7 entries whose <code>y</code> starts with four zero bits
+qualify, about one in 16. Table 7 has about \(0.89 \cdot 2^K \) entries (entries are lost from table to table, see
+<a href="#building-tables-efficiently">below</a>), so there are about 0.89 candidates per s-bucket on average. They fall on
+s-buckets at random. About 41% of s-buckets get none, and about 59% get at least one, more than the half that is needed.</p>
+<h3 id="which-proofs-are-used"><a class="header" href="#which-proofs-are-used">Which proofs are used</a></h3>
+<p>Verification only checks that a proof is valid. Which of the valid proofs mask which chunks is a convention of the
+farmer. Plotting, reading the plot back and proving must all find the same proofs, on CPU and on GPU:</p>
+<ul>
+<li>Of several candidates for one s-bucket, the first one found is used.</li>
+<li>Of all s-buckets with a candidate, only the first \(2^{15} \) in s-bucket order get a proof.</li>
+<li>Very rarely, fewer than \(2^{15} \) s-buckets have a candidate, roughly once in \(2^{37} \) to \(2^{44} \)
+seeds. Then the lowest s-buckets without a candidate get the placeholder proof, 160 zero bytes
+(<a href="/rust-docs/ab_proof_of_space/struct.PosProofs.html"><code>PosProofs::PLACEHOLDER_PROOF</code></a>). A chunk masked with it is stored and read back like any other. But the
+placeholder is not a valid proof, so that chunk can never be used in a solution.</li>
+</ul>
+<p>So a record always keeps exactly one chunk per proof, \(2^{15} \) chunks.</p>
+<h2 id="generating-proofs-step-by-step"><a class="header" href="#generating-proofs-step-by-step">Generating proofs step by step</a></h2>
+<p>The sections above describe what tables and proofs are. Put together, a straightforward implementation that creates
+proofs looks like this. It builds whole tables in memory and is slow, but the proofs it finds are valid.</p>
+<p><strong>Bit strings.</strong> All values are bit strings read from the most significant bit. Byte strings are read byte by byte,
+each byte from its most significant bit.</p>
+<ol>
+<li><strong>Table 1.</strong> Generate the first \(K \cdot 2^K \) bits of the ChaCha8 keystream for the seed, with a zero nonce. For
+every <code>x</code> from 0 to \(2^K - 1 \), <code>y</code> is the <code>K</code> bits starting at bit \(x \cdot K \), followed by the
+<code>PARAM_EXT</code> most significant bits of <code>x</code>. Store entries <code>(y, metadata = x)</code> and sort them by <code>y</code>.</li>
+<li><strong>Tables 2 to 7.</strong> For table <code>n</code>, go through the buckets of table <code>n - 1</code> in order, with a window of two adjacent
+buckets <code>i</code> and <code>i + 1</code>:
+<ol>
+<li>For every entry of bucket <code>i</code>, compute its <code>PARAM_M</code> targets from its position within the bucket and the parity
+of <code>i</code> (see <a href="#buckets-and-matching">Buckets and matching</a>).</li>
+<li>For every entry of bucket <code>i + 1</code> whose position within the bucket is one of those targets, compute a new entry:
+<ul>
+<li>Concatenate the left entry’s <code>y</code> (<code>K + PARAM_EXT</code> bits), the left entry’s metadata and the right entry’s
+metadata. Pad with zero bits to whole bytes and hash with BLAKE3.</li>
+<li>The new <code>y</code> is the first <code>K + PARAM_EXT</code> bits of the hash.</li>
+<li>The new metadata is the concatenation of both metadata for tables 2 and 3. For tables 4 to 6, it is the next
+bits of the hash after <code>y</code>, as many as the table’s metadata size. Table 7 has no metadata.</li>
+<li>Store the new entry with the positions of the left and the right entry in table <code>n - 1</code>.</li>
+</ul>
+</li>
+<li>When all windows are done, sort table <code>n</code> by <code>y</code>.</li>
+</ol>
+</li>
+<li><strong>A proof for an s-bucket.</strong> Find an entry of table 7 whose <code>y</code>, shifted right by <code>PARAM_EXT</code> bits, equals the
+s-bucket index. Follow its two positions to table 6, the positions of those entries to table 5, and so on, always
+the left position before the right one. In table 1 this gives 64 <code>x</code> values. Write each with <code>K</code> bits, one after
+another, into the 160-byte proof.</li>
+<li><strong>All proofs of a seed.</strong> Do step 3 for every s-bucket in order, until \(2^{15} \) of them have a proof. If there
+are fewer, mark the lowest s-buckets without one with the placeholder proof.</li>
+</ol>
+<p>Such an implementation finds valid proofs, but not always the same ones as the reference farmer. Where an s-bucket has
+several candidates, which one is first depends on the order of entries within buckets, and the reference farmer also
+drops entries beyond fixed bounds. Plots are only read by the farmer that created them, so this only matters for reading
+plots created by other software. <a href="#building-tables-efficiently">Building tables efficiently</a> lists the rules that
+determine the exact proofs.</p>
+<h2 id="verification"><a class="header" href="#verification">Verification</a></h2>
+<p>Verifying a proof rebuilds its tree from the leaves up, without building any tables:</p>
+<ol>
+<li>Split the 160 bytes into 64 <code>x</code> values of <code>K</code> bits and compute \(f_1 \) of each.</li>
+<li>Take the 64 entries in consecutive pairs. The two entries of every pair must be in adjacent buckets and satisfy the
+matching function. Compute the entry of the next table from each pair.</li>
+<li>Repeat for the following tables: 32 + 16 + 8 + 4 + 2 + 1 = 63 matches in total, until one <code>y</code> remains.</li>
+<li>The proof is valid if the first <code>K</code> bits of that <code>y</code> equal the s-bucket index.</li>
+</ol>
+<p>Any mismatch at any level makes the proof invalid. The adjacency check matters. Without it, a proof made of the same <code>x</code>
+repeated 64 times would pass whenever its targets line up, and such proofs can be found without building any tables.</p>
+<p>Verification never computes the quality string that Chia derives from a proof. Consensus uses the BLAKE3 hash of the
+proof instead (<a href="/rust-docs/ab_core_primitives/pos/struct.PosProof.html"><code>PosProof::hash()</code></a>). A solution carries the plain chunk, and the verifier XORs it with the proof’s hash
+to obtain the masked chunk (see <a href="../Blocks/Block_verification.html">Block verification</a>).</p>
+<h2 id="why-generating-costs-more-than-storing"><a class="header" href="#why-generating-costs-more-than-storing">Why generating costs more than storing</a></h2>
+<p>Proof-of-Space only works as a masking function if keeping the masked data is much cheaper than producing it again when
+needed. That is the case here:</p>
+<ul>
+<li><strong>Storing</strong> a record costs its 1 MiB of masked chunks. Answering a challenge from it means reading a 32-byte chunk at
+the challenged s-bucket.</li>
+<li><strong>Producing</strong> the masked chunk without the plot means producing the proof for that s-bucket. That means building the
+tables for that record’s seed: \(2^K \) values of \(f_1 \), six rounds of matching and hashing of about
+\(2^K \) entries each, and tens of MiB of memory for the positions kept to trace proofs back.</li>
+</ul>
+<p>No shortcut is known that finds the proof for one s-bucket from the seed alone at a fraction of that cost. Which 64
+values are under a table-7 entry, and which s-bucket it belongs to, is only known once all matches below it have been
+found. Storing the tables instead of the masked record doesn’t help, because they are much larger.
+<a href="https://eprint.iacr.org/2017/893">Beyond Hellman’s Time-Memory Trade-Offs with Applications to Proofs of Space</a>, which Chia’s construction builds on,
+analyzes the limits of such trade-offs. A farm that keeps part of each proof can complete it with less work (see
+<a href="../Security.html#compressing-plots">Compressing plots</a>).</p>
+<p>Each record has its own seed, so the cost applies per record. An honest farm, once it has plotted, builds tables only
+for the record of a winning chunk. A farm that wanted to answer audits without its plot would have to build tables again
+in every slot (see <a href="../Security.html#plotting-on-demand">Plotting on demand</a>). This asymmetry is what makes a plot a proof that storage is used.</p>
+<h2 id="building-tables-efficiently"><a class="header" href="#building-tables-efficiently">Building tables efficiently</a></h2>
+<p>The description above follows Chia: every table is sorted by <code>y</code>, and all matches are kept. The implementation finds
+proofs that are equally valid with much less work, and the same way on CPU and GPU:</p>
+<ul>
+<li><strong>Unsorted buckets.</strong> Entries are assigned to buckets by dividing <code>y</code> by <code>PARAM_BC</code>, and kept within a bucket in the
+order of their position in the table. There is no sorting step.</li>
+<li><strong>Bounded buckets and matches.</strong> A bucket keeps at most 272 entries, and a pair of buckets produces at most 288
+matches. Anything beyond is dropped. Both bounds are well above the averages of about 236. Every data structure has a
+size known in advance, so memory is allocated up front, which also suits GPUs. Each bound drops only a small share
+of entries per table, but the losses compound, which is part of why table 7 has about \(0.89 \cdot 2^K \) entries.</li>
+<li><strong>Only what proofs need.</strong> Once the next table is built, the <code>y</code> values and metadata of a table are dropped and only
+the positions are kept. The last table isn’t stored either: as its entries are computed, only the first candidate
+for each s-bucket is recorded.</li>
+<li><strong>Deterministic order.</strong> Which entries are dropped and which candidate is first depend on the order of entries, so
+every implementation produces the same order. The parallel CPU code splits work into chunks of a fixed size,
+independent of the number of threads. The GPU code sorts each bucket by position after writing it.</li>
+</ul>
+<p>The farmer can create proofs on GPUs through Vulkan or Metal (<a href="/rust-docs/ab_proof_of_space_gpu/index.html"><code>ab-proof-of-space-gpu</code></a>), with shaders written in Rust.
+They produce the same proofs as the CPU code, bit for bit, so a sector plotted on a GPU can be read and proven on a
+machine with only a CPU.</p>
+
+                    </main>
+
+                    <nav class="nav-wrapper" aria-label="Page navigation">
+                        <!-- Mobile navigation buttons -->
+                            <a rel="prev" href="../../Consensus/Primitives/Erasure_coding.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                            </a>
+
+                            <a rel="next prefetch" href="../../Consensus/Primitives/Proof_of_Time.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                            </a>
+
+                        <div style="clear: both"></div>
+                    </nav>
+                </div>
+            </div>
+
+            <nav class="nav-wide-wrapper" aria-label="Page navigation">
+                    <a rel="prev" href="../../Consensus/Primitives/Erasure_coding.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                    </a>
+
+                    <a rel="next prefetch" href="../../Consensus/Primitives/Proof_of_Time.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                    </a>
+            </nav>
+
+        </div>
+
+        <template id=fa-eye><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M288 32c-80.8 0-145.5 36.8-192.6 80.6C48.6 156 17.3 208 2.5 243.7c-3.3 7.9-3.3 16.7 0 24.6C17.3 304 48.6 356 95.4 399.4C142.5 443.2 207.2 480 288 480s145.5-36.8 192.6-80.6c46.8-43.5 78.1-95.4 93-131.1c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C433.5 68.8 368.8 32 288 32zM432 256c0 79.5-64.5 144-144 144s-144-64.5-144-144s64.5-144 144-144s144 64.5 144 144zM288 192c0 35.3-28.7 64-64 64c-11.5 0-22.3-3-31.6-8.4c-.2 2.8-.4 5.5-.4 8.4c0 53 43 96 96 96s96-43 96-96s-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6z"/></svg></span></template>
+        <template id=fa-eye-slash><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M38.8 5.1C28.4-3.1 13.3-1.2 5.1 9.2S-1.2 34.7 9.2 42.9l592 464c10.4 8.2 25.5 6.3 33.7-4.1s6.3-25.5-4.1-33.7L525.6 386.7c39.6-40.6 66.4-86.1 79.9-118.4c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C465.5 68.8 400.8 32 320 32c-68.2 0-125 26.3-169.3 60.8L38.8 5.1zM223.1 149.5C248.6 126.2 282.7 112 320 112c79.5 0 144 64.5 144 144c0 24.9-6.3 48.3-17.4 68.7L408 294.5c5.2-11.8 8-24.8 8-38.5c0-53-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6c0 10.2-2.4 19.8-6.6 28.3l-90.3-70.8zm223.1 298L373 389.9c-16.4 6.5-34.3 10.1-53 10.1c-79.5 0-144-64.5-144-144c0-6.9 .5-13.6 1.4-20.2L83.1 161.5C60.3 191.2 44 220.8 34.5 243.7c-3.3 7.9-3.3 16.7 0 24.6c14.9 35.7 46.2 87.7 93 131.1C174.5 443.2 239.2 480 320 480c47.8 0 89.9-12.9 126.2-32.5z"/></svg></span></template>
+        <template id=fa-copy><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M502.6 70.63l-61.25-61.25C435.4 3.371 427.2 0 418.7 0H255.1c-35.35 0-64 28.66-64 64l.0195 256C192 355.4 220.7 384 256 384h192c35.2 0 64-28.8 64-64V93.25C512 84.77 508.6 76.63 502.6 70.63zM464 320c0 8.836-7.164 16-16 16H255.1c-8.838 0-16-7.164-16-16L239.1 64.13c0-8.836 7.164-16 16-16h128L384 96c0 17.67 14.33 32 32 32h47.1V320zM272 448c0 8.836-7.164 16-16 16H63.1c-8.838 0-16-7.164-16-16L47.98 192.1c0-8.836 7.164-16 16-16H160V128H63.99c-35.35 0-64 28.65-64 64l.0098 256C.002 483.3 28.66 512 64 512h192c35.2 0 64-28.8 64-64v-32h-47.1L272 448z"/></svg></span></template>
+        <template id=fa-play><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M73 39c-14.8-9.1-33.4-9.4-48.5-.9S0 62.6 0 80V432c0 17.4 9.4 33.4 24.5 41.9s33.7 8.1 48.5-.9L361 297c14.3-8.7 23-24.2 23-41s-8.7-32.2-23-41L73 39z"/></svg></span></template>
+        <template id=fa-clock-rotate-left><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M75 75L41 41C25.9 25.9 0 36.6 0 57.9V168c0 13.3 10.7 24 24 24H134.1c21.4 0 32.1-25.9 17-41l-30.8-30.8C155 85.5 203 64 256 64c106 0 192 86 192 192s-86 192-192 192c-40.8 0-78.6-12.7-109.7-34.4c-14.5-10.1-34.4-6.6-44.6 7.9s-6.6 34.4 7.9 44.6C151.2 495 201.7 512 256 512c141.4 0 256-114.6 256-256S397.4 0 256 0C185.3 0 121.3 28.7 75 75zm181 53c-13.3 0-24 10.7-24 24V256c0 6.4 2.5 12.5 7 17l72 72c9.4 9.4 24.6 9.4 33.9 0s9.4-24.6 0-33.9l-65-65V152c0-13.3-10.7-24-24-24z"/></svg></span></template>
+
+
+
+        <script>
+            window.playground_copyable = true;
+        </script>
+
+
+        <script src="../../elasticlunr-ef4e11c1.min.js"></script>
+        <script src="../../mark-09e88c2c.min.js"></script>
+        <script src="../../searcher-09f2665d.js"></script>
+
+        <script src="../../clipboard-1626706a.min.js"></script>
+        <script src="../../highlight-abc7f01d.js"></script>
+        <script src="../../book-609e4cb8.js"></script>
+
+        <!-- Custom JS scripts -->
+
+
+
+    </div>
+    </body>
+</html>
