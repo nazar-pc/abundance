@@ -1,4 +1,5 @@
 use crate::shader::types::PositionR;
+use cast_as::CastFrom;
 
 // TODO: Replace this constant with usage of `PosProof::K` after
 //  https://github.com/Rust-GPU/rust-gpu/pull/249 is merged
@@ -63,13 +64,11 @@ pub(super) const fn y_size_bits(k: u8) -> usize {
 }
 
 /// Number of buckets for a given `k`
-pub(super) const fn num_buckets(k: u8) -> usize {
-    2_usize
-        .pow(y_size_bits(k).strict_cast::<u32>())
-        .div_ceil(usize::from(PARAM_BC))
+pub(super) const fn num_buckets(k: u8) -> u32 {
+    (1_u32 << y_size_bits(k)).div_ceil(u32::from(PARAM_BC))
 }
 
-pub const NUM_BUCKETS: usize = num_buckets(K);
+pub const NUM_BUCKETS: usize = usize::cast_from(num_buckets(K));
 // Buckets are matched with a sliding window of `2`, hence one less bucket exists
 pub const NUM_MATCH_BUCKETS: usize = NUM_BUCKETS - 1;
 
@@ -83,7 +82,7 @@ pub const NUM_MATCH_BUCKETS: usize = NUM_BUCKETS - 1;
 pub(super) const fn bucket_size_upper_bound(k: u8, security_bits: u8) -> usize {
     binomial_upper_bound(
         1 << k,
-        PARAM_BC as f64 / (1_u64 << y_size_bits(k)) as f64,
+        f64::from(PARAM_BC) / f64::from(1_u32 << y_size_bits(k)),
         num_buckets(k),
         security_bits,
     )
@@ -97,14 +96,14 @@ pub(super) const fn bucket_size_upper_bound(k: u8, security_bits: u8) -> usize {
 /// first two, so the tail is bounded by a geometric series, and the union bound covers all buckets.
 /// Unlike approximations like the Chernoff bound, this is exact up to floating point rounding.
 pub(super) const fn binomial_upper_bound(
-    num_elements: usize,
+    num_elements: u32,
     bucket_probability: f64,
-    num_buckets: usize,
+    num_buckets: u32,
     security_bits: u8,
 ) -> usize {
     let odds = bucket_probability / (1.0 - bucket_probability);
 
-    let mut max_tail_probability = 1.0 / num_buckets as f64;
+    let mut max_tail_probability = 1.0 / f64::from(num_buckets);
     let mut bit = 0;
     while bit < security_bits {
         max_tail_probability /= 2.0;
@@ -125,16 +124,16 @@ pub(super) const fn binomial_upper_bound(
         }
     }
 
-    let mut bucket_size = 0;
+    let mut bucket_size = 0_u32;
     loop {
         // Probability of exactly `bucket_size + 1` elements
         let next_probability =
-            probability * (num_elements - bucket_size) as f64 / (bucket_size + 1) as f64 * odds;
+            probability * f64::from(num_elements - bucket_size) / f64::from(bucket_size + 1) * odds;
         // Ratio between probabilities of `bucket_size + 2` and `bucket_size + 1` elements, all the
         // following ratios are smaller
-        let ratio = (num_elements - bucket_size - 1) as f64 / (bucket_size + 2) as f64 * odds;
+        let ratio = f64::from(num_elements - bucket_size - 1) / f64::from(bucket_size + 2) * odds;
         if ratio < 1.0 && next_probability / (1.0 - ratio) <= max_tail_probability {
-            return bucket_size;
+            return usize::cast_from(bucket_size);
         }
 
         probability = next_probability;

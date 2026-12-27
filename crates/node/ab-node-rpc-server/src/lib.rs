@@ -646,7 +646,10 @@ where
             farming_timeout: consensus_constants
                 .slot_duration
                 .as_duration()
-                .mul_f64(u64::from(consensus_constants.block_authoring_delay) as f64),
+                .saturating_mul(
+                    u32::try_from(u64::from(consensus_constants.block_authoring_delay))
+                        .expect("Always a tiny constant in the protocol; qed"),
+                ),
             protocol_info,
         };
 

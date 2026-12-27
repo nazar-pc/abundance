@@ -43,9 +43,9 @@ pub const NUM_ELEMENTS_PER_S_BUCKET: usize =
 /// largest possible size, where every pair of buckets produces [`REDUCED_MATCHES_COUNT`] matches.
 const fn s_bucket_size_upper_bound(k: u8, security_bits: u8) -> usize {
     binomial_upper_bound(
-        (num_buckets(k) - 1) * REDUCED_MATCHES_COUNT,
-        1.0 / (1_u64 << k) as f64,
-        NUM_S_BUCKETS,
+        (num_buckets(k) - 1) * REDUCED_MATCHES_COUNT.strict_cast::<u32>(),
+        1.0 / f64::from(1_u32 << k),
+        NUM_S_BUCKETS.strict_cast::<u32>(),
         security_bits,
     )
 }

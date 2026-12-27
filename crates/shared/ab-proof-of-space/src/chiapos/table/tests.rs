@@ -27,8 +27,6 @@ use alloc::vec;
 #[cfg(feature = "alloc")]
 use alloc::vec::Vec;
 #[cfg(feature = "alloc")]
-use cast_as::CastFrom;
-#[cfg(feature = "alloc")]
 use core::f64::consts::SQRT_2;
 #[cfg(feature = "alloc")]
 use core::mem::MaybeUninit;
@@ -344,7 +342,7 @@ fn test_verify_fn() {
 #[test]
 #[cfg_attr(miri, ignore)]
 fn test_bucket_size_upper_bound() {
-    fn tail_probability(num_elements: usize, bucket_probability: f64, bucket_size: usize) -> f64 {
+    fn tail_probability(num_elements: u32, bucket_probability: f64, bucket_size: u32) -> f64 {
         let mut probability = (0..num_elements).fold(1.0, |probability, _| {
             probability * (1.0 - bucket_probability)
         });
@@ -356,7 +354,7 @@ fn test_bucket_size_upper_bound() {
                     break;
                 }
             }
-            probability *= (num_elements - num_in_bucket) as f64 / (num_in_bucket + 1) as f64
+            probability *= f64::from(num_elements - num_in_bucket) / f64::from(num_in_bucket + 1)
                 * bucket_probability
                 / (1.0 - bucket_probability);
         }
@@ -364,13 +362,13 @@ fn test_bucket_size_upper_bound() {
     }
 
     for (k, security_bits) in [(15, 40), (20, 128)] {
-        let bucket_size = bucket_size_upper_bound(k, security_bits);
+        let bucket_size = u32::try_from(bucket_size_upper_bound(k, security_bits)).unwrap();
 
-        let num_elements = 1_usize << k;
-        let num_values = 1_u64 << (k + PARAM_EXT);
-        let bucket_probability = f64::from(PARAM_BC) / num_values as f64;
-        let num_buckets = num_values.div_ceil(u64::from(PARAM_BC));
-        let max_tail_probability = 2.0_f64.powi(-i32::from(security_bits)) / num_buckets as f64;
+        let num_elements = 1_u32 << k;
+        let num_values = 1_u32 << (k + PARAM_EXT);
+        let bucket_probability = f64::from(PARAM_BC) / f64::from(num_values);
+        let num_buckets = num_values.div_ceil(u32::from(PARAM_BC));
+        let max_tail_probability = 2.0_f64.powi(-i32::from(security_bits)) / f64::from(num_buckets);
 
         assert!(
             tail_probability(num_elements, bucket_probability, bucket_size) <= max_tail_probability,
@@ -414,42 +412,46 @@ fn test_proofs_lower_bound() {
     const MIN_FAILURE_BITS: f64 = 36.0;
 
     /// `E[min(M, cap)]` for `M` following the Poisson distribution with `mean`
-    fn poisson_truncated_mean(mean: f64, cap: usize) -> f64 {
+    fn poisson_truncated_mean(mean: f64, cap: u32) -> f64 {
         let mut probability = (-mean).exp();
         let mut probability_above = 1.0 - probability;
         let mut truncated_mean = 0.0;
         for value in 1..=cap {
             truncated_mean += probability_above;
-            probability *= mean / value as f64;
+            probability *= mean / f64::from(value);
             probability_above -= probability;
         }
         truncated_mean
     }
 
     /// Poisson probabilities with `mean` for all values that are not negligible
-    fn poisson_probabilities(mean: f64) -> Vec<(usize, f64)> {
+    fn poisson_probabilities(mean: f64) -> Vec<(u32, f64)> {
         let mut probability = (-mean).exp();
         let mut probabilities = Vec::new();
         for value in 0.. {
             if probability > 1e-15 {
                 probabilities.push((value, probability));
-            } else if value as f64 > mean {
+            } else if f64::from(value) > mean {
                 break;
             }
-            probability *= mean / (value + 1) as f64;
+            probability *= mean / f64::from(value + 1);
         }
         probabilities
     }
 
     const K: u8 = PosProof::K;
-    let num_buckets = NUM_BUCKETS::<K>;
+    const REDUCED_BUCKET_SIZE_U32: u32 = REDUCED_BUCKET_SIZE.strict_cast::<u32>();
+    const REDUCED_MATCHES_COUNT_U32: u32 = REDUCED_MATCHES_COUNT.strict_cast::<u32>();
+    const NUM_S_BUCKETS: f64 = f64::from(Record::NUM_S_BUCKETS.strict_cast::<u32>());
+    const NUM_CHUNKS: f64 = f64::from(Record::NUM_CHUNKS.strict_cast::<u32>());
+
+    let num_buckets = const { NUM_BUCKETS::<K>.strict_cast::<u32>() };
     // Expected number of entries in a full bucket of a table with `2^K` entries
     let full_bucket_mean = f64::from(PARAM_BC) / f64::from(1_u32 << PARAM_EXT);
     // The last bucket covers only a part of the range of `y` values
-    let last_bucket_fraction = ((1_u64 << (K + PARAM_EXT))
-        - (u64::cast_from(num_buckets) - 1) * u64::from(PARAM_BC))
-        as f64
-        / f64::from(PARAM_BC);
+    let last_bucket_fraction =
+        f64::from((1_u32 << (K + PARAM_EXT)) - (num_buckets - 1) * u32::from(PARAM_BC))
+            / f64::from(PARAM_BC);
     // Probability of an entry from the left bucket matching a particular entry from the right one
     let match_probability = f64::from(PARAM_M) / f64::from(PARAM_BC);
 
@@ -459,27 +461,28 @@ fn test_proofs_lower_bound() {
         let bucket_mean = full_bucket_mean * table_sizes.last().unwrap();
         let bucket_sizes = poisson_probabilities(bucket_mean)
             .into_iter()
-            .map(|(size, probability)| (size.min(REDUCED_BUCKET_SIZE), probability))
+            .map(|(size, probability)| (size.min(REDUCED_BUCKET_SIZE_U32), probability))
             .collect::<Vec<_>>();
 
         let mut pair_matches_mean = 0.0;
         for &(left_size, left_probability) in &bucket_sizes {
             for &(right_size, right_probability) in &bucket_sizes {
-                let matches_mean = (left_size * right_size) as f64 * match_probability;
+                let matches_mean = f64::from(left_size * right_size) * match_probability;
                 pair_matches_mean += left_probability
                     * right_probability
-                    * poisson_truncated_mean(matches_mean, REDUCED_MATCHES_COUNT);
+                    * poisson_truncated_mean(matches_mean, REDUCED_MATCHES_COUNT_U32);
             }
         }
         let left_size_mean = bucket_sizes
             .iter()
-            .map(|&(size, probability)| size as f64 * probability)
+            .map(|&(size, probability)| f64::from(size) * probability)
             .sum::<f64>();
         // The last pair has a partial right bucket, which is too small to be truncated
         let last_pair_matches_mean =
             left_size_mean * bucket_mean * last_bucket_fraction * match_probability;
 
-        let next_table_size = (num_buckets - 2) as f64 * pair_matches_mean + last_pair_matches_mean;
+        let next_table_size =
+            f64::from(num_buckets - 2) * pair_matches_mean + last_pair_matches_mean;
         table_sizes.push(next_table_size / f64::from(1_u32 << K));
     }
     let last_table_size = *table_sizes.last().unwrap();
@@ -494,15 +497,14 @@ fn test_proofs_lower_bound() {
         .map(|(&table_size, factor)| factor / (table_size * f64::from(1_u32 << K)))
         .sum::<f64>();
 
-    let num_s_buckets = Record::NUM_S_BUCKETS as f64;
     // Fewer proofs than this is a failure
-    let min_last_table_size = -(1.0 - Record::NUM_CHUNKS as f64 / num_s_buckets).ln();
+    let min_last_table_size = -(1.0 - NUM_CHUNKS / NUM_S_BUCKETS).ln();
     // The number of s-buckets with a proof varies on its own too, which is converted to the
     // deviation of the logarithm of the size of the last table that has the same effect
     {
         let empty_fraction = (-min_last_table_size).exp();
-        let variance = num_s_buckets * empty_fraction * (1.0 - empty_fraction);
-        let sensitivity = num_s_buckets * min_last_table_size * empty_fraction;
+        let variance = NUM_S_BUCKETS * empty_fraction * (1.0 - empty_fraction);
+        let sensitivity = NUM_S_BUCKETS * min_last_table_size * empty_fraction;
         log_variance += variance / (sensitivity * sensitivity);
     }
 
