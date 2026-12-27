@@ -206,7 +206,7 @@ pub(crate) enum ContextByte {
 impl ContextByte {
     fn into_u8(self) -> u8 {
         match self {
-            Self::Valid(context) => context as u8,
+            Self::Valid(context) => u8::from(context),
             Self::Invalid(byte) => {
                 assert!(
                     TransactionMethodContext::try_from(byte).is_err(),

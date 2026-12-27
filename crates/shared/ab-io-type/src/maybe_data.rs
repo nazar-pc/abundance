@@ -43,7 +43,7 @@ where
 {
     const METADATA: &[u8] = {
         const fn metadata(inner_metadata: &[u8]) -> ([u8; MAX_METADATA_CAPACITY], usize) {
-            concat_metadata_sources(&[&[IoTypeMetadataKind::MaybeData as u8], inner_metadata])
+            concat_metadata_sources(&[&[u8::from(IoTypeMetadataKind::MaybeData)], inner_metadata])
         }
 
         // The reference extends the lifetime of metadata scratch to that of the constant

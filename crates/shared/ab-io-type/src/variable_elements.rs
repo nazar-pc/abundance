@@ -70,7 +70,7 @@ where
             inner_metadata: &[u8],
         ) -> ([u8; MAX_METADATA_CAPACITY], usize) {
             concat_metadata_sources(&[
-                &[IoTypeMetadataKind::VariableElements as u8],
+                &[u8::from(IoTypeMetadataKind::VariableElements)],
                 &recommended_allocation.to_le_bytes(),
                 inner_metadata,
             ])

@@ -33,6 +33,14 @@ pub(crate) enum StorageItemVariant {
     NextPageGroup = u8::MAX,
 }
 
+const impl From<StorageItemVariant> for u8 {
+    #[inline(always)]
+    #[expect(clippy::as_conversions, reason = "Discriminant of the enum")]
+    fn from(value: StorageItemVariant) -> Self {
+        value as u8
+    }
+}
+
 const impl TryFrom<u8> for StorageItemVariant {
     type Error = StorageItemError;
 

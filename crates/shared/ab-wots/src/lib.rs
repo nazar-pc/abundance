@@ -109,6 +109,7 @@ pub enum HashLen {
 
 const impl From<HashLen> for u8 {
     #[inline(always)]
+    #[expect(clippy::as_conversions, reason = "Discriminant of the enum")]
     fn from(value: HashLen) -> Self {
         value as u8
     }
@@ -147,6 +148,7 @@ pub enum Winternitz {
 
 const impl From<Winternitz> for u16 {
     #[inline(always)]
+    #[expect(clippy::as_conversions, reason = "Discriminant of the enum")]
     fn from(value: Winternitz) -> Self {
         value as u16
     }
@@ -198,6 +200,7 @@ pub enum Lanes {
 
 const impl From<Lanes> for u8 {
     #[inline(always)]
+    #[expect(clippy::as_conversions, reason = "Discriminant of the enum")]
     fn from(value: Lanes) -> Self {
         value as u8
     }

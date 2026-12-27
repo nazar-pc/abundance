@@ -26,7 +26,7 @@ fn check_repr() {
     ];
 
     for (kind, repr_byte) in known_variants {
-        assert_eq!(kind as u8, repr_byte);
+        assert_eq!(u8::from(kind), repr_byte);
         assert_eq!(IoTypeMetadataKind::try_from(repr_byte), Ok(kind));
     }
 

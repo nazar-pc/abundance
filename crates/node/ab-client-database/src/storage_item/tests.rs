@@ -264,8 +264,8 @@ fn read_of_unknown_storage_item_variant_fails() {
 
     // Each kind rejects variants of other kinds
     for variant in [
-        StorageItemVariant::ChainParameters as u8,
-        StorageItemVariant::NextPageGroup as u8,
+        u8::from(StorageItemVariant::ChainParameters),
+        u8::from(StorageItemVariant::NextPageGroup),
         not_a_variant,
     ] {
         let mut reader = FieldsReader::new(&storage_item).unwrap();
@@ -276,8 +276,8 @@ fn read_of_unknown_storage_item_variant_fails() {
         );
     }
     for variant in [
-        StorageItemVariant::PageGroupHeader as u8,
-        StorageItemVariant::Block as u8,
+        u8::from(StorageItemVariant::PageGroupHeader),
+        u8::from(StorageItemVariant::Block),
         not_a_variant,
     ] {
         let mut reader = FieldsReader::new(&storage_item).unwrap();
@@ -288,9 +288,9 @@ fn read_of_unknown_storage_item_variant_fails() {
         );
     }
     for variant in [
-        StorageItemVariant::PageGroupHeader as u8,
-        StorageItemVariant::SuperSegmentHeaders as u8,
-        StorageItemVariant::NextPageGroup as u8,
+        u8::from(StorageItemVariant::PageGroupHeader),
+        u8::from(StorageItemVariant::SuperSegmentHeaders),
+        u8::from(StorageItemVariant::NextPageGroup),
         not_a_variant,
     ] {
         let mut reader = FieldsReader::new(&storage_item).unwrap();
@@ -301,9 +301,9 @@ fn read_of_unknown_storage_item_variant_fails() {
         );
     }
     for variant in [
-        StorageItemVariant::PageGroupHeader as u8,
-        StorageItemVariant::Block as u8,
-        StorageItemVariant::NextPageGroup as u8,
+        u8::from(StorageItemVariant::PageGroupHeader),
+        u8::from(StorageItemVariant::Block),
+        u8::from(StorageItemVariant::NextPageGroup),
         not_a_variant,
     ] {
         let mut reader = FieldsReader::new(&storage_item).unwrap();
@@ -320,7 +320,7 @@ fn read_of_invalid_page_group_header_fails() {
     let read = |bytes: &[u8]| {
         let storage_item = storage_item_with_fields(&[bytes]);
         StorageItemPageGroupHeader::read_fields(
-            StorageItemVariant::PageGroupHeader as u8,
+            u8::from(StorageItemVariant::PageGroupHeader),
             &mut FieldsReader::new(&storage_item).unwrap(),
         )
     };

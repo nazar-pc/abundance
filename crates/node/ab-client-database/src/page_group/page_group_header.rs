@@ -113,7 +113,7 @@ impl StorageItem for StorageItemPageGroupHeader {
     {
         writer.write_trivial(self)?;
 
-        Ok(StorageItemVariant::PageGroupHeader as u8)
+        Ok(u8::from(StorageItemVariant::PageGroupHeader))
     }
 
     #[inline(always)]

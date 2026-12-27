@@ -5,7 +5,7 @@
 //! alignment, and that no truncated metadata decodes.
 
 #![expect(dead_code, reason = "Types are only defined for their metadata")]
-#![feature(const_trait_impl)]
+#![feature(const_convert, const_trait_impl)]
 #![recursion_limit = "256"]
 
 use ab_io_type::fixed_capacity_bytes::FixedCapacityBytes;
@@ -81,12 +81,12 @@ struct Expected(Vec<u8>);
 impl Expected {
     /// Start with a metadata kind
     fn new(kind: IoTypeMetadataKind) -> Self {
-        Self(vec![kind as u8])
+        Self(vec![u8::from(kind)])
     }
 
     /// Append a metadata kind
     fn kind(mut self, kind: IoTypeMetadataKind) -> Self {
-        self.0.push(kind as u8);
+        self.0.push(u8::from(kind));
         self
     }
 
@@ -1729,6 +1729,10 @@ fn fields_are_either_named_or_unnamed() {
 }
 
 #[test]
+#[expect(
+    clippy::as_conversions,
+    reason = "Discriminants can be arbitrary expressions"
+)]
 fn enums_with_explicit_discriminants() {
     const ONE: u8 = 1;
 
@@ -2237,8 +2241,8 @@ fn deeply_nested_metadata_is_rejected() {
     const LEVELS: usize = if cfg!(miri) { 1_000 } else { 10_000 };
 
     // Decoders must reject crafted metadata nested too deep without running out of stack
-    let mut metadata = vec![IoTypeMetadataKind::Unaligned as u8; LEVELS];
-    metadata.push(IoTypeMetadataKind::U8 as u8);
+    let mut metadata = vec![u8::from(IoTypeMetadataKind::Unaligned); LEVELS];
+    metadata.push(u8::from(IoTypeMetadataKind::U8));
 
     // Stack usage of decoders doesn't depend on metadata, so a small stack is enough
     std::thread::scope(|scope| {
@@ -2256,10 +2260,10 @@ fn deeply_nested_metadata_is_rejected() {
 
 /// Metadata of tuple structs with a single field nested in each other around `u8`
 const fn nested_structs_metadata<const LENGTH: usize>() -> [u8; LENGTH] {
-    let mut metadata = [IoTypeMetadataKind::U8 as u8; LENGTH];
+    let mut metadata = [u8::from(IoTypeMetadataKind::U8); LENGTH];
     let mut offset = 0;
     while offset + 4 < LENGTH {
-        metadata[offset] = IoTypeMetadataKind::Struct as u8;
+        metadata[offset] = u8::from(IoTypeMetadataKind::Struct);
         // Zero-length struct name
         metadata[offset + 1] = 0;
         // Number of fields

@@ -63,7 +63,7 @@ pub(super) const fn compact_metadata<'i, 'o, const MAX_DEPTH: usize>(
                     0 => {
                         // A struct without fields has the same capacity and alignment as `()`, so
                         // it is replaced with `()`
-                        *output.split_off_first_mut()? = IoTypeMetadataKind::Unit as u8;
+                        *output.split_off_first_mut()? = u8::from(IoTypeMetadataKind::Unit);
 
                         Some(Frame::Fields {
                             remaining_fields: 0,

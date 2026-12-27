@@ -22,23 +22,9 @@ pub enum Rv32AesBs {
     B3 = 3,
 }
 
-impl From<Rv32AesBs> for u8 {
-    #[inline(always)]
-    fn from(bs: Rv32AesBs) -> Self {
-        bs as u8
-    }
-}
-
-impl From<Rv32AesBs> for usize {
-    #[inline(always)]
-    fn from(bs: Rv32AesBs) -> Self {
-        usize::from(bs as u8)
-    }
-}
-
 impl fmt::Display for Rv32AesBs {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(&(*self as u8), f)
+        fmt::Display::fmt(&self.to_bits(), f)
     }
 }
 
@@ -53,6 +39,13 @@ impl Rv32AesBs {
             3 => Some(Self::B3),
             _ => None,
         }
+    }
+
+    /// Convert to raw bits, the inverse of [`Self::from_bits()`]
+    #[inline(always)]
+    #[expect(clippy::as_conversions, reason = "Discriminant of the enum")]
+    pub const fn to_bits(self) -> u8 {
+        self as u8
     }
 }
 

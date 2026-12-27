@@ -160,6 +160,14 @@ pub enum ContractMetadataKind {
     Return,
 }
 
+const impl From<ContractMetadataKind> for u8 {
+    #[inline(always)]
+    #[expect(clippy::as_conversions, reason = "Discriminant of the enum")]
+    fn from(value: ContractMetadataKind) -> Self {
+        value as u8
+    }
+}
+
 const impl TryFrom<u8> for ContractMetadataKind {
     type Error = ();
 

@@ -144,10 +144,10 @@ where
         // all four per spec, matching MARCHID_IMPLEMENTED/MIMPID_IMPLEMENTED (both false) and
         // VENDOR_ID_BANK/VENDOR_ID_OFFSET (both 0) in the DUT config. There's only ever one hart,
         // so mhartid is 0 too.
-        csrs.insert(MCsr::Mvendorid as u16, zero);
-        csrs.insert(MCsr::Marchid as u16, zero);
-        csrs.insert(MCsr::Mimpid as u16, zero);
-        csrs.insert(MCsr::Mhartid as u16, zero);
+        csrs.insert(MCsr::Mvendorid.to_index(), zero);
+        csrs.insert(MCsr::Marchid.to_index(), zero);
+        csrs.insert(MCsr::Mimpid.to_index(), zero);
+        csrs.insert(MCsr::Mhartid.to_index(), zero);
         // Vector CSRs
         csrs.insert(VectorCsr::Vstart.to_csr_index(), zero);
         csrs.insert(VectorCsr::Vxsat.to_csr_index(), zero);
@@ -165,40 +165,40 @@ where
         // Machine trap CSRs - zero-initialized, mtvec must be written by test boot code before any
         // trap can be taken. mstatus is the exception: mask_mstatus() forces MPP to M even from an
         // all-zero input, which is also the correct reset value (M is the only implemented mode).
-        csrs.insert(MCsr::Mstatus as u16, mask_mstatus::<Reg>(zero));
+        csrs.insert(MCsr::Mstatus.to_index(), mask_mstatus::<Reg>(zero));
         // MISA_CSR_IMPLEMENTED is false, so misa is hardwired to the value from `misa_value()` -
         // notably signaling no H (bit 7), which the ACT4 framework's own trap handler (under
         // STANDARD_SM_SUPPORTED) reads unconditionally on every M-mode trap to decide whether to
         // also save mtval2/mtinst
         csrs.insert(
-            MCsr::Misa as u16,
+            MCsr::Misa.to_index(),
             misa_value::<Reg>(core_config.misa_extensions),
         );
-        csrs.insert(MCsr::Mie as u16, zero);
-        csrs.insert(MCsr::Mtvec as u16, zero);
-        csrs.insert(MCsr::Mscratch as u16, zero);
-        csrs.insert(MCsr::Mepc as u16, zero);
-        csrs.insert(MCsr::Mcause as u16, zero);
-        csrs.insert(MCsr::Mtval as u16, zero);
-        csrs.insert(MCsr::Mip as u16, mask_mip::<Reg>(zero));
+        csrs.insert(MCsr::Mie.to_index(), zero);
+        csrs.insert(MCsr::Mtvec.to_index(), zero);
+        csrs.insert(MCsr::Mscratch.to_index(), zero);
+        csrs.insert(MCsr::Mepc.to_index(), zero);
+        csrs.insert(MCsr::Mcause.to_index(), zero);
+        csrs.insert(MCsr::Mtval.to_index(), zero);
+        csrs.insert(MCsr::Mip.to_index(), mask_mip::<Reg>(zero));
         // mstatush only exists on RV32 (on RV64 its fields live in mstatus directly); the ACT4
         // framework's default M-mode boot (RVTEST_BOOT_TO_MMODE, under STANDARD_SM_SUPPORTED)
         // unconditionally clears it unless SM1P11P0_SUPPORTED is defined, which this core does
         // not define
         if Reg::XLEN == 32 {
-            csrs.insert(MCsr::Mstatush as u16, zero);
+            csrs.insert(MCsr::Mstatush.to_index(), zero);
         }
         // mcountinhibit must always be implemented, independent of any extension
-        csrs.insert(MCsr::Mcountinhibit as u16, zero);
+        csrs.insert(MCsr::Mcountinhibit.to_index(), zero);
         // mseccfg (and mseccfgh, RV32 only) only exist when Zkr is implemented (it gates
         // SSEED/USEED access to the seed CSR), since neither Smepmp (MML/MMWP/RLB) nor any other
         // extension that would need them is. There's no S/U mode for SSEED/USEED to grant access
         // to either, so every field of both halves is hardwired to 0 - see instruction.rs's
         // prepare_csr_write. Without Zkr, all three CSRs are absent and every access traps.
         if core_config.zkr {
-            csrs.insert(MCsr::Mseccfg as u16, zero);
+            csrs.insert(MCsr::Mseccfg.to_index(), zero);
             if Reg::XLEN == 32 {
-                csrs.insert(MCsr::Mseccfgh as u16, zero);
+                csrs.insert(MCsr::Mseccfgh.to_index(), zero);
             }
             csrs.insert(SEED_CSR_INDEX, zero);
         }
@@ -216,7 +216,7 @@ where
         // is really just that arithmetic's own result, not a real CSR read.
         //
         // mconfigptr must always be implemented (read-only); CONFIG_PTR_ADDRESS is 0 for this core
-        csrs.insert(MCsr::Mconfigptr as u16, zero);
+        csrs.insert(MCsr::Mconfigptr.to_index(), zero);
 
         let mut s = Self {
             csrs,
@@ -244,22 +244,22 @@ where
     where
         MCause: From<Cause>,
     {
-        *self.csrs.get_mut(&(MCsr::Mepc as u16)).unwrap() = epc;
-        *self.csrs.get_mut(&(MCsr::Mcause as u16)).unwrap() = MCause::from(cause).to_raw::<Reg>();
-        *self.csrs.get_mut(&(MCsr::Mtval as u16)).unwrap() = tval;
+        *self.csrs.get_mut(&MCsr::Mepc.to_index()).unwrap() = epc;
+        *self.csrs.get_mut(&MCsr::Mcause.to_index()).unwrap() = MCause::from(cause).to_raw::<Reg>();
+        *self.csrs.get_mut(&MCsr::Mtval.to_index()).unwrap() = tval;
 
         // Per spec, trap entry saves the current MIE into MPIE, then clears MIE (interrupts are
         // disabled while the trap handler runs); MPP would normally record the pre-trap privilege
         // mode, but that's already forced to M unconditionally since M is the only mode this core
         // implements.
         let one = Reg::Type::from(1u8);
-        let mstatus = self.csrs[&(MCsr::Mstatus as u16)];
+        let mstatus = self.csrs[&MCsr::Mstatus.to_index()];
         let mie = (mstatus >> MSTATUS_MIE_BIT) & one;
         let mstatus = (mstatus & !(one << MSTATUS_MIE_BIT) & !(one << MSTATUS_MPIE_BIT))
             | (mie << MSTATUS_MPIE_BIT);
-        *self.csrs.get_mut(&(MCsr::Mstatus as u16)).unwrap() = mstatus;
+        *self.csrs.get_mut(&MCsr::Mstatus.to_index()).unwrap() = mstatus;
 
-        let mtvec = self.csrs[&(MCsr::Mtvec as u16)];
+        let mtvec = self.csrs[&MCsr::Mtvec.to_index()];
         if mtvec == Reg::Type::default() {
             return None;
         }
@@ -271,14 +271,14 @@ where
     /// the target PC (`mepc`). `MPP` stays forced to M (the only implemented privilege mode).
     pub(crate) fn return_from_trap(&mut self) -> Reg::Type {
         let one = Reg::Type::from(1u8);
-        let mstatus = self.csrs[&(MCsr::Mstatus as u16)];
+        let mstatus = self.csrs[&MCsr::Mstatus.to_index()];
         let mpie = (mstatus >> MSTATUS_MPIE_BIT) & one;
         let mstatus = (mstatus & !(one << MSTATUS_MIE_BIT) & !(one << MSTATUS_MPIE_BIT))
             | (mpie << MSTATUS_MIE_BIT)
             | (one << MSTATUS_MPIE_BIT);
-        *self.csrs.get_mut(&(MCsr::Mstatus as u16)).unwrap() = mstatus;
+        *self.csrs.get_mut(&MCsr::Mstatus.to_index()).unwrap() = mstatus;
 
-        self.csrs[&(MCsr::Mepc as u16)]
+        self.csrs[&MCsr::Mepc.to_index()]
     }
 }
 

@@ -27,23 +27,9 @@ pub enum Rv64ZkndKsRnum {
     Final = 0xA,
 }
 
-const impl From<Rv64ZkndKsRnum> for u8 {
-    #[inline(always)]
-    fn from(rnum: Rv64ZkndKsRnum) -> Self {
-        rnum as u8
-    }
-}
-
-const impl From<Rv64ZkndKsRnum> for usize {
-    #[inline(always)]
-    fn from(rnum: Rv64ZkndKsRnum) -> Self {
-        usize::from(rnum as u8)
-    }
-}
-
 impl fmt::Display for Rv64ZkndKsRnum {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(&(*self as u8), f)
+        fmt::Display::fmt(&self.to_bits(), f)
     }
 }
 
@@ -71,6 +57,13 @@ impl Rv64ZkndKsRnum {
         }
     }
 
+    /// Convert to raw bits, the inverse of [`Self::from_bits()`]
+    #[inline(always)]
+    #[expect(clippy::as_conversions, reason = "Discriminant of the enum")]
+    pub const fn to_bits(self) -> u8 {
+        self as u8
+    }
+
     /// Round constant (unless final)
     #[inline(always)]
     #[cfg_attr(feature = "no-panic", no_panic_const::no_panic)]
@@ -78,7 +71,7 @@ impl Rv64ZkndKsRnum {
         if matches!(self, Rv64ZkndKsRnum::Final) {
             None
         } else {
-            Some(Self::RCON[usize::from(self)])
+            Some(Self::RCON[usize::from(self.to_bits())])
         }
     }
 }

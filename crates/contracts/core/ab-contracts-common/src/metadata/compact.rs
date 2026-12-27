@@ -116,7 +116,7 @@ const fn compact_method<'i, 'o>(
         | ContractMetadataKind::UpdateStatefulRw => {
             if for_external_args {
                 // For `ExternalArgs` the kind of `#[update]` doesn't matter
-                ContractMetadataKind::UpdateStateless as u8
+                u8::from(ContractMetadataKind::UpdateStateless)
             } else {
                 contract_metadata_kind_input
             }
@@ -124,7 +124,7 @@ const fn compact_method<'i, 'o>(
         ContractMetadataKind::ViewStateless | ContractMetadataKind::ViewStateful => {
             if for_external_args {
                 // For `ExternalArgs` the kind of `#[view]` doesn't matter
-                ContractMetadataKind::ViewStateless as u8
+                u8::from(ContractMetadataKind::ViewStateless)
             } else {
                 contract_metadata_kind_input
             }
@@ -234,7 +234,7 @@ const fn compact_method_argument<'i, 'o>(
             let contract_metadata_kind_output = output.split_off_first_mut()?;
             *contract_metadata_kind_output = if for_external_args {
                 // For `ExternalArgs` the kind of `#[slot]` doesn't matter
-                ContractMetadataKind::SlotRo as u8
+                u8::from(ContractMetadataKind::SlotRo)
             } else {
                 contract_metadata_kind_input
             };

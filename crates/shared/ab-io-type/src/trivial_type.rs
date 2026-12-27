@@ -449,7 +449,7 @@ where
 unsafe impl TrivialType for () {
     const ALIGNMENT: Alignment = Alignment::from_power(0)
         .expect("Alignment of a primitive type is larger than `Alignment::MAX`");
-    const METADATA: &[u8] = &[IoTypeMetadataKind::Unit as u8];
+    const METADATA: &[u8] = &[u8::from(IoTypeMetadataKind::Unit)];
 
     #[inline(always)]
     unsafe fn parse_step<const ALIGNED: bool>(bytes: &[u8]) -> Option<(&Unaligned<Self>, &[u8])> {
@@ -462,7 +462,7 @@ unsafe impl AnyBitPatternMarker for () {}
 unsafe impl TrivialType for bool {
     const ALIGNMENT: Alignment = Alignment::from_power(0)
         .expect("Alignment of a primitive type is larger than `Alignment::MAX`");
-    const METADATA: &[u8] = &[IoTypeMetadataKind::Bool as u8];
+    const METADATA: &[u8] = &[u8::from(IoTypeMetadataKind::Bool)];
 
     #[inline(always)]
     unsafe fn parse_step<const ALIGNED: bool>(bytes: &[u8]) -> Option<(&Unaligned<Self>, &[u8])> {
@@ -478,7 +478,7 @@ unsafe impl TrivialType for bool {
 unsafe impl TrivialType for u8 {
     const ALIGNMENT: Alignment = Alignment::from_power(0)
         .expect("Alignment of a primitive type is larger than `Alignment::MAX`");
-    const METADATA: &[u8] = &[IoTypeMetadataKind::U8 as u8];
+    const METADATA: &[u8] = &[u8::from(IoTypeMetadataKind::U8)];
 
     #[inline(always)]
     unsafe fn parse_step<const ALIGNED: bool>(bytes: &[u8]) -> Option<(&Unaligned<Self>, &[u8])> {
@@ -491,7 +491,7 @@ unsafe impl AnyBitPatternMarker for u8 {}
 unsafe impl TrivialType for u16 {
     const ALIGNMENT: Alignment = Alignment::from_power(1)
         .expect("Alignment of a primitive type is larger than `Alignment::MAX`");
-    const METADATA: &[u8] = &[IoTypeMetadataKind::U16 as u8];
+    const METADATA: &[u8] = &[u8::from(IoTypeMetadataKind::U16)];
 
     #[inline(always)]
     unsafe fn parse_step<const ALIGNED: bool>(bytes: &[u8]) -> Option<(&Unaligned<Self>, &[u8])> {
@@ -504,7 +504,7 @@ unsafe impl AnyBitPatternMarker for u16 {}
 unsafe impl TrivialType for u32 {
     const ALIGNMENT: Alignment = Alignment::from_power(2)
         .expect("Alignment of a primitive type is larger than `Alignment::MAX`");
-    const METADATA: &[u8] = &[IoTypeMetadataKind::U32 as u8];
+    const METADATA: &[u8] = &[u8::from(IoTypeMetadataKind::U32)];
 
     #[inline(always)]
     unsafe fn parse_step<const ALIGNED: bool>(bytes: &[u8]) -> Option<(&Unaligned<Self>, &[u8])> {
@@ -517,7 +517,7 @@ unsafe impl AnyBitPatternMarker for u32 {}
 unsafe impl TrivialType for u64 {
     const ALIGNMENT: Alignment = Alignment::from_power(3)
         .expect("Alignment of a primitive type is larger than `Alignment::MAX`");
-    const METADATA: &[u8] = &[IoTypeMetadataKind::U64 as u8];
+    const METADATA: &[u8] = &[u8::from(IoTypeMetadataKind::U64)];
 
     #[inline(always)]
     unsafe fn parse_step<const ALIGNED: bool>(bytes: &[u8]) -> Option<(&Unaligned<Self>, &[u8])> {
@@ -531,7 +531,7 @@ unsafe impl TrivialType for u128 {
     // `Alignment::MAX` because native alignment for `u128` is 8 bytes (instead of 16) on 32-bit
     // platforms
     const ALIGNMENT: Alignment = Alignment::MAX;
-    const METADATA: &[u8] = &[IoTypeMetadataKind::U128 as u8];
+    const METADATA: &[u8] = &[u8::from(IoTypeMetadataKind::U128)];
 
     #[inline(always)]
     unsafe fn parse_step<const ALIGNED: bool>(bytes: &[u8]) -> Option<(&Unaligned<Self>, &[u8])> {
@@ -544,7 +544,7 @@ unsafe impl AnyBitPatternMarker for u128 {}
 unsafe impl TrivialType for i8 {
     const ALIGNMENT: Alignment = Alignment::from_power(0)
         .expect("Alignment of a primitive type is larger than `Alignment::MAX`");
-    const METADATA: &[u8] = &[IoTypeMetadataKind::I8 as u8];
+    const METADATA: &[u8] = &[u8::from(IoTypeMetadataKind::I8)];
 
     #[inline(always)]
     unsafe fn parse_step<const ALIGNED: bool>(bytes: &[u8]) -> Option<(&Unaligned<Self>, &[u8])> {
@@ -557,7 +557,7 @@ unsafe impl AnyBitPatternMarker for i8 {}
 unsafe impl TrivialType for i16 {
     const ALIGNMENT: Alignment = Alignment::from_power(1)
         .expect("Alignment of a primitive type is larger than `Alignment::MAX`");
-    const METADATA: &[u8] = &[IoTypeMetadataKind::I16 as u8];
+    const METADATA: &[u8] = &[u8::from(IoTypeMetadataKind::I16)];
 
     #[inline(always)]
     unsafe fn parse_step<const ALIGNED: bool>(bytes: &[u8]) -> Option<(&Unaligned<Self>, &[u8])> {
@@ -570,7 +570,7 @@ unsafe impl AnyBitPatternMarker for i16 {}
 unsafe impl TrivialType for i32 {
     const ALIGNMENT: Alignment = Alignment::from_power(2)
         .expect("Alignment of a primitive type is larger than `Alignment::MAX`");
-    const METADATA: &[u8] = &[IoTypeMetadataKind::I32 as u8];
+    const METADATA: &[u8] = &[u8::from(IoTypeMetadataKind::I32)];
 
     #[inline(always)]
     unsafe fn parse_step<const ALIGNED: bool>(bytes: &[u8]) -> Option<(&Unaligned<Self>, &[u8])> {
@@ -583,7 +583,7 @@ unsafe impl AnyBitPatternMarker for i32 {}
 unsafe impl TrivialType for i64 {
     const ALIGNMENT: Alignment = Alignment::from_power(3)
         .expect("Alignment of a primitive type is larger than `Alignment::MAX`");
-    const METADATA: &[u8] = &[IoTypeMetadataKind::I64 as u8];
+    const METADATA: &[u8] = &[u8::from(IoTypeMetadataKind::I64)];
 
     #[inline(always)]
     unsafe fn parse_step<const ALIGNED: bool>(bytes: &[u8]) -> Option<(&Unaligned<Self>, &[u8])> {
@@ -597,7 +597,7 @@ unsafe impl TrivialType for i128 {
     // `Alignment::MAX` because native alignment for `i128` is 8 bytes (instead of 16) on 32-bit
     // platforms
     const ALIGNMENT: Alignment = Alignment::MAX;
-    const METADATA: &[u8] = &[IoTypeMetadataKind::I128 as u8];
+    const METADATA: &[u8] = &[u8::from(IoTypeMetadataKind::I128)];
 
     #[inline(always)]
     unsafe fn parse_step<const ALIGNED: bool>(bytes: &[u8]) -> Option<(&Unaligned<Self>, &[u8])> {
@@ -609,7 +609,7 @@ unsafe impl AnyBitPatternMarker for i128 {}
 
 const fn array_metadata(size: u32, inner_metadata: &[u8]) -> ([u8; MAX_METADATA_CAPACITY], usize) {
     concat_metadata_sources(&[
-        &[IoTypeMetadataKind::Array as u8],
+        &[u8::from(IoTypeMetadataKind::Array)],
         &size.to_le_bytes(),
         inner_metadata,
     ])

@@ -117,6 +117,7 @@ impl VReg {
 
     /// Return the 5-bit encoding of this register
     #[inline(always)]
+    #[expect(clippy::as_conversions, reason = "Discriminant of the enum")]
     pub const fn to_bits(self) -> u8 {
         self as u8
     }
@@ -141,7 +142,7 @@ impl VReg {
 
 impl fmt::Display for VReg {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "v{}", *self as u8)
+        write!(f, "v{}", self.to_bits())
     }
 }
 

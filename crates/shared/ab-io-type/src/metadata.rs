@@ -177,6 +177,14 @@ pub enum IoTypeMetadataKind {
     Unaligned,
 }
 
+const impl From<IoTypeMetadataKind> for u8 {
+    #[inline(always)]
+    #[expect(clippy::as_conversions, reason = "Discriminant of the enum")]
+    fn from(value: IoTypeMetadataKind) -> Self {
+        value as u8
+    }
+}
+
 const impl TryFrom<u8> for IoTypeMetadataKind {
     type Error = ();
 
