@@ -1,8 +1,11 @@
 use crate::test_utils::{
     BLOCK_CONTINUATION_ITEM_OVERHEAD, BLOCK_ITEM_OVERHEAD, PARENT_SEGMENT_HEADER_ITEM_SIZE,
-    TestArchiver, TestOutcome, header_and_body,
+    TestArchiver, header_and_body, random_block,
 };
-use ab_archiving::archiver::ArchiverInstantiationError;
+use ab_aligned_buffer::{OwnedAlignedBuffer, SharedAlignedBuffer};
+use ab_archiving::archiver::{
+    ArchiveBlockOutcome, Archiver, ArchiverInstantiationError, DerivedSegment,
+};
 use ab_archiving::objects::{BlockObject, GlobalObject};
 use ab_core_primitives::block::BlockNumber;
 use ab_core_primitives::hashes::Blake3Hash;
@@ -69,6 +72,47 @@ fn compare_block_objects_to_global_objects<'a>(
     );
 }
 
+/// Check that all pieces of the segment at `segment_position` of `super_segment`, which follows
+/// [`PLACEHOLDER_SUPER_SEGMENT_HEADER`], are valid
+#[track_caller]
+fn assert_pieces_valid(
+    archived_segment: &DerivedSegment,
+    super_segment: &SuperSegment,
+    segment_position: SegmentPosition,
+) {
+    let segment_proof = super_segment.proof_for_segment(segment_position).unwrap();
+    let segment_index = PLACEHOLDER_SUPER_SEGMENT_HEADER
+        .max_segment_index
+        .as_inner()
+        + SegmentIndex::ONE
+        + SegmentIndex::from(u64::from(segment_position));
+
+    #[cfg(not(feature = "parallel"))]
+    let iter = archived_segment.pieces.iter().enumerate();
+    #[cfg(feature = "parallel")]
+    let iter = archived_segment.pieces.par_iter().enumerate();
+    let results = iter
+        .map(|(position, piece)| {
+            // Pieces are updated one by one to not have a copy of the whole segment
+            let mut piece = Piece::from(piece);
+            piece.header.segment_proof = segment_proof;
+
+            (
+                position,
+                piece.is_valid(
+                    &super_segment.header.root,
+                    super_segment.segment_roots.len() as u32,
+                    super_segment.header.max_segment_index.as_inner(),
+                    segment_index.first_piece_index() + PieceIndex::from(position as u64),
+                ),
+            )
+        })
+        .collect::<Vec<_>>();
+    for (position, valid) in results {
+        assert!(valid, "Piece at position {position} is valid");
+    }
+}
+
 #[test]
 fn archiver() {
     let mut rng = ChaCha8Rng::from_seed(Default::default());
@@ -76,8 +120,9 @@ fn archiver() {
     let mut archiver = TestArchiver::new(TEST_SHARD_INDEX, erasure_coding.clone());
 
     let (block_0, block_0_block_objects) = {
-        let mut block = vec![0u8; RecordedHistorySegment::SIZE / 2];
-        rng.fill_bytes(block.as_mut_slice());
+        let mut block = random_block(&mut rng, RecordedHistorySegment::SIZE / 2)
+            .try_into_owned()
+            .unwrap();
 
         block[0..]
             .as_mut()
@@ -98,7 +143,7 @@ fn archiver() {
             },
         ];
 
-        (block, block_objects)
+        (block.into_shared(), block_objects)
     };
     let block_0_outcome = archiver.add_block(&block_0, block_0_block_objects.clone());
     let archived_segments = block_0_outcome.archived_segments;
@@ -109,8 +154,9 @@ fn archiver() {
     assert_eq!(object_mapping.len(), block_0_block_objects.len());
 
     let (block_1, block_1_block_objects) = {
-        let mut block = vec![0u8; RecordedHistorySegment::SIZE / 3 * 2];
-        rng.fill_bytes(block.as_mut_slice());
+        let mut block = random_block(&mut rng, RecordedHistorySegment::SIZE / 3 * 2)
+            .try_into_owned()
+            .unwrap();
 
         block[RecordedHistorySegment::SIZE / 6..]
             .as_mut()
@@ -138,7 +184,7 @@ fn archiver() {
                 offset: RecordedHistorySegment::SIZE as u32 / 3 * 2 - 200,
             },
         ];
-        (block, block_objects)
+        (block.into_shared(), block_objects)
     };
     // This should produce 1 archived segment
     let block_1_outcome = archiver.add_block(&block_1, block_1_block_objects.clone());
@@ -146,7 +192,7 @@ fn archiver() {
     let object_mapping = block_1_outcome.global_objects.clone();
     assert_eq!(archived_segments.len(), 1);
 
-    let mut first_archived_segment = archived_segments.first().cloned().unwrap();
+    let first_archived_segment = archived_segments.into_iter().next().unwrap();
     assert_eq!(
         first_archived_segment.pieces.len(),
         ArchivedHistorySegment::NUM_PIECES
@@ -184,9 +230,9 @@ fn archiver() {
     assert_eq!(object_mapping.len(), block_1_block_objects.len());
     {
         // 4 objects fit into the first segment, 2 from block 0 and 2 from block 1
-        let block_objects = iter::repeat(block_0.as_ref())
+        let block_objects = iter::repeat(block_0.as_slice())
             .zip(&block_0_block_objects)
-            .chain(iter::repeat(block_1.as_ref()).zip(&block_1_block_objects))
+            .chain(iter::repeat(block_1.as_slice()).zip(&block_1_block_objects))
             .take(4);
         let global_objects = block_0_outcome
             .global_objects
@@ -216,74 +262,24 @@ fn archiver() {
             Arc::new([shard_segment_root]),
         )
         .unwrap();
-        let segment_proof = super_segment
-            .proof_for_segment(SegmentPosition::ZERO)
-            .unwrap();
-        for piece in first_archived_segment.pieces.iter_mut() {
-            piece.header.segment_proof = segment_proof;
-        }
-        let segment_index = super_segment.header.max_segment_index.as_inner();
-
-        #[cfg(not(feature = "parallel"))]
-        let iter = first_archived_segment.pieces.iter().enumerate();
-        #[cfg(feature = "parallel")]
-        let iter = first_archived_segment.pieces.par_iter().enumerate();
-        let results = iter
-            .map(|(position, piece)| {
-                (
-                    position,
-                    piece.is_valid(
-                        &super_segment.header.root,
-                        super_segment.segment_roots.len() as u32,
-                        super_segment.header.max_segment_index.as_inner(),
-                        segment_index.first_piece_index()
-                            + PieceIndex::from(u64::cast_from(position)),
-                    ),
-                )
-            })
-            .collect::<Vec<_>>();
-        for (position, valid) in results {
-            assert!(valid, "Piece at position {position} is valid");
-        }
+        assert_pieces_valid(
+            &first_archived_segment,
+            &super_segment,
+            SegmentPosition::ZERO,
+        );
     }
+    // Segments are dropped as soon as they are checked, they are too large to have all of them in
+    // memory at the same time
+    let first_segment_header = first_archived_segment.segment_header;
+    drop(first_archived_segment);
+    drop(block_0);
 
-    let block_2 = {
-        let mut block = vec![0u8; RecordedHistorySegment::SIZE * 2];
-        rng.fill_bytes(block.as_mut_slice());
-        block
-    };
+    let block_2 = random_block(&mut rng, RecordedHistorySegment::SIZE * 2);
     // This should be big enough to produce two archived segments in one go
     let block_2_outcome = archiver.add_block(&block_2, Vec::new());
-    let mut archived_segments = block_2_outcome.archived_segments.clone();
-    let object_mapping = block_2_outcome.global_objects.clone();
+    let archived_segments = block_2_outcome.archived_segments;
+    let object_mapping = block_2_outcome.global_objects;
     assert_eq!(archived_segments.len(), 2);
-
-    // Check that initializing archiver with initial state before last block results in the same
-    // archived segments once last block is added.
-    {
-        let (mut archiver_with_initial_state, initial_outcome) = TestArchiver::with_initial_state(
-            TEST_SHARD_INDEX,
-            erasure_coding.clone(),
-            first_archived_segment.segment_header,
-            header_and_body(&block_1).0,
-            header_and_body(&block_1).1,
-            block_1_block_objects.clone(),
-        )
-        .unwrap();
-
-        // The rest of block 1 doesn't create any segments, but it does have the final block 1
-        // object mapping
-        assert_eq!(initial_outcome.archived_segments, []);
-        assert_eq!(
-            initial_outcome.global_objects,
-            [block_1_outcome.global_objects[2]]
-        );
-
-        let initial_block_2_outcome = archiver_with_initial_state.add_block(&block_2, Vec::new());
-
-        // There are no mappings in block 2
-        assert_eq!(initial_block_2_outcome, block_2_outcome);
-    }
 
     // No block mappings should appear in the global object mapping
     assert_eq!(object_mapping.len(), 0);
@@ -334,7 +330,10 @@ fn archiver() {
         );
     }
 
-    let last_segment_header = archived_segments.iter().last().unwrap().segment_header;
+    let block_2_segment_headers = archived_segments
+        .iter()
+        .map(|archived_segment| archived_segment.segment_header)
+        .collect::<Vec<_>>();
     {
         let super_segment = SuperSegment::new(
             &PLACEHOLDER_SUPER_SEGMENT_HEADER,
@@ -356,18 +355,9 @@ fn archiver() {
 
         // Check that both archived segments have expected content and valid pieces in them
         let mut expected_segment_index = LocalSegmentIndex::ONE;
-        let mut previous_segment_header_hash = first_archived_segment.segment_header.hash();
-        for (segment_position, archived_segment) in archived_segments.iter_mut().enumerate() {
-            let segment_index = PLACEHOLDER_SUPER_SEGMENT_HEADER
-                .max_segment_index
-                .as_inner()
-                + SegmentIndex::ONE
-                + SegmentIndex::from(u64::cast_from(segment_position));
+        let mut previous_segment_header_hash = first_segment_header.hash();
+        for (segment_position, archived_segment) in archived_segments.iter().enumerate() {
             let segment_position = SegmentPosition::from(segment_position as u32);
-            let segment_proof = super_segment.proof_for_segment(segment_position).unwrap();
-            for piece in archived_segment.pieces.iter_mut() {
-                piece.header.segment_proof = segment_proof;
-            }
 
             assert_eq!(
                 archived_segment.pieces.len(),
@@ -382,71 +372,66 @@ fn archiver() {
                 previous_segment_header_hash
             );
 
-            #[cfg(not(feature = "parallel"))]
-            let iter = archived_segment.pieces.iter().enumerate();
-            #[cfg(feature = "parallel")]
-            let iter = archived_segment.pieces.par_iter().enumerate();
-            let results = iter
-                .map(|(position, piece)| {
-                    (
-                        position,
-                        piece.is_valid(
-                            &super_segment.header.root,
-                            super_segment.segment_roots.len() as u32,
-                            super_segment.header.max_segment_index.as_inner(),
-                            segment_index.first_piece_index()
-                                + PieceIndex::from(u64::cast_from(position)),
-                        ),
-                    )
-                })
-                .collect::<Vec<_>>();
-            for (position, valid) in results {
-                assert!(valid, "Piece at position {position} is valid");
-            }
+            assert_pieces_valid(archived_segment, &super_segment, segment_position);
 
             expected_segment_index += LocalSegmentIndex::ONE;
             previous_segment_header_hash = archived_segment.segment_header.hash();
         }
     }
 
+    drop(archived_segments);
+
+    // Check that initializing archiver with initial state before last block results in the same
+    // archived segments once last block is added.
+    {
+        let (header, body) = header_and_body(&block_1);
+        let (mut archiver_with_initial_state, initial_outcome) = Archiver::with_initial_state(
+            TEST_SHARD_INDEX,
+            erasure_coding.clone(),
+            first_segment_header,
+            header,
+            body,
+            block_1_block_objects,
+        )
+        .unwrap();
+
+        // The rest of block 1 doesn't create any segments, but it does have the final block 1
+        // object mapping
+        assert_eq!(initial_outcome.segment_headers, []);
+        assert_eq!(
+            initial_outcome.global_objects,
+            [block_1_outcome.global_objects[2]]
+        );
+
+        let (header, body) = header_and_body(&block_2);
+        let initial_block_2_outcome = archiver_with_initial_state
+            .add_block(header, body, Vec::new())
+            .unwrap();
+
+        // There are no mappings in block 2
+        assert_eq!(
+            initial_block_2_outcome,
+            ArchiveBlockOutcome {
+                segment_headers: block_2_segment_headers.clone(),
+                global_objects: Vec::new(),
+            }
+        );
+    }
+    drop(block_1);
+
     // Add a block such that it fits in the next segment exactly
-    let block_3 = {
-        let mut block = vec![0u8; RecordedHistorySegment::SIZE - 22_369_926];
-        rng.fill_bytes(block.as_mut_slice());
-        block
-    };
+    let block_3 = random_block(&mut rng, RecordedHistorySegment::SIZE - 22_369_926);
     let block_3_outcome = archiver.add_block(&block_3, Vec::new());
-    let mut archived_segments = block_3_outcome.archived_segments.clone();
-    let object_mapping = block_3_outcome.global_objects.clone();
+    let archived_segments = block_3_outcome.archived_segments;
+    let object_mapping = block_3_outcome.global_objects;
     assert_eq!(archived_segments.len(), 1);
 
     // There are no objects left for the fourth segment
     assert_eq!(object_mapping.len(), 0);
 
-    // Check that initializing archiver with initial state before last block results in the same
-    // archived segments and mappings once last block is added
-    {
-        let (mut archiver_with_initial_state, initial_outcome) = TestArchiver::with_initial_state(
-            TEST_SHARD_INDEX,
-            erasure_coding,
-            last_segment_header,
-            header_and_body(&block_2).0,
-            header_and_body(&block_2).1,
-            Vec::new(),
-        )
-        .unwrap();
-
-        // The rest of block 2 doesn't create any segments by itself and doesn't have any mappings
-        assert_eq!(initial_outcome, TestOutcome::default());
-
-        let initial_block_3_outcome = archiver_with_initial_state.add_block(&block_3, Vec::new());
-
-        assert_eq!(initial_block_3_outcome, block_3_outcome);
-    }
-
     // Block should fit exactly into the last archived segment (rare case)
     {
-        let archived_segment = archived_segments.first_mut().unwrap();
+        let archived_segment = archived_segments.first().unwrap();
         let last_archived_block = archived_segment.segment_header.last_archived_block;
         assert_eq!(last_archived_block.number(), BlockNumber::from(3));
         assert_eq!(last_archived_block.partial_archived(), None);
@@ -463,35 +448,41 @@ fn archiver() {
             Arc::new([shard_segment_root]),
         )
         .unwrap();
-        let segment_proof = super_segment
-            .proof_for_segment(SegmentPosition::ZERO)
-            .unwrap();
-        for piece in archived_segment.pieces.iter_mut() {
-            piece.header.segment_proof = segment_proof;
-        }
-        let segment_index = super_segment.header.max_segment_index.as_inner();
+        assert_pieces_valid(archived_segment, &super_segment, SegmentPosition::ZERO);
+    }
+    let block_3_segment_header = archived_segments[0].segment_header;
+    drop(archived_segments);
+    drop(archiver);
 
-        #[cfg(not(feature = "parallel"))]
-        let iter = archived_segment.pieces.iter().enumerate();
-        #[cfg(feature = "parallel")]
-        let iter = archived_segment.pieces.par_iter().enumerate();
-        let results = iter
-            .map(|(position, piece)| {
-                (
-                    position,
-                    piece.is_valid(
-                        &super_segment.header.root,
-                        super_segment.segment_roots.len() as u32,
-                        super_segment.header.max_segment_index.as_inner(),
-                        segment_index.first_piece_index()
-                            + PieceIndex::from(u64::cast_from(position)),
-                    ),
-                )
-            })
-            .collect::<Vec<_>>();
-        for (position, valid) in results {
-            assert!(valid, "Piece at position {position} is valid");
-        }
+    // Check that initializing archiver with initial state before last block results in the same
+    // archived segments and mappings once last block is added
+    {
+        let (header, body) = header_and_body(&block_2);
+        let (mut archiver_with_initial_state, initial_outcome) = Archiver::with_initial_state(
+            TEST_SHARD_INDEX,
+            erasure_coding,
+            *block_2_segment_headers.last().unwrap(),
+            header,
+            body,
+            Vec::new(),
+        )
+        .unwrap();
+
+        // The rest of block 2 doesn't create any segments by itself and doesn't have any mappings
+        assert_eq!(initial_outcome, ArchiveBlockOutcome::default());
+
+        let (header, body) = header_and_body(&block_3);
+        let initial_block_3_outcome = archiver_with_initial_state
+            .add_block(header, body, Vec::new())
+            .unwrap();
+
+        assert_eq!(
+            initial_block_3_outcome,
+            ArchiveBlockOutcome {
+                segment_headers: vec![block_3_segment_header],
+                global_objects: Vec::new(),
+            }
+        );
     }
 }
 
@@ -499,7 +490,7 @@ fn archiver() {
 fn invalid_usage() {
     let erasure_coding = ErasureCoding::new();
     {
-        let result = TestArchiver::with_initial_state(
+        let result = Archiver::with_initial_state(
             TEST_SHARD_INDEX,
             erasure_coding.clone(),
             SegmentHeader {
@@ -513,8 +504,8 @@ fn invalid_usage() {
                     ),
                 },
             },
-            header_and_body(&[0u8; 10]).0,
-            header_and_body(&[0u8; 10]).1,
+            SharedAlignedBuffer::from_bytes(&[0u8; 10]),
+            SharedAlignedBuffer::EMPTY,
             Vec::new(),
         );
 
@@ -529,7 +520,7 @@ fn invalid_usage() {
     }
 
     {
-        let result = TestArchiver::with_initial_state(
+        let result = Archiver::with_initial_state(
             TEST_SHARD_INDEX,
             erasure_coding.clone(),
             SegmentHeader {
@@ -543,8 +534,8 @@ fn invalid_usage() {
                     ),
                 },
             },
-            header_and_body(&[0u8; 6]).0,
-            header_and_body(&[0u8; 6]).1,
+            SharedAlignedBuffer::from_bytes(&[0u8; 6]),
+            SharedAlignedBuffer::EMPTY,
             Vec::new(),
         );
 
@@ -566,47 +557,45 @@ fn early_segment_creation() {
     // but this should already produce an archived segment because the smallest segment item with
     // block bytes is a block start with one byte, which takes 10 bytes to encode
     let block_size = RecordedHistorySegment::SIZE - BLOCK_ITEM_OVERHEAD * 2;
-    assert_eq!(
-        TestArchiver::new(TEST_SHARD_INDEX, erasure_coding.clone())
-            .add_block(&vec![0u8; block_size], Vec::new())
-            .archived_segments
-            .len(),
-        1
-    );
-
     // Cutting just one byte and block length is no longer large enough to produce a segment because
     // 10 bytes is enough for one more segment item
-    assert!(
-        TestArchiver::new(TEST_SHARD_INDEX, erasure_coding)
-            .add_block(&vec![0u8; block_size - 1], Vec::new())
-            .archived_segments
-            .is_empty()
-    );
+    for (block_size, expected_segments) in [(block_size, 1), (block_size - 1, 0)] {
+        let block = OwnedAlignedBuffer::zeroed(u32::try_from(block_size).unwrap()).into_shared();
+        let (header, body) = header_and_body(&block);
+
+        assert_eq!(
+            Archiver::new(TEST_SHARD_INDEX, erasure_coding.clone())
+                .add_block(header, body, Vec::new())
+                .unwrap()
+                .segment_headers
+                .len(),
+            expected_segments,
+            "{block_size}"
+        );
+    }
 }
 
 #[test]
 fn object_on_the_edge_of_segment() {
     let mut rng = ChaCha8Rng::from_seed(Default::default());
     let erasure_coding = ErasureCoding::new();
-    let mut archiver = TestArchiver::new(TEST_SHARD_INDEX, erasure_coding);
-    let first_block = vec![0u8; RecordedHistorySegment::SIZE];
+    let mut archiver = TestArchiver::new(TEST_SHARD_INDEX, erasure_coding.clone());
+    let first_block = OwnedAlignedBuffer::zeroed(RecordedHistorySegment::SIZE as u32).into_shared();
     let block_1_outcome = archiver.add_block(&first_block, Vec::new());
-    let archived_segments = block_1_outcome.archived_segments;
-    let object_mapping = block_1_outcome.global_objects;
-    assert_eq!(archived_segments.len(), 1);
-    assert_eq!(object_mapping.len(), 0);
+    assert_eq!(block_1_outcome.archived_segments.len(), 1);
+    assert_eq!(block_1_outcome.global_objects.len(), 0);
 
-    let archived_segment = archived_segments.into_iter().next().unwrap();
-    let left_unarchived_from_first_block = first_block.len() as u32
-        - archived_segment
-            .segment_header
+    let segment_header = block_1_outcome.archived_segments[0].segment_header;
+    drop(block_1_outcome);
+    let left_unarchived_from_first_block = first_block.len()
+        - segment_header
             .last_archived_block
             .archived_progress
             .partial()
             .unwrap()
             .get();
 
-    let mut second_block = vec![0u8; RecordedHistorySegment::SIZE * 2];
+    let mut second_block = OwnedAlignedBuffer::zeroed(RecordedHistorySegment::SIZE as u32 * 2);
     let object_mapping = BlockObject {
         hash: Blake3Hash::default(),
         // Offset is designed to fall exactly on the edge of the segment
@@ -622,22 +611,44 @@ fn object_on_the_edge_of_segment() {
     // Write mapped bytes at expected offset in source data
     second_block[usize::cast_from(object_mapping.offset)..][..mapped_bytes.len()]
         .copy_from_slice(&mapped_bytes);
+    let second_block = second_block.into_shared();
 
     // First, ensure that any smaller offset will get translated into the first archived segment;
     // this is protection against code regressions
     {
-        let block_2_outcome = archiver.clone().add_block(
-            &second_block,
-            vec![BlockObject {
-                hash: object_mapping.hash,
-                offset: object_mapping.offset - 1,
-            }],
-        );
-        let archived_segments = block_2_outcome.archived_segments;
-        let object_mapping = block_2_outcome.global_objects;
+        let (header, body) = header_and_body(&first_block);
+        let (mut archiver, _) = Archiver::with_initial_state(
+            TEST_SHARD_INDEX,
+            erasure_coding,
+            segment_header,
+            header,
+            body,
+            Vec::new(),
+        )
+        .unwrap();
+        let (header, body) = header_and_body(&second_block);
+        let block_2_outcome = archiver
+            .add_block(
+                header,
+                body,
+                vec![BlockObject {
+                    hash: object_mapping.hash,
+                    offset: object_mapping.offset - 1,
+                }],
+            )
+            .unwrap();
 
-        assert_eq!(archived_segments.len(), 2);
-        assert_eq!(object_mapping.len(), 1);
+        assert_eq!(block_2_outcome.segment_headers.len(), 2);
+        assert_eq!(block_2_outcome.global_objects.len(), 1);
+        // The last byte of the last source record
+        assert_eq!(
+            usize::from(block_2_outcome.global_objects[0].piece_position),
+            RecordedHistorySegment::NUM_RAW_RECORDS - 1
+        );
+        assert_eq!(
+            block_2_outcome.global_objects[0].offset as usize,
+            Record::SIZE - 1
+        );
     }
 
     let block_2_outcome = archiver.add_block(&second_block, vec![object_mapping]);
@@ -671,55 +682,64 @@ fn many_small_blocks() {
     let erasure_coding = ErasureCoding::new();
     let mut archiver = TestArchiver::new(TEST_SHARD_INDEX, erasure_coding);
 
-    let mut archived_segments = Vec::new();
-    // Blocks along with object mappings produced for them
-    let mut blocks = Vec::new();
-
     // Second segment starts with parent segment header, so the last block doesn't fit into it
-    while archived_segments.len() < 2 {
-        let mut block = vec![0u8; BLOCK_SIZE];
-        rng.fill_bytes(&mut block);
-        block
-            .as_mut_slice()
-            .write_all(&OBJECT_SIZE.to_le_bytes())
-            .unwrap();
-        let block_objects = vec![BlockObject {
-            hash: Blake3Hash::default(),
-            offset: 0,
-        }];
+    for expected_last_archived_block in [
+        LastArchivedBlock {
+            number: BlockNumber::from(BLOCKS_PER_SEGMENT as u64 - 1).into(),
+            archived_progress: ArchivedBlockProgress::new_complete(),
+        },
+        LastArchivedBlock {
+            number: BlockNumber::from(BLOCKS_PER_SEGMENT as u64 * 2 - 1).into(),
+            archived_progress: ArchivedBlockProgress::new_partial(
+                NonZeroU32::new((BLOCK_SIZE - PARENT_SEGMENT_HEADER_ITEM_SIZE) as u32).unwrap(),
+            ),
+        },
+    ] {
+        // Objects at the beginning of blocks that start in the segment along with object mappings
+        // produced for them
+        let mut objects = Vec::new();
 
-        let outcome = archiver.add_block(&block, block_objects);
-        archived_segments.extend(outcome.archived_segments);
-        // Each block has one object and all of them are at the beginning of the block, so every
-        // block must have exactly one object mapping produced right away
-        assert_eq!(outcome.global_objects.len(), 1);
-        blocks.push((block, outcome.global_objects[0]));
-    }
+        let archived_segment = loop {
+            let mut block = random_block(&mut rng, BLOCK_SIZE).try_into_owned().unwrap();
+            block
+                .as_mut_slice()
+                .write_all(&OBJECT_SIZE.to_le_bytes())
+                .unwrap();
+            let block = block.into_shared();
+            let block_objects = vec![BlockObject {
+                hash: Blake3Hash::default(),
+                offset: 0,
+            }];
 
-    assert_eq!(
-        archived_segments[0]
-            .segment_header
-            .last_archived_block
-            .number(),
-        BlockNumber::from(u64::cast_from(BLOCKS_PER_SEGMENT) - 1)
-    );
-    assert_eq!(
-        archived_segments[0]
-            .segment_header
-            .last_archived_block
-            .partial_archived(),
-        None
-    );
+            let outcome = archiver.add_block(&block, block_objects);
+            // Each block has one object and all of them are at the beginning of the block, so every
+            // block must have exactly one object mapping produced right away
+            assert_eq!(outcome.global_objects.len(), 1);
+            objects.push((
+                extract_data(&block, 0u32).to_vec(),
+                outcome.global_objects[0],
+            ));
 
-    for (block_index, (block, global_object)) in blocks.iter().enumerate() {
-        let segment = &archived_segments[block_index / BLOCKS_PER_SEGMENT];
-        let piece = Piece::from(&segment.pieces[global_object.piece_position]);
+            if let Some(archived_segment) = outcome.archived_segments.into_iter().next() {
+                break archived_segment;
+            }
+        };
 
+        assert_eq!(objects.len(), BLOCKS_PER_SEGMENT);
         assert_eq!(
-            extract_data_from_source_record(&piece.record, global_object.offset),
-            extract_data(block, 0u32),
-            "Block {block_index}"
+            archived_segment.segment_header.last_archived_block,
+            expected_last_archived_block
         );
+
+        for (index, (object, global_object)) in objects.iter().enumerate() {
+            let piece = &archived_segment.pieces[global_object.piece_position];
+
+            assert_eq!(
+                extract_data_from_source_record(&piece.record, global_object.offset),
+                object,
+                "Block {index} of the segment"
+            );
+        }
     }
 }
 
@@ -728,34 +748,44 @@ fn initial_state_completes_segments() {
     let erasure_coding = ErasureCoding::new();
     let mut rng = ChaCha8Rng::from_seed(Default::default());
     // Block that ends in the third segment
-    let mut block = vec![0u8; RecordedHistorySegment::SIZE * 5 / 2];
-    rng.fill_bytes(&mut block);
+    let block = random_block(&mut rng, RecordedHistorySegment::SIZE * 2);
+    let (header, body) = header_and_body(&block);
+    let next_block = random_block(&mut rng, RecordedHistorySegment::SIZE);
+    let (next_header, next_body) = header_and_body(&next_block);
 
-    let mut archiver = TestArchiver::new(TEST_SHARD_INDEX, erasure_coding.clone());
-    let outcome = archiver.add_block(&block, Vec::new());
-    assert_eq!(outcome.archived_segments.len(), 2);
+    let mut archiver = Archiver::new(TEST_SHARD_INDEX, erasure_coding.clone());
+    let outcome = archiver
+        .add_block(header.clone(), body.clone(), Vec::new())
+        .unwrap();
+    assert_eq!(outcome.segment_headers.len(), 2);
+    let next_outcome = archiver
+        .add_block(next_header.clone(), next_body.clone(), Vec::new())
+        .unwrap();
+    assert_eq!(next_outcome.segment_headers.len(), 1);
+    drop(archiver);
 
     // Restart after only the first segment was persisted, the second segment is produced by the
     // rest of the block
-    let (mut archiver_with_initial_state, initial_outcome) = TestArchiver::with_initial_state(
+    let (mut archiver_with_initial_state, initial_outcome) = Archiver::with_initial_state(
         TEST_SHARD_INDEX,
         erasure_coding,
-        outcome.archived_segments[0].segment_header,
-        header_and_body(&block).0,
-        header_and_body(&block).1,
+        outcome.segment_headers[0],
+        header,
+        body,
         Vec::new(),
     )
     .unwrap();
     assert_eq!(
-        initial_outcome.archived_segments,
-        outcome.archived_segments[1..]
+        initial_outcome.segment_headers,
+        outcome.segment_headers[1..]
     );
 
     // Both continue with the same state
-    let next_block = vec![1u8; RecordedHistorySegment::SIZE];
     assert_eq!(
-        archiver_with_initial_state.add_block(&next_block, Vec::new()),
-        archiver.add_block(&next_block, Vec::new())
+        archiver_with_initial_state
+            .add_block(next_header, next_body, Vec::new())
+            .unwrap(),
+        next_outcome
     );
 }
 
@@ -763,16 +793,19 @@ fn initial_state_completes_segments() {
 fn cloned_archiver() {
     let erasure_coding = ErasureCoding::new();
     let mut rng = ChaCha8Rng::from_seed(Default::default());
-    let mut archiver = TestArchiver::new(TEST_SHARD_INDEX, erasure_coding);
+    let mut archiver = Archiver::new(TEST_SHARD_INDEX, erasure_coding);
 
     // One complete segment, followed by a partially filled segment that spans several records, such
     // that the reused allocation contains bytes of the previous segment after the offset
-    let mut block = vec![0u8; RecordedHistorySegment::SIZE + Record::SIZE * 5 / 2];
-    rng.fill_bytes(&mut block);
+    let (header, body) = header_and_body(&random_block(
+        &mut rng,
+        RecordedHistorySegment::SIZE + Record::SIZE * 5 / 2,
+    ));
     assert_eq!(
         archiver
-            .add_block(&block, Vec::new())
-            .archived_segments
+            .add_block(header, body, Vec::new())
+            .unwrap()
+            .segment_headers
             .len(),
         1
     );
@@ -780,8 +813,15 @@ fn cloned_archiver() {
     let mut cloned_archiver = archiver.clone();
 
     // Both produce the same segment
-    let next_block = vec![1u8; RecordedHistorySegment::SIZE];
-    let outcome = archiver.add_block(&next_block, Vec::new());
-    assert_eq!(outcome.archived_segments.len(), 1);
-    assert_eq!(cloned_archiver.add_block(&next_block, Vec::new()), outcome);
+    let next_block = random_block(&mut rng, RecordedHistorySegment::SIZE);
+    let (header, body) = header_and_body(&next_block);
+    let outcome = archiver
+        .add_block(header.clone(), body.clone(), Vec::new())
+        .unwrap();
+    assert_eq!(outcome.segment_headers.len(), 1);
+    drop(archiver);
+    assert_eq!(
+        cloned_archiver.add_block(header, body, Vec::new()).unwrap(),
+        outcome
+    );
 }

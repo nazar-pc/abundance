@@ -1,7 +1,8 @@
 use crate::test_utils::{
     BLOCK_CONTINUATION_ITEM_OVERHEAD, BLOCK_ITEM_OVERHEAD, HEADER_SIZE,
-    PARENT_SEGMENT_HEADER_ITEM_SIZE, TestArchiver, assert_blocks,
+    PARENT_SEGMENT_HEADER_ITEM_SIZE, TestArchiver, TestSegmentDeriver, assert_blocks, random_block,
 };
+use ab_aligned_buffer::SharedAlignedBuffer;
 use ab_archiving::reconstructor::{Reconstructor, ReconstructorError};
 use ab_core_primitives::block::BlockNumber;
 use ab_core_primitives::hashes::Blake3Hash;
@@ -122,7 +123,7 @@ fn segment_to_pieces(encoded_items: Vec<u8>) -> Vec<Option<Piece>> {
 }
 
 /// Blocks that forged segments consist of, see [`segment_0_items()`] and [`segment_1_items()`]
-fn blocks_for_forging() -> [Vec<u8>; 3] {
+fn blocks_for_forging() -> [SharedAlignedBuffer; 3] {
     let mut rng = ChaCha8Rng::from_seed(Default::default());
     [
         // Block that overflows into the second segment
@@ -132,11 +133,7 @@ fn blocks_for_forging() -> [Vec<u8>; 3] {
         // Block that overflows into the third segment
         RecordedHistorySegment::SIZE,
     ]
-    .map(|block_size| {
-        let mut block = vec![0u8; block_size];
-        rng.fill_bytes(block.as_mut_slice());
-        block
-    })
+    .map(|block_size| random_block(&mut rng, block_size))
 }
 
 /// Header of the first segment with [`blocks_for_forging()`], with a placeholder instead of the
@@ -157,10 +154,10 @@ fn segment_header_0() -> SegmentHeader {
 
 /// Items of the first segment with [`blocks_for_forging()`], which is the beginning of the first
 /// block
-fn segment_0_items(blocks: &[Vec<u8>; 3]) -> Vec<SegmentItem<'_>> {
+fn segment_0_items(blocks: &[SharedAlignedBuffer; 3]) -> Vec<SegmentItem<'_>> {
     vec![SegmentItem::BlockStart {
         header_size: u32::try_from(HEADER_SIZE).unwrap(),
-        body_size: u32::try_from(blocks[0].len() - HEADER_SIZE).unwrap(),
+        body_size: u32::try_from(blocks[0].as_slice().len() - HEADER_SIZE).unwrap(),
         bytes: &blocks[0][..BLOCK_0_BYTES_IN_SEGMENT_0],
     }]
 }
@@ -170,17 +167,17 @@ fn segment_0_items(blocks: &[Vec<u8>; 3]) -> Vec<SegmentItem<'_>> {
 ///
 /// This is a good base for forged segments.
 fn segment_1_items(
-    blocks: &[Vec<u8>; 3],
+    blocks: &[SharedAlignedBuffer; 3],
     parent_segment_header: SegmentHeader,
 ) -> Vec<SegmentItem<'_>> {
     let continuation_bytes = &blocks[0][BLOCK_0_BYTES_IN_SEGMENT_0..];
-    let (header_1, body_1) = blocks[1].split_at(HEADER_SIZE);
+    let (header_1, body_1) = blocks[1].as_slice().split_at(HEADER_SIZE);
     let block_start_bytes = RecordedHistorySegment::SIZE
         - PARENT_SEGMENT_HEADER_ITEM_SIZE
         - BLOCK_CONTINUATION_ITEM_OVERHEAD
         - continuation_bytes.len()
         - BLOCK_ITEM_OVERHEAD
-        - blocks[1].len()
+        - blocks[1].as_slice().len()
         - BLOCK_ITEM_OVERHEAD;
 
     vec![
@@ -194,7 +191,7 @@ fn segment_1_items(
         },
         SegmentItem::BlockStart {
             header_size: u32::try_from(HEADER_SIZE).unwrap(),
-            body_size: u32::try_from(blocks[2].len() - HEADER_SIZE).unwrap(),
+            body_size: u32::try_from(blocks[2].as_slice().len() - HEADER_SIZE).unwrap(),
             bytes: &blocks[2][..block_start_bytes],
         },
     ]
@@ -203,11 +200,11 @@ fn segment_1_items(
 /// Forged segments are only useful if they are the same as those produced by the archiver
 #[test]
 fn forged_segments_match_archived() {
-    let mut archiver = TestArchiver::new(TEST_SHARD_INDEX, ErasureCoding::new());
+    let mut segment_deriver = TestSegmentDeriver::new(TEST_SHARD_INDEX, ErasureCoding::new());
     let blocks = blocks_for_forging();
     let mut derived_segments = blocks
         .iter()
-        .flat_map(|block| archiver.add_block(block, Vec::new()).archived_segments);
+        .flat_map(|block| segment_deriver.add_block(block));
 
     let segment_header = {
         let derived_segment = derived_segments.next().unwrap();
@@ -243,56 +240,29 @@ fn forged_segments_match_archived() {
 fn basic() {
     let mut rng = ChaCha8Rng::from_seed(Default::default());
     let erasure_coding = ErasureCoding::new();
-    let mut archiver = TestArchiver::new(TEST_SHARD_INDEX, erasure_coding.clone());
+    let mut segment_deriver = TestSegmentDeriver::new(TEST_SHARD_INDEX, erasure_coding.clone());
     // Block that fits into the segment fully
-    let block_0 = {
-        let mut block = vec![0u8; RecordedHistorySegment::SIZE / 2];
-        rng.fill_bytes(block.as_mut_slice());
-        block
-    };
+    let block_0 = random_block(&mut rng, RecordedHistorySegment::SIZE / 2);
     // Block that overflows into the next segment
-    let block_1 = {
-        let mut block = vec![0u8; RecordedHistorySegment::SIZE];
-        rng.fill_bytes(block.as_mut_slice());
-        block
-    };
+    let block_1 = random_block(&mut rng, RecordedHistorySegment::SIZE);
     // Block that also fits into the segment fully
-    let block_2 = {
-        let mut block = vec![0u8; RecordedHistorySegment::SIZE / 4];
-        rng.fill_bytes(block.as_mut_slice());
-        block
-    };
-    // Block that occupies multiple segments
-    let block_3 = {
-        let mut block = vec![0u8; RecordedHistorySegment::SIZE * 3];
-        rng.fill_bytes(block.as_mut_slice());
-        block
-    };
+    let block_2 = random_block(&mut rng, RecordedHistorySegment::SIZE / 4);
+    // Block that occupies multiple segments, including a whole segment in the middle
+    let block_3 = random_block(&mut rng, RecordedHistorySegment::SIZE * 2);
     // Extra block
-    let block_4 = {
-        let mut block = vec![0u8; RecordedHistorySegment::SIZE];
-        rng.fill_bytes(block.as_mut_slice());
-        block
-    };
-    let archived_segments = archiver
-        .add_block(&block_0, Vec::new())
-        .archived_segments
+    let block_4 = random_block(&mut rng, RecordedHistorySegment::SIZE / 2);
+    // Segments are derived as they are needed, they are too large to have all of them in memory at
+    // the same time
+    let mut derived_segments = [&block_0, &block_1, &block_2, &block_3, &block_4]
         .into_iter()
-        .chain(archiver.add_block(&block_1, Vec::new()).archived_segments)
-        .chain(archiver.add_block(&block_2, Vec::new()).archived_segments)
-        .chain(archiver.add_block(&block_3, Vec::new()).archived_segments)
-        .chain(archiver.add_block(&block_4, Vec::new()).archived_segments)
-        .collect::<Vec<_>>();
-
-    assert_eq!(archived_segments.len(), 5);
+        .flat_map(|block| segment_deriver.add_block(block));
 
     let mut reconstructor = Reconstructor::new(erasure_coding.clone(), MAX_BLOCK_SIZE);
 
     {
+        let pieces = pieces_to_option_of_pieces(&derived_segments.next().unwrap().pieces);
         let contents;
-        (reconstructor, contents) = reconstructor
-            .add_segment(&pieces_to_option_of_pieces(&archived_segments[0].pieces))
-            .unwrap();
+        (reconstructor, contents) = reconstructor.add_segment(&pieces).unwrap();
 
         // Only first block fits
         assert_blocks(&contents.blocks, &[(0, &block_0)]);
@@ -300,216 +270,133 @@ fn basic() {
     }
 
     {
-        let contents;
-        (reconstructor, contents) = reconstructor
-            .add_segment(&pieces_to_option_of_pieces(&archived_segments[1].pieces))
-            .unwrap();
+        let pieces = pieces_to_option_of_pieces(&derived_segments.next().unwrap().pieces);
+        let expected_last_archived_block = LastArchivedBlock {
+            number: BlockNumber::from(1).into(),
+            archived_progress: ArchivedBlockProgress::new_partial(
+                NonZeroU32::new(67_108_846).unwrap(),
+            ),
+        };
 
-        // Second block is finished, but also third is included
-        assert_blocks(&contents.blocks, &[(1, &block_1), (2, &block_2)]);
-        assert!(contents.segment_header.is_some());
-        assert_eq!(
-            contents.segment_header.unwrap().index.as_inner(),
-            LocalSegmentIndex::ZERO
-        );
-        assert_eq!(
-            contents.segment_header.unwrap().last_archived_block,
-            LastArchivedBlock {
-                number: BlockNumber::from(1).into(),
-                archived_progress: ArchivedBlockProgress::new_partial(
-                    NonZeroU32::new(67_108_846).unwrap()
-                ),
-            }
-        );
+        {
+            let contents;
+            (reconstructor, contents) = reconstructor.add_segment(&pieces).unwrap();
+
+            // Second block is finished, but also third is included
+            assert_blocks(&contents.blocks, &[(1, &block_1), (2, &block_2)]);
+            let segment_header = contents.segment_header.unwrap();
+            assert_eq!(segment_header.index.as_inner(), LocalSegmentIndex::ZERO);
+            assert_eq!(
+                segment_header.last_archived_block,
+                expected_last_archived_block
+            );
+        }
 
         let (_, contents) = Reconstructor::new(erasure_coding.clone(), MAX_BLOCK_SIZE)
-            .add_segment(&pieces_to_option_of_pieces(&archived_segments[1].pieces))
+            .add_segment(&pieces)
             .unwrap();
 
         // Only third block is fully contained
         assert_blocks(&contents.blocks, &[(2, &block_2)]);
-        assert!(contents.segment_header.is_some());
+        let segment_header = contents.segment_header.unwrap();
+        assert_eq!(segment_header.index.as_inner(), LocalSegmentIndex::ZERO);
         assert_eq!(
-            contents.segment_header.unwrap().index.as_inner(),
-            LocalSegmentIndex::ZERO
-        );
-        assert_eq!(
-            contents.segment_header.unwrap().last_archived_block,
-            LastArchivedBlock {
-                number: BlockNumber::from(1).into(),
-                archived_progress: ArchivedBlockProgress::new_partial(
-                    NonZeroU32::new(67_108_846).unwrap()
-                ),
-            }
+            segment_header.last_archived_block,
+            expected_last_archived_block
         );
     }
 
     {
-        let contents;
-        (reconstructor, contents) = reconstructor
-            .add_segment(&pieces_to_option_of_pieces(&archived_segments[2].pieces))
-            .unwrap();
+        let pieces = pieces_to_option_of_pieces(&derived_segments.next().unwrap().pieces);
+        let expected_last_archived_block = LastArchivedBlock {
+            number: BlockNumber::from(3).into(),
+            archived_progress: ArchivedBlockProgress::new_partial(
+                NonZeroU32::new(33_554_306).unwrap(),
+            ),
+        };
 
-        // Nothing is fully contained here
-        assert!(contents.blocks.is_empty());
-        assert!(contents.segment_header.is_some());
-        assert_eq!(
-            contents.segment_header.unwrap().index.as_inner(),
-            LocalSegmentIndex::ONE
-        );
-        assert_eq!(
-            contents.segment_header.unwrap().last_archived_block,
-            LastArchivedBlock {
-                number: BlockNumber::from(3).into(),
-                archived_progress: ArchivedBlockProgress::new_partial(
-                    NonZeroU32::new(33_554_306).unwrap()
-                ),
-            }
-        );
+        {
+            let contents;
+            (reconstructor, contents) = reconstructor.add_segment(&pieces).unwrap();
+
+            // Nothing is fully contained here
+            assert!(contents.blocks.is_empty());
+            let segment_header = contents.segment_header.unwrap();
+            assert_eq!(segment_header.index.as_inner(), LocalSegmentIndex::ONE);
+            assert_eq!(
+                segment_header.last_archived_block,
+                expected_last_archived_block
+            );
+        }
 
         let (_, contents) = Reconstructor::new(erasure_coding.clone(), MAX_BLOCK_SIZE)
-            .add_segment(&pieces_to_option_of_pieces(&archived_segments[2].pieces))
+            .add_segment(&pieces)
             .unwrap();
 
         // Nothing is fully contained here
         assert!(contents.blocks.is_empty());
-        assert!(contents.segment_header.is_some());
+        let segment_header = contents.segment_header.unwrap();
+        assert_eq!(segment_header.index.as_inner(), LocalSegmentIndex::ONE);
         assert_eq!(
-            contents.segment_header.unwrap().index.as_inner(),
-            LocalSegmentIndex::ONE
-        );
-        assert_eq!(
-            contents.segment_header.unwrap().last_archived_block,
-            LastArchivedBlock {
-                number: BlockNumber::from(3).into(),
-                archived_progress: ArchivedBlockProgress::new_partial(
-                    NonZeroU32::new(33_554_306).unwrap()
-                ),
-            }
+            segment_header.last_archived_block,
+            expected_last_archived_block
         );
     }
 
     {
-        let contents;
-        (reconstructor, contents) = reconstructor
-            .add_segment(&pieces_to_option_of_pieces(&archived_segments[3].pieces))
-            .unwrap();
+        let pieces = pieces_to_option_of_pieces(&derived_segments.next().unwrap().pieces);
+        let expected_last_archived_block = LastArchivedBlock {
+            number: BlockNumber::from(3).into(),
+            archived_progress: ArchivedBlockProgress::new_partial(
+                NonZeroU32::new(167_771_944).unwrap(),
+            ),
+        };
 
-        // Nothing is fully contained here
-        assert!(contents.blocks.is_empty());
-        assert!(contents.segment_header.is_some());
-        assert_eq!(
-            contents.segment_header.unwrap().index.as_inner(),
-            LocalSegmentIndex::from(2)
-        );
-        assert_eq!(
-            contents.segment_header.unwrap().last_archived_block,
-            LastArchivedBlock {
-                number: BlockNumber::from(3).into(),
-                archived_progress: ArchivedBlockProgress::new_partial(
-                    NonZeroU32::new(167_771_944).unwrap()
-                ),
-            }
-        );
-    }
+        {
+            let (_, contents) = reconstructor.add_segment(&pieces).unwrap();
 
-    {
-        let (_, contents) = Reconstructor::new(erasure_coding.clone(), MAX_BLOCK_SIZE)
-            .add_segment(&pieces_to_option_of_pieces(&archived_segments[3].pieces))
-            .unwrap();
+            // Enough data to reconstruct fourth block
+            assert_blocks(&contents.blocks, &[(3, &block_3)]);
+            let segment_header = contents.segment_header.unwrap();
+            assert_eq!(segment_header.index.as_inner(), LocalSegmentIndex::from(2));
+            assert_eq!(
+                segment_header.last_archived_block,
+                expected_last_archived_block
+            );
+        }
 
-        // Nothing is fully contained here
-        assert!(contents.blocks.is_empty());
-        assert!(contents.segment_header.is_some());
-        assert_eq!(
-            contents.segment_header.unwrap().index.as_inner(),
-            LocalSegmentIndex::from(2)
-        );
-        assert_eq!(
-            contents.segment_header.unwrap().last_archived_block,
-            LastArchivedBlock {
-                number: BlockNumber::from(3).into(),
-                archived_progress: ArchivedBlockProgress::new_partial(
-                    NonZeroU32::new(167_771_944).unwrap()
-                ),
-            }
-        );
-    }
-
-    {
-        let (_, contents) = reconstructor
-            .add_segment(&pieces_to_option_of_pieces(&archived_segments[4].pieces))
-            .unwrap();
-
-        // Enough data to reconstruct fourth block
-        assert_blocks(&contents.blocks, &[(3, &block_3)]);
-        assert!(contents.segment_header.is_some());
-        assert_eq!(
-            contents.segment_header.unwrap().index.as_inner(),
-            LocalSegmentIndex::from(3)
-        );
-        assert_eq!(
-            contents.segment_header.unwrap().last_archived_block,
-            LastArchivedBlock {
-                number: BlockNumber::from(3).into(),
-                archived_progress: ArchivedBlockProgress::new_partial(
-                    NonZeroU32::new(301_989_582).unwrap()
-                ),
-            }
-        );
-    }
-
-    {
         let (_, contents) = Reconstructor::new(erasure_coding, MAX_BLOCK_SIZE)
-            .add_segment(&pieces_to_option_of_pieces(&archived_segments[4].pieces))
+            .add_segment(&pieces)
             .unwrap();
 
         // Nothing is fully contained here
         assert!(contents.blocks.is_empty());
-        assert!(contents.segment_header.is_some());
+        let segment_header = contents.segment_header.unwrap();
+        assert_eq!(segment_header.index.as_inner(), LocalSegmentIndex::from(2));
         assert_eq!(
-            contents.segment_header.unwrap().index.as_inner(),
-            LocalSegmentIndex::from(3)
-        );
-        assert_eq!(
-            contents.segment_header.unwrap().last_archived_block,
-            LastArchivedBlock {
-                number: BlockNumber::from(3).into(),
-                archived_progress: ArchivedBlockProgress::new_partial(
-                    NonZeroU32::new(301_989_582).unwrap()
-                ),
-            }
+            segment_header.last_archived_block,
+            expected_last_archived_block
         );
     }
+
+    assert!(derived_segments.next().is_none());
 }
 
 #[test]
 fn partial_data() {
     let mut rng = ChaCha8Rng::from_seed(Default::default());
     let erasure_coding = ErasureCoding::new();
-    let mut archiver = TestArchiver::new(TEST_SHARD_INDEX, erasure_coding.clone());
+    let mut segment_deriver = TestSegmentDeriver::new(TEST_SHARD_INDEX, erasure_coding.clone());
     // Block that fits into the segment fully
-    let block_0 = {
-        let mut block = vec![0u8; RecordedHistorySegment::SIZE / 2];
-        rng.fill_bytes(block.as_mut_slice());
-        block
-    };
+    let block_0 = random_block(&mut rng, RecordedHistorySegment::SIZE / 2);
+    assert_eq!(segment_deriver.add_block(&block_0).len(), 0);
     // Block that overflows into the next segment
-    let block_1 = {
-        let mut block = vec![0u8; RecordedHistorySegment::SIZE];
-        rng.fill_bytes(block.as_mut_slice());
-        block
-    };
-    let archived_segments = archiver
-        .add_block(&block_0, Vec::new())
-        .archived_segments
-        .into_iter()
-        .chain(archiver.add_block(&block_1, Vec::new()).archived_segments)
-        .collect::<Vec<_>>();
+    let derived_segments =
+        segment_deriver.add_block(&random_block(&mut rng, RecordedHistorySegment::SIZE));
 
-    assert_eq!(archived_segments.len(), 1);
+    assert_eq!(derived_segments.len(), 1);
 
-    let pieces = archived_segments.into_iter().next().unwrap().pieces;
+    let pieces = derived_segments.into_iter().next().unwrap().pieces;
 
     {
         // Take just source shards
@@ -653,7 +540,7 @@ fn invalid_usage() {
 fn blocks_completed_at_segment_end() {
     let mut rng = ChaCha8Rng::from_seed(Default::default());
     let erasure_coding = ErasureCoding::new();
-    let mut archiver = TestArchiver::new(TEST_SHARD_INDEX, erasure_coding.clone());
+    let mut segment_deriver = TestSegmentDeriver::new(TEST_SHARD_INDEX, erasure_coding.clone());
     // Block bytes that fit into a segment with a parent segment header and a single block item
     let segment_block_bytes =
         RecordedHistorySegment::SIZE - PARENT_SEGMENT_HEADER_ITEM_SIZE - BLOCK_ITEM_OVERHEAD;
@@ -662,42 +549,28 @@ fn blocks_completed_at_segment_end() {
     let segment_continuation_bytes = RecordedHistorySegment::SIZE
         - PARENT_SEGMENT_HEADER_ITEM_SIZE
         - BLOCK_CONTINUATION_ITEM_OVERHEAD;
-    // Block that fits into the segment fully
-    let block_0 = {
-        let mut block = vec![0u8; RecordedHistorySegment::SIZE / 2];
-        rng.fill_bytes(block.as_mut_slice());
-        block
-    };
+    let block_0_bytes = RecordedHistorySegment::SIZE / 2;
     let block_1_bytes_in_segment_0 =
-        RecordedHistorySegment::SIZE - BLOCK_ITEM_OVERHEAD * 2 - block_0.len();
-    // Block that fills the rest of the first segment and the whole second and third segments
-    let block_1 = {
-        let mut block = vec![0u8; block_1_bytes_in_segment_0 + segment_continuation_bytes * 2];
-        rng.fill_bytes(block.as_mut_slice());
-        block
-    };
-    // Block that fills the whole fourth segment
-    let block_2 = {
-        let mut block = vec![0u8; segment_block_bytes];
-        rng.fill_bytes(block.as_mut_slice());
-        block
-    };
-    // Block that fits into the fifth segment fully
-    let block_3 = {
-        let mut block = vec![0u8; RecordedHistorySegment::SIZE / 2];
-        rng.fill_bytes(block.as_mut_slice());
-        block
-    };
-    // Block that overflows into the next segment
-    let block_4 = {
-        let mut block = vec![0u8; RecordedHistorySegment::SIZE];
-        rng.fill_bytes(block.as_mut_slice());
-        block
-    };
-    let archived_segments = [&block_0, &block_1, &block_2, &block_3, &block_4]
-        .into_iter()
-        .flat_map(|block| archiver.add_block(block, Vec::new()).archived_segments)
-        .collect::<Vec<_>>();
+        RecordedHistorySegment::SIZE - BLOCK_ITEM_OVERHEAD * 2 - block_0_bytes;
+    let block_3_bytes = RecordedHistorySegment::SIZE / 2;
+    let blocks = [
+        // Block that fits into the segment fully
+        block_0_bytes,
+        // Block that fills the rest of the first segment and the whole second segment
+        block_1_bytes_in_segment_0 + segment_continuation_bytes,
+        // Block that fills the whole third segment
+        segment_block_bytes,
+        // Block that fits into the fourth segment fully
+        block_3_bytes,
+        // Block that overflows into the next segment
+        RecordedHistorySegment::SIZE / 2,
+    ]
+    .map(|block_size| random_block(&mut rng, block_size));
+    // Segments are derived as they are needed, they are too large to have all of them in memory at
+    // the same time
+    let mut derived_segments = blocks
+        .iter()
+        .flat_map(|block| segment_deriver.add_block(block));
 
     let partial = |archived_bytes: usize| {
         ArchivedBlockProgress::new_partial(
@@ -705,110 +578,63 @@ fn blocks_completed_at_segment_end() {
         )
     };
 
-    // Third and fourth segments end exactly with the end of a block
-    assert_eq!(
-        archived_segments
-            .iter()
-            .map(|archived_segment| {
-                let LastArchivedBlock {
-                    number,
-                    archived_progress,
-                } = archived_segment.segment_header.last_archived_block;
-
-                (number.as_inner(), archived_progress)
-            })
-            .collect::<Vec<_>>(),
-        vec![
-            (BlockNumber::from(1), partial(block_1_bytes_in_segment_0)),
-            (
-                BlockNumber::from(1),
-                partial(block_1_bytes_in_segment_0 + segment_continuation_bytes)
-            ),
-            (BlockNumber::from(1), ArchivedBlockProgress::new_complete()),
-            (BlockNumber::from(2), ArchivedBlockProgress::new_complete()),
-            (
-                BlockNumber::from(4),
-                partial(segment_block_bytes - BLOCK_ITEM_OVERHEAD - block_3.len())
-            ),
-        ]
-    );
-
     let mut reconstructor = Reconstructor::new(erasure_coding.clone(), MAX_BLOCK_SIZE);
 
-    {
-        let contents;
-        (reconstructor, contents) = reconstructor
-            .add_segment(&pieces_to_option_of_pieces(&archived_segments[0].pieces))
-            .unwrap();
-
+    for (
+        last_archived_block_number,
+        archived_progress,
+        expected_block_numbers,
+        expected_block_numbers_alone,
+    ) in [
         // Only first block fits
-        assert_blocks(&contents.blocks, &[(0, &block_0)]);
-    }
-
-    {
-        let contents;
-        (reconstructor, contents) = reconstructor
-            .add_segment(&pieces_to_option_of_pieces(&archived_segments[1].pieces))
-            .unwrap();
-
-        // Second block continues here
-        assert_blocks(&contents.blocks, &[]);
-
-        let (_, contents) = Reconstructor::new(erasure_coding.clone(), MAX_BLOCK_SIZE)
-            .add_segment(&pieces_to_option_of_pieces(&archived_segments[1].pieces))
-            .unwrap();
-
-        // Nothing is fully contained here
-        assert_blocks(&contents.blocks, &[]);
-    }
-
-    {
-        let contents;
-        (reconstructor, contents) = reconstructor
-            .add_segment(&pieces_to_option_of_pieces(&archived_segments[2].pieces))
-            .unwrap();
-
-        // Second block ends exactly with the third segment
-        assert_blocks(&contents.blocks, &[(1, &block_1)]);
-
-        let (_, contents) = Reconstructor::new(erasure_coding.clone(), MAX_BLOCK_SIZE)
-            .add_segment(&pieces_to_option_of_pieces(&archived_segments[2].pieces))
-            .unwrap();
-
-        // Nothing is fully contained here
-        assert_blocks(&contents.blocks, &[]);
-    }
-
-    {
-        let contents;
-        (reconstructor, contents) = reconstructor
-            .add_segment(&pieces_to_option_of_pieces(&archived_segments[3].pieces))
-            .unwrap();
-
-        // Third block is fully contained
-        assert_blocks(&contents.blocks, &[(2, &block_2)]);
-
-        let (_, contents) = Reconstructor::new(erasure_coding.clone(), MAX_BLOCK_SIZE)
-            .add_segment(&pieces_to_option_of_pieces(&archived_segments[3].pieces))
-            .unwrap();
-
-        assert_blocks(&contents.blocks, &[(2, &block_2)]);
-    }
-
-    {
-        let (_, contents) = reconstructor
-            .add_segment(&pieces_to_option_of_pieces(&archived_segments[4].pieces))
-            .unwrap();
-
+        (1, partial(block_1_bytes_in_segment_0), &[0][..], &[0][..]),
+        // Second block ends exactly with the second segment, but is not fully contained there
+        (1, ArchivedBlockProgress::new_complete(), &[1], &[]),
+        // Third block is fully contained and ends exactly with the third segment
+        (2, ArchivedBlockProgress::new_complete(), &[2], &[2]),
         // Previous segment ended with a whole block, only fourth block is fully contained
-        assert_blocks(&contents.blocks, &[(3, &block_3)]);
+        (
+            4,
+            partial(segment_block_bytes - BLOCK_ITEM_OVERHEAD - block_3_bytes),
+            &[3],
+            &[3],
+        ),
+    ] {
+        let derived_segment = derived_segments.next().unwrap();
+        assert_eq!(
+            derived_segment.segment_header.last_archived_block,
+            LastArchivedBlock {
+                number: BlockNumber::from(last_archived_block_number).into(),
+                archived_progress,
+            }
+        );
+        let expected_blocks = |block_numbers: &[usize]| {
+            block_numbers
+                .iter()
+                .map(|&block_number| (block_number as u64, blocks[block_number].as_slice()))
+                .collect::<Vec<_>>()
+        };
+        let pieces = pieces_to_option_of_pieces(&derived_segment.pieces);
 
-        let (_, contents) = Reconstructor::new(erasure_coding, MAX_BLOCK_SIZE)
-            .add_segment(&pieces_to_option_of_pieces(&archived_segments[4].pieces))
+        {
+            let contents;
+            (reconstructor, contents) = reconstructor.add_segment(&pieces).unwrap();
+
+            assert_blocks(&contents.blocks, &expected_blocks(expected_block_numbers));
+        }
+
+        // Without previous segments
+        let (_, contents) = Reconstructor::new(erasure_coding.clone(), MAX_BLOCK_SIZE)
+            .add_segment(&pieces)
             .unwrap();
 
-        assert_blocks(&contents.blocks, &[(3, &block_3)]);
+        assert_blocks(
+            &contents.blocks,
+            &expected_blocks(expected_block_numbers_alone),
+        );
     }
+
+    assert!(derived_segments.next().is_none());
 }
 
 #[test]
@@ -822,13 +648,9 @@ fn beacon_chain_genesis_segment_is_padded() {
         // Genesis block that fills the segment exactly doesn't need padding
         RecordedHistorySegment::SIZE - BLOCK_ITEM_OVERHEAD,
         // Large genesis block continues in the next segment without padding
-        RecordedHistorySegment::SIZE * 3 / 2,
+        RecordedHistorySegment::SIZE,
     ] {
-        let genesis_block = {
-            let mut block = vec![0u8; genesis_block_size];
-            rng.fill_bytes(block.as_mut_slice());
-            block
-        };
+        let genesis_block = random_block(&mut rng, genesis_block_size);
         let mut archiver = TestArchiver::new(ShardIndex::BEACON_CHAIN, erasure_coding.clone());
 
         let archived_segments = archiver
@@ -850,7 +672,7 @@ fn beacon_chain_genesis_segment_is_padded() {
         // Blocks after the genesis block are not followed by padding
         assert!(
             archiver
-                .add_block(&[0u8; 1024], Vec::new())
+                .add_block(&SharedAlignedBuffer::from_bytes(&[0u8; 1024]), Vec::new())
                 .archived_segments
                 .is_empty(),
             "{genesis_block_size}"
@@ -1297,7 +1119,7 @@ fn block_too_large() {
     let items_1 = segment_1_items(&blocks, segment_header_0());
     // Blocks of the second segment, with the size of the third block that starts there as the limit
     let [_, _, block_2] = &blocks;
-    let max_block_size = u32::try_from(block_2.len()).unwrap();
+    let max_block_size = block_2.len();
     let pieces_without_parent_segment_header = segment_to_pieces(encode_items(&items_1[2..]));
 
     let (_, contents) = Reconstructor::new(erasure_coding.clone(), max_block_size)
@@ -1318,7 +1140,7 @@ fn block_too_large() {
     );
 
     // Whole blocks are rejected too
-    let max_block_size = u32::try_from(blocks[1].len()).unwrap() - 1;
+    let max_block_size = blocks[1].len() - 1;
     let result = Reconstructor::new(erasure_coding, max_block_size)
         .add_segment(&pieces_without_parent_segment_header)
         .err();
