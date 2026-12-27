@@ -1,6 +1,7 @@
 use crate::test_utils::{
     BLOCK_CONTINUATION_ITEM_OVERHEAD, BLOCK_ITEM_OVERHEAD, HEADER_SIZE,
-    PARENT_SEGMENT_HEADER_ITEM_SIZE, TestArchiver, TestSegmentDeriver, assert_blocks, random_block,
+    PARENT_SEGMENT_HEADER_ITEM_SIZE, TestArchiver, TestSegmentDeriver, assert_blocks,
+    limit_parallelism, random_block,
 };
 use ab_aligned_buffer::SharedAlignedBuffer;
 use ab_archiving::reconstructor::{Reconstructor, ReconstructorError};
@@ -200,6 +201,7 @@ fn segment_1_items(
 /// Forged segments are only useful if they are the same as those produced by the archiver
 #[test]
 fn forged_segments_match_archived() {
+    let _parallelism_limit = limit_parallelism();
     let mut segment_deriver = TestSegmentDeriver::new(TEST_SHARD_INDEX, ErasureCoding::new());
     let blocks = blocks_for_forging();
     let mut derived_segments = blocks
@@ -238,6 +240,7 @@ fn forged_segments_match_archived() {
 
 #[test]
 fn basic() {
+    let _parallelism_limit = limit_parallelism();
     let mut rng = ChaCha8Rng::from_seed(Default::default());
     let erasure_coding = ErasureCoding::new();
     let mut segment_deriver = TestSegmentDeriver::new(TEST_SHARD_INDEX, erasure_coding.clone());
@@ -384,6 +387,7 @@ fn basic() {
 
 #[test]
 fn partial_data() {
+    let _parallelism_limit = limit_parallelism();
     let mut rng = ChaCha8Rng::from_seed(Default::default());
     let erasure_coding = ErasureCoding::new();
     let mut segment_deriver = TestSegmentDeriver::new(TEST_SHARD_INDEX, erasure_coding.clone());
@@ -448,6 +452,7 @@ fn partial_data() {
 
 #[test]
 fn invalid_usage() {
+    let _parallelism_limit = limit_parallelism();
     let mut rng = ChaCha8Rng::from_seed(Default::default());
     let erasure_coding = ErasureCoding::new();
     // Segment with nothing but padding after its parent segment header, which only the first
@@ -538,6 +543,7 @@ fn invalid_usage() {
 
 #[test]
 fn blocks_completed_at_segment_end() {
+    let _parallelism_limit = limit_parallelism();
     let mut rng = ChaCha8Rng::from_seed(Default::default());
     let erasure_coding = ErasureCoding::new();
     let mut segment_deriver = TestSegmentDeriver::new(TEST_SHARD_INDEX, erasure_coding.clone());
@@ -639,6 +645,7 @@ fn blocks_completed_at_segment_end() {
 
 #[test]
 fn beacon_chain_genesis_segment_is_padded() {
+    let _parallelism_limit = limit_parallelism();
     let mut rng = ChaCha8Rng::from_seed(Default::default());
     let erasure_coding = ErasureCoding::new();
 
@@ -682,6 +689,7 @@ fn beacon_chain_genesis_segment_is_padded() {
 
 #[test]
 fn cloned_reconstructor() {
+    let _parallelism_limit = limit_parallelism();
     let erasure_coding = ErasureCoding::new();
     let blocks = blocks_for_forging();
 
@@ -702,6 +710,7 @@ fn cloned_reconstructor() {
 
 #[test]
 fn misplaced_parent_segment_header() {
+    let _parallelism_limit = limit_parallelism();
     let erasure_coding = ErasureCoding::new();
     let blocks = blocks_for_forging();
 
@@ -772,6 +781,7 @@ fn misplaced_parent_segment_header() {
 
 #[test]
 fn invalid_segment_items() {
+    let _parallelism_limit = limit_parallelism();
     let erasure_coding = ErasureCoding::new();
     let blocks = blocks_for_forging();
 
@@ -880,6 +890,7 @@ fn invalid_segment_items() {
 
 #[test]
 fn segment_index_overflow() {
+    let _parallelism_limit = limit_parallelism();
     let erasure_coding = ErasureCoding::new();
     let blocks = blocks_for_forging();
     let [_, block_1, ..] = &blocks;
@@ -957,6 +968,7 @@ fn segment_index_overflow() {
 
 #[test]
 fn block_number_overflow() {
+    let _parallelism_limit = limit_parallelism();
     let erasure_coding = ErasureCoding::new();
     let blocks = blocks_for_forging();
     let [block_0, block_1, ..] = &blocks;
@@ -1114,6 +1126,7 @@ fn block_number_overflow() {
 
 #[test]
 fn block_too_large() {
+    let _parallelism_limit = limit_parallelism();
     let erasure_coding = ErasureCoding::new();
     let blocks = blocks_for_forging();
     let items_1 = segment_1_items(&blocks, segment_header_0());

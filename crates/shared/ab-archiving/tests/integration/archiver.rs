@@ -1,6 +1,6 @@
 use crate::test_utils::{
     BLOCK_CONTINUATION_ITEM_OVERHEAD, BLOCK_ITEM_OVERHEAD, PARENT_SEGMENT_HEADER_ITEM_SIZE,
-    TestArchiver, header_and_body, random_block,
+    TestArchiver, header_and_body, limit_parallelism, random_block,
 };
 use ab_aligned_buffer::{OwnedAlignedBuffer, SharedAlignedBuffer};
 use ab_archiving::archiver::{
@@ -115,6 +115,7 @@ fn assert_pieces_valid(
 
 #[test]
 fn archiver() {
+    let _parallelism_limit = limit_parallelism();
     let mut rng = ChaCha8Rng::from_seed(Default::default());
     let erasure_coding = ErasureCoding::new();
     let mut archiver = TestArchiver::new(TEST_SHARD_INDEX, erasure_coding.clone());
@@ -551,6 +552,7 @@ fn invalid_usage() {
 
 #[test]
 fn early_segment_creation() {
+    let _parallelism_limit = limit_parallelism();
     let erasure_coding = ErasureCoding::new();
 
     // Carefully compute the block size such that there is just 9 bytes left to fill the segment,
@@ -582,6 +584,7 @@ fn reused_allocation_is_padded() {
     // The smallest segment item with block bytes needs one more byte
     const PADDING_SIZE: usize = BLOCK_ITEM_OVERHEAD;
 
+    let _parallelism_limit = limit_parallelism();
     let mut rng = ChaCha8Rng::from_seed(Default::default());
     let mut archiver = TestArchiver::new(TEST_SHARD_INDEX, ErasureCoding::new());
 
@@ -626,6 +629,7 @@ fn reused_allocation_is_padded() {
 
 #[test]
 fn object_on_the_edge_of_segment() {
+    let _parallelism_limit = limit_parallelism();
     let mut rng = ChaCha8Rng::from_seed(Default::default());
     let erasure_coding = ErasureCoding::new();
     let mut archiver = TestArchiver::new(TEST_SHARD_INDEX, erasure_coding.clone());
@@ -727,6 +731,7 @@ fn many_small_blocks() {
     const BLOCKS_PER_SEGMENT: usize = RecordedHistorySegment::SIZE / (64 * 1024);
     const OBJECT_SIZE: u32 = 16;
 
+    let _parallelism_limit = limit_parallelism();
     let mut rng = ChaCha8Rng::from_seed(Default::default());
     let erasure_coding = ErasureCoding::new();
     let mut archiver = TestArchiver::new(TEST_SHARD_INDEX, erasure_coding);
@@ -794,6 +799,7 @@ fn many_small_blocks() {
 
 #[test]
 fn initial_state_completes_segments() {
+    let _parallelism_limit = limit_parallelism();
     let erasure_coding = ErasureCoding::new();
     let mut rng = ChaCha8Rng::from_seed(Default::default());
     // Block that ends in the third segment
@@ -840,6 +846,7 @@ fn initial_state_completes_segments() {
 
 #[test]
 fn cloned_archiver() {
+    let _parallelism_limit = limit_parallelism();
     let erasure_coding = ErasureCoding::new();
     let mut rng = ChaCha8Rng::from_seed(Default::default());
     let mut archiver = Archiver::new(TEST_SHARD_INDEX, erasure_coding);

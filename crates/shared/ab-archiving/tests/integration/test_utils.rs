@@ -9,6 +9,8 @@ use ab_core_primitives::shard::ShardIndex;
 use ab_erasure_coding::ErasureCoding;
 use chacha20::ChaCha8Rng;
 use chacha20::rand_core::Rng;
+#[cfg(feature = "parallel")]
+use rayon::{ThreadPool, ThreadPoolBuilder};
 
 /// Size of a block or block start segment item without block bytes: kind, header size and body
 /// size
@@ -21,6 +23,32 @@ pub(crate) const PARENT_SEGMENT_HEADER_ITEM_SIZE: usize = 1 + size_of::<SegmentH
 /// between the header and the body. Multiple of the alignment of buffers, such that the body is
 /// aligned too.
 pub(crate) const HEADER_SIZE: usize = 112;
+
+/// Limits the number of threads used by the test that created it, see [`limit_parallelism()`]
+#[must_use = "Parallelism is only limited until this is dropped"]
+pub(crate) struct ParallelismLimit {
+    #[cfg(feature = "parallel")]
+    _thread_pool: ThreadPool,
+}
+
+/// Limit the number of threads used by the current test, must be called before anything that uses
+/// Rayon.
+///
+/// Many tests run at the same time, and with `cargo nextest` each is a separate process whose
+/// default thread pool has a thread for every CPU core, which is slower due to contention and uses
+/// more memory.
+pub(crate) fn limit_parallelism() -> ParallelismLimit {
+    ParallelismLimit {
+        // The thread of the test is a part of the thread pool, so everything it calls uses that
+        // thread pool rather than the global one
+        #[cfg(feature = "parallel")]
+        _thread_pool: ThreadPoolBuilder::new()
+            .num_threads(4)
+            .use_current_thread()
+            .build()
+            .unwrap(),
+    }
+}
 
 /// Block filled with random bytes
 pub(crate) fn random_block(rng: &mut ChaCha8Rng, size: usize) -> SharedAlignedBuffer {

@@ -1,4 +1,4 @@
-use crate::test_utils::{TestSegmentDeriver, random_block};
+use crate::test_utils::{TestSegmentDeriver, limit_parallelism, random_block};
 use ab_archiving::piece_reconstructor::{PiecesReconstructor, ReconstructorError};
 use ab_core_primitives::pieces::{Piece, PiecePosition};
 use ab_core_primitives::segments::{ArchivedHistorySegment, RecordedHistorySegment};
@@ -29,6 +29,7 @@ fn random_segment(erasure_coding: &ErasureCoding) -> ArchivedHistorySegment {
 
 #[test]
 fn segment_reconstruction_works() {
+    let _parallelism_limit = limit_parallelism();
     let erasure_coding = ErasureCoding::new();
     let pieces = random_segment(&erasure_coding);
 
@@ -62,6 +63,7 @@ fn segment_reconstruction_works() {
 
 #[test]
 fn piece_reconstruction_works() {
+    let _parallelism_limit = limit_parallelism();
     let erasure_coding = ErasureCoding::new();
     let pieces = random_segment(&erasure_coding);
 
@@ -94,6 +96,7 @@ fn piece_reconstruction_works() {
 
 #[test]
 fn segment_reconstruction_from_parity_pieces_works() {
+    let _parallelism_limit = limit_parallelism();
     let erasure_coding = ErasureCoding::new();
     let pieces = random_segment(&erasure_coding);
 
@@ -124,6 +127,7 @@ fn segment_reconstruction_from_parity_pieces_works() {
 
 #[test]
 fn piece_reconstruction_from_parity_pieces_works() {
+    let _parallelism_limit = limit_parallelism();
     let erasure_coding = ErasureCoding::new();
     let pieces = random_segment(&erasure_coding);
 
