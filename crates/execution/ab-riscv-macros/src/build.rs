@@ -108,32 +108,34 @@ fn rust_files_in(dir: PathBuf) -> Box<dyn Iterator<Item = io::Result<PathBuf>>> 
         let read_dir = match fs::read_dir(dir) {
             Ok(iter) => iter,
             Err(error) => {
-                return Box::new(iter::once(Err(error))) as Box<_>;
+                return Box::new(iter::once(Err(error)));
             }
         };
 
-        Box::new(read_dir.flat_map(move |entry_res| {
-            let entry = match entry_res {
-                Ok(entry) => entry,
-                Err(error) => {
-                    return Box::new(iter::once(Err(error))) as Box<_>;
+        Box::new(read_dir.flat_map(
+            move |entry_res| -> Box<dyn Iterator<Item = io::Result<PathBuf>>> {
+                let entry = match entry_res {
+                    Ok(entry) => entry,
+                    Err(error) => {
+                        return Box::new(iter::once(Err(error)));
+                    }
+                };
+
+                let path = entry.path();
+
+                if path.is_dir() {
+                    walk(path)
+                } else if path
+                    .extension()
+                    .and_then(|ext| ext.to_str())
+                    .is_some_and(|ext| ext == "rs")
+                {
+                    Box::new(iter::once(Ok(path)))
+                } else {
+                    Box::new(iter::empty::<io::Result<PathBuf>>())
                 }
-            };
-
-            let path = entry.path();
-
-            if path.is_dir() {
-                walk(path)
-            } else if path
-                .extension()
-                .and_then(|ext| ext.to_str())
-                .is_some_and(|ext| ext == "rs")
-            {
-                Box::new(iter::once(Ok(path))) as Box<_>
-            } else {
-                Box::new(iter::empty::<io::Result<PathBuf>>()) as Box<_>
-            }
-        }))
+            },
+        ))
     }
 
     walk(dir)

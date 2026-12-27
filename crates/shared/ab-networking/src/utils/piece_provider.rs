@@ -487,7 +487,8 @@ where
                 .await
             };
 
-            (piece_index, Box::pin(fut.into_stream()) as _)
+            let stream: Pin<Box<dyn Stream<Item = _> + Send>> = Box::pin(fut.into_stream());
+            (piece_index, stream)
         })
         .collect::<StreamMap<_, _>>();
 
@@ -546,7 +547,7 @@ where
                         permit,
                     );
 
-                    downloading_stream.insert(piece_index, Box::pin(fut.into_stream()) as _);
+                    downloading_stream.insert(piece_index, Box::pin(fut.into_stream()));
                     additional_pieces_to_download -= 1;
 
                     continue 'outer;
@@ -602,7 +603,7 @@ where
                         permit,
                     );
 
-                    downloading_stream.insert(piece_index, Box::pin(fut.into_stream()) as _);
+                    downloading_stream.insert(piece_index, Box::pin(fut.into_stream()));
                     additional_pieces_to_download -= 1;
                     break;
                 }

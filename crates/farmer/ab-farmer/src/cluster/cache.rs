@@ -639,24 +639,23 @@ where
                     Some(cache_details.piece_cache_id_string.as_str()),
                     Some(cache_details.piece_cache_id_string.clone()),
                     |ClusterCacheReadPiecesRequest { offsets }| async move {
-                        Some(
-                            match cache_details
-                                .cache
-                                .read_pieces(Box::new(offsets.into_iter()))
-                                .await
-                            {
-                                Ok(contents) => Box::pin(contents.map(|maybe_cache_element| {
-                                    maybe_cache_element.map_err(|error| error.to_string())
-                                })) as _,
-                                Err(error) => {
-                                    error!(%error, "Failed to read pieces");
+                        let stream: Pin<Box<dyn Stream<Item = _> + Send>> = match cache_details
+                            .cache
+                            .read_pieces(Box::new(offsets.into_iter()))
+                            .await
+                        {
+                            Ok(contents) => Box::pin(contents.map(|maybe_cache_element| {
+                                maybe_cache_element.map_err(|error| error.to_string())
+                            })),
+                            Err(error) => {
+                                error!(%error, "Failed to read pieces");
 
-                                    Box::pin(stream::once(async move {
-                                        Err(format!("Failed to read pieces: {error}"))
-                                    })) as _
-                                }
-                            },
-                        )
+                                Box::pin(stream::once(async move {
+                                    Err(format!("Failed to read pieces: {error}"))
+                                }))
+                            }
+                        };
+                        Some(stream)
                     },
                 )
                 .instrument(info_span!("", piece_cache_id = %cache_details.piece_cache_id))
@@ -683,18 +682,21 @@ where
                     Some(cache_details.piece_cache_id_string.as_str()),
                     Some(cache_details.piece_cache_id_string.clone()),
                     |_request: ClusterCacheContentsRequest| async move {
-                        Some(match cache_details.cache.contents().await {
-                            Ok(contents) => Box::pin(contents.map(|maybe_cache_element| {
-                                maybe_cache_element.map_err(|error| error.to_string())
-                            })) as _,
-                            Err(error) => {
-                                error!(%error, "Failed to get contents");
+                        let stream: Pin<Box<dyn Stream<Item = _> + Send>> =
+                            match cache_details.cache.contents().await {
+                                Ok(contents) => Box::pin(contents.map(|maybe_cache_element| {
+                                    maybe_cache_element.map_err(|error| error.to_string())
+                                })),
+                                Err(error) => {
+                                    error!(%error, "Failed to get contents");
 
-                                Box::pin(stream::once(async move {
-                                    Err(format!("Failed to get contents: {error}"))
-                                })) as _
-                            }
-                        })
+                                    Box::pin(stream::once(async move {
+                                        Err(format!("Failed to get contents: {error}"))
+                                    }))
+                                }
+                            };
+
+                        Some(stream)
                     },
                 )
                 .instrument(info_span!("", piece_cache_id = %cache_details.piece_cache_id))

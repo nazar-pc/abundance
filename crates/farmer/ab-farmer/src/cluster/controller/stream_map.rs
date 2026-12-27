@@ -44,8 +44,7 @@ where
             let queue = self.queue.entry(index).or_default();
             queue.push_back(fut);
         } else {
-            self.in_progress
-                .insert(index, Box::pin(fut.into_stream()) as _);
+            self.in_progress.insert(index, Box::pin(fut.into_stream()));
         }
     }
 
@@ -55,8 +54,7 @@ where
         if self.in_progress.contains_key(&index) {
             false
         } else {
-            self.in_progress
-                .insert(index, Box::pin(fut.into_stream()) as _);
+            self.in_progress.insert(index, Box::pin(fut.into_stream()));
             true
         }
     }
@@ -81,8 +79,7 @@ where
         if let Entry::Occupied(mut next_entry) = self.queue.entry(index) {
             let task_queue = next_entry.get_mut();
             if let Some(fut) = task_queue.pop_front() {
-                self.in_progress
-                    .insert(index, Box::pin(fut.into_stream()) as _);
+                self.in_progress.insert(index, Box::pin(fut.into_stream()));
             }
 
             // Remove the index from the map if there are no more tasks
