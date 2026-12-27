@@ -1,14 +1,12 @@
-use crate::test_utils::TestArchiver;
+use crate::test_utils::{TestSegmentDeriver, limit_parallelism, random_block};
 use ab_archiving::piece_reconstructor::{PiecesReconstructor, ReconstructorError};
 use ab_core_primitives::pieces::{Piece, PiecePosition};
 use ab_core_primitives::segments::{ArchivedHistorySegment, RecordedHistorySegment};
 use ab_core_primitives::shard::ShardIndex;
 use ab_erasure_coding::ErasureCoding;
 use chacha20::ChaCha8Rng;
-use chacha20::rand_core::{Rng, SeedableRng};
+use chacha20::rand_core::SeedableRng;
 use core::assert_matches;
-#[cfg(feature = "parallel")]
-use rayon::prelude::*;
 
 const TEST_SHARD_INDEX: ShardIndex = ShardIndex::new(ShardIndex::MAX_SHARD_INDEX - 1).unwrap();
 
@@ -16,26 +14,26 @@ fn pieces_to_option_of_pieces(pieces: &ArchivedHistorySegment) -> Vec<Option<Pie
     pieces.pieces().map(Some).collect()
 }
 
-// Block that fits into the segment fully
-fn get_random_block(rng: &mut ChaCha8Rng) -> Vec<u8> {
-    let mut block = vec![0u8; RecordedHistorySegment::SIZE];
-    rng.fill_bytes(block.as_mut_slice());
-    block
+/// Pieces of the first segment of a shard with random data
+fn random_segment(erasure_coding: &ErasureCoding) -> ArchivedHistorySegment {
+    let mut rng = ChaCha8Rng::from_seed(Default::default());
+    let mut segment_deriver = TestSegmentDeriver::new(TEST_SHARD_INDEX, erasure_coding.clone());
+    // Block that fills the segment fully
+    let derived_segments =
+        segment_deriver.add_block(&random_block(&mut rng, RecordedHistorySegment::SIZE));
+
+    assert_eq!(derived_segments.len(), 1);
+
+    derived_segments.into_iter().next().unwrap().pieces
 }
 
 #[test]
 fn segment_reconstruction_works() {
-    let mut rng = ChaCha8Rng::from_seed(Default::default());
+    let _parallelism_limit = limit_parallelism();
     let erasure_coding = ErasureCoding::new();
-    let mut archiver = TestArchiver::new(TEST_SHARD_INDEX, erasure_coding.clone());
-    // Block that fits into the segment fully
-    let block = get_random_block(&mut rng);
+    let pieces = random_segment(&erasure_coding);
 
-    let archived_segments = archiver.add_block(&block, Vec::new()).archived_segments;
-
-    assert_eq!(archived_segments.len(), 1);
-
-    let mut maybe_pieces = pieces_to_option_of_pieces(&archived_segments.first().unwrap().pieces);
+    let mut maybe_pieces = pieces_to_option_of_pieces(&pieces);
 
     assert_eq!(maybe_pieces.len(), ArchivedHistorySegment::NUM_PIECES);
 
@@ -53,83 +51,56 @@ fn segment_reconstruction_works() {
     let flat_pieces = reconstructor.reconstruct_segment(&maybe_pieces).unwrap();
 
     assert_eq!(flat_pieces.len(), ArchivedHistorySegment::NUM_PIECES);
-    archived_segments
-        .into_iter()
-        .next()
-        .unwrap()
-        .pieces
-        .iter()
-        .zip(flat_pieces.iter())
-        .enumerate()
-        .for_each(|(position, (original_piece, reconstructed_piece))| {
+    pieces.iter().zip(flat_pieces.iter()).enumerate().for_each(
+        |(position, (original_piece, reconstructed_piece))| {
             assert_eq!(
                 original_piece, reconstructed_piece,
                 "Piece position {position}"
             );
-        });
+        },
+    );
 }
 
 #[test]
 fn piece_reconstruction_works() {
-    let mut rng = ChaCha8Rng::from_seed(Default::default());
+    let _parallelism_limit = limit_parallelism();
     let erasure_coding = ErasureCoding::new();
-    let mut archiver = TestArchiver::new(TEST_SHARD_INDEX, erasure_coding.clone());
-    // Block that fits into the segment fully
-    let block = get_random_block(&mut rng);
+    let pieces = random_segment(&erasure_coding);
 
-    let archived_segments = archiver.add_block(&block, Vec::new()).archived_segments;
-
-    assert_eq!(archived_segments.len(), 1);
-
-    let mut maybe_pieces = pieces_to_option_of_pieces(&archived_segments.first().unwrap().pieces);
+    let mut maybe_pieces = pieces_to_option_of_pieces(&pieces);
 
     assert_eq!(maybe_pieces.len(), ArchivedHistorySegment::NUM_PIECES);
 
-    // Remove some pieces from the vector
-    let missing_pieces = maybe_pieces
-        .iter_mut()
-        .enumerate()
-        .skip(120)
-        .take(10)
-        .map(|(piece_position, piece)| (piece_position, piece.take().unwrap()))
-        .collect::<Vec<_>>();
+    // Remove some pieces from the vector, both source and parity
+    let missing_positions = 120..130;
+    for piece in &mut maybe_pieces[missing_positions.clone()] {
+        piece.take();
+    }
 
     let reconstructor = PiecesReconstructor::new(erasure_coding);
 
-    #[cfg(not(feature = "parallel"))]
-    let iter = missing_pieces.iter();
-    #[cfg(feature = "parallel")]
-    let iter = missing_pieces.par_iter();
-    let reconstructed_pieces = iter
-        .map(|(missing_piece_position, _missing_piece)| {
-            reconstructor
-                .reconstruct_piece(
-                    &maybe_pieces,
-                    PiecePosition::from(*missing_piece_position as u8),
-                )
-                .unwrap()
-        })
-        .collect::<Vec<_>>();
+    // The whole segment is reconstructed for each piece, so only do it for one source and one
+    // parity piece
+    for missing_position in [missing_positions.start, missing_positions.end - 1] {
+        let piece_position = PiecePosition::from(missing_position as u8);
+        let reconstructed_piece = reconstructor
+            .reconstruct_piece(&maybe_pieces, piece_position)
+            .unwrap();
 
-    for ((_, missing_piece), reconstructed_piece) in
-        missing_pieces.iter().zip(&reconstructed_pieces)
-    {
-        assert_eq!(missing_piece, reconstructed_piece);
+        assert!(
+            pieces[piece_position] == *reconstructed_piece,
+            "Piece position {piece_position}"
+        );
     }
 }
 
 #[test]
 fn segment_reconstruction_from_parity_pieces_works() {
-    let mut rng = ChaCha8Rng::from_seed(Default::default());
+    let _parallelism_limit = limit_parallelism();
     let erasure_coding = ErasureCoding::new();
-    let mut archiver = TestArchiver::new(TEST_SHARD_INDEX, erasure_coding.clone());
-    let block = get_random_block(&mut rng);
+    let pieces = random_segment(&erasure_coding);
 
-    let archived_segments = archiver.add_block(&block, Vec::new()).archived_segments;
-
-    assert_eq!(archived_segments.len(), 1);
-
-    let mut maybe_pieces = pieces_to_option_of_pieces(&archived_segments.first().unwrap().pieces);
+    let mut maybe_pieces = pieces_to_option_of_pieces(&pieces);
 
     // Remove all source pieces, leaving only parity pieces
     maybe_pieces
@@ -144,33 +115,23 @@ fn segment_reconstruction_from_parity_pieces_works() {
     let flat_pieces = reconstructor.reconstruct_segment(&maybe_pieces).unwrap();
 
     assert_eq!(flat_pieces.len(), ArchivedHistorySegment::NUM_PIECES);
-    archived_segments
-        .first()
-        .unwrap()
-        .pieces
-        .iter()
-        .zip(flat_pieces.iter())
-        .enumerate()
-        .for_each(|(position, (original_piece, reconstructed_piece))| {
+    pieces.iter().zip(flat_pieces.iter()).enumerate().for_each(
+        |(position, (original_piece, reconstructed_piece))| {
             assert!(
                 original_piece == reconstructed_piece,
                 "Piece position {position}"
             );
-        });
+        },
+    );
 }
 
 #[test]
 fn piece_reconstruction_from_parity_pieces_works() {
-    let mut rng = ChaCha8Rng::from_seed(Default::default());
+    let _parallelism_limit = limit_parallelism();
     let erasure_coding = ErasureCoding::new();
-    let mut archiver = TestArchiver::new(TEST_SHARD_INDEX, erasure_coding.clone());
-    let block = get_random_block(&mut rng);
+    let pieces = random_segment(&erasure_coding);
 
-    let archived_segments = archiver.add_block(&block, Vec::new()).archived_segments;
-
-    assert_eq!(archived_segments.len(), 1);
-
-    let mut maybe_pieces = pieces_to_option_of_pieces(&archived_segments.first().unwrap().pieces);
+    let mut maybe_pieces = pieces_to_option_of_pieces(&pieces);
 
     // Remove all source pieces, leaving only parity pieces
     let missing_pieces = maybe_pieces
