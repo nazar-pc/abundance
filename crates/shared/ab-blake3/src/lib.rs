@@ -5,6 +5,16 @@
 //! Does not require a standard library (`no_std`) or an allocator.
 
 #![no_std]
+// TODO: Replace `as` with `T::from()`, `cast-as`, `truncate()` and `strict_cast()` once these
+//  features are stable:
+//  https://github.com/rust-lang/rust/issues/143773 (`const_convert`)
+//  https://github.com/rust-lang/rust/issues/143874 (`const_trait_impl`)
+//  https://github.com/rust-lang/rust/issues/154330 (`integer_widen_truncate`)
+//  https://github.com/rust-lang/rust/issues/157388 (`integer_casts`)
+#![expect(
+    clippy::as_conversions,
+    reason = "Better alternatives are not available in `const fn` on stable Rust"
+)]
 
 mod const_fn;
 mod platform;

@@ -16,6 +16,13 @@
 //! Does not require a standard library (`no_std`) but does require allocator and atomics.
 
 #![no_std]
+// TODO: Replace `as` with `cast-as` and `strict_cast()` once these features are stable:
+//  https://github.com/rust-lang/rust/issues/143874 (`const_trait_impl`)
+//  https://github.com/rust-lang/rust/issues/157388 (`integer_casts`)
+#![expect(
+    clippy::as_conversions,
+    reason = "Better alternatives are not available in `const fn` on stable Rust"
+)]
 
 pub mod alignment;
 pub mod reader;
