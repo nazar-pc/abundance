@@ -139,16 +139,16 @@ fn active_access(slot_access: &[SlotAccess], slot_index: SlotIndex) -> Option<bo
 
 #[derive(Debug, Clone)]
 struct Inner {
-    slots: SmallVec<[(SlotKey, SlotState); INLINE_SIZE]>,
+    slots: SmallVec<(SlotKey, SlotState), INLINE_SIZE>,
     /// Accesses of slots, including those of nested instances that already integrated their
     /// changes into the parent, which may still need to roll them back
-    slot_access: SmallVec<[SlotAccess; INLINE_SIZE]>,
+    slot_access: SmallVec<SlotAccess, INLINE_SIZE>,
     /// The list of new addresses that were created during transaction processing and couldn't be
     /// known beforehand.
     ///
     /// Addresses in this list are allowed to create slots for any owner, and other contacts are
     /// allowed to create slots owned by these addresses.
-    new_contracts: SmallVec<[Address; NEW_CONTRACTS_INLINE]>,
+    new_contracts: SmallVec<Address, NEW_CONTRACTS_INLINE>,
 }
 
 /// Collection of slots, primarily for the execution environment
@@ -540,8 +540,8 @@ impl<'a> NestedSlots<'a> {
     #[inline(always)]
     fn use_ro_internal<'b>(
         slot_key: SlotKey,
-        slots: &'b mut SmallVec<[(SlotKey, SlotState); INLINE_SIZE]>,
-        slot_access: &mut SmallVec<[SlotAccess; INLINE_SIZE]>,
+        slots: &'b mut SmallVec<(SlotKey, SlotState), INLINE_SIZE>,
+        slot_access: &mut SmallVec<SlotAccess, INLINE_SIZE>,
         new_contracts: &[Address],
     ) -> Option<&'b SharedAlignedBuffer> {
         let maybe_slot_index = slots
@@ -629,8 +629,8 @@ impl<'a> NestedSlots<'a> {
     #[inline(always)]
     fn use_ro_internal_read_only<'b>(
         slot_key: SlotKey,
-        slots: &'b SmallVec<[(SlotKey, SlotState); INLINE_SIZE]>,
-        slot_access: &SmallVec<[SlotAccess; INLINE_SIZE]>,
+        slots: &'b SmallVec<(SlotKey, SlotState), INLINE_SIZE>,
+        slot_access: &SmallVec<SlotAccess, INLINE_SIZE>,
         new_contracts: &[Address],
     ) -> Option<&'b SharedAlignedBuffer> {
         let maybe_slot_index = slots
@@ -706,8 +706,8 @@ impl<'a> NestedSlots<'a> {
     fn use_rw_internal<'b>(
         slot_key: SlotKey,
         capacity: u32,
-        slots: &'b mut SmallVec<[(SlotKey, SlotState); INLINE_SIZE]>,
-        slot_access: &mut SmallVec<[SlotAccess; INLINE_SIZE]>,
+        slots: &'b mut SmallVec<(SlotKey, SlotState), INLINE_SIZE>,
+        slot_access: &mut SmallVec<SlotAccess, INLINE_SIZE>,
         new_contracts: &[Address],
     ) -> Option<(SlotIndex, &'b mut OwnedAlignedBuffer)> {
         let maybe_slot_index = slots
@@ -928,7 +928,7 @@ impl<'a> NestedSlots<'a> {
         // earliest one, which has the oldest state of the slot
         let accesses = slot_access
             .drain(parent_slot_access_len..)
-            .collect::<SmallVec<[_; INLINE_SIZE]>>();
+            .collect::<SmallVec<_, INLINE_SIZE>>();
         for access in accesses {
             if !matches!(access.kind, SlotAccessKind::Integrated { .. }) {
                 // Accesses that didn't modify the slot have nothing to roll back
