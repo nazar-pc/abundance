@@ -15,7 +15,7 @@ use ab_core_primitives::segments::LocalSegmentIndex;
 use ab_core_primitives::shard::ShardIndex;
 use ab_core_primitives::trees::BlockMerkleMountainRange;
 use replace_with::replace_with_or_abort;
-use smallvec::{SmallVec, smallvec};
+use smallvec::SmallVec;
 use std::any::Any;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::hash::{BuildHasherDefault, Hasher};
@@ -392,7 +392,7 @@ where
     Block: GenericOwnedBlock,
 {
     /// Blocks in memory, the canonical one first
-    forks: SmallVec<[ClientDatabaseBlock<Block>; 2]>,
+    forks: SmallVec<ClientDatabaseBlock<Block>, 2>,
     /// Blocks written at this height
     written: WrittenBlocks,
 }
@@ -402,7 +402,7 @@ where
     Block: GenericOwnedBlock,
 {
     /// Blocks at a new height, starting with `forks`
-    fn new(forks: SmallVec<[ClientDatabaseBlock<Block>; 2]>) -> Self {
+    fn new(forks: SmallVec<ClientDatabaseBlock<Block>, 2>) -> Self {
         Self {
             forks,
             written: WrittenBlocks::default(),
@@ -622,13 +622,13 @@ where
         self.referenced_block_below_horizon = None;
         let beacon_chain_block_details = <dyn Any>::downcast_ref::<OwnedBeaconChainBlock>(&block)
             .map(|block| BeaconChainBlockDetails::new(block.body.body(), []));
-        self.blocks.push_front(BlocksAtHeight::new(smallvec![
+        self.blocks.push_front(BlocksAtHeight::new(SmallVec::from([
             ClientDatabaseBlock::InMemory {
                 block,
                 block_details,
                 beacon_chain_block_details,
-            }
-        ]));
+            },
+        ])));
     }
 
     /// Insert `block` as the new best block, then prune and confirm blocks (see the block lifecycle
@@ -670,13 +670,13 @@ where
                 root: block_root,
             });
             self.block_roots.insert(block_root, block_number);
-            self.blocks.push_front(BlocksAtHeight::new(smallvec![
+            self.blocks.push_front(BlocksAtHeight::new(SmallVec::from([
                 ClientDatabaseBlock::InMemory {
                     block,
                     block_details,
                     beacon_chain_block_details,
-                }
-            ]));
+                },
+            ])));
         }
 
         // The new best block shifted all block offsets by one, other blocks that reached the fork
@@ -1112,7 +1112,7 @@ where
             // Collect descendants of pruned blocks to prune them next
             block_roots_to_prune = blocks_at_height
                 .forks
-                .drain_filter(|block| {
+                .extract_if(.., |block| {
                     let header = block.header().header();
 
                     block_roots_to_prune.contains(&header.prefix.parent_root)
