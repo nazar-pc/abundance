@@ -2,18 +2,17 @@ use crate::test_utils::{
     BLOCK_CONTINUATION_ITEM_OVERHEAD, BLOCK_ITEM_OVERHEAD, HEADER_SIZE,
     PARENT_SEGMENT_HEADER_ITEM_SIZE, TestArchiver, assert_blocks,
 };
-use ab_archiving::archiver::DerivedSegment;
 use ab_archiving::reconstructor::{Reconstructor, ReconstructorError};
 use ab_core_primitives::block::BlockNumber;
+use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pieces::{Piece, Record};
 use ab_core_primitives::segments::{
     ArchivedBlockProgress, ArchivedHistorySegment, LastArchivedBlock, LocalSegmentIndex,
-    RecordedHistorySegment, SegmentHeader,
+    RecordedHistorySegment, SegmentHeader, SegmentRoot,
 };
 use ab_core_primitives::shard::ShardIndex;
 use ab_erasure_coding::ErasureCoding;
 use ab_io_type::trivial_type::TrivialType;
-use cast_as::CastFrom;
 use chacha20::ChaCha8Rng;
 use chacha20::rand_core::{Rng, SeedableRng};
 use core::num::NonZeroU32;
@@ -22,6 +21,8 @@ use core::{assert_matches, iter};
 const TEST_SHARD_INDEX: ShardIndex = ShardIndex::new(ShardIndex::MAX_SHARD_INDEX - 1).unwrap();
 /// Max block size in tests, which have blocks several segments large
 const MAX_BLOCK_SIZE: u32 = u32::MAX;
+/// Number of bytes of the first block of [`blocks_for_forging()`] in the first segment
+const BLOCK_0_BYTES_IN_SEGMENT_0: usize = RecordedHistorySegment::SIZE - BLOCK_ITEM_OVERHEAD;
 
 fn pieces_to_option_of_pieces(pieces: &ArchivedHistorySegment) -> Vec<Option<Piece>> {
     pieces.pieces().map(Some).collect()
@@ -93,8 +94,11 @@ fn encode_items(items: &[SegmentItem<'_>]) -> Vec<u8> {
 }
 
 /// Pieces of a segment with `encoded_items` followed by padding, with only source pieces present,
-/// which is enough to reconstruct it
-fn segment_to_pieces(encoded_items: &[u8]) -> Vec<Option<Piece>> {
+/// which is enough to reconstruct it.
+///
+/// Takes ownership of `encoded_items` to not keep them in memory next to pieces, they are as large
+/// as the segment.
+fn segment_to_pieces(encoded_items: Vec<u8>) -> Vec<Option<Piece>> {
     assert!(encoded_items.len() <= RecordedHistorySegment::SIZE);
 
     let mut source_pieces = iter::repeat_with(Piece::default)
@@ -117,52 +121,59 @@ fn segment_to_pieces(encoded_items: &[u8]) -> Vec<Option<Piece>> {
         .collect()
 }
 
-/// Archive blocks into three segments, such that the second segment contains its parent segment
-/// header, the end of the first block, the whole second block and the beginning of the third block,
-/// which is a good base for forged segments
-fn archive_blocks_for_forging(
-    erasure_coding: &ErasureCoding,
-) -> ([Vec<u8>; 4], Vec<DerivedSegment>) {
+/// Blocks that forged segments consist of, see [`segment_0_items()`] and [`segment_1_items()`]
+fn blocks_for_forging() -> [Vec<u8>; 3] {
     let mut rng = ChaCha8Rng::from_seed(Default::default());
-    let mut archiver = TestArchiver::new(TEST_SHARD_INDEX, erasure_coding.clone());
-    let blocks = [
-        // Block that overflows into the next segment
-        RecordedHistorySegment::SIZE * 3 / 2,
+    [
+        // Block that overflows into the second segment
+        RecordedHistorySegment::SIZE + 1024,
         // Block that fits into the second segment fully and is larger than a segment header
         1024,
-        // Block that overflows into the next segment
-        RecordedHistorySegment::SIZE,
-        // Block that overflows into the next segment
+        // Block that overflows into the third segment
         RecordedHistorySegment::SIZE,
     ]
     .map(|block_size| {
         let mut block = vec![0u8; block_size];
         rng.fill_bytes(block.as_mut_slice());
         block
-    });
-    let archived_segments = blocks
-        .iter()
-        .flat_map(|block| archiver.add_block(block, Vec::new()).archived_segments)
-        .collect::<Vec<_>>();
-
-    assert_eq!(archived_segments.len(), 3);
-
-    (blocks, archived_segments)
+    })
 }
 
-/// Items of the second segment of [`archive_blocks_for_forging()`], built from the blocks and
-/// checked against the contents of the segment
-fn segment_1_items<'a>(
-    blocks: &'a [Vec<u8>; 4],
-    archived_segments: &[DerivedSegment],
-) -> Vec<SegmentItem<'a>> {
-    let segment_header_0 = archived_segments[0].segment_header;
-    let archived_bytes = segment_header_0
-        .last_archived_block
-        .partial_archived()
-        .unwrap()
-        .get();
-    let continuation_bytes = &blocks[0][usize::cast_from(archived_bytes)..];
+/// Header of the first segment with [`blocks_for_forging()`], with a placeholder instead of the
+/// segment root, which is not checked by the reconstructor
+fn segment_header_0() -> SegmentHeader {
+    SegmentHeader {
+        index: LocalSegmentIndex::ZERO.into(),
+        root: SegmentRoot::default(),
+        prev_segment_header_hash: Blake3Hash::default(),
+        last_archived_block: LastArchivedBlock {
+            number: BlockNumber::ZERO.into(),
+            archived_progress: ArchivedBlockProgress::new_partial(
+                NonZeroU32::new(u32::try_from(BLOCK_0_BYTES_IN_SEGMENT_0).unwrap()).unwrap(),
+            ),
+        },
+    }
+}
+
+/// Items of the first segment with [`blocks_for_forging()`], which is the beginning of the first
+/// block
+fn segment_0_items(blocks: &[Vec<u8>; 3]) -> Vec<SegmentItem<'_>> {
+    vec![SegmentItem::BlockStart {
+        header_size: u32::try_from(HEADER_SIZE).unwrap(),
+        body_size: u32::try_from(blocks[0].len() - HEADER_SIZE).unwrap(),
+        bytes: &blocks[0][..BLOCK_0_BYTES_IN_SEGMENT_0],
+    }]
+}
+
+/// Items of the second segment with [`blocks_for_forging()`], which are its parent segment header,
+/// the end of the first block, the whole second block and the beginning of the third block.
+///
+/// This is a good base for forged segments.
+fn segment_1_items(
+    blocks: &[Vec<u8>; 3],
+    parent_segment_header: SegmentHeader,
+) -> Vec<SegmentItem<'_>> {
+    let continuation_bytes = &blocks[0][BLOCK_0_BYTES_IN_SEGMENT_0..];
     let (header_1, body_1) = blocks[1].split_at(HEADER_SIZE);
     let block_start_bytes = RecordedHistorySegment::SIZE
         - PARENT_SEGMENT_HEADER_ITEM_SIZE
@@ -172,8 +183,8 @@ fn segment_1_items<'a>(
         - blocks[1].len()
         - BLOCK_ITEM_OVERHEAD;
 
-    let items = vec![
-        SegmentItem::ParentSegmentHeader(segment_header_0),
+    vec![
+        SegmentItem::ParentSegmentHeader(parent_segment_header),
         SegmentItem::BlockContinuation {
             bytes: continuation_bytes,
         },
@@ -186,22 +197,46 @@ fn segment_1_items<'a>(
             body_size: u32::try_from(blocks[2].len() - HEADER_SIZE).unwrap(),
             bytes: &blocks[2][..block_start_bytes],
         },
-    ];
+    ]
+}
 
-    let mut segment_1 = Vec::with_capacity(RecordedHistorySegment::SIZE);
-    for piece in archived_segments[1]
-        .pieces
+/// Forged segments are only useful if they are the same as those produced by the archiver
+#[test]
+fn forged_segments_match_archived() {
+    let mut archiver = TestArchiver::new(TEST_SHARD_INDEX, ErasureCoding::new());
+    let blocks = blocks_for_forging();
+    let mut derived_segments = blocks
         .iter()
-        .take(RecordedHistorySegment::NUM_RAW_RECORDS)
-    {
-        segment_1.extend_from_slice(piece.record.as_flattened());
-    }
-    assert!(
-        encode_items(&items) == segment_1,
-        "Items match the contents of the second segment"
+        .flat_map(|block| archiver.add_block(block, Vec::new()).archived_segments);
+
+    let segment_header = {
+        let derived_segment = derived_segments.next().unwrap();
+        let forged_pieces = segment_to_pieces(encode_items(&segment_0_items(&blocks)));
+
+        for (piece, forged_piece) in derived_segment.pieces.iter().zip(&forged_pieces) {
+            if let Some(forged_piece) = forged_piece {
+                assert!(piece.record == forged_piece.record);
+            }
+        }
+
+        derived_segment.segment_header
+    };
+    assert_eq!(
+        SegmentHeader {
+            root: SegmentRoot::default(),
+            ..segment_header
+        },
+        segment_header_0()
     );
 
-    items
+    let derived_segment = derived_segments.next().unwrap();
+    let forged_pieces = segment_to_pieces(encode_items(&segment_1_items(&blocks, segment_header)));
+
+    for (piece, forged_piece) in derived_segment.pieces.iter().zip(&forged_pieces) {
+        if let Some(forged_piece) = forged_piece {
+            assert!(piece.record == forged_piece.record);
+        }
+    }
 }
 
 #[test]
@@ -528,51 +563,46 @@ fn partial_data() {
 fn invalid_usage() {
     let mut rng = ChaCha8Rng::from_seed(Default::default());
     let erasure_coding = ErasureCoding::new();
-    let mut archiver = TestArchiver::new(TEST_SHARD_INDEX, erasure_coding.clone());
-    // Block that overflows into the next segments
-    let block_0 = {
-        let mut block = vec![0u8; RecordedHistorySegment::SIZE * 4];
-        rng.fill_bytes(block.as_mut_slice());
-        block
+    // Segment with nothing but padding after its parent segment header, which only the first
+    // segment doesn't have
+    let empty_segment = |segment_index: u64| {
+        let parent_segment_header = segment_index.checked_sub(1).map(|parent_segment_index| {
+            SegmentItem::ParentSegmentHeader(SegmentHeader {
+                index: LocalSegmentIndex::from(parent_segment_index).into(),
+                last_archived_block: LastArchivedBlock {
+                    number: BlockNumber::ZERO.into(),
+                    archived_progress: ArchivedBlockProgress::new_complete(),
+                },
+                ..segment_header_0()
+            })
+        });
+        segment_to_pieces(encode_items(parent_segment_header.as_slice()))
     };
-
-    let archived_segments = archiver.add_block(&block_0, Vec::new()).archived_segments;
-
-    assert_eq!(archived_segments.len(), 4);
 
     {
         // Not enough shards with contents
-        let result = Reconstructor::new(erasure_coding.clone(), MAX_BLOCK_SIZE).add_segment(
-            &archived_segments[0]
-                .pieces
-                .pieces()
-                .take(RecordedHistorySegment::NUM_RAW_RECORDS - 1)
-                .map(Some)
-                .chain(iter::repeat(None))
-                .take(ArchivedHistorySegment::NUM_PIECES)
-                .collect::<Vec<_>>(),
-        );
+        let mut pieces = empty_segment(0);
+        pieces[RecordedHistorySegment::NUM_RAW_RECORDS - 1].take();
+        let result = Reconstructor::new(erasure_coding.clone(), MAX_BLOCK_SIZE)
+            .add_segment(&pieces)
+            .err();
 
         assert_matches!(
-            result.err(),
+            result,
             Some(ReconstructorError::DataShardsReconstruction(_))
         );
     }
 
     {
         // Garbage data
-        let result = Reconstructor::new(erasure_coding.clone(), MAX_BLOCK_SIZE).add_segment(
-            &iter::repeat_with(|| {
-                let mut piece = Piece::default();
-                rng.fill_bytes(piece.as_mut());
-                Some(piece)
-            })
-            .take(ArchivedHistorySegment::NUM_PIECES)
-            .collect::<Vec<_>>(),
-        );
+        let mut garbage = vec![0; RecordedHistorySegment::SIZE];
+        rng.fill_bytes(&mut garbage);
+        let result = Reconstructor::new(erasure_coding.clone(), MAX_BLOCK_SIZE)
+            .add_segment(&segment_to_pieces(garbage))
+            .err();
 
         assert_matches!(
-            result.err(),
+            result,
             Some(
                 ReconstructorError::UnknownItemKind { kind: _ }
                     | ReconstructorError::TruncatedItem { kind: _ }
@@ -585,89 +615,35 @@ fn invalid_usage() {
         );
     }
 
-    {
-        let (reconstructor, _) = Reconstructor::new(erasure_coding.clone(), MAX_BLOCK_SIZE)
-            .add_segment(&pieces_to_option_of_pieces(&archived_segments[0].pieces))
-            .unwrap();
-
-        let result = reconstructor
-            .clone()
-            .add_segment(&pieces_to_option_of_pieces(&archived_segments[2].pieces))
-            .err();
-
-        assert_eq!(
-            result,
-            Some(ReconstructorError::IncorrectSegmentOrder {
-                expected_segment_index: LocalSegmentIndex::ONE,
-                actual_segment_index: LocalSegmentIndex::from(2)
-            })
-        );
-
-        let (reconstructor, _) = reconstructor
-            .add_segment(&pieces_to_option_of_pieces(&archived_segments[1].pieces))
-            .unwrap();
-
+    for (segment_indices, unexpected_segment_index) in [
+        // Skipped segment
+        (&[0][..], 2),
+        (&[0, 1], 3),
         // The same segment again
-        let result = reconstructor
-            .clone()
-            .add_segment(&pieces_to_option_of_pieces(&archived_segments[1].pieces))
-            .err();
-
-        assert_eq!(
-            result,
-            Some(ReconstructorError::IncorrectSegmentOrder {
-                expected_segment_index: LocalSegmentIndex::from(2),
-                actual_segment_index: LocalSegmentIndex::ONE
-            })
-        );
-
-        let result = reconstructor
-            .add_segment(&pieces_to_option_of_pieces(&archived_segments[3].pieces))
-            .err();
-
-        assert_eq!(
-            result,
-            Some(ReconstructorError::IncorrectSegmentOrder {
-                expected_segment_index: LocalSegmentIndex::from(2),
-                actual_segment_index: LocalSegmentIndex::from(3)
-            })
-        );
-    }
-
-    {
-        let (reconstructor, _) = Reconstructor::new(erasure_coding.clone(), MAX_BLOCK_SIZE)
-            .add_segment(&pieces_to_option_of_pieces(&archived_segments[0].pieces))
-            .unwrap();
-
+        (&[0, 1], 1),
         // The first segment has no parent segment header, but still can't be added twice
-        let result = reconstructor
-            .add_segment(&pieces_to_option_of_pieces(&archived_segments[0].pieces))
-            .err();
-
-        assert_eq!(
-            result,
-            Some(ReconstructorError::IncorrectSegmentOrder {
-                expected_segment_index: LocalSegmentIndex::ONE,
-                actual_segment_index: LocalSegmentIndex::ZERO
-            })
-        );
-    }
-
-    {
-        let (reconstructor, _) = Reconstructor::new(erasure_coding, MAX_BLOCK_SIZE)
-            .add_segment(&pieces_to_option_of_pieces(&archived_segments[1].pieces))
-            .unwrap();
-
+        (&[0], 0),
         // The first segment can't follow other segments either
+        (&[1], 0),
+    ] {
+        let mut reconstructor = Reconstructor::new(erasure_coding.clone(), MAX_BLOCK_SIZE);
+        for &segment_index in segment_indices {
+            (reconstructor, _) = reconstructor
+                .add_segment(&empty_segment(segment_index))
+                .unwrap();
+        }
+
         let result = reconstructor
-            .add_segment(&pieces_to_option_of_pieces(&archived_segments[0].pieces))
+            .add_segment(&empty_segment(unexpected_segment_index))
             .err();
 
         assert_eq!(
             result,
             Some(ReconstructorError::IncorrectSegmentOrder {
-                expected_segment_index: LocalSegmentIndex::from(2),
-                actual_segment_index: LocalSegmentIndex::ZERO
+                expected_segment_index: LocalSegmentIndex::from(
+                    segment_indices.last().unwrap() + 1
+                ),
+                actual_segment_index: LocalSegmentIndex::from(unexpected_segment_index)
             })
         );
     }
@@ -885,19 +861,18 @@ fn beacon_chain_genesis_segment_is_padded() {
 #[test]
 fn cloned_reconstructor() {
     let erasure_coding = ErasureCoding::new();
-    let (blocks, archived_segments) = archive_blocks_for_forging(&erasure_coding);
+    let blocks = blocks_for_forging();
 
     // The first segment ends with the beginning of the first block
     let (reconstructor, _) = Reconstructor::new(erasure_coding, MAX_BLOCK_SIZE)
-        .add_segment(&pieces_to_option_of_pieces(&archived_segments[0].pieces))
+        .add_segment(&segment_to_pieces(encode_items(&segment_0_items(&blocks))))
         .unwrap();
     let cloned_reconstructor = reconstructor.clone();
 
     // Both complete the first block with the next segment
+    let segment_1 = segment_to_pieces(encode_items(&segment_1_items(&blocks, segment_header_0())));
     for reconstructor in [reconstructor, cloned_reconstructor] {
-        let (_, contents) = reconstructor
-            .add_segment(&pieces_to_option_of_pieces(&archived_segments[1].pieces))
-            .unwrap();
+        let (_, contents) = reconstructor.add_segment(&segment_1).unwrap();
 
         assert_blocks(&contents.blocks, &[(0, &blocks[0]), (1, &blocks[1])]);
     }
@@ -906,9 +881,9 @@ fn cloned_reconstructor() {
 #[test]
 fn misplaced_parent_segment_header() {
     let erasure_coding = ErasureCoding::new();
-    let (blocks, archived_segments) = archive_blocks_for_forging(&erasure_coding);
+    let blocks = blocks_for_forging();
 
-    let items_1 = segment_1_items(&blocks, &archived_segments);
+    let items_1 = segment_1_items(&blocks, segment_header_0());
     let [
         parent_segment_header @ SegmentItem::ParentSegmentHeader(_),
         SegmentItem::BlockContinuation { bytes: _ },
@@ -929,7 +904,7 @@ fn misplaced_parent_segment_header() {
 
         // Parent segment header after another item
         let result = Reconstructor::new(erasure_coding.clone(), MAX_BLOCK_SIZE)
-            .add_segment(&segment_to_pieces(&encode_items(&items)))
+            .add_segment(&segment_to_pieces(encode_items(&items)))
             .err();
 
         assert_eq!(
@@ -946,7 +921,7 @@ fn misplaced_parent_segment_header() {
 
         // Padding extends to the end of the segment, so the third block after it is invalid
         let result = Reconstructor::new(erasure_coding.clone(), MAX_BLOCK_SIZE)
-            .add_segment(&segment_to_pieces(&encoded_items))
+            .add_segment(&segment_to_pieces(encoded_items))
             .err();
 
         assert_eq!(result, Some(ReconstructorError::NonZeroPadding));
@@ -959,11 +934,11 @@ fn misplaced_parent_segment_header() {
         items[2] = parent_segment_header;
 
         let (reconstructor, _) = Reconstructor::new(erasure_coding.clone(), MAX_BLOCK_SIZE)
-            .add_segment(&pieces_to_option_of_pieces(&archived_segments[0].pieces))
+            .add_segment(&segment_to_pieces(encode_items(&segment_0_items(&blocks))))
             .unwrap();
 
         let result = reconstructor
-            .add_segment(&segment_to_pieces(&encode_items(&items)))
+            .add_segment(&segment_to_pieces(encode_items(&items)))
             .err();
 
         assert_eq!(
@@ -976,9 +951,9 @@ fn misplaced_parent_segment_header() {
 #[test]
 fn invalid_segment_items() {
     let erasure_coding = ErasureCoding::new();
-    let (blocks, archived_segments) = archive_blocks_for_forging(&erasure_coding);
+    let blocks = blocks_for_forging();
 
-    let items_1 = segment_1_items(&blocks, &archived_segments);
+    let items_1 = segment_1_items(&blocks, segment_header_0());
     let SegmentItem::BlockContinuation {
         bytes: continuation_bytes,
     } = items_1[1]
@@ -990,10 +965,10 @@ fn invalid_segment_items() {
     // order, even if its first item can't be decoded
     {
         let (reconstructor, _) = Reconstructor::new(erasure_coding.clone(), MAX_BLOCK_SIZE)
-            .add_segment(&pieces_to_option_of_pieces(&archived_segments[0].pieces))
+            .add_segment(&segment_to_pieces(encode_items(&segment_0_items(&blocks))))
             .unwrap();
 
-        let result = reconstructor.add_segment(&segment_to_pieces(&[5])).err();
+        let result = reconstructor.add_segment(&segment_to_pieces(vec![5])).err();
 
         assert_eq!(
             result,
@@ -1043,7 +1018,7 @@ fn invalid_segment_items() {
         ),
     ] {
         let result = Reconstructor::new(erasure_coding.clone(), MAX_BLOCK_SIZE)
-            .add_segment(&segment_to_pieces(&encoded_items))
+            .add_segment(&segment_to_pieces(encoded_items))
             .err();
 
         assert_eq!(result, Some(expected_error));
@@ -1070,11 +1045,11 @@ fn invalid_segment_items() {
         ),
     ] {
         let (reconstructor, _) = Reconstructor::new(erasure_coding.clone(), MAX_BLOCK_SIZE)
-            .add_segment(&pieces_to_option_of_pieces(&archived_segments[0].pieces))
+            .add_segment(&segment_to_pieces(encode_items(&segment_0_items(&blocks))))
             .unwrap();
 
         let result = reconstructor
-            .add_segment(&segment_to_pieces(&encode_items(&items)))
+            .add_segment(&segment_to_pieces(encode_items(&items)))
             .err();
 
         assert_eq!(result, Some(expected_error));
@@ -1084,10 +1059,10 @@ fn invalid_segment_items() {
 #[test]
 fn segment_index_overflow() {
     let erasure_coding = ErasureCoding::new();
-    let (blocks, archived_segments) = archive_blocks_for_forging(&erasure_coding);
+    let blocks = blocks_for_forging();
     let [_, block_1, ..] = &blocks;
 
-    let items_1 = segment_1_items(&blocks, &archived_segments);
+    let items_1 = segment_1_items(&blocks, segment_header_0());
     let SegmentItem::ParentSegmentHeader(segment_header_0) = items_1[0] else {
         panic!("The second segment starts with a parent segment header");
     };
@@ -1097,12 +1072,12 @@ fn segment_index_overflow() {
             index: LocalSegmentIndex::from(parent_segment_index).into(),
             ..segment_header_0
         });
-        segment_to_pieces(&encode_items(&items))
+        segment_to_pieces(encode_items(&items))
     };
 
     {
         let (reconstructor, _) = Reconstructor::new(erasure_coding.clone(), MAX_BLOCK_SIZE)
-            .add_segment(&pieces_to_option_of_pieces(&archived_segments[0].pieces))
+            .add_segment(&segment_to_pieces(encode_items(&segment_0_items(&blocks))))
             .unwrap();
 
         // Segment after the segment with the maximum index
@@ -1145,7 +1120,7 @@ fn segment_index_overflow() {
         // But no segment can follow it
         let result = reconstructor
             .clone()
-            .add_segment(&pieces_to_option_of_pieces(&archived_segments[2].pieces))
+            .add_segment(&with_parent_segment_index(1))
             .err();
 
         assert_eq!(result, Some(ReconstructorError::SegmentIndexOverflow));
@@ -1161,10 +1136,10 @@ fn segment_index_overflow() {
 #[test]
 fn block_number_overflow() {
     let erasure_coding = ErasureCoding::new();
-    let (blocks, archived_segments) = archive_blocks_for_forging(&erasure_coding);
+    let blocks = blocks_for_forging();
     let [block_0, block_1, ..] = &blocks;
 
-    let segment_1 = segment_1_items(&blocks, &archived_segments);
+    let segment_1 = segment_1_items(&blocks, segment_header_0());
     let SegmentItem::ParentSegmentHeader(segment_header_0) = segment_1[0] else {
         panic!("The second segment starts with a parent segment header");
     };
@@ -1187,7 +1162,7 @@ fn block_number_overflow() {
                 },
                 ..segment_header_0
             });
-            segment_to_pieces(&encode_items(&items))
+            segment_to_pieces(encode_items(&items))
         };
     let partial_progress = segment_header_0.last_archived_block.archived_progress;
     let complete_progress = ArchivedBlockProgress::new_complete();
@@ -1245,7 +1220,7 @@ fn block_number_overflow() {
     // followed by the second block
     for last_archived_block_number in [u64::MAX, u64::MAX - 1] {
         let (reconstructor, _) = Reconstructor::new(erasure_coding.clone(), MAX_BLOCK_SIZE)
-            .add_segment(&pieces_to_option_of_pieces(&archived_segments[0].pieces))
+            .add_segment(&segment_to_pieces(encode_items(&segment_0_items(&blocks))))
             .unwrap();
 
         let result = reconstructor
@@ -1261,7 +1236,7 @@ fn block_number_overflow() {
 
     {
         let (reconstructor, _) = Reconstructor::new(erasure_coding.clone(), MAX_BLOCK_SIZE)
-            .add_segment(&pieces_to_option_of_pieces(&archived_segments[0].pieces))
+            .add_segment(&segment_to_pieces(encode_items(&segment_0_items(&blocks))))
             .unwrap();
 
         // The number after the second block that follows the first block is the maximum
@@ -1281,7 +1256,7 @@ fn block_number_overflow() {
 
     {
         let (reconstructor, _) = Reconstructor::new(erasure_coding.clone(), MAX_BLOCK_SIZE)
-            .add_segment(&pieces_to_option_of_pieces(&archived_segments[0].pieces))
+            .add_segment(&segment_to_pieces(encode_items(&segment_0_items(&blocks))))
             .unwrap();
 
         // The first block has the maximum number, so the third block that starts right after it
@@ -1299,7 +1274,7 @@ fn block_number_overflow() {
 
     {
         let (reconstructor, _) = Reconstructor::new(erasure_coding, MAX_BLOCK_SIZE)
-            .add_segment(&pieces_to_option_of_pieces(&archived_segments[0].pieces))
+            .add_segment(&segment_to_pieces(encode_items(&segment_0_items(&blocks))))
             .unwrap();
 
         // The third block that starts right after the first block has the maximum number
@@ -1318,12 +1293,12 @@ fn block_number_overflow() {
 #[test]
 fn block_too_large() {
     let erasure_coding = ErasureCoding::new();
-    let (blocks, archived_segments) = archive_blocks_for_forging(&erasure_coding);
-    let items_1 = segment_1_items(&blocks, &archived_segments);
+    let blocks = blocks_for_forging();
+    let items_1 = segment_1_items(&blocks, segment_header_0());
     // Blocks of the second segment, with the size of the third block that starts there as the limit
-    let [_, _, block_2, _] = &blocks;
+    let [_, _, block_2] = &blocks;
     let max_block_size = u32::try_from(block_2.len()).unwrap();
-    let pieces_without_parent_segment_header = segment_to_pieces(&encode_items(&items_1[2..]));
+    let pieces_without_parent_segment_header = segment_to_pieces(encode_items(&items_1[2..]));
 
     let (_, contents) = Reconstructor::new(erasure_coding.clone(), max_block_size)
         .add_segment(&pieces_without_parent_segment_header)
