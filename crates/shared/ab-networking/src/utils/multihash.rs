@@ -21,6 +21,7 @@ pub enum MultihashCode {
 
 impl From<MultihashCode> for u64 {
     #[inline]
+    #[expect(clippy::as_conversions, reason = "Discriminant of the enum")]
     fn from(code: MultihashCode) -> Self {
         code as u64
     }
@@ -32,7 +33,7 @@ impl TryFrom<u64> for MultihashCode {
     #[inline]
     fn try_from(value: u64) -> Result<Self, Self::Error> {
         match value {
-            x if x == MultihashCode::PieceIndex as u64 => Ok(MultihashCode::PieceIndex),
+            SUBSPACE_MULTICODEC_NAMESPACE_START => Ok(MultihashCode::PieceIndex),
             _ => Err("Unexpected multihash code".into()),
         }
     }

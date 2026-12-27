@@ -180,3 +180,20 @@ fn test_rve() {
     assert_eq!(EReg::<u32>::RVE, EReg::<u32>::from_bits(16).is_none());
     assert_eq!(EReg::<u64>::RVE, EReg::<u64>::from_bits(16).is_none());
 }
+
+#[test]
+fn test_register_bits_round_trip() {
+    fn check<Reg>(num_registers: u8)
+    where
+        Reg: Register,
+    {
+        for bits in 0..num_registers {
+            assert_eq!(Reg::from_bits(bits).unwrap().to_bits(), bits);
+        }
+    }
+
+    check::<Reg<u32>>(32);
+    check::<Reg<u64>>(32);
+    check::<EReg<u32>>(16);
+    check::<EReg<u64>>(16);
+}

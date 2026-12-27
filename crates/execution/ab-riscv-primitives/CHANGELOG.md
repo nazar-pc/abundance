@@ -3,6 +3,12 @@
 Breaking changes:
 
 * Newer nightly Rust is required, `nightly-2026-12-16` is guaranteed to work, later versions will likely work too
+* `Register` requires `Register::to_bits()`, which is the opposite of `Register::from_bits()`
+* `Rv32AesBs` and `Rv64ZkndKsRnum` are converted to integers with `to_bits()` instead of `From`
+
+New features:
+
+* `MCsr::to_index()`, which is the opposite of `MCsr::from_index()`
 
 # 0.3.0
 

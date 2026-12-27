@@ -673,6 +673,7 @@ where
                         // Do not print anything or send progress notification after last piece
                         // until piece cache is written fully below
                         if prev_downloaded_pieces_count != pieces_to_download_total {
+                            #[expect(clippy::as_conversions, reason = "Progress is approximate")]
                             let progress = prev_downloaded_pieces_count as f32
                                 / pieces_to_download_total as f32
                                 * 100.0;

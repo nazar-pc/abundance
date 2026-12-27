@@ -576,10 +576,11 @@ fn process_fn_definition(
         ));
     }
 
-    let supported_attrs = HashMap::<_, fn(_, _, _, _) -> _>::from_iter([
-        (format_ident!("update"), process_update_fn_definition as _),
-        (format_ident!("view"), process_view_fn_definition as _),
-    ]);
+    let supported_attrs: [(_, fn(_, _, _, _) -> _); _] = [
+        (format_ident!("update"), process_update_fn_definition),
+        (format_ident!("view"), process_view_fn_definition),
+    ];
+    let supported_attrs = HashMap::from(supported_attrs);
     let mut attrs = trait_item_fn.attrs.extract_if(.., |attr| match &attr.meta {
         Meta::Path(path) => {
             path.leading_colon.is_none()
@@ -644,11 +645,12 @@ fn process_fn(
     impl_item_fn: &mut ImplItemFn,
     contract_details: &mut ContractDetails,
 ) -> Result<MethodOutput, Error> {
-    let supported_attrs = HashMap::<_, fn(_, _, _, _, _) -> _>::from_iter([
-        (format_ident!("init"), process_init_fn as _),
-        (format_ident!("update"), process_update_fn as _),
-        (format_ident!("view"), process_view_fn as _),
-    ]);
+    let supported_attrs: [(_, fn(_, _, _, _, _) -> _); _] = [
+        (format_ident!("init"), process_init_fn),
+        (format_ident!("update"), process_update_fn),
+        (format_ident!("view"), process_view_fn),
+    ];
+    let supported_attrs = HashMap::from(supported_attrs);
     let mut attrs = impl_item_fn.attrs.extract_if(.., |attr| match &attr.meta {
         Meta::Path(path) => {
             path.leading_colon.is_none()

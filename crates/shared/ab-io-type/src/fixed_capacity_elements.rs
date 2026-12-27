@@ -120,7 +120,7 @@ where
             inner_metadata: &[u8],
         ) -> ([u8; MAX_METADATA_CAPACITY], usize) {
             concat_metadata_sources(&[
-                &[IoTypeMetadataKind::FixedCapacityElements as u8],
+                &[u8::from(IoTypeMetadataKind::FixedCapacityElements)],
                 &capacity.to_le_bytes(),
                 inner_metadata,
             ])

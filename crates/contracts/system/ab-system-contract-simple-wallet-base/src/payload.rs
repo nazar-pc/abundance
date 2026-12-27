@@ -63,6 +63,14 @@ pub enum TransactionMethodContext {
     Wallet,
 }
 
+const impl From<TransactionMethodContext> for u8 {
+    #[inline(always)]
+    #[expect(clippy::as_conversions, reason = "Discriminant of the enum")]
+    fn from(value: TransactionMethodContext) -> Self {
+        value as u8
+    }
+}
+
 const impl TryFrom<u8> for TransactionMethodContext {
     type Error = ();
 

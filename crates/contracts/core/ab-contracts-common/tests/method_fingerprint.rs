@@ -40,12 +40,12 @@ fn update_method_metadata<T>(method_name: &str, argument_name: &str) -> Vec<u8>
 where
     T: TrivialType,
 {
-    let mut metadata = vec![ContractMetadataKind::UpdateStateless as u8];
+    let mut metadata = vec![u8::from(ContractMetadataKind::UpdateStateless)];
     metadata.push(u8::try_from(method_name.len()).unwrap());
     metadata.extend_from_slice(method_name.as_bytes());
     // Number of arguments
     metadata.push(1);
-    metadata.push(ContractMetadataKind::Input as u8);
+    metadata.push(u8::from(ContractMetadataKind::Input));
     metadata.push(u8::try_from(argument_name.len()).unwrap());
     metadata.extend_from_slice(argument_name.as_bytes());
     metadata.extend_from_slice(T::METADATA);

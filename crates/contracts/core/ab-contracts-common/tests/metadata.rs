@@ -93,18 +93,18 @@ fn method_metadata(
     compact_kind: ContractMetadataKind,
 ) -> (Vec<u8>, Vec<u8>) {
     let metadata = [
-        &[kind as u8, 6][..],
+        &[u8::from(kind), 6][..],
         b"method",
-        &[1, ContractMetadataKind::Input as u8, 5],
+        &[1, u8::from(ContractMetadataKind::Input), 5],
         b"value",
-        &[IoTypeMetadataKind::U8 as u8],
+        &[u8::from(IoTypeMetadataKind::U8)],
     ]
     .concat();
     let compact = [
-        &[compact_kind as u8, 6][..],
+        &[u8::from(compact_kind), 6][..],
         b"method",
-        &[1, ContractMetadataKind::Input as u8, 0],
-        &[IoTypeMetadataKind::U8 as u8],
+        &[1, u8::from(ContractMetadataKind::Input), 0],
+        &[u8::from(IoTypeMetadataKind::U8)],
     ]
     .concat();
 
@@ -114,9 +114,9 @@ fn method_metadata(
 /// Metadata of a contract with the given state type, `()` `#[slot]` and `#[tmp]` types and a
 /// single method
 fn contract_with_method(state: &[u8], method: &[u8]) -> Vec<u8> {
-    let unit = IoTypeMetadataKind::Unit as u8;
+    let unit = u8::from(IoTypeMetadataKind::Unit);
     [
-        &[ContractMetadataKind::Contract as u8][..],
+        &[u8::from(ContractMetadataKind::Contract)][..],
         state,
         &[unit, unit, 1],
         method,
@@ -126,7 +126,7 @@ fn contract_with_method(state: &[u8], method: &[u8]) -> Vec<u8> {
 
 /// Metadata of a trait with a zero-length name and a single method
 fn trait_with_method(method: &[u8]) -> Vec<u8> {
-    [&[ContractMetadataKind::Trait as u8, 0, 1][..], method].concat()
+    [&[u8::from(ContractMetadataKind::Trait), 0, 1][..], method].concat()
 }
 
 /// Compact contract metadata, see [`ContractMetadataKind::compact()`]
@@ -158,9 +158,15 @@ fn contracts_and_traits_compact() {
     );
 
     // State, `#[slot]` and `#[tmp]` types are `()`
-    let unit = IoTypeMetadataKind::Unit as u8;
+    let unit = u8::from(IoTypeMetadataKind::Unit);
     let contract = [
-        &[ContractMetadataKind::Contract as u8, unit, unit, unit, 2][..],
+        &[
+            u8::from(ContractMetadataKind::Contract),
+            unit,
+            unit,
+            unit,
+            2,
+        ][..],
         &update,
         &view,
     ]
@@ -168,7 +174,13 @@ fn contracts_and_traits_compact() {
     assert_eq!(
         compact(&contract).unwrap(),
         [
-            &[ContractMetadataKind::Contract as u8, unit, unit, unit, 2][..],
+            &[
+                u8::from(ContractMetadataKind::Contract),
+                unit,
+                unit,
+                unit,
+                2
+            ][..],
             &update_compact,
             &view_compact,
         ]
@@ -177,7 +189,13 @@ fn contracts_and_traits_compact() {
     assert_eq!(
         compact_external_args(&contract).unwrap(),
         [
-            &[ContractMetadataKind::Contract as u8, unit, unit, unit, 2][..],
+            &[
+                u8::from(ContractMetadataKind::Contract),
+                unit,
+                unit,
+                unit,
+                2
+            ][..],
             &update_external_args,
             &view_compact,
         ]
@@ -185,7 +203,7 @@ fn contracts_and_traits_compact() {
     );
 
     let r#trait = [
-        &[ContractMetadataKind::Trait as u8, 5][..],
+        &[u8::from(ContractMetadataKind::Trait), 5][..],
         b"Trait",
         &[1],
         &view,
@@ -194,7 +212,7 @@ fn contracts_and_traits_compact() {
     assert_eq!(
         compact(&r#trait).unwrap(),
         [
-            &[ContractMetadataKind::Trait as u8, 0, 1][..],
+            &[u8::from(ContractMetadataKind::Trait), 0, 1][..],
             &view_compact
         ]
         .concat()
@@ -214,7 +232,7 @@ fn methods_must_not_be_contracts_or_traits() {
         ContractMetadataKind::ViewStateless,
         ContractMetadataKind::ViewStateless,
     );
-    let unit = [IoTypeMetadataKind::Unit as u8];
+    let unit = [u8::from(IoTypeMetadataKind::Unit)];
 
     for nested in [
         contract_with_method(&unit, &contract_with_method(&unit, &view)),
@@ -229,17 +247,17 @@ fn methods_must_not_be_contracts_or_traits() {
 
 /// Metadata of `depth` `Unaligned` nested in each other around `u8`
 fn nested_unaligned(depth: usize) -> Vec<u8> {
-    let mut metadata = vec![IoTypeMetadataKind::Unaligned as u8; depth];
-    metadata.push(IoTypeMetadataKind::U8 as u8);
+    let mut metadata = vec![u8::from(IoTypeMetadataKind::Unaligned); depth];
+    metadata.push(u8::from(IoTypeMetadataKind::U8));
     metadata
 }
 
 /// Metadata of a method with `#[input] value` of a type nested `depth` levels deep
 fn method_with_nested_input(depth: usize) -> Vec<u8> {
     [
-        &[ContractMetadataKind::ViewStateless as u8, 6][..],
+        &[u8::from(ContractMetadataKind::ViewStateless), 6][..],
         b"method",
-        &[1, ContractMetadataKind::Input as u8, 5],
+        &[1, u8::from(ContractMetadataKind::Input), 5],
         b"value",
         &nested_unaligned(depth),
     ]
@@ -316,17 +334,17 @@ fn argument_position(kind: ContractMetadataKind) -> (u8, bool) {
 
 /// Metadata of an argument of `kind`, of type `u8` if it has a type
 fn argument_metadata(kind: ContractMetadataKind) -> Vec<u8> {
-    let u8_type = IoTypeMetadataKind::U8 as u8;
+    let u8_type = u8::from(IoTypeMetadataKind::U8);
     match kind {
-        ContractMetadataKind::EnvRo | ContractMetadataKind::EnvRw => vec![kind as u8],
+        ContractMetadataKind::EnvRo | ContractMetadataKind::EnvRw => vec![u8::from(kind)],
         ContractMetadataKind::TmpRo
         | ContractMetadataKind::TmpRw
         | ContractMetadataKind::SlotRo
-        | ContractMetadataKind::SlotRw => [&[kind as u8, 4][..], b"name"].concat(),
+        | ContractMetadataKind::SlotRw => [&[u8::from(kind), 4][..], b"name"].concat(),
         ContractMetadataKind::Input | ContractMetadataKind::Output => {
-            [&[kind as u8, 4][..], b"name", &[u8_type]].concat()
+            [&[u8::from(kind), 4][..], b"name", &[u8_type]].concat()
         }
-        ContractMetadataKind::Return => vec![kind as u8, 0, u8_type],
+        ContractMetadataKind::Return => vec![u8::from(kind), 0, u8_type],
         kind => unreachable!("Not an argument: {kind:?}"),
     }
 }
@@ -336,7 +354,7 @@ fn method_with_arguments(
     kind: ContractMetadataKind,
     argument_kinds: &[ContractMetadataKind],
 ) -> Vec<u8> {
-    let mut metadata = vec![kind as u8, 6];
+    let mut metadata = vec![u8::from(kind), 6];
     metadata.extend_from_slice(b"method");
     metadata.push(u8::try_from(argument_kinds.len()).unwrap());
     for &argument_kind in argument_kinds {
@@ -405,12 +423,12 @@ fn arguments_in_order_are_accepted() {
     // one, the last `#[output]`
     for state in [ContractMetadataKind::Output, ContractMetadataKind::Return] {
         let init = [
-            &[ContractMetadataKind::Init as u8, 4][..],
+            &[u8::from(ContractMetadataKind::Init), 4][..],
             b"init",
             &[3],
             &argument_metadata(ContractMetadataKind::SlotRw),
             &argument_metadata(ContractMetadataKind::Output),
-            &[state as u8, 0],
+            &[u8::from(state), 0],
         ]
         .concat();
         decode_arguments(&init, MethodsContainerKind::Contract).unwrap();
@@ -542,7 +560,7 @@ fn trait_methods_have_no_tmp_or_slots() {
         &[ContractMetadataKind::SlotRw],
     );
     decode_first_argument(&contract_with_method(
-        &[IoTypeMetadataKind::Unit as u8],
+        &[u8::from(IoTypeMetadataKind::Unit)],
         &update,
     ))
     .unwrap();
@@ -561,14 +579,14 @@ fn init_with_state(
     argument_kinds: &[ContractMetadataKind],
     state: ContractMetadataKind,
 ) -> Vec<u8> {
-    let mut metadata = vec![ContractMetadataKind::Init as u8, 4];
+    let mut metadata = vec![u8::from(ContractMetadataKind::Init), 4];
     metadata.extend_from_slice(b"init");
     metadata.push(u8::try_from(argument_kinds.len() + 1).unwrap());
     for &argument_kind in argument_kinds {
         metadata.extend_from_slice(&argument_metadata(argument_kind));
     }
     // The state has no type
-    metadata.extend_from_slice(&[state as u8, 0]);
+    metadata.extend_from_slice(&[u8::from(state), 0]);
     metadata
 }
 

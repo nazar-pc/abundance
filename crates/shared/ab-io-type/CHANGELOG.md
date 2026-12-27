@@ -4,6 +4,10 @@ Breaking changes:
 
 * Newer nightly Rust is required, `nightly-2026-12-16` is guaranteed to work, later versions will likely work too
 
+New features:
+
+* `u8` implements `From<IoTypeMetadataKind>`
+
 Improvements:
 
 * `TrivialType::slice_as_bytes_mut()` and `TrivialType::slice_as_bytes_mut_unchecked()` give mutable access to the bytes

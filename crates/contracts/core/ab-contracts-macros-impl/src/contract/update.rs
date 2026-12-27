@@ -1,5 +1,5 @@
 use crate::contract::method::{
-    MethodDetails, MethodType, TRAIT_DEFINITION_STORAGE_ERROR, has_attribute,
+    ArgumentProcessor, MethodDetails, MethodType, TRAIT_DEFINITION_STORAGE_ERROR, has_attribute,
 };
 use crate::contract::{ContractDetails, Method, MethodOutput};
 use proc_macro2::Ident;
@@ -20,23 +20,14 @@ pub(super) fn process_update_fn(
     for input in &mut fn_sig.inputs {
         let input_span = input.span();
         // TODO: Moving this outside of the loop causes confusing lifetime issues
-        // TODO: Simplify `-> Result<(), Error>` to `-> _` once https://github.com/rust-lang/rust/issues/135864 is resolved
-        let supported_attrs = HashMap::<_, fn(_, _, _) -> Result<(), Error>>::from_iter([
-            (format_ident!("env"), MethodDetails::process_env_arg_rw as _),
-            (format_ident!("tmp"), MethodDetails::process_tmp_arg as _),
-            (
-                format_ident!("slot"),
-                MethodDetails::process_slot_arg_rw as _,
-            ),
-            (
-                format_ident!("input"),
-                MethodDetails::process_input_arg as _,
-            ),
-            (
-                format_ident!("output"),
-                MethodDetails::process_output_arg as _,
-            ),
-        ]);
+        let supported_attrs: [(_, ArgumentProcessor); _] = [
+            (format_ident!("env"), MethodDetails::process_env_arg_rw),
+            (format_ident!("tmp"), MethodDetails::process_tmp_arg),
+            (format_ident!("slot"), MethodDetails::process_slot_arg_rw),
+            (format_ident!("input"), MethodDetails::process_input_arg),
+            (format_ident!("output"), MethodDetails::process_output_arg),
+        ];
+        let supported_attrs = HashMap::from(supported_attrs);
 
         match input {
             FnArg::Receiver(receiver) => {
@@ -116,18 +107,12 @@ pub(super) fn process_update_fn_definition(
     for input in &mut fn_sig.inputs {
         let input_span = input.span();
         // TODO: Moving this outside of the loop causes confusing lifetime issues
-        // TODO: Simplify `-> Result<(), Error>` to `-> _` once https://github.com/rust-lang/rust/issues/135864 is resolved
-        let supported_attrs = HashMap::<_, fn(_, _, _) -> Result<(), Error>>::from_iter([
-            (format_ident!("env"), MethodDetails::process_env_arg_rw as _),
-            (
-                format_ident!("input"),
-                MethodDetails::process_input_arg as _,
-            ),
-            (
-                format_ident!("output"),
-                MethodDetails::process_output_arg as _,
-            ),
-        ]);
+        let supported_attrs: [(_, ArgumentProcessor); _] = [
+            (format_ident!("env"), MethodDetails::process_env_arg_rw),
+            (format_ident!("input"), MethodDetails::process_input_arg),
+            (format_ident!("output"), MethodDetails::process_output_arg),
+        ];
+        let supported_attrs = HashMap::from(supported_attrs);
 
         match input {
             FnArg::Receiver(_receiver) => {

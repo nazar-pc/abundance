@@ -66,13 +66,13 @@ fn jal_zero(offset: i32) -> [u8; 4] {
 /// Trait metadata with stateless view methods without arguments
 fn trait_metadata(trait_name: &str, method_names: &[&str]) -> Vec<u8> {
     let mut metadata = vec![
-        ContractMetadataKind::Trait as u8,
+        u8::from(ContractMetadataKind::Trait),
         u8::try_from(trait_name.len()).unwrap(),
     ];
     metadata.extend_from_slice(trait_name.as_bytes());
     metadata.push(u8::try_from(method_names.len()).unwrap());
     for method_name in method_names {
-        metadata.push(ContractMetadataKind::ViewStateless as u8);
+        metadata.push(u8::from(ContractMetadataKind::ViewStateless));
         metadata.push(u8::try_from(method_name.len()).unwrap());
         metadata.extend_from_slice(method_name.as_bytes());
         // Number of arguments

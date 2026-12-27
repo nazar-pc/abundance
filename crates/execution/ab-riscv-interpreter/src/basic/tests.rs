@@ -45,6 +45,13 @@ const impl Register for SparseReg {
             _ => None,
         }
     }
+
+    fn to_bits(self) -> u8 {
+        match self {
+            Self::Zero => 0,
+            Self::Other => 1,
+        }
+    }
 }
 
 const impl BasicRegister for SparseReg {

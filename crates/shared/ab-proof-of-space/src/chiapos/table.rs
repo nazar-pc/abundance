@@ -216,14 +216,14 @@ const TABLE_1_BUCKET_SIZE_UPPER_BOUND<const K: u8>: usize =
 /// rounding.
 #[cfg(feature = "alloc")]
 const fn bucket_size_upper_bound(k: u8, security_bits: u8) -> usize {
-    let num_elements = 1_usize << k;
-    let num_values = 1_u64 << y_size_bits(k);
-    let bucket_probability = f64::from(PARAM_BC) / num_values as f64;
-    let num_buckets = num_values.div_ceil(u64::from(PARAM_BC));
+    let num_elements = 1_u32 << k;
+    let num_values = 1_u32 << y_size_bits(k);
+    let bucket_probability = f64::from(PARAM_BC) / f64::from(num_values);
+    let num_buckets = num_values.div_ceil(u32::from(PARAM_BC));
 
     let odds = bucket_probability / (1.0 - bucket_probability);
 
-    let mut max_tail_probability = 1.0 / num_buckets as f64;
+    let mut max_tail_probability = 1.0 / f64::from(num_buckets);
     let mut bit = 0;
     while bit < security_bits {
         max_tail_probability /= 2.0;
@@ -244,16 +244,16 @@ const fn bucket_size_upper_bound(k: u8, security_bits: u8) -> usize {
         }
     }
 
-    let mut bucket_size = 0;
+    let mut bucket_size = 0_u32;
     loop {
         // Probability of exactly `bucket_size + 1` elements
         let next_probability =
-            probability * (num_elements - bucket_size) as f64 / (bucket_size + 1) as f64 * odds;
+            probability * f64::from(num_elements - bucket_size) / f64::from(bucket_size + 1) * odds;
         // Ratio between probabilities of `bucket_size + 2` and `bucket_size + 1` elements, all the
         // following ratios are smaller
-        let ratio = (num_elements - bucket_size - 1) as f64 / (bucket_size + 2) as f64 * odds;
+        let ratio = f64::from(num_elements - bucket_size - 1) / f64::from(bucket_size + 2) * odds;
         if ratio < 1.0 && next_probability / (1.0 - ratio) <= max_tail_probability {
-            return bucket_size;
+            return usize::cast_from(bucket_size);
         }
 
         probability = next_probability;

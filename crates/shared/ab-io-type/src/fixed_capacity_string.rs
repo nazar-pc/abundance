@@ -60,7 +60,7 @@ where
         #[inline(always)]
         const fn metadata(capacity: u32) -> ([u8; MAX_METADATA_CAPACITY], usize) {
             concat_metadata_sources(&[
-                &[IoTypeMetadataKind::FixedCapacityString as u8],
+                &[u8::from(IoTypeMetadataKind::FixedCapacityString)],
                 &capacity.to_le_bytes(),
             ])
         }

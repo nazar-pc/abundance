@@ -583,7 +583,7 @@ impl TransactionPayloadBuilder {
             method_fingerprint.as_bytes(),
             Alignment::of::<MethodFingerprint>(),
         )?;
-        self.push_payload_byte(method_context as u8)?;
+        self.push_payload_byte(u8::from(method_context))?;
 
         // Store number of slots and `TransactionSlot` for each slot
         self.push_payload_byte(num_slot_arguments)?;

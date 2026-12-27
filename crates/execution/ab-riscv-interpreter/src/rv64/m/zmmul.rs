@@ -75,7 +75,7 @@ where
                 let value = prod >> 64;
                 ExecutionResult::Continue {
                     rd,
-                    value: value as u64,
+                    value: value.truncate::<u64>(),
                 }
             }
 

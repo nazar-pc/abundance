@@ -32,7 +32,7 @@ impl StorageItem for StorageItemTemporary {
             }
         };
 
-        Ok(variant as u8)
+        Ok(u8::from(variant))
     }
 
     #[inline(always)]

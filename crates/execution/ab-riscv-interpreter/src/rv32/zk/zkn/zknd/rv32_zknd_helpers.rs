@@ -168,7 +168,7 @@ pub fn aes32dsi(rs1: u32, rs2: u32, bs: Rv32AesBs) -> u32 {
                 }
             }
         }
-        _ => soft::aes32dsi(rs1, rs2, u8::from(bs)),
+        _ => soft::aes32dsi(rs1, rs2, bs.to_bits()),
     }
 }
 
@@ -191,7 +191,7 @@ pub fn aes32dsmi(rs1: u32, rs2: u32, bs: Rv32AesBs) -> u32 {
                 }
             }
         }
-        _ => soft::aes32dsmi(rs1, rs2, u8::from(bs)),
+        _ => soft::aes32dsmi(rs1, rs2, bs.to_bits()),
     }
 }
 
@@ -200,7 +200,7 @@ pub fn aes32dsmi(rs1: u32, rs2: u32, bs: Rv32AesBs) -> u32 {
 #[doc(hidden)]
 #[cfg_attr(feature = "no-panic", no_panic_const::no_panic)]
 pub const fn aes32dsi(rs1: u32, rs2: u32, bs: Rv32AesBs) -> u32 {
-    soft::aes32dsi(rs1, rs2, bs as u8)
+    soft::aes32dsi(rs1, rs2, bs.to_bits())
 }
 
 #[const_fn_specialization]
@@ -208,5 +208,5 @@ pub const fn aes32dsi(rs1: u32, rs2: u32, bs: Rv32AesBs) -> u32 {
 #[doc(hidden)]
 #[cfg_attr(feature = "no-panic", no_panic_const::no_panic)]
 pub const fn aes32dsmi(rs1: u32, rs2: u32, bs: Rv32AesBs) -> u32 {
-    soft::aes32dsmi(rs1, rs2, bs as u8)
+    soft::aes32dsmi(rs1, rs2, bs.to_bits())
 }

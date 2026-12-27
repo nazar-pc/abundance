@@ -1435,18 +1435,18 @@ fn build_with_u32_input(
 #[test]
 fn payload_encode_arguments_order() {
     // Metadata of a stateless method with an `#[input]` of `u32` and an `#[output]` of `u64`
-    let method = [ContractMetadataKind::UpdateStateless as u8, 1, b'f', 2];
+    let method = [u8::from(ContractMetadataKind::UpdateStateless), 1, b'f', 2];
     let input_argument = [
-        ContractMetadataKind::Input as u8,
+        u8::from(ContractMetadataKind::Input),
         1,
         b'i',
-        IoTypeMetadataKind::U32 as u8,
+        u8::from(IoTypeMetadataKind::U32),
     ];
     let output_argument = [
-        ContractMetadataKind::Output as u8,
+        u8::from(ContractMetadataKind::Output),
         1,
         b'o',
-        IoTypeMetadataKind::U64 as u8,
+        u8::from(IoTypeMetadataKind::U64),
     ];
 
     // The order of `#[contract]`: the input value has the alignment of its type, and the output

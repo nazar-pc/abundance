@@ -18,7 +18,7 @@ impl StorageItem for StorageItemNextPageGroup {
     {
         writer.write_trivial(self)?;
 
-        Ok(StorageItemVariant::NextPageGroup as u8)
+        Ok(u8::from(StorageItemVariant::NextPageGroup))
     }
 
     #[inline(always)]

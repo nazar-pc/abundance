@@ -207,7 +207,7 @@ where
             self.log_end.next_sequence_number += 1;
             self.log_end.last_link = link;
 
-            if storage_item.variant == StorageItemVariant::NextPageGroup as u8 {
+            if storage_item.variant == u8::from(StorageItemVariant::NextPageGroup) {
                 let StorageItemNextPageGroup { page_group_index } =
                     Self::decode(storage_item, page_offset)?;
                 if page_group_index >= self.num_page_groups {

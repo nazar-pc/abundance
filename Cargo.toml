@@ -297,7 +297,6 @@ unwrap_used = "allow"
 # TODO: It'd be nice to have this, but there is way too much code that uses it correctly that would be very unergonomic
 #  to change. Waiting for a brave soul to do something about it eventually.
 arithmetic_side_effects = "allow"
-as_conversions = "allow"
 # TODO: It'd be nice to have this, but there is way too much code that uses it correctly that would be very unergonomic
 #  to change. Waiting for a brave soul to do something about it eventually.
 cast_possible_truncation = "allow"

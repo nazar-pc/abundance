@@ -65,7 +65,7 @@ const MAX_CONCURRENT_STREAMS_PER_CONNECTION: usize = 10;
 
 const TEMPORARY_BANS_CACHE_SIZE: u32 = 10_000;
 const TEMPORARY_BANS_DEFAULT_BACKOFF_INITIAL_INTERVAL: Duration = Duration::from_secs(5);
-const TEMPORARY_BANS_DEFAULT_BACKOFF_MULTIPLIER: f64 = 1.5;
+const TEMPORARY_BANS_DEFAULT_BACKOFF_MULTIPLIER: f32 = 1.5;
 const TEMPORARY_BANS_DEFAULT_MAX_INTERVAL: Duration = Duration::from_mins(30);
 
 /// We pause between reserved peers dialing otherwise we could do multiple dials to offline peers
@@ -277,7 +277,7 @@ impl Config {
         let identify = IdentifyConfig::new(protocol_version.clone(), keypair.public());
 
         let temporary_ban_backoff = ExponentialBuilder::default()
-            .with_factor(TEMPORARY_BANS_DEFAULT_BACKOFF_MULTIPLIER as f32)
+            .with_factor(TEMPORARY_BANS_DEFAULT_BACKOFF_MULTIPLIER)
             .with_min_delay(TEMPORARY_BANS_DEFAULT_BACKOFF_INITIAL_INTERVAL)
             .with_max_delay(TEMPORARY_BANS_DEFAULT_MAX_INTERVAL)
             .without_max_times();

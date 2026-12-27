@@ -40,7 +40,7 @@ impl StorageItem for StorageItemPermanent {
             }
         };
 
-        Ok(variant as u8)
+        Ok(u8::from(variant))
     }
 
     #[inline(always)]
