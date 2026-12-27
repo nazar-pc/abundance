@@ -5,6 +5,7 @@ use crate::alignment::Alignment;
 use crate::metadata::{IoTypeMetadataKind, MAX_METADATA_CAPACITY, concat_metadata_sources};
 use crate::trivial_type::{TrivialType, try_skip_valid};
 use crate::unaligned::Unaligned;
+use cast_as::CastFrom;
 use core::fmt;
 
 /// Size of the prefix of [`FixedCapacityElements`] that stores the number of elements.
@@ -20,12 +21,12 @@ const LEN_SIZE<Element: TrivialType>: usize =
 /// [`FixedCapacityString`]: crate::fixed_capacity_string::FixedCapacityString
 pub(crate) const SUPPORTED_CAPACITY<Element: TrivialType, const CAPACITY: usize>: usize = {
     assert!(
-        u32::MAX as usize >= CAPACITY,
+        usize::cast_from(u32::MAX) >= CAPACITY,
         "Capacity must not exceed `u32::MAX`"
     );
     assert!(
-        u32::MAX as usize >= size_of::<[Element; CAPACITY]>()
-            && u32::MAX as usize - size_of::<[Element; CAPACITY]>() >= LEN_SIZE::<Element>,
+        usize::cast_from(u32::MAX) >= size_of::<[Element; CAPACITY]>()
+            && usize::cast_from(u32::MAX) - size_of::<[Element; CAPACITY]>() >= LEN_SIZE::<Element>,
         "Type size must be smaller than 2^32"
     );
     0
@@ -192,7 +193,9 @@ where
     /// an instance created from invalid bytes.
     #[inline(always)]
     pub fn get_elements(&self) -> &[Element] {
-        self.elements.get(..self.len() as usize).unwrap_or_default()
+        self.elements
+            .get(..usize::cast_from(self.len()))
+            .unwrap_or_default()
     }
 
     /// Exclusive access to stored elements.
@@ -201,7 +204,7 @@ where
     /// an instance created from invalid bytes.
     #[inline(always)]
     pub fn get_elements_mut(&mut self) -> &mut [Element] {
-        let len = self.len() as usize;
+        let len = usize::cast_from(self.len());
         self.elements.get_mut(..len).unwrap_or_default()
     }
 
@@ -238,7 +241,10 @@ where
             return false;
         };
         // `None` if the new length exceeds the capacity
-        let Some(target) = self.elements.get_mut(len as usize..new_len as usize) else {
+        let Some(target) = self
+            .elements
+            .get_mut(usize::cast_from(len)..usize::cast_from(new_len))
+        else {
             return false;
         };
 

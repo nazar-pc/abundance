@@ -35,6 +35,8 @@ use ab_core_primitives::solutions::SolutionPosVerifier;
 #[cfg(feature = "alloc")]
 use alloc::boxed::Box;
 #[cfg(feature = "alloc")]
+use cast_as::CastFrom;
+#[cfg(feature = "alloc")]
 use core::fmt;
 #[cfg(feature = "alloc")]
 use core::hint;
@@ -65,7 +67,7 @@ pub struct PosProofs {
     /// protected invariant. [`PosProofs::for_s_bucket()`] relies on it, and so does plotting in
     /// the farmer, which encodes every record chunk with one of these proofs. Some of them may be
     /// [`PosProofs::PLACEHOLDER_PROOF`].
-    pub mut(self) found_proofs: [u8; Record::NUM_S_BUCKETS / u8::BITS as usize],
+    pub mut(self) found_proofs: [u8; Record::NUM_S_BUCKETS / usize::cast_from(u8::BITS)],
     /// [`Record::NUM_CHUNKS`] proofs, corresponding to set bits of `found_proofs`.
     pub mut(self) proofs: [PosProof; const { Record::NUM_CHUNKS }],
 }
@@ -100,11 +102,11 @@ impl PosProofs {
     #[inline(always)]
     #[cfg_attr(feature = "no-panic", no_panic::no_panic)]
     fn proof_index_for_s_bucket(
-        found_proofs: &[u8; Record::NUM_S_BUCKETS / u8::BITS as usize],
+        found_proofs: &[u8; Record::NUM_S_BUCKETS / usize::cast_from(u8::BITS)],
         s_bucket: SBucket,
     ) -> Option<usize> {
         let bits_offset = usize::from(s_bucket);
-        let found_proofs_byte_offset = bits_offset / u8::BITS as usize;
+        let found_proofs_byte_offset = bits_offset / usize::cast_from(u8::BITS);
         let found_proofs_bit_offset = bits_offset as u32 % u8::BITS;
         let (found_proofs_before, found_proofs_after) =
             found_proofs.split_at(found_proofs_byte_offset);
@@ -119,7 +121,7 @@ impl PosProofs {
                 .unbounded_shl(u8::BITS - found_proofs_bit_offset)
                 .count_ones();
 
-        Some(proof_index as usize)
+        Some(usize::cast_from(proof_index))
     }
 }
 

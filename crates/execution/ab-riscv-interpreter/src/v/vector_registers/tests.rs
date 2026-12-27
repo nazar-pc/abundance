@@ -3,10 +3,11 @@ use crate::v::vector_registers::{
     SegmentElement, SegmentField, VRegGroup, VRegSegmentGroup, VectorRegisterFile,
 };
 use ab_riscv_primitives::prelude::*;
+use cast_as::CastFrom;
 
 const ELEN: Elen = Elen::L64;
 const VLEN: Vlen = Vlen::L128;
-const VLENB: usize = VLEN.bytes() as usize;
+const VLENB: usize = usize::cast_from(VLEN.bytes());
 const ZERO_BYTES: [u8; 32 * VLENB] = [0; _];
 const MAX_BYTES: [u8; 32 * VLENB] = [u8::MAX; _];
 
@@ -115,7 +116,7 @@ fn group_elements_are_within_register_file() {
                     // Writes stay within the bytes of the body elements of the group
                     let group_start = usize::from(base.to_bits()) * VLENB;
                     let body_end =
-                        group_start + usize::try_from(vl).unwrap() * usize::from(eew.bytes_width());
+                        group_start + usize::cast_from(vl) * usize::from(eew.bytes_width());
                     let bytes = vregs.as_bytes().as_flattened();
                     if cfg!(miri) {
                         // Equivalent to the loop below, but a per-byte loop is very slow under Miri

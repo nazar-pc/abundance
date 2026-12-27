@@ -44,6 +44,7 @@ harness = false
 [dependencies]
 ab-blake3 = { workspace = true, optional = true }
 array-reshape = { workspace = true, optional = true }
+cast-as = { workspace = true, features = ["const-trait"] }
 no-panic = { workspace = true, optional = true }
 
 [dev-dependencies]

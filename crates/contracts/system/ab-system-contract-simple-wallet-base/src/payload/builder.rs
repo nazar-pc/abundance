@@ -21,6 +21,7 @@ use ab_core_primitives::address::Address;
 use ab_io_type::alignment::Alignment;
 use ab_io_type::metadata::IoTypeDetails;
 use ab_io_type::trivial_type::TrivialType;
+use cast_as::CastFrom;
 use core::ffi::c_void;
 use core::mem::MaybeUninit;
 use core::ptr::NonNull;
@@ -28,7 +29,7 @@ use core::{hint, slice};
 
 const {
     // Make sure bit flags for all arguments will fit into a single u8 below
-    assert!(MAX_TOTAL_METHOD_ARGS as u32 == u8::BITS);
+    assert!(u32::from(MAX_TOTAL_METHOD_ARGS) == u8::BITS);
 }
 
 /// Read from an external arguments pointer and move it forward.
@@ -402,7 +403,7 @@ impl TransactionPayloadBuilder {
         let mut return_value_size = None;
 
         let mut input_output_type_details =
-            [MaybeUninit::<IoTypeDetails>::uninit(); MAX_TOTAL_METHOD_ARGS as usize];
+            [MaybeUninit::<IoTypeDetails>::uninit(); usize::from(MAX_TOTAL_METHOD_ARGS)];
         // Collect information about all arguments, so that everything except whether the method
         // call fits is checked before the payload is changed
         while let Some(item) = metadata_decoder
@@ -503,7 +504,7 @@ impl TransactionPayloadBuilder {
         // `TransactionSlot` for each slot, an explicit address unless it refers to a declared
         // output
         let mut slot_tags =
-            [TransactionSlot::new_address().into_u8(); MAX_TOTAL_METHOD_ARGS as usize];
+            [TransactionSlot::new_address().into_u8(); usize::from(MAX_TOTAL_METHOD_ARGS)];
         for (&slot_output_index, slot_tag) in slot_output_indices.iter().zip(&mut slot_tags) {
             if let Some(output_index) = slot_output_index {
                 *slot_tag = TransactionSlot::new_output_index(output_index)
@@ -514,7 +515,7 @@ impl TransactionPayloadBuilder {
             }
         }
         // `TransactionInput` for each input
-        let mut input_tags = [0; MAX_TOTAL_METHOD_ARGS as usize];
+        let mut input_tags = [0; usize::from(MAX_TOTAL_METHOD_ARGS)];
         for ((input_offset, type_details), input_tag) in
             input_type_details.iter().enumerate().zip(&mut input_tags)
         {
@@ -529,7 +530,7 @@ impl TransactionPayloadBuilder {
             *input_tag = input.into_u8();
         }
         // `TransactionOutput` for each output, the return value last
-        let mut output_tags = [0; MAX_TOTAL_METHOD_ARGS as usize];
+        let mut output_tags = [0; usize::from(MAX_TOTAL_METHOD_ARGS)];
         for ((output_offset, &output_index), output_tag) in
             output_indices.iter().enumerate().zip(&mut output_tags)
         {
@@ -639,8 +640,9 @@ impl TransactionPayloadBuilder {
             {
                 // SAFETY: Method description requires the layout to correspond to metadata, and
                 // the input doesn't refer to a declared output, so it points to `size` bytes
-                let data =
-                    unsafe { slice::from_raw_parts(data_ptr.as_ptr().cast_const(), size as usize) };
+                let data = unsafe {
+                    slice::from_raw_parts(data_ptr.as_ptr().cast_const(), usize::cast_from(size))
+                };
                 self.extend_payload_with_alignment(&size.to_le_bytes(), Alignment::of::<u32>())?;
                 self.extend_payload_with_alignment(data, type_details.alignment)?;
             }
@@ -743,7 +745,7 @@ impl TransactionPayloadBuilder {
         unsafe {
             hint::assert_unchecked(
                 output_index < MAX_OUTPUTS
-                    && offset + size_of::<u32>() <= self.payload.len() as usize,
+                    && offset + size_of::<u32>() <= usize::cast_from(self.payload.len()),
             );
         }
 
@@ -795,7 +797,7 @@ impl TransactionPayloadBuilder {
     ) -> Result<(), TransactionPayloadBuilderError<'static>> {
         let alignment = usize::from(alignment.get());
 
-        let unaligned_by = self.payload.len() as usize % alignment;
+        let unaligned_by = usize::cast_from(self.payload.len()) % alignment;
         if unaligned_by > 0 {
             let padding_bytes = alignment - unaligned_by;
             // Byte by byte rather than as a slice of zeroes, which the compiler can't prove to be

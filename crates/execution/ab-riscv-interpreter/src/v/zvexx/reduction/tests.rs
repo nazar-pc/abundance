@@ -6,6 +6,7 @@ use crate::{
     RegisterFile, Rs1Rs2OperandValues, Rs1Rs2Operands,
 };
 use ab_riscv_primitives::prelude::*;
+use cast_as::CastFrom;
 use core::assert_matches;
 
 fn encode_vtype(vsew: Vsew, vlmul: Vlmul) -> u64 {
@@ -109,7 +110,7 @@ fn set_mask_bit(
 fn vredsum_e8_m1_basic() {
     let mut state = setup(Vl::new(4).unwrap(), Vsew::E8, Vlmul::M1);
     for i in 0..4usize {
-        write_elem(&mut state, VReg::V2, i, Vsew::E8, (i + 1) as u64);
+        write_elem(&mut state, VReg::V2, i, Vsew::E8, u64::cast_from(i + 1));
     }
     write_elem(&mut state, VReg::V1, 0, Vsew::E8, 10);
     exec(
@@ -154,7 +155,7 @@ fn vredsum_e8_m1_wraps() {
 fn vredsum_e16_m1_basic() {
     let mut state = setup(Vl::new(8).unwrap(), Vsew::E16, Vlmul::M1);
     for i in 0..8usize {
-        write_elem(&mut state, VReg::V2, i, Vsew::E16, (i + 1) as u64);
+        write_elem(&mut state, VReg::V2, i, Vsew::E16, u64::cast_from(i + 1));
     }
     write_elem(&mut state, VReg::V1, 0, Vsew::E16, 100);
     exec(
@@ -702,7 +703,7 @@ fn vwredsumu_e8_to_e16_basic() {
     let mut state = setup(Vl::new(4).unwrap(), Vsew::E8, Vlmul::M1);
     // vs2 = [1, 2, 3, 4] at E8; vs1[0] = 10 at E16; result = 10+1+2+3+4 = 20 at E16
     for i in 0..4usize {
-        write_elem(&mut state, VReg::V2, i, Vsew::E8, (i + 1) as u64);
+        write_elem(&mut state, VReg::V2, i, Vsew::E8, u64::cast_from(i + 1));
     }
     // Write vs1[0] at E16 (wide SEW)
     write_elem(&mut state, VReg::V1, 0, Vsew::E16, 10);

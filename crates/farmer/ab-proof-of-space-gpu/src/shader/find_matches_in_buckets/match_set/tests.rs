@@ -22,7 +22,7 @@ where
     }
 
     let mut num_matches_before = 0;
-    for pairs in pairs.as_chunks::<{ PARAM_M as usize }>().0 {
+    for pairs in pairs.as_chunks::<{ usize::from(PARAM_M) }>().0 {
         let bucket_offset = pairs[0].0;
         assert_eq!(
             match_set.num_matches_before(bucket_offset),

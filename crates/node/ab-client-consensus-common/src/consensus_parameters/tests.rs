@@ -14,6 +14,7 @@ use ab_core_primitives::pot::{PotOutput, PotParametersChange, SlotNumber};
 use ab_core_primitives::segments::{LocalSegmentIndex, SegmentRoot, SuperSegmentRoot};
 use ab_core_primitives::shard::ShardIndex;
 use ab_core_primitives::solutions::{ShardRotationIndex, SolutionRange};
+use cast_as::CastFrom;
 use std::iter;
 use std::num::{NonZeroU8, NonZeroU32};
 use std::ops::Range;
@@ -176,7 +177,7 @@ fn check_shard_segment(
     check_shard_segments(
         chain,
         block_number,
-        &blocks[usize::try_from(block_number - 1).unwrap()],
+        &blocks[usize::cast_from(block_number - 1)],
         &[(shard_index, local_segment_index..local_segment_index + 1)],
     )
     .map(

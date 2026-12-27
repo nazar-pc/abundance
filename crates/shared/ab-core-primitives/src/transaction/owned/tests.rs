@@ -9,6 +9,7 @@ use crate::transaction::{
 use ab_aligned_buffer::alignment::Align16;
 use ab_aligned_buffer::{OwnedAlignedBuffer, SharedAlignedBuffer};
 use ab_io_type::trivial_type::TrivialType;
+use cast_as::CastFrom;
 use core::{assert_matches, ptr};
 
 fn header() -> TransactionHeader {
@@ -45,7 +46,7 @@ fn owned_transaction_from_parts_different_slot_counts() {
         assert_eq!(transaction.write_slots, write_slots);
         assert_eq!(
             transaction.encoded_size(),
-            usize::try_from(owned_transaction.buffer().len()).unwrap()
+            usize::cast_from(owned_transaction.buffer().len())
         );
     }
 }
@@ -66,7 +67,7 @@ fn owned_transaction_payload_and_seal() {
     assert_eq!(transaction.seal, seal);
     assert_eq!(
         transaction.encoded_size(),
-        usize::try_from(owned_transaction.buffer().len()).unwrap()
+        usize::cast_from(owned_transaction.buffer().len())
     );
 
     let (decoded, remainder) =
@@ -96,9 +97,9 @@ fn owned_transaction_payload_and_seal() {
     addresses of freed allocations"
 )]
 fn owned_transaction_larger_than_max_capacity_is_rejected() {
-    let max_capacity = usize::try_from(OwnedAlignedBuffer::<Align16>::MAX_CAPACITY).unwrap();
+    let max_capacity = usize::cast_from(OwnedAlignedBuffer::<Align16>::MAX_CAPACITY);
     #[cfg(target_pointer_width = "64")]
-    let allocation_size = usize::try_from(u32::MAX).unwrap() + 1;
+    let allocation_size = usize::cast_from(u32::MAX) + 1;
     #[cfg(not(target_pointer_width = "64"))]
     let allocation_size = max_capacity / 2;
     let allocation = vec![0u128; allocation_size / size_of::<u128>()];
@@ -124,7 +125,7 @@ fn owned_transaction_larger_than_max_capacity_is_rejected() {
     {
         let payload = allocation.as_slice();
         let seal = u128::slice_as_bytes(payload);
-        assert_eq!(seal.len(), usize::try_from(u32::MAX).unwrap() + 1);
+        assert_eq!(seal.len(), usize::cast_from(u32::MAX) + 1);
 
         assert_matches!(
             OwnedTransaction::from_parts(&header(), &[], &[], payload, &[]),

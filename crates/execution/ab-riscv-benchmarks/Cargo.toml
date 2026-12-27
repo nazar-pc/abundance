@@ -32,6 +32,7 @@ ed25519-dalek = { workspace = true }
 
 [target.'cfg(not(target_env = "abundance"))'.dependencies]
 ab-contract-file = { workspace = true }
+cast-as = { workspace = true }
 
 [dev-dependencies]
 ab-contracts-common = { workspace = true }

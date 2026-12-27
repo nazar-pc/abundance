@@ -5,6 +5,7 @@ use crate::shader::find_matches_and_compute_f7::{NUM_ELEMENTS_PER_S_BUCKET, Proo
 use crate::shader::select_proof_targets::WORKGROUP_SIZE;
 use crate::shader::select_shader_features_limits;
 use crate::shader::types::Position;
+use cast_as::CastFrom;
 use chacha20::ChaCha8Rng;
 use futures::executor::block_on;
 use rand::prelude::*;
@@ -71,10 +72,10 @@ fn select_proof_targets_gpu() {
     for num_proofs in [NUM_CHUNKS + 10_000, NUM_CHUNKS, NUM_CHUNKS - 10_000] {
         let (bucket_sizes, buckets) = generate_buckets(&mut rng, NUM_S_BUCKETS - num_proofs);
 
-        let mut found_proofs = [0_u8; NUM_S_BUCKETS / u8::BITS as usize];
+        let mut found_proofs = [0_u8; NUM_S_BUCKETS / usize::cast_from(u8::BITS)];
         for (s_bucket, &bucket_size) in bucket_sizes.iter().enumerate() {
-            found_proofs[s_bucket / u8::BITS as usize] |=
-                u8::from(bucket_size > 0) << (s_bucket % u8::BITS as usize);
+            found_proofs[s_bucket / usize::cast_from(u8::BITS)] |=
+                u8::from(bucket_size > 0) << (s_bucket % usize::cast_from(u8::BITS));
         }
 
         let Some((actual_bucket_sizes, actual_proof_targets)) =
@@ -91,7 +92,7 @@ fn select_proof_targets_gpu() {
                 .zip(buckets.iter())
                 .filter(|&(&bucket_size, _bucket)| bucket_size > 0),
         ) {
-            *expected = bucket[..bucket_size as usize]
+            *expected = bucket[..usize::cast_from(bucket_size)]
                 .iter()
                 .min_by_key(|proof_targets| proof_targets.absolute_position)
                 .unwrap()
@@ -119,7 +120,7 @@ fn select_proof_targets_gpu() {
 async fn select_proof_targets(
     bucket_sizes: &[u32; NUM_S_BUCKETS],
     buckets: &[[ProofTargets; NUM_ELEMENTS_PER_S_BUCKET]; NUM_S_BUCKETS],
-    found_proofs: &[u8; NUM_S_BUCKETS / u8::BITS as usize],
+    found_proofs: &[u8; NUM_S_BUCKETS / usize::cast_from(u8::BITS)],
 ) -> Option<(Vec<u32>, Vec<[Position; 2]>)> {
     let backends = Backends::from_env().unwrap_or(Backends::METAL | Backends::VULKAN);
     let instance = Instance::new(InstanceDescriptor {
@@ -158,7 +159,7 @@ async fn select_proof_targets(
 async fn select_proof_targets_adapter(
     bucket_sizes: &[u32; NUM_S_BUCKETS],
     buckets: &[[ProofTargets; NUM_ELEMENTS_PER_S_BUCKET]; NUM_S_BUCKETS],
-    found_proofs: &[u8; NUM_S_BUCKETS / u8::BITS as usize],
+    found_proofs: &[u8; NUM_S_BUCKETS / usize::cast_from(u8::BITS)],
     adapter: Adapter,
 ) -> Option<(Vec<u32>, Vec<[Position; 2]>)> {
     let (shader, required_features, required_limits) = select_shader_features_limits(&adapter)?;
@@ -241,7 +242,7 @@ async fn select_proof_targets_adapter(
 
     let bucket_sizes_host = device.create_buffer(&BufferDescriptor {
         label: None,
-        size: size_of_val(bucket_sizes) as BufferAddress,
+        size: BufferAddress::cast_from(size_of_val(bucket_sizes)),
         usage: BufferUsages::MAP_READ | BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });
@@ -275,7 +276,7 @@ async fn select_proof_targets_adapter(
 
     let proof_targets_host = device.create_buffer(&BufferDescriptor {
         label: None,
-        size: size_of::<[[Position; 2]; NUM_CHUNKS]>() as BufferAddress,
+        size: BufferAddress::cast_from(size_of::<[[Position; 2]; NUM_CHUNKS]>()),
         usage: BufferUsages::MAP_READ | BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });

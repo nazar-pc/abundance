@@ -20,6 +20,7 @@ use ab_core_primitives::solutions::{
     ShardMembershipCommitment, ShardMembershipEntropy, ShardRotationIndex, Solution, SolutionRange,
 };
 use ab_proof_of_space::Table;
+use cast_as::CastFrom;
 use futures::StreamExt;
 use futures::channel::{mpsc, oneshot};
 use send_future::SendFuture;
@@ -434,8 +435,9 @@ where
                 &parent_pot_parameters_change,
             );
 
-            let mut checkpoints =
-                Vec::with_capacity(u64::from(future_slot - parent_future_slot) as usize);
+            let mut checkpoints = Vec::with_capacity(usize::cast_from(u64::from(
+                future_slot - parent_future_slot,
+            )));
 
             for slot in parent_future_slot + SlotNumber::ONE..=future_slot {
                 let maybe_slot_checkpoints = self.pot_verifier.get_checkpoints(

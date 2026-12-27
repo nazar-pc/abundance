@@ -13,6 +13,7 @@ use ab_core_primitives::trees::SealKeyCommitmentsMerkleTree;
 use ab_core_primitives::wots_plus_c_seal::{
     WotsPlusCSealKeyIndex, WotsPlusCSealPublicKey, WotsPlusCSealSecretSeed,
 };
+use cast_as::CastFrom;
 use chacha20::ChaCha8Rng;
 use chacha20::rand_core::{Rng, SeedableRng};
 use futures::executor::block_on;
@@ -65,7 +66,7 @@ fn write_counter(storage: &MemorySealKeysStorage, sequence_number: u64, next_sea
 
 /// Flip a bit of the byte at `offset`
 fn corrupt(storage: &MemorySealKeysStorage, offset: u64) {
-    storage.bytes.lock()[usize::try_from(offset).unwrap()] ^= 1;
+    storage.bytes.lock()[usize::cast_from(offset)] ^= 1;
 }
 
 /// Roots of subtrees that are not roots of public keys of any seal keys, and not placeholders
@@ -192,10 +193,7 @@ fn counter_copies() {
     let storage = MemorySealKeysStorage::default();
     write_counter(&storage, 1, 5);
     write_counter(&storage, 2, 6);
-    assert_eq!(
-        SealKeyCounter::offset(1),
-        u64::try_from(COUNTER_COPY_SIZE).unwrap()
-    );
+    assert_eq!(SealKeyCounter::offset(1), u64::cast_from(COUNTER_COPY_SIZE));
     assert_eq!(SealKeyCounter::offset(2), 0);
     assert_eq!(
         latest_counter(&storage),
@@ -401,8 +399,8 @@ fn seal_key_commitments_storage() {
     );
 
     // Corrupted root of a subtree, the root and the checksum
-    let storage_size = u64::try_from(SealKeys::STORAGE_SIZE).unwrap();
-    let checksum_size = u64::try_from(Blake3Hash::SIZE).unwrap();
+    let storage_size = u64::cast_from(SealKeys::STORAGE_SIZE);
+    let checksum_size = u64::cast_from(Blake3Hash::SIZE);
     for offset in [
         COMMITMENTS_OFFSET + 100,
         storage_size - checksum_size - 1,

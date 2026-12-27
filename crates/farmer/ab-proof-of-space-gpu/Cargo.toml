@@ -25,6 +25,7 @@ harness = false
 [dependencies]
 ab-blake3 = { workspace = true }
 ab-chacha8 = { workspace = true }
+cast-as = { workspace = true, features = ["const-trait"] }
 derive_more = { workspace = true, features = ["from", "into"] }
 spirv-std-nightly = { workspace = true }
 

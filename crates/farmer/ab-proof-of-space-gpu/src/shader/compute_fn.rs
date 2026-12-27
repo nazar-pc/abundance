@@ -4,19 +4,20 @@ pub(super) mod cpu_tests;
 use crate::shader::constants::{K, PARAM_EXT};
 use crate::shader::types::{Metadata, Y};
 use crate::shader::u32n::U32N;
+use cast_as::CastFrom;
 
 // TODO: Reuse code from `ab-proof-of-space` after https://github.com/Rust-GPU/rust-gpu/pull/249 and
 //  https://github.com/Rust-GPU/rust-gpu/discussions/301
 /// Compute the size of `y` in bits
 const fn y_size_bits(k: u8) -> u32 {
-    k as u32 + PARAM_EXT as u32
+    u32::from(k) + u32::from(PARAM_EXT)
 }
 
 // TODO: Reuse code from `ab-proof-of-space` after https://github.com/Rust-GPU/rust-gpu/pull/249 and
 //  https://github.com/Rust-GPU/rust-gpu/discussions/301
 /// Metadata size in bits
 pub(super) const fn metadata_size_bits(k: u8, table_number: u8) -> u32 {
-    k as u32
+    u32::from(k)
         * match table_number {
             1 => 1,
             2 => 2,
@@ -143,7 +144,7 @@ pub(super) fn compute_fn_impl<const TABLE_NUMBER: u8, const PARENT_TABLE_NUMBER:
         // );
         // TODO: `const {}` is a workaround for https://github.com/Rust-GPU/rust-gpu/issues/322 and
         //  shouldn't be necessary otherwise
-        let first_element = (const { y_size_bits(K) } / u32::BITS) as usize;
+        let first_element = usize::cast_from(const { y_size_bits(K) } / u32::BITS);
         let metadata = U32N::<4>::from_le_u32_words_as_be_bytes(&[
             hash[first_element],
             hash[first_element + 1],

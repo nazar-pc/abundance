@@ -22,6 +22,7 @@ use ab_wots::wots_plus_c::{
     HASH_LEN, MIN_RANDOMIZER_BYTES, WotsCHasher, WotsPlusC, WotsPlusCParams,
 };
 use ab_wots::{HashLen, Winternitz, WotsHasher};
+use cast_as::CastFrom;
 use criterion::measurement::WallTime;
 use criterion::{BenchmarkGroup, Criterion, Throughput, criterion_group, criterion_main};
 use std::hint::black_box;
@@ -48,7 +49,7 @@ fn criterion_benchmark(c: &mut Criterion) {
 /// Group of WOTS+ benchmarks with all available hashers
 fn wots_plus_group<const N: HashLen, const W: Winternitz>(c: &mut Criterion) {
     let mut group = c.benchmark_group(format!("wots-plus/n{}/w{}", u8::from(N), u16::from(W)));
-    group.throughput(Throughput::Elements(u64::try_from(BATCH).unwrap()));
+    group.throughput(Throughput::Elements(u64::cast_from(BATCH)));
 
     #[cfg(feature = "sha2")]
     wots_plus::<N, W, _>(
@@ -79,7 +80,7 @@ fn wots_plus_group<const N: HashLen, const W: Winternitz>(c: &mut Criterion) {
 /// Group of WOTS+C benchmarks with all available hashers
 fn wots_plus_c_group<const PARAMS: WotsPlusCParams>(c: &mut Criterion, params_name: &str) {
     let mut group = c.benchmark_group(format!("wots-plus-c/{params_name}"));
-    group.throughput(Throughput::Elements(u64::try_from(BATCH).unwrap()));
+    group.throughput(Throughput::Elements(u64::cast_from(BATCH)));
 
     #[cfg(feature = "shake")]
     wots_plus_c::<PARAMS, _, _>(
@@ -100,7 +101,7 @@ fn wots_plus_c_group<const PARAMS: WotsPlusCParams>(c: &mut Criterion, params_na
 
 /// Pseudorandom message `index`, whose digits are spread like those of a message hash
 fn message<const LEN: usize>(index: usize) -> [u8; LEN] {
-    let mut state = u64::try_from(index).unwrap();
+    let mut state = u64::cast_from(index);
     core::array::from_fn(|_| {
         // SplitMix64
         state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
@@ -123,7 +124,7 @@ fn fips205_keys() -> [KeyAddress; BATCH] {
 
 /// Addresses of keys of the BLAKE3 hasher
 fn blake3_keys() -> [blake3_hasher::KeyAddress; BATCH] {
-    core::array::from_fn(|key| u64::try_from(key).unwrap())
+    core::array::from_fn(u64::cast_from)
 }
 
 fn wots_plus<const N: HashLen, const W: Winternitz, Hasher>(

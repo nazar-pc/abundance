@@ -135,7 +135,7 @@ mod soft {
         for c in ConstRange::new(0usize, 2) {
             for r in ConstRange::new(0usize, 4) {
                 let src_col = (c + r) & 3;
-                let b = SBOX[state_byte(rs1, rs2, src_col, r) as usize];
+                let b = SBOX[usize::from(state_byte(rs1, rs2, src_col, r))];
                 out |= u64::from(b) << (c * 32 + r * 8);
             }
         }

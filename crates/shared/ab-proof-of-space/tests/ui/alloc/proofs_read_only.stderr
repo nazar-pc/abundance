@@ -9,7 +9,7 @@ error: `PosProofs` cannot be constructed using a `struct` expression outside `ab
    |
   ::: src/lib.rs
    |
-   |       pub mut(self) found_proofs: [u8; Record::NUM_S_BUCKETS / u8::BITS as usize],
+   |       pub mut(self) found_proofs: [u8; Record::NUM_S_BUCKETS / usize::cast_from(u8::BITS)],
    |           --------- field restricted here
 
 error: field `found_proofs` cannot be mutated outside `ab_proof_of_space`
@@ -20,7 +20,7 @@ error: field `found_proofs` cannot be mutated outside `ab_proof_of_space`
    |
   ::: src/lib.rs
    |
-   |     pub mut(self) found_proofs: [u8; Record::NUM_S_BUCKETS / u8::BITS as usize],
+   |     pub mut(self) found_proofs: [u8; Record::NUM_S_BUCKETS / usize::cast_from(u8::BITS)],
    |         --------- field restricted here
 
 error: `Proofs` cannot be constructed using a `struct` expression outside `ab_proof_of_space`
@@ -34,7 +34,7 @@ error: `Proofs` cannot be constructed using a `struct` expression outside `ab_pr
    |
   ::: src/chiapos.rs
    |
-   |       pub mut(self) found_proofs: [u8; Record::NUM_S_BUCKETS / u8::BITS as usize],
+   |       pub mut(self) found_proofs: [u8; Record::NUM_S_BUCKETS / usize::cast_from(u8::BITS)],
    |           --------- field restricted here
 
 error: field `found_proofs` cannot be mutated outside `ab_proof_of_space`
@@ -45,5 +45,5 @@ error: field `found_proofs` cannot be mutated outside `ab_proof_of_space`
    |
   ::: src/chiapos.rs
    |
-   |     pub mut(self) found_proofs: [u8; Record::NUM_S_BUCKETS / u8::BITS as usize],
+   |     pub mut(self) found_proofs: [u8; Record::NUM_S_BUCKETS / usize::cast_from(u8::BITS)],
    |         --------- field restricted here

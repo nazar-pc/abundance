@@ -2,6 +2,7 @@
 
 use crate::{ExecutionError, ExecutionResult, RegisterFile, VirtualMemory};
 use ab_riscv_primitives::prelude::*;
+use cast_as::CastFrom;
 
 /// Execute CM.PUSH: store registers below sp, then decrement sp
 #[inline]
@@ -20,13 +21,13 @@ where
 {
     let sp = regs.read(Reg::SP);
     // Store from sp-8 downward, highest-priority register first
-    let mut store_addr = sp.wrapping_sub(size_of::<Reg::Type>() as u64);
+    let mut store_addr = sp.wrapping_sub(u64::cast_from(size_of::<Reg::Type>()));
     let mut reg_list = urlist.reg_list();
     // `for` loops are not usable in const context
     #[expect(clippy::while_let_on_iterator, reason = "Const context")]
     while let Some(reg) = reg_list.next() {
         memory.write(store_addr, regs.read(reg))?;
-        store_addr = store_addr.wrapping_sub(size_of::<Reg::Type>() as u64);
+        store_addr = store_addr.wrapping_sub(u64::cast_from(size_of::<Reg::Type>()));
     }
     ExecutionResult::Continue {
         rd: Reg::SP,
@@ -53,14 +54,14 @@ where
     let sp = regs.read(Reg::SP);
     let new_sp = sp.wrapping_add(u64::from(stack_adj));
     // Restore from [new_sp-8, new_sp-16, ...], matching push order
-    let mut load_addr = new_sp.wrapping_sub(size_of::<Reg::Type>() as u64);
+    let mut load_addr = new_sp.wrapping_sub(u64::cast_from(size_of::<Reg::Type>()));
     let mut reg_list = urlist.reg_list();
     // `for` loops are not usable in const context
     #[expect(clippy::while_let_on_iterator, reason = "Const context")]
     while let Some(reg) = reg_list.next() {
         let value = memory.read::<u64>(load_addr)?;
         regs.write(reg, value);
-        load_addr = load_addr.wrapping_sub(size_of::<Reg::Type>() as u64);
+        load_addr = load_addr.wrapping_sub(u64::cast_from(size_of::<Reg::Type>()));
     }
     regs.write(Reg::SP, new_sp);
     Ok(regs.read(Reg::RA))

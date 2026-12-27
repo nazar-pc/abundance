@@ -56,6 +56,7 @@ anyhow = { workspace = true }
 async-lock = { workspace = true, features = ["std"] }
 backon = { workspace = true, features = ["tokio-sleep"] }
 blake3 = { workspace = true, features = ["rayon"] }
+cast-as = { workspace = true, features = ["const-trait"] }
 fs4 = { workspace = true }
 futures = { workspace = true, features = ["std", "executor"] }
 # TODO: Remove `std` feature, only needed for `Output` implementation of `&mut [u8]` due to

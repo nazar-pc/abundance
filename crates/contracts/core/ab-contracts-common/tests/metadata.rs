@@ -16,6 +16,7 @@ use ab_core_primitives::transaction::{Gas, TransactionHeader, TransactionSlot};
 use ab_io_type::alignment::Alignment;
 use ab_io_type::metadata::{IoTypeMetadataKind, MAX_METADATA_CAPACITY};
 use ab_io_type::trivial_type::TrivialType;
+use cast_as::CastFrom;
 use core::assert_matches;
 
 /// Compact metadata of `T`
@@ -42,7 +43,7 @@ where
         IoTypeMetadataKind::type_details::<MAX_METADATA_DEPTH>(&compact).unwrap();
     assert!(remainder.is_empty());
     assert_eq!(
-        usize::try_from(type_details.recommended_capacity).unwrap(),
+        usize::cast_from(type_details.recommended_capacity),
         size_of::<T>()
     );
     assert_eq!(type_details.alignment, Alignment::of::<T>());

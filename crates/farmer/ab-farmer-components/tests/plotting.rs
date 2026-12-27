@@ -22,6 +22,7 @@ use ab_farmer_components::plotting::{
 use ab_farmer_components::sector::{SectorContentsMap, sector_padding_size, sector_size};
 use async_lock::Semaphore;
 use async_trait::async_trait;
+use cast_as::CastFrom;
 use futures::Stream;
 use futures::executor::block_on;
 use std::assert_matches;
@@ -207,7 +208,7 @@ fn valid_map(pieces_in_sector: u16) -> SectorContentsMap {
     for record_chunks_used in sector_contents_map.iter_record_chunks_used_mut() {
         record_chunks_used
             .iter_mut()
-            .take(Record::NUM_CHUNKS / u8::BITS as usize)
+            .take(Record::NUM_CHUNKS / usize::cast_from(u8::BITS))
             .for_each(|bits| *bits = u8::MAX);
     }
     sector_contents_map
@@ -306,7 +307,7 @@ fn encode_sector_rejects_wrong_number_of_records() {
 #[test]
 fn encode_sector_rejects_wrong_number_of_chunks_used() {
     let erasure_coding = &ErasureCoding::new();
-    let first_unused_byte = Record::NUM_CHUNKS / u8::BITS as usize;
+    let first_unused_byte = Record::NUM_CHUNKS / usize::cast_from(u8::BITS);
 
     // One more chunk in the first record
     let mut too_many = valid_map(PIECES_IN_SECTOR);
@@ -333,7 +334,7 @@ fn encode_sector_rejects_wrong_number_of_chunks_used() {
             panic!("{expected_piece_offset}: {result:?}");
         };
         assert_eq!(
-            (piece_offset, usize::try_from(provided).unwrap()),
+            (piece_offset, usize::cast_from(provided)),
             (expected_piece_offset, expected_provided),
             "{expected_piece_offset}"
         );
@@ -362,14 +363,18 @@ fn write_sector_writes_whole_output() {
 
     let mut sector = OwnedAlignedBuffer::EMPTY;
     write_sector(&encoded_sector, &mut sector).unwrap();
-    assert_eq!(sector.len() as usize, sector_size(PIECES_IN_SECTOR));
+    assert_eq!(
+        usize::cast_from(sector.len()),
+        sector_size(PIECES_IN_SECTOR)
+    );
     // Contents are aligned to the page size for direct I/O
-    let page_size = OwnedPages::ALIGN as usize;
+    let page_size = usize::cast_from(OwnedPages::ALIGN);
     assert_eq!(sector.allocation_alignment(), OwnedPages::ALIGN);
     assert!(sector.as_byte_ptr().addr().is_multiple_of(page_size));
 
     // Output of the correct size is overwritten completely without reallocation
-    let mut reused_sector = OwnedAlignedBuffer::from_bytes(&vec![u8::MAX; sector.len() as usize]);
+    let mut reused_sector =
+        OwnedAlignedBuffer::from_bytes(&vec![u8::MAX; usize::cast_from(sector.len())]);
     let reused_sector_ptr = reused_sector.as_byte_ptr();
     write_sector(&encoded_sector, &mut reused_sector).unwrap();
     assert_eq!(reused_sector.as_byte_ptr(), reused_sector_ptr);
@@ -387,14 +392,15 @@ fn write_sector_writes_whole_output() {
 
     // Checksum covers everything before it, including zero padding
     let (sector_contents, sector_checksum) =
-        sector.split_at(sector.len() as usize - Blake3Hash::SIZE);
+        sector.split_at(usize::cast_from(sector.len()) - Blake3Hash::SIZE);
     assert_eq!(sector_checksum, blake3::hash(sector_contents).as_bytes());
     let padding = &sector_contents[sector_contents.len() - sector_padding_size(PIECES_IN_SECTOR)..];
     assert!(!padding.is_empty());
     assert!(padding.iter().all(|&byte| byte == 0));
 
-    let (sector_contents_map_bytes, _) =
-        sector.split_at(SectorContentsMap::encoded_size(PIECES_IN_SECTOR) as usize);
+    let (sector_contents_map_bytes, _) = sector.split_at(usize::cast_from(
+        SectorContentsMap::encoded_size(PIECES_IN_SECTOR),
+    ));
     assert_eq!(
         SectorContentsMap::from_bytes(sector_contents_map_bytes, PIECES_IN_SECTOR).unwrap(),
         sector_contents_map

@@ -35,6 +35,7 @@ use ab_networking::libp2p::Multiaddr;
 use ab_node_rpc_server::{FarmerRpcConfig, FarmerRpcWorker};
 use ab_proof_of_space::chia::ChiaTable;
 use bytesize::ByteSize;
+use cast_as::CastFrom;
 use clap::{Parser, ValueEnum};
 use core_affinity::CoreId;
 use fs4::FileExt;
@@ -236,8 +237,7 @@ impl ChainKind {
 /// History size of `size` bytes of blockchain history, rounded up to whole segments of
 /// [`RecordedHistorySegment::SIZE`] bytes, at least one
 fn history_size(size: ByteSize) -> HistorySize {
-    let segment_size = u64::try_from(RecordedHistorySegment::SIZE)
-        .expect("`usize` is at most 64 bits on supported platforms; qed");
+    let segment_size = u64::cast_from(RecordedHistorySegment::SIZE);
 
     HistorySize::new(
         NonZeroU64::new(size.as_u64().div_ceil(segment_size)).unwrap_or(NonZeroU64::MIN),

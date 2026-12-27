@@ -39,6 +39,7 @@ use ab_riscv_interpreter::basic::{
 use ab_riscv_interpreter::prelude::*;
 use ab_riscv_primitives::prelude::*;
 use anyhow::Context;
+use cast_as::CastFrom;
 use clap::{Parser, ValueEnum};
 use colored::Colorize;
 use object::{Object, ObjectSegment, ObjectSymbol};
@@ -188,7 +189,7 @@ where
         }
 
         for (seg_addr, data) in &self.segments {
-            let seg_end = seg_addr + data.len() as u64;
+            let seg_end = seg_addr + u64::cast_from(data.len());
             if begin >= *seg_addr && end <= seg_end {
                 let off = (begin - seg_addr) as usize;
                 return Ok(&data[off..][..len]);

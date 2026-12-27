@@ -30,6 +30,7 @@ use anyhow::anyhow;
 use async_lock::{Mutex as AsyncMutex, RwLock as AsyncRwLock, Semaphore};
 use backon::ExponentialBuilder;
 use bytesize::ByteSize;
+use cast_as::CastFrom;
 use clap::{Parser, ValueHint};
 use futures::channel::oneshot;
 use futures::prelude::*;
@@ -409,7 +410,7 @@ where
         node.clone(),
         SegmentRootPieceValidator::new(node.clone(), node_client.clone()),
         Arc::new(Semaphore::new(
-            out_connections as usize * PIECE_PROVIDER_MULTIPLIER,
+            usize::cast_from(out_connections) * PIECE_PROVIDER_MULTIPLIER,
         )),
     );
 

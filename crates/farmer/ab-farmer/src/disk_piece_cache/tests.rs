@@ -2,6 +2,7 @@ use crate::disk_piece_cache::{DiskPieceCache, DiskPieceCacheError, PieceCacheOff
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pieces::{Piece, PieceIndex};
 use ab_direct_io_file::OwnedPages;
+use cast_as::CastFrom;
 use rand::prelude::*;
 use std::num::NonZeroU32;
 use std::{assert_matches, fs};
@@ -151,7 +152,7 @@ fn basic() {
 #[test]
 fn element_layout() {
     assert_eq!(DiskPieceCache::element_size() % OwnedPages::ALIGN, 0);
-    let element_size = usize::try_from(DiskPieceCache::element_size()).unwrap();
+    let element_size = usize::cast_from(DiskPieceCache::element_size());
 
     let path = tempdir().unwrap();
     let disk_piece_cache =

@@ -34,6 +34,7 @@ use crate::transaction::{Gas, TransactionHeader};
 use crate::trees::ChildLeafShardBlocksMerkleTree;
 use ab_aligned_buffer::SharedAlignedBuffer;
 use ab_aligned_buffer::alignment::Align16;
+use cast_as::CastFrom;
 use core::iter;
 use core::iter::TrustedLen;
 use core::num::{NonZeroU16, NonZeroU32};
@@ -681,7 +682,7 @@ fn block_encodings_are_canonical() {
             .iter()
             .enumerate()
             .map(|(offset, &segment_root)| {
-                let offset = u64::try_from(offset).unwrap();
+                let offset = u64::cast_from(offset);
                 (LocalSegmentIndex::from(10 + offset), segment_root)
             })
     };

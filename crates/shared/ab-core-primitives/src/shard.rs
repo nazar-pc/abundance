@@ -356,8 +356,8 @@ impl NumShards {
     #[inline(always)]
     pub const fn leaf_shards(&self) -> NonZeroU32 {
         NonZeroU32::new(
-            self.intermediate_shards.get() as u32
-                * self.leaf_shards_per_intermediate_shard.get() as u32,
+            u32::from(self.intermediate_shards.get())
+                * u32::from(self.leaf_shards_per_intermediate_shard.get()),
         )
         .expect("Not zero; qed")
     }

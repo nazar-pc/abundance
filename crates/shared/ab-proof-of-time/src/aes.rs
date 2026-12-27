@@ -164,9 +164,10 @@ fn verify_sequential_generic(
 
     let checkpoints = checkpoints.peel_ref().peel_ref();
 
-    let mut inputs = [[0u8; 16]; PotCheckpoints::NUM_CHECKPOINTS.get() as usize];
+    let mut inputs = [[0u8; 16]; usize::from(PotCheckpoints::NUM_CHECKPOINTS.get())];
     inputs[0] = *seed;
-    inputs[1..].copy_from_slice(&checkpoints[..PotCheckpoints::NUM_CHECKPOINTS.get() as usize - 1]);
+    inputs[1..]
+        .copy_from_slice(&checkpoints[..usize::from(PotCheckpoints::NUM_CHECKPOINTS.get()) - 1]);
 
     let mut outputs = *checkpoints;
 

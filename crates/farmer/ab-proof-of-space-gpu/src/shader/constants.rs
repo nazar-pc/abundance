@@ -59,14 +59,14 @@ pub const TABLE_1_SIZE: u32 = 1 << K;
 
 /// Compute the size of `y` in bits
 pub(super) const fn y_size_bits(k: u8) -> usize {
-    k as usize + PARAM_EXT as usize
+    usize::from(k) + usize::from(PARAM_EXT)
 }
 
 /// Number of buckets for a given `k`
 pub(super) const fn num_buckets(k: u8) -> usize {
     2_usize
         .pow(y_size_bits(k) as u32)
-        .div_ceil(PARAM_BC as usize)
+        .div_ceil(usize::from(PARAM_BC))
 }
 
 pub const NUM_BUCKETS: usize = num_buckets(K);

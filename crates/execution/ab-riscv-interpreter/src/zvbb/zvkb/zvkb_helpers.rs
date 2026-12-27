@@ -5,6 +5,7 @@ pub use crate::v::zvexx::arith::zvexx_arith_helpers::OpSrc;
 use crate::v::zvexx::arith::zvexx_arith_helpers::sew_mask;
 use crate::v::zvexx::load::zvexx_load_helpers::mask_bit;
 use ab_riscv_primitives::prelude::*;
+use cast_as::CastFrom;
 use core::hint::cold_path;
 
 /// Execute element-wise and-not over `0..vl`, writing SEW-wide results into `vd`.
@@ -99,7 +100,7 @@ pub fn execute_vbrev8<Reg, Env>(
         // byte, then reassemble; bytes beyond sew_bytes are already zero because
         // `VectorRegisterFile::read()` zero-extends to u64
         let mut bytes = elem.to_le_bytes();
-        for byte in &mut bytes[..sew_bytes as usize] {
+        for byte in &mut bytes[..usize::cast_from(sew_bytes)] {
             *byte = byte.reverse_bits();
         }
         let result = u64::from_le_bytes(bytes);
@@ -148,7 +149,7 @@ pub fn execute_vrev8<Reg, Env>(
         // Reverse the byte slice covering exactly the SEW-wide element; bytes beyond sew_bytes are
         // zero (from zero-extension) and are left untouched
         let mut bytes = elem.to_le_bytes();
-        bytes[..sew_bytes as usize].reverse();
+        bytes[..usize::cast_from(sew_bytes)].reverse();
         let result = u64::from_le_bytes(bytes);
         env.write_vregs()
             .write(vd, i, result)

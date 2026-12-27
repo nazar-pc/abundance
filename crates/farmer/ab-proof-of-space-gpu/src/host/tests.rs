@@ -12,6 +12,7 @@ use ab_farmer_components::plotting::{CpuRecordsEncoder, RecordsEncoder};
 use ab_farmer_components::sector::FoundProofs;
 use ab_proof_of_space::chia::ChiaTable;
 use ab_proof_of_space::{PosProofs, Table};
+use cast_as::CastFrom;
 use chacha20::ChaCha8Rng;
 use futures::executor::block_on;
 use rand::prelude::*;
@@ -129,7 +130,8 @@ fn placeholder_proofs() {
         rng.fill_bytes(proof_hash.as_mut_slice());
     }
     for s_bucket in (0..Record::NUM_S_BUCKETS).step_by(4) {
-        found_proofs[s_bucket / u8::BITS as usize] |= 1 << (s_bucket % u8::BITS as usize);
+        found_proofs[s_bucket / usize::cast_from(u8::BITS)] |=
+            1 << (s_bucket % usize::cast_from(u8::BITS));
     }
     let proof_hashes = <&[Blake3Hash; NUM_CHUNKS]>::try_from(proof_hashes.as_slice()).unwrap();
 
@@ -145,8 +147,8 @@ fn placeholder_proofs() {
     let mut num_placeholders = Record::NUM_CHUNKS - Record::NUM_S_BUCKETS / 4;
     let mut num_used_proofs = 0;
     for s_bucket in 0..Record::NUM_S_BUCKETS {
-        let used = record_chunks_used[s_bucket / u8::BITS as usize]
-            & (1 << (s_bucket % u8::BITS as usize))
+        let used = record_chunks_used[s_bucket / usize::cast_from(u8::BITS)]
+            & (1 << (s_bucket % usize::cast_from(u8::BITS)))
             != 0;
         let proof_hash = if s_bucket % 4 == 0 {
             proof_hashes[s_bucket / 4]

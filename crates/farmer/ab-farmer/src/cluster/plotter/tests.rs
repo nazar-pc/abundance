@@ -2,6 +2,7 @@ use crate::cluster::plotter::{ClusterSectorPlottingProgress, SectorChunk};
 use ab_aligned_buffer::SharedAlignedBuffer;
 use ab_aligned_buffer::alignment::Align4096;
 use ab_direct_io_file::OwnedPages;
+use cast_as::CastFrom;
 use parity_scale_codec::{Compact, Decode, Encode};
 
 #[test]
@@ -24,7 +25,7 @@ fn sector_chunk_encoding() {
             .0
             .as_byte_ptr()
             .addr()
-            .is_multiple_of(OwnedPages::ALIGN as usize)
+            .is_multiple_of(usize::cast_from(OwnedPages::ALIGN))
     );
 
     // The same inside of progress notifications
@@ -40,12 +41,12 @@ fn sector_chunk_encoding() {
 #[test]
 fn sector_chunk_decoding_errors() {
     // Not enough bytes
-    let mut encoded = vec![1u8; OwnedPages::ALIGN as usize].encode();
+    let mut encoded = vec![1u8; usize::cast_from(OwnedPages::ALIGN)].encode();
     encoded.pop();
     SectorChunk::decode(&mut encoded.as_slice()).unwrap_err();
 
     // Length that is not a multiple of the page size
-    let encoded = vec![1u8; OwnedPages::ALIGN as usize + 1].encode();
+    let encoded = vec![1u8; usize::cast_from(OwnedPages::ALIGN) + 1].encode();
     SectorChunk::decode(&mut encoded.as_slice()).unwrap_err();
 
     // Length that is much larger than the input is rejected before allocating memory

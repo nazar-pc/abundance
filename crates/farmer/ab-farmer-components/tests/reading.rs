@@ -10,6 +10,7 @@ use ab_farmer_components::reading::{ReadingError, SectorRecordChunks, read_secto
 use ab_farmer_components::sector::{FoundProofs, SectorContentsMap, SectorMetadata, sector_size};
 use ab_proof_of_space::shim::ShimTable;
 use ab_proof_of_space::{PosProofs, Table, TableGenerator};
+use cast_as::CastFrom;
 use futures::executor::block_on;
 use std::num::NonZeroU64;
 
@@ -21,7 +22,8 @@ fn create_test_proofs() -> Box<PosProofs> {
 
 fn flip_bit(found_proofs: &mut FoundProofs, s_bucket: SBucket) {
     let s_bucket = usize::from(s_bucket);
-    found_proofs[s_bucket / u8::BITS as usize] ^= 1 << (s_bucket % u8::BITS as usize);
+    found_proofs[s_bucket / usize::cast_from(u8::BITS)] ^=
+        1 << (s_bucket % usize::cast_from(u8::BITS));
 }
 
 /// Reads the record at `piece_offset` from a sector made of zeroes, whose map has

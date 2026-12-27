@@ -7,6 +7,7 @@ mod tests;
 use crate::Csrs;
 use crate::v::vector_config::{BoundedVl, VectorConfig};
 use ab_riscv_primitives::prelude::*;
+use cast_as::CastFrom;
 use core::hint::{assert_unchecked, cold_path};
 use core::marker::Destruct;
 use core::ptr;
@@ -25,10 +26,10 @@ pub(crate) const VLENB_USIZE<Hart: VectorHartConfig>: usize = {
         matches!(Hart::VECTOR_LENGTHS.elen, Elen::L32 | Elen::L64),
         "Zve* extensions require `ELEN` of 32 or 64 bits"
     );
-    Hart::VECTOR_LENGTHS.vlen.bytes() as usize
+    usize::cast_from(Hart::VECTOR_LENGTHS.vlen.bytes())
 };
 /// Element width in bytes as `usize`
-const EEW_BYTES<const EEW: Eew>: usize = EEW.bytes_width() as usize;
+const EEW_BYTES<const EEW: Eew>: usize = usize::from(EEW.bytes_width());
 
 /// Register group of elements of width `EEW` that lies within the vector register file.
 ///
@@ -372,11 +373,7 @@ where
         }
         let dst_offset = Self::element_offset(dst.base, dst_first, dst.eew);
         let src_offset = Self::element_offset(src.base, src_first, src.eew);
-        let Ok(count) = usize::try_from(count) else {
-            cold_path();
-            return false;
-        };
-        let len = count * usize::from(dst.eew.bytes_width());
+        let len = usize::cast_from(count) * usize::from(dst.eew.bytes_width());
         let bytes = self.as_bytes_mut().as_flattened_mut().as_mut_ptr();
         // SAFETY: Both element ranges were checked above to lie within `vlmax` elements of their
         // groups, which lie within the register file by the invariant of `VRegGroup`. Overlapping
@@ -401,7 +398,7 @@ where
             return None;
         }
         let offset = Self::element_offset(group.base, first, group.eew);
-        let len = usize::try_from(count).ok()? * usize::from(group.eew.bytes_width());
+        let len = usize::cast_from(count) * usize::from(group.eew.bytes_width());
         // SAFETY: The element range was checked above to lie within `vl` elements of the group,
         // which lie within the register file by the invariant of `VRegGroup`
         Some(unsafe {
@@ -430,7 +427,7 @@ where
             return None;
         }
         let offset = Self::element_offset(group.base, first, group.eew);
-        let len = usize::try_from(count).ok()? * usize::from(group.eew.bytes_width());
+        let len = usize::cast_from(count) * usize::from(group.eew.bytes_width());
         // SAFETY: The element range was checked above to lie within `vl` elements of the group,
         // which lie within the register file by the invariant of `VRegGroup`
         Some(unsafe {

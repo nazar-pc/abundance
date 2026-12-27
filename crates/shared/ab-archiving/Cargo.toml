@@ -28,6 +28,7 @@ ab-core-primitives = { workspace = true, features = ["alloc"] }
 ab-erasure-coding = { workspace = true }
 ab-io-type = { workspace = true }
 ab-merkle-tree = { workspace = true, features = ["alloc", "blake3"] }
+cast-as = { workspace = true }
 rayon = { workspace = true, optional = true }
 serde = { workspace = true, features = ["derive"], optional = true }
 thiserror = { workspace = true }

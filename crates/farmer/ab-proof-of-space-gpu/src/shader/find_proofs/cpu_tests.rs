@@ -1,6 +1,7 @@
 use crate::shader::constants::{K, NUM_CHUNKS, NUM_MATCH_BUCKETS, REDUCED_MATCHES_COUNT};
 use crate::shader::find_proofs::PROOF_BYTES;
 use crate::shader::types::{Position, X};
+use cast_as::CastFrom;
 
 pub(super) fn find_proofs_correct(
     table_2_positions: &[[[Position; 2]; REDUCED_MATCHES_COUNT]; NUM_MATCH_BUCKETS],
@@ -38,11 +39,11 @@ fn find_proof_raw_internal(
     // TODO: Optimize with SIMD
     table_6_proof_targets
         .into_iter()
-        .flat_map(|position| table_6_positions.as_flattened()[position as usize])
-        .flat_map(|position| table_5_positions.as_flattened()[position as usize])
-        .flat_map(|position| table_4_positions.as_flattened()[position as usize])
-        .flat_map(|position| table_3_positions.as_flattened()[position as usize])
-        .flat_map(|position| table_2_positions.as_flattened()[position as usize])
+        .flat_map(|position| table_6_positions.as_flattened()[usize::cast_from(position)])
+        .flat_map(|position| table_5_positions.as_flattened()[usize::cast_from(position)])
+        .flat_map(|position| table_4_positions.as_flattened()[usize::cast_from(position)])
+        .flat_map(|position| table_3_positions.as_flattened()[usize::cast_from(position)])
+        .flat_map(|position| table_2_positions.as_flattened()[usize::cast_from(position)])
         .map(|position| {
             // X matches position
             X::from(position)
@@ -51,14 +52,15 @@ fn find_proof_raw_internal(
         .for_each(|(offset, x)| {
             let x_offset_in_bits = usize::from(K) * offset;
             // Collect bytes where bits of `x` will be written
-            let proof_bytes = &mut proof[x_offset_in_bits / u8::BITS as usize..]
-                [..(x_offset_in_bits % u8::BITS as usize + usize::from(K))
-                    .div_ceil(u8::BITS as usize)];
+            let proof_bytes = &mut proof[x_offset_in_bits / usize::cast_from(u8::BITS)..]
+                [..(x_offset_in_bits % usize::cast_from(u8::BITS) + usize::from(K))
+                    .div_ceil(usize::cast_from(u8::BITS))];
 
             // Bits of `x` already shifted to the correct location as they will appear
             // in `proof`
             let x_shifted = u32::from(x)
-                << (u32::BITS as usize - (usize::from(K) + x_offset_in_bits % u8::BITS as usize));
+                << (usize::cast_from(u32::BITS)
+                    - (usize::from(K) + x_offset_in_bits % usize::cast_from(u8::BITS)));
 
             // Copy `x` bits into proof
             x_shifted

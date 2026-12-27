@@ -59,6 +59,7 @@ use ab_contracts_common::metadata::decode::{
 use ab_io_type::trivial_type::TrivialType;
 use ab_io_type::unaligned::Unaligned;
 use ab_riscv_primitives::prelude::*;
+use cast_as::CastFrom;
 use core::io::BorrowedCursor;
 use core::iter;
 use core::iter::TrustedLen;
@@ -339,13 +340,13 @@ impl<'a> ContractFile<'a> {
         }
 
         let metadata_bytes = file_bytes
-            .get(header.metadata_offset as usize..)
+            .get(usize::cast_from(header.metadata_offset)..)
             .ok_or(ContractFileParseError::MetadataOutOfRange {
                 offset: header.metadata_offset,
                 size: header.metadata_size,
                 file_size,
             })?
-            .get(..header.metadata_size as usize)
+            .get(..usize::from(header.metadata_size))
             .ok_or(ContractFileParseError::MetadataOutOfRange {
                 offset: header.metadata_offset,
                 size: header.metadata_size,
@@ -501,7 +502,7 @@ impl<'a> ContractFile<'a> {
             }
 
             let instruction_bytes = file_bytes
-                .get(header.host_call_fn_offset as usize..)
+                .get(usize::cast_from(header.host_call_fn_offset)..)
                 .ok_or(ContractFileParseError::HostCallFnOutOfRange {
                     offset: header.host_call_fn_offset,
                     code_section_offset,
@@ -561,7 +562,7 @@ impl<'a> ContractFile<'a> {
 
         // Ensure code only consists of expected instructions
         {
-            let mut offset = code_section_offset as usize;
+            let mut offset = usize::cast_from(code_section_offset);
 
             while offset < file_bytes.len() {
                 let remaining = &file_bytes[offset..];
@@ -642,8 +643,8 @@ impl<'a> ContractFile<'a> {
         // SAFETY: Protected internal invariant checked in constructor
         unsafe {
             self.bytes
-                .get_unchecked(header.metadata_offset as usize..)
-                .get_unchecked(..header.metadata_size as usize)
+                .get_unchecked(usize::cast_from(header.metadata_offset)..)
+                .get_unchecked(..usize::from(header.metadata_size))
         }
     }
 
@@ -672,7 +673,7 @@ impl<'a> ContractFile<'a> {
         // SAFETY: Protected internal invariant checked in constructor
         let source_bytes = unsafe {
             self.bytes
-                .get_unchecked(read_only_section_offset as usize..)
+                .get_unchecked(usize::cast_from(read_only_section_offset)..)
         };
 
         // SAFETY: Only initialized bytes are written into contract memory
@@ -688,8 +689,8 @@ impl<'a> ContractFile<'a> {
             return true;
         }
 
-        let Some(read_only_file_target_bytes) =
-            contract_memory_bytes.split_off_mut(..self.read_only_section_file_size as usize)
+        let Some(read_only_file_target_bytes) = contract_memory_bytes
+            .split_off_mut(..usize::cast_from(self.read_only_section_file_size))
         else {
             trace!(
                 %contract_memory_input_size,
@@ -702,13 +703,14 @@ impl<'a> ContractFile<'a> {
         };
 
         // SAFETY: Protected internal invariant checked in constructor
-        let (read_only_file_source_bytes, code_source_bytes) =
-            unsafe { source_bytes.split_at_unchecked(self.read_only_section_file_size as usize) };
+        let (read_only_file_source_bytes, code_source_bytes) = unsafe {
+            source_bytes.split_at_unchecked(usize::cast_from(self.read_only_section_file_size))
+        };
         // Write read-only data
         read_only_file_target_bytes.write_copy_of_slice(read_only_file_source_bytes);
 
         let Some(read_only_padding_bytes) =
-            contract_memory_bytes.split_off_mut(..read_only_padding_size as usize)
+            contract_memory_bytes.split_off_mut(..usize::cast_from(read_only_padding_size))
         else {
             trace!(
                 %contract_memory_input_size,
@@ -756,12 +758,13 @@ impl<'a> ContractFile<'a> {
         // SAFETY: Protected internal invariant checked in constructor
         let source_bytes = unsafe {
             self.bytes
-                .get_unchecked(read_only_section_offset as usize..)
+                .get_unchecked(usize::cast_from(read_only_section_offset)..)
         };
 
         // SAFETY: Protected internal invariant checked in constructor
-        let (_read_only_file_source_bytes, code_source_bytes) =
-            unsafe { source_bytes.split_at_unchecked(self.read_only_section_file_size as usize) };
+        let (_read_only_file_source_bytes, code_source_bytes) = unsafe {
+            source_bytes.split_at_unchecked(usize::cast_from(self.read_only_section_file_size))
+        };
 
         code_source_bytes
     }

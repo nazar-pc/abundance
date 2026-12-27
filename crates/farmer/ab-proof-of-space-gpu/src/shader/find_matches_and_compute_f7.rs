@@ -14,6 +14,7 @@ use crate::shader::find_matches_in_buckets::{
 #[cfg(target_arch = "spirv")]
 use crate::shader::polyfills::ArrayIndexingPolyfill;
 use crate::shader::types::{CompactMetadata, Match, Metadata, Position, PositionR, Y};
+use cast_as::CastFrom;
 use core::mem::MaybeUninit;
 use spirv_std_nightly::arch::atomic_i_increment;
 use spirv_std_nightly::glam::UVec3;
@@ -88,10 +89,10 @@ unsafe fn compute_f7_into_buckets_inner(
 ) {
     // SAFETY: Guaranteed by function contract
     let (bucket_offset, r_target, positions_offset) =
-        unsafe { matches[index as usize].assume_init() }.split();
+        unsafe { matches[usize::cast_from(index)].assume_init() }.split();
 
     // SAFETY: Guaranteed by function contract
-    let left_position_r = *unsafe { left_bucket.get_unchecked(bucket_offset as usize) };
+    let left_position_r = *unsafe { left_bucket.get_unchecked(usize::cast_from(bucket_offset)) };
     let left_position = left_position_r.position;
     let left_r = left_position_r.r.get();
 
@@ -102,9 +103,10 @@ unsafe fn compute_f7_into_buckets_inner(
     // let left_metadata = parent_metadatas[usize::from(left_position)];
     // let right_metadata = parent_metadatas[usize::from(right_position)];
     // SAFETY: Guaranteed by function contract
-    let left_metadata = *unsafe { parent_metadatas.get_unchecked(left_position as usize) };
+    let left_metadata = *unsafe { parent_metadatas.get_unchecked(usize::cast_from(left_position)) };
     // SAFETY: Guaranteed by function contract
-    let right_metadata = *unsafe { parent_metadatas.get_unchecked(right_position as usize) };
+    let right_metadata =
+        *unsafe { parent_metadatas.get_unchecked(usize::cast_from(right_position)) };
 
     let (y, _) = compute_fn_impl::<TABLE_NUMBER, PARENT_TABLE_NUMBER>(
         Y::from(left_bucket_base + left_r),
@@ -112,7 +114,7 @@ unsafe fn compute_f7_into_buckets_inner(
         Metadata::from(right_metadata),
     );
 
-    let s_bucket = y.first_k_bits() as usize;
+    let s_bucket = usize::cast_from(y.first_k_bits());
     // TODO: More idiomatic version currently doesn't compile:
     //  https://github.com/Rust-GPU/rust-gpu/issues/241#issuecomment-3005693043
     // let Some(bucket_count) = bucket_sizes.get_mut(s_bucket) else {
@@ -133,12 +135,11 @@ unsafe fn compute_f7_into_buckets_inner(
     //  will use less memory overall
     // SAFETY: Bucket size upper bound is known statically to be [`NUM_ELEMENTS_PER_S_BUCKET`], so
     // `bucket_offset` is always within bounds
-    unsafe { table_6_proof_targets[s_bucket].get_unchecked_mut(bucket_offset as usize) }.write(
-        ProofTargets {
+    unsafe { table_6_proof_targets[s_bucket].get_unchecked_mut(usize::cast_from(bucket_offset)) }
+        .write(ProofTargets {
             absolute_position: absolute_position_base + index,
             positions: [left_position, right_position],
-        },
-    );
+        });
 }
 
 /// # Safety
@@ -171,13 +172,13 @@ unsafe fn compute_f7_into_buckets(
     let absolute_position_base = left_bucket_index * REDUCED_MATCHES_COUNT as u32;
 
     const {
-        assert!(REDUCED_MATCHES_COUNT <= WORKGROUP_SIZE as usize * 2);
+        assert!(REDUCED_MATCHES_COUNT <= usize::cast_from(WORKGROUP_SIZE) * 2);
     }
     // TODO: This should have been a loop, but register usage is too high, see:
     //  https://github.com/Rust-GPU/rust-gpu/issues/462
     // SAFETY: Guaranteed by function contract
     unsafe {
-        if (local_invocation_id as usize) < matches_count {
+        if usize::cast_from(local_invocation_id) < matches_count {
             compute_f7_into_buckets_inner(
                 local_invocation_id,
                 left_bucket_base,
@@ -190,7 +191,7 @@ unsafe fn compute_f7_into_buckets(
                 table_6_proof_targets,
             );
         }
-        if ((local_invocation_id + WORKGROUP_SIZE) as usize) < matches_count {
+        if usize::cast_from(local_invocation_id + WORKGROUP_SIZE) < matches_count {
             compute_f7_into_buckets_inner(
                 local_invocation_id + WORKGROUP_SIZE,
                 left_bucket_base,
@@ -238,7 +239,7 @@ pub unsafe fn find_matches_and_compute_f7(
     let local_invocation_id = local_invocation_id.x;
     let workgroup_id = workgroup_id.x;
 
-    let left_bucket_index = workgroup_id as usize;
+    let left_bucket_index = usize::cast_from(workgroup_id);
     let left_bucket = &parent_buckets[left_bucket_index];
     let right_bucket = &parent_buckets[left_bucket_index + 1];
     let left_bucket_index = left_bucket_index as u32;
@@ -264,7 +265,7 @@ pub unsafe fn find_matches_and_compute_f7(
             left_bucket_index,
             left_bucket,
             right_bucket,
-            matches_count as usize,
+            usize::cast_from(matches_count),
             matches,
             parent_metadatas,
             table_6_proof_targets_sizes,

@@ -3,6 +3,7 @@ use crate::test_hasher::{
 };
 use ab_merkle_tree::sparse::Leaf;
 use ab_merkle_tree::{SizeIndependentMerkleHasher, sparse};
+use cast_as::CastFrom;
 use chacha20::ChaCha8Rng;
 use chacha20::rand_core::{Rng, SeedableRng};
 use core::iter;
@@ -314,9 +315,15 @@ fn smt_32_verify() {
             // Proofs of both occupied and empty leaves must verify
             for (index, leaf) in modified_leaves.iter().enumerate() {
                 let proof = naive_sparse_merkle_tree_proof(levels_below_root, index);
-                let proof = <[[u8; OUT_LEN]; BITS as usize]>::try_from(proof).unwrap();
+                let proof = <[[u8; OUT_LEN]; usize::from(BITS)]>::try_from(proof).unwrap();
                 assert!(
-                    SparseMerkleTree::<BITS>::verify((), &root, &proof, index as u128, *leaf),
+                    SparseMerkleTree::<BITS>::verify(
+                        (),
+                        &root,
+                        &proof,
+                        u128::cast_from(index),
+                        *leaf
+                    ),
                     "offset={offset} total_skip_size={total_skip_size} index={index}"
                 );
             }
@@ -375,17 +382,17 @@ where
             // Runs separated by a single empty leaf
             check_buffered::<128, H>(&mut rng, &[(offset, run), (1, run), (1, 7)], true);
             // The second run starts at a multiple of the largest buffer
-            let gap = 128 - (offset + run as u128) % 128;
+            let gap = 128 - (offset + u128::cast_from(run)) % 128;
             check_buffered::<128, H>(&mut rng, &[(offset, run), (gap, 130)], false);
         }
 
         // Runs that end with the last leaf
-        let offset = 0u128.wrapping_sub(run as u128);
+        let offset = 0u128.wrapping_sub(u128::cast_from(run));
         check_buffered::<128, H>(&mut rng, &[(offset, run)], false);
         check_buffered::<128, H>(&mut rng, &[(5, 3), (offset - 8, run)], false);
 
         if run <= 256 {
-            check_buffered::<8, H>(&mut rng, &[(256 - run as u128, run)], false);
+            check_buffered::<8, H>(&mut rng, &[(256 - u128::cast_from(run), run)], false);
             check_buffered::<8, H>(&mut rng, &[(0, run)], true);
         }
         if run < 256 {
@@ -404,8 +411,8 @@ where
                 2 => u128::from(rng.next_u64()),
                 _ => 128 - num_leaves % 128,
             };
-            let run = (rng.next_u32() % 400) as usize;
-            num_leaves += gap + run as u128;
+            let run = usize::cast_from(rng.next_u32() % 400);
+            num_leaves += gap + u128::cast_from(run);
             runs.push((gap, run));
         }
         let trailing_gap = rng.next_u32().is_multiple_of(2);
@@ -588,7 +595,7 @@ fn test_32(total_skip_size: usize) {
                     .iter()
                     .map(Leaf::from)
                     .chain([Leaf::Empty {
-                        skip_count: NonZeroU128::new(total_skip_size as u128).unwrap(),
+                        skip_count: NonZeroU128::new(u128::cast_from(total_skip_size)).unwrap(),
                     }])
                     .chain(
                         modified_leaves[offset + total_skip_size..]
@@ -726,7 +733,7 @@ where
 
     // Leaves at multiples of `2^64`, alone and followed by the next leaf
     for count in [1, parallel_pairs, parallel_pairs * 3 + 5] {
-        let indices = (0..u128::try_from(count).unwrap())
+        let indices = (0..u128::cast_from(count))
             .map(|index| index << 64)
             .collect::<Vec<_>>();
         check_lanes::<128, H, Sequential>(&mut rng, &indices, false, true);
@@ -765,7 +772,7 @@ where
     H: SizeIndependentMerkleHasher<Context = ()>,
     Sequential: SizeIndependentMerkleHasher<Context = ()>,
 {
-    let parallel_pairs = H::PARALLEL_PAIRS as u128;
+    let parallel_pairs = u128::cast_from(H::PARALLEL_PAIRS);
     let last_leaf = u128::MAX >> (u128::BITS - u32::from(BITS));
     // Number of leaves that is valid in a tree of `2^BITS` leaves
     let valid_count = |count: u128| count >= 1 && count <= last_leaf / 2;

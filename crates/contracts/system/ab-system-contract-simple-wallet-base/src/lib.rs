@@ -55,7 +55,7 @@ pub const SIGNING_CONTEXT: &[u8] = b"system-simple-wallet";
 ///
 /// `#[slot]` argument using one pointer, `#[input]` and `#[output]` use one pointer and size +
 /// capacity each.
-pub const EXTERNAL_ARGS_BUFFER_SIZE: usize = MAX_TOTAL_METHOD_ARGS as usize
+pub const EXTERNAL_ARGS_BUFFER_SIZE: usize = usize::from(MAX_TOTAL_METHOD_ARGS)
     * (size_of::<*mut c_void>() + size_of::<u32>() * 2)
     / size_of::<*mut c_void>();
 /// Size of the buffer in [`OutputChunk`] elements that holds the memory of the outputs that a

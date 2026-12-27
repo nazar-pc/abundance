@@ -13,6 +13,7 @@ use ab_core_primitives::solutions::{
 };
 use ab_core_primitives::trees::ShardMembershipCommitmentsMerkleTree;
 use ab_core_primitives::wots_plus_c_seal::WotsPlusCSealPublicKey;
+use cast_as::CastFrom;
 
 const SHARD_MEMBERSHIP_COMMITMENTS_SEED: ShardMembershipCommitmentsSeed =
     ShardMembershipCommitmentsSeed::new([1; _]);
@@ -23,7 +24,7 @@ const SEAL_KEY_COMMITMENTS_ROOT: [u8; WotsPlusCSealPublicKey::SIZE] = [4; _];
 #[test]
 fn farmer_and_verifier_compute_the_same_farm_commitments_root() {
     let chain_length = u64::from(ShardMembershipCommitment::CHAIN_LENGTH);
-    let num_chains = u64::try_from(ShardMembershipCommitment::NUM_CHAINS).unwrap();
+    let num_chains = u64::cast_from(ShardMembershipCommitment::NUM_CHAINS);
     let shard_membership_commitments =
         ShardMembershipCommitments::new(&SHARD_MEMBERSHIP_COMMITMENTS_SEED, &GENESIS_ROOT);
     let shard_membership_commitments_root = shard_membership_commitments.root();

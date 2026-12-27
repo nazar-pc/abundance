@@ -13,6 +13,7 @@ use crate::shader::find_matches_in_buckets::{
 #[cfg(target_arch = "spirv")]
 use crate::shader::polyfills::ArrayIndexingPolyfill;
 use crate::shader::types::{Match, Metadata, Position, PositionExt, PositionR, Y};
+use cast_as::CastFrom;
 use core::mem::MaybeUninit;
 use spirv_std_nightly::arch::atomic_i_increment;
 use spirv_std_nightly::glam::UVec3;
@@ -53,10 +54,10 @@ unsafe fn compute_f2_into_buckets_inner(
 ) {
     // SAFETY: Guaranteed by function contract
     let (bucket_offset, r_target, positions_offset) =
-        unsafe { matches[index as usize].assume_init() }.split();
+        unsafe { matches[usize::cast_from(index)].assume_init() }.split();
 
     // SAFETY: Guaranteed by function contract
-    let left_position_r = *unsafe { left_bucket.get_unchecked(bucket_offset as usize) };
+    let left_position_r = *unsafe { left_bucket.get_unchecked(usize::cast_from(bucket_offset)) };
     let left_position = left_position_r.position;
     let left_r = left_position_r.r.get();
 
@@ -73,7 +74,7 @@ unsafe fn compute_f2_into_buckets_inner(
     );
 
     let (bucket_index, r) = y.into_bucket_index_and_r();
-    let bucket_size = &mut bucket_sizes[bucket_index as usize];
+    let bucket_size = &mut bucket_sizes[usize::cast_from(bucket_index)];
     // SAFETY: TODO: Probably should not be unsafe to begin with:
     //  https://github.com/Rust-GPU/rust-gpu/pull/394#issuecomment-3316594485
     let bucket_offset = unsafe {
@@ -82,14 +83,15 @@ unsafe fn compute_f2_into_buckets_inner(
 
     // SAFETY: Bucket size upper bound is known statically to be [`MAX_BUCKET_SIZE`], so
     // `bucket_offset` is always within bounds
-    unsafe { buckets[bucket_index as usize].get_unchecked_mut(bucket_offset as usize) }.write(
-        PositionR {
-            position: Position::from_u32(metadatas_offset + index),
-            r,
-        },
-    );
+    unsafe {
+        buckets[usize::cast_from(bucket_index)].get_unchecked_mut(usize::cast_from(bucket_offset))
+    }
+    .write(PositionR {
+        position: Position::from_u32(metadatas_offset + index),
+        r,
+    });
 
-    positions[index as usize].write([left_position, right_position]);
+    positions[usize::cast_from(index)].write([left_position, right_position]);
 }
 
 /// # Safety
@@ -117,13 +119,13 @@ unsafe fn compute_f2_into_buckets(
     let metadatas_offset = left_bucket_index * REDUCED_MATCHES_COUNT as u32;
 
     const {
-        assert!(REDUCED_MATCHES_COUNT <= WORKGROUP_SIZE as usize * 2);
+        assert!(REDUCED_MATCHES_COUNT <= usize::cast_from(WORKGROUP_SIZE) * 2);
     }
     // TODO: This should have been a loop, but register usage is too high, see:
     //  https://github.com/Rust-GPU/rust-gpu/issues/462
     // SAFETY: Guaranteed by function contract
     unsafe {
-        if (local_invocation_id as usize) < matches_count {
+        if usize::cast_from(local_invocation_id) < matches_count {
             compute_f2_into_buckets_inner(
                 local_invocation_id,
                 left_bucket_base,
@@ -136,7 +138,7 @@ unsafe fn compute_f2_into_buckets(
                 positions,
             );
         }
-        if ((local_invocation_id + WORKGROUP_SIZE) as usize) < matches_count {
+        if usize::cast_from(local_invocation_id + WORKGROUP_SIZE) < matches_count {
             compute_f2_into_buckets_inner(
                 local_invocation_id + WORKGROUP_SIZE,
                 left_bucket_base,
@@ -182,7 +184,7 @@ pub unsafe fn find_matches_and_compute_f2(
     let local_invocation_id = local_invocation_id.x;
     let workgroup_id = workgroup_id.x;
 
-    let left_bucket_index = workgroup_id as usize;
+    let left_bucket_index = usize::cast_from(workgroup_id);
     let left_bucket = &parent_buckets[left_bucket_index];
     let right_bucket = &parent_buckets[left_bucket_index + 1];
     let positions = &mut positions[left_bucket_index];
@@ -209,7 +211,7 @@ pub unsafe fn find_matches_and_compute_f2(
             left_bucket_index,
             left_bucket,
             right_bucket,
-            matches_count as usize,
+            usize::cast_from(matches_count),
             matches,
             bucket_sizes,
             buckets,

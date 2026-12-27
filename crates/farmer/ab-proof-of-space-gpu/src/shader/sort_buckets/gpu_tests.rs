@@ -2,6 +2,7 @@ use crate::shader::constants::{K, MAX_BUCKET_SIZE, NUM_BUCKETS, REDUCED_BUCKET_S
 use crate::shader::select_shader_features_limits;
 use crate::shader::sort_buckets::SORTED_BUCKET_SIZE;
 use crate::shader::types::{Position, PositionExt, PositionR, Y};
+use cast_as::CastFrom;
 use chacha20::ChaCha8Rng;
 use futures::executor::block_on;
 use rand::prelude::*;
@@ -47,7 +48,9 @@ fn sort_buckets_gpu() {
     };
 
     let mut expected_output = buckets;
-    for entry in &mut expected_output.last_mut().unwrap()[reduced_last_bucket_size as usize..] {
+    for entry in
+        &mut expected_output.last_mut().unwrap()[usize::cast_from(reduced_last_bucket_size)..]
+    {
         *entry = PositionR::SENTINEL;
     }
     for bucket in &mut expected_output {
@@ -207,7 +210,7 @@ async fn sort_buckets_adapter(
 
     let buckets_host = device.create_buffer(&BufferDescriptor {
         label: None,
-        size: size_of_val(buckets) as BufferAddress,
+        size: BufferAddress::cast_from(size_of_val(buckets)),
         usage: BufferUsages::MAP_READ | BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });

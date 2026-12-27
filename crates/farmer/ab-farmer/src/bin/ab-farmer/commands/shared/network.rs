@@ -24,6 +24,7 @@ use ab_networking::{
     construct,
 };
 use async_lock::RwLock as AsyncRwLock;
+use cast_as::CastFrom;
 use clap::Parser;
 use parking_lot::Mutex;
 use prometheus_client::registry::Registry;
@@ -240,7 +241,9 @@ where
                             let super_segment_indices =
                                 StdArc::unwrap_or_clone(super_segment_indices);
 
-                            if super_segment_indices.len() > SUPER_SEGMENT_HEADERS_LIMIT as usize {
+                            if super_segment_indices.len()
+                                > usize::cast_from(SUPER_SEGMENT_HEADERS_LIMIT)
+                            {
                                 debug!(
                                     %peer_id,
                                     super_segment_indexes_count = %super_segment_indices.len(),

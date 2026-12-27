@@ -31,6 +31,7 @@ use ab_aligned_buffer::OwnedAlignedBuffer;
 use ab_aligned_buffer::alignment::Align1;
 use ab_core_primitives::segments::HistorySize;
 use ab_direct_io_file::{DirectIoFile, IoBufError, OwnedPages};
+use cast_as::CastFrom;
 use parity_scale_codec::{Decode, Encode};
 use serde::{Deserialize, Serialize};
 use std::fs::File;
@@ -135,7 +136,7 @@ impl ReadAtSync for [u8] {
     ) -> Result<OwnedAlignedBuffer<Align1>, IoBufError<OwnedPages>> {
         let maybe_bytes = offset
             .checked_add(u64::from(len))
-            .and_then(|end| self.get(usize::try_from(offset).ok()?..usize::try_from(end).ok()?));
+            .and_then(|end| self.get(usize::cast_from(offset)..usize::cast_from(end)));
         let Some(bytes) = maybe_bytes else {
             return Err(IoBufError {
                 error: io::Error::new(
@@ -192,7 +193,7 @@ impl ReadAtSync for File {
                 buffer,
             });
         }
-        buffer.spare_capacity_mut()[..len as usize].write_filled(0);
+        buffer.spare_capacity_mut()[..usize::cast_from(len)].write_filled(0);
         // SAFETY: Capacity for `len` bytes is ensured and they are initialized with zeroes above
         unsafe {
             buffer.set_len(len);

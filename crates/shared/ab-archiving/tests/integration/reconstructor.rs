@@ -13,6 +13,7 @@ use ab_core_primitives::segments::{
 use ab_core_primitives::shard::ShardIndex;
 use ab_erasure_coding::ErasureCoding;
 use ab_io_type::trivial_type::TrivialType;
+use cast_as::CastFrom;
 use chacha20::ChaCha8Rng;
 use chacha20::rand_core::{Rng, SeedableRng};
 use core::num::NonZeroU32;
@@ -161,7 +162,7 @@ fn segment_1_items<'a>(
         .partial_archived()
         .unwrap()
         .get();
-    let continuation_bytes = &blocks[0][usize::try_from(archived_bytes).unwrap()..];
+    let continuation_bytes = &blocks[0][usize::cast_from(archived_bytes)..];
     let (header_1, body_1) = blocks[1].split_at(HEADER_SIZE);
     let block_start_bytes = RecordedHistorySegment::SIZE
         - PARENT_SEGMENT_HEADER_ITEM_SIZE

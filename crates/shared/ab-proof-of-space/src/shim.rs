@@ -15,6 +15,8 @@ use ab_core_primitives::pos::{PosProof, PosSeed};
 use ab_core_primitives::sectors::SBucket;
 #[cfg(feature = "alloc")]
 use alloc::boxed::Box;
+#[cfg(feature = "alloc")]
+use cast_as::CastFrom;
 use core::iter;
 
 /// Proof of space table generator.
@@ -44,7 +46,7 @@ impl TableGenerator<ShimTable> for ShimTableGenerator {
 #[cfg_attr(feature = "no-panic", no_panic::no_panic)]
 fn create_proofs_internal(seed: &PosSeed, proofs: &mut PosProofs) {
     // Each byte of `found_proofs` covers 8 s-buckets, which are 4 pairs
-    const PAIRS_PER_BYTE: usize = u8::BITS as usize / 2;
+    const PAIRS_PER_BYTE: usize = usize::cast_from(u8::BITS) / 2;
     const {
         assert!(Record::NUM_S_BUCKETS == Record::NUM_CHUNKS * 2);
     }

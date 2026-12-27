@@ -3,6 +3,7 @@ use crate::test_hasher::{
 };
 use ab_merkle_tree::balanced::PROOF_ELEMENTS;
 use ab_merkle_tree::{MerkleHasherForTreeSize, balanced};
+use cast_as::CastFrom;
 use chacha20::ChaCha8Rng;
 use chacha20::rand_core::{Rng, SeedableRng};
 use core::mem::MaybeUninit;
@@ -97,7 +98,7 @@ fn test_parallel_pairs_hasher<const N: usize, H>(
 }
 
 fn test_basic<const N: usize, const N_U64: u64>() {
-    assert_eq!(N as u64, N_U64);
+    assert_eq!(u64::cast_from(N), N_U64);
 
     let mut rng = ChaCha8Rng::from_seed(Default::default());
 
@@ -235,7 +236,14 @@ fn test_basic<const N: usize, const N_U64: u64>() {
             );
         }
         assert!(
-            UnbalancedMerkleTree::verify((), &root, &proof, leaf_index as u64, leaf, N_U64),
+            UnbalancedMerkleTree::verify(
+                (),
+                &root,
+                &proof,
+                u64::cast_from(leaf_index),
+                leaf,
+                N_U64
+            ),
             "N {N} leaf_index {leaf_index}"
         );
         // Proof is empty for a single leaf and will never fail
@@ -245,7 +253,7 @@ fn test_basic<const N: usize, const N_U64: u64>() {
                     (),
                     &root,
                     &random_proof,
-                    leaf_index as u64,
+                    u64::cast_from(leaf_index),
                     leaf,
                     N_U64
                 ),
@@ -258,7 +266,7 @@ fn test_basic<const N: usize, const N_U64: u64>() {
                     (),
                     &root,
                     &proof,
-                    bad_leaf_index as u64,
+                    u64::cast_from(bad_leaf_index),
                     leaf,
                     N_U64
                 ),
@@ -266,11 +274,25 @@ fn test_basic<const N: usize, const N_U64: u64>() {
             );
         }
         assert!(
-            !UnbalancedMerkleTree::verify((), &root, &proof, leaf_index as u64 + 1, leaf, N_U64),
+            !UnbalancedMerkleTree::verify(
+                (),
+                &root,
+                &proof,
+                u64::cast_from(leaf_index) + 1,
+                leaf,
+                N_U64
+            ),
             "N {N} leaf_index {leaf_index}"
         );
         assert!(
-            !UnbalancedMerkleTree::verify((), &root, &proof, leaf_index as u64, random_hash, N_U64),
+            !UnbalancedMerkleTree::verify(
+                (),
+                &root,
+                &proof,
+                u64::cast_from(leaf_index),
+                random_hash,
+                N_U64
+            ),
             "N {N} leaf_index {leaf_index}"
         );
 
@@ -290,7 +312,7 @@ fn test_basic<const N: usize, const N_U64: u64>() {
         );
         assert_eq!(
             mmr.num_leaves(),
-            leaf_index as u64 + 1,
+            u64::cast_from(leaf_index) + 1,
             "N {N} leaf_index {leaf_index}"
         );
         assert_eq!(
@@ -303,9 +325,9 @@ fn test_basic<const N: usize, const N_U64: u64>() {
                 (),
                 &expected_mmr_root,
                 expected_mmr_proof,
-                leaf_index as u64,
+                u64::cast_from(leaf_index),
                 leaf,
-                leaf_index as u64 + 1
+                u64::cast_from(leaf_index) + 1
             ),
             "N {N} leaf_index {leaf_index}"
         );
@@ -313,9 +335,9 @@ fn test_basic<const N: usize, const N_U64: u64>() {
             MerkleMountainRange::<N_U64>::verify(
                 &expected_mmr_root,
                 expected_mmr_proof,
-                leaf_index as u64,
+                u64::cast_from(leaf_index),
                 leaf,
-                leaf_index as u64 + 1
+                u64::cast_from(leaf_index) + 1
             ),
             "N {N} leaf_index {leaf_index}"
         );
@@ -326,7 +348,7 @@ fn test_basic<const N: usize, const N_U64: u64>() {
             assert!(mmr.add_leaf(&leaf));
             assert_eq!(
                 mmr.num_leaves(),
-                leaf_index as u64 + 1,
+                u64::cast_from(leaf_index) + 1,
                 "N {N} leaf_index {leaf_index}"
             );
             assert_eq!(
@@ -343,7 +365,7 @@ fn test_basic<const N: usize, const N_U64: u64>() {
             let (mmr_root, mmr_proof) = mmr.add_leaf_and_compute_proof(&leaf).unwrap();
             assert_eq!(
                 mmr.num_leaves(),
-                leaf_index as u64 + 1,
+                u64::cast_from(leaf_index) + 1,
                 "N {N} leaf_index {leaf_index}"
             );
             assert_eq!(mmr_root, expected_mmr_root, "N {N} leaf_index {leaf_index}");
@@ -360,7 +382,7 @@ fn test_basic<const N: usize, const N_U64: u64>() {
             assert!(mmr.add_leaves(leaves.iter().copied().take(leaf_index + 1)));
             assert_eq!(
                 mmr.num_leaves(),
-                leaf_index as u64 + 1,
+                u64::cast_from(leaf_index) + 1,
                 "N {N} leaf_index {leaf_index}"
             );
             assert_eq!(
@@ -381,7 +403,7 @@ fn test_basic<const N: usize, const N_U64: u64>() {
                 assert!(mmr.add_leaves(leaves.iter().copied().skip(leaf_index).take(1)));
                 assert_eq!(
                     mmr.num_leaves(),
-                    leaf_index as u64 + 1,
+                    u64::cast_from(leaf_index) + 1,
                     "N {N} leaf_index {leaf_index}"
                 );
                 assert_eq!(
@@ -399,7 +421,7 @@ fn test_basic<const N: usize, const N_U64: u64>() {
                 assert!(mmr.add_leaves(leaves.iter().copied().skip(1).take(leaf_index)));
                 assert_eq!(
                     mmr.num_leaves(),
-                    leaf_index as u64 + 1,
+                    u64::cast_from(leaf_index) + 1,
                     "N {N} leaf_index {leaf_index}"
                 );
                 assert_eq!(
@@ -411,7 +433,13 @@ fn test_basic<const N: usize, const N_U64: u64>() {
         }
 
         assert!(
-            MerkleMountainRange::<N_U64>::verify(&root, &proof, leaf_index as u64, leaf, N_U64),
+            MerkleMountainRange::<N_U64>::verify(
+                &root,
+                &proof,
+                u64::cast_from(leaf_index),
+                leaf,
+                N_U64
+            ),
             "N {N} leaf_index {leaf_index}"
         );
         // Proof is empty for a single leaf and will never fail
@@ -420,9 +448,9 @@ fn test_basic<const N: usize, const N_U64: u64>() {
                 !MerkleMountainRange::<N_U64>::verify(
                     &root,
                     &random_proof,
-                    leaf_index as u64,
+                    u64::cast_from(leaf_index),
                     leaf,
-                    leaf_index as u64 + 1
+                    u64::cast_from(leaf_index) + 1
                 ),
                 "N {N} leaf_index {leaf_index}"
             );
@@ -432,9 +460,9 @@ fn test_basic<const N: usize, const N_U64: u64>() {
                 !MerkleMountainRange::<N_U64>::verify(
                     &root,
                     &proof,
-                    bad_leaf_index as u64,
+                    u64::cast_from(bad_leaf_index),
                     leaf,
-                    leaf_index as u64 + 1
+                    u64::cast_from(leaf_index) + 1
                 ),
                 "N {N} leaf_index {leaf_index}"
             );
@@ -443,9 +471,9 @@ fn test_basic<const N: usize, const N_U64: u64>() {
             !MerkleMountainRange::<N_U64>::verify(
                 &root,
                 &proof,
-                leaf_index as u64 + 1,
+                u64::cast_from(leaf_index) + 1,
                 leaf,
-                leaf_index as u64 + 1
+                u64::cast_from(leaf_index) + 1
             ),
             "N {N} leaf_index {leaf_index}"
         );
@@ -453,9 +481,9 @@ fn test_basic<const N: usize, const N_U64: u64>() {
             !MerkleMountainRange::<N_U64>::verify(
                 &root,
                 &proof,
-                leaf_index as u64,
+                u64::cast_from(leaf_index),
                 random_hash,
-                leaf_index as u64 + 1
+                u64::cast_from(leaf_index) + 1
             ),
             "N {N} leaf_index {leaf_index}"
         );

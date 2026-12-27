@@ -8,18 +8,19 @@ use ab_aligned_buffer::alignment::Align4096;
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pieces::{Piece, PieceIndex};
 use ab_direct_io_file::OwnedPages;
+use cast_as::CastFrom;
 use std::ops::Range;
 use tracing::debug;
 
 /// Range of the piece within an element in bytes
 const PIECE_RANGE: Range<u32> = {
-    assert!(PieceIndex::SIZE + Piece::SIZE <= u32::MAX as usize);
+    assert!(PieceIndex::SIZE + Piece::SIZE <= usize::cast_from(u32::MAX));
     PieceIndex::SIZE as u32..(PieceIndex::SIZE + Piece::SIZE) as u32
 };
 /// Size of piece index, piece and checksum in bytes
 const CONTENTS_SIZE: u32 = {
     let size = PieceIndex::SIZE + Piece::SIZE + Blake3Hash::SIZE;
-    assert!(size <= u32::MAX as usize);
+    assert!(size <= usize::cast_from(u32::MAX));
     size as u32
 };
 /// Size of a cache element in pages
@@ -54,7 +55,7 @@ pub(crate) fn encode(piece_index: PieceIndex, piece: &Piece) -> OwnedPages {
 /// Verify the checksum of an element and return the piece index stored in it, `None` means the
 /// element is empty
 pub(crate) fn verify_checksum(
-    element: &[u8; ELEMENT_SIZE as usize],
+    element: &[u8; usize::cast_from(ELEMENT_SIZE)],
 ) -> Result<Option<PieceIndex>, ChecksumMismatch> {
     let (piece_index_bytes, remaining_bytes) = element.split_at(PieceIndex::SIZE);
     let (piece_bytes, remaining_bytes) = remaining_bytes.split_at(Piece::SIZE);

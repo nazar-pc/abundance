@@ -8,6 +8,7 @@ use ab_core_primitives::address::Address;
 use ab_executor_slots::{NestedSlots, SlotIndex, SlotKey};
 use ab_system_contract_address_allocator::AddressAllocator;
 use arrayvec::ArrayVec;
+use cast_as::CastFrom;
 use std::cell::UnsafeCell;
 use std::ffi::c_void;
 use std::mem::MaybeUninit;
@@ -729,8 +730,9 @@ where
                     // SAFETY: The guest replaced the slot contents with a different allocation,
                     // whose first `size` bytes are initialized as required by `IoType` (the native
                     // executor trusts contracts to uphold it, see `NativeExecutor`)
-                    let data =
-                        unsafe { slice::from_raw_parts(data_ptr.cast::<u8>(), size as usize) };
+                    let data = unsafe {
+                        slice::from_raw_parts(data_ptr.cast::<u8>(), usize::cast_from(size))
+                    };
                     slot_bytes.copy_from_slice(data);
                     continue;
                 }

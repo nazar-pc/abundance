@@ -25,6 +25,7 @@ use alloc::boxed::Box;
 #[cfg(feature = "alloc")]
 use alloc::sync::Arc as StdArc;
 use blake3::{CHUNK_LEN, OUT_LEN};
+use cast_as::CastFrom;
 use core::fmt;
 use core::iter::Step;
 #[cfg(feature = "alloc")]
@@ -379,7 +380,7 @@ impl SuperSegment {
             self.segment_roots
                 .iter()
                 .map(ShardSegmentRootWithPosition::hash),
-            u32::from(segment_position) as usize,
+            usize::cast_from(u32::from(segment_position)),
             &mut segment_proof,
         )?;
         let proof_length = proof_hashes.len();
@@ -576,13 +577,13 @@ impl SegmentIndex {
     /// Get the first piece index in this segment
     #[inline]
     pub const fn first_piece_index(&self) -> PieceIndex {
-        PieceIndex::from(self.0 * RecordedHistorySegment::NUM_PIECES as u64)
+        PieceIndex::from(self.0 * u64::cast_from(RecordedHistorySegment::NUM_PIECES))
     }
 
     /// Get the last piece index in this segment
     #[inline]
     pub const fn last_piece_index(&self) -> PieceIndex {
-        PieceIndex::from((self.0 + 1) * RecordedHistorySegment::NUM_PIECES as u64 - 1)
+        PieceIndex::from((self.0 + 1) * u64::cast_from(RecordedHistorySegment::NUM_PIECES) - 1)
     }
 
     /// List of piece indexes that belong to this segment
@@ -799,7 +800,7 @@ impl HistorySize {
         NonZeroU64::new(
             u64::from(self.0)
                 .saturating_add(1)
-                .saturating_mul(RecordedHistorySegment::NUM_PIECES as u64),
+                .saturating_mul(u64::cast_from(RecordedHistorySegment::NUM_PIECES)),
         )
         .expect("Not zero; qed")
     }

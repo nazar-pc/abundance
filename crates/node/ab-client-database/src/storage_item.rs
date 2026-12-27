@@ -26,6 +26,7 @@ use ab_blake3::{BLOCK_LEN, single_block_hash};
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_io_type::trivial_type::TrivialType;
 use blake3::hash;
+use cast_as::CastFrom;
 use rand::TryRng;
 use rand::rngs::{SysError, SysRng};
 use std::{fmt, io};
@@ -211,7 +212,7 @@ impl From<ReadError> for StorageItemError {
     fn from(error: ReadError) -> Self {
         match error {
             ReadError::NotEnoughBytes { missing } => {
-                Self::NeedMoreBytes(usize::try_from(missing.get()).unwrap_or(usize::MAX))
+                Self::NeedMoreBytes(usize::cast_from(missing.get()))
             }
             ReadError::Misaligned { alignment: _ } => Self::InvalidDataAlignment {
                 data_type: "storage item data",
@@ -299,8 +300,7 @@ where
             );
         }
 
-        let prefix_offset =
-            usize::try_from(buffer.len()).expect("`u32` always fits into `usize`; qed");
+        let prefix_offset = usize::cast_from(buffer.len());
         // The prefix is written once the checksum of the storage item is known
         buffer.append(&[0; size_of::<StorageItemPrefix>()])?;
         self.storage_item

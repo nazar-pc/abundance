@@ -30,6 +30,7 @@ use ab_blake3::{BLOCK_LEN, single_block_hash};
 use ab_io_type::alignment::Alignment;
 use ab_io_type::trivial_type::TrivialType;
 use ab_io_type::unaligned::Unaligned;
+use cast_as::CastFrom;
 use core::iter::{Step, TrustedLen};
 use core::num::NonZeroU8;
 use core::{cmp, fmt, iter};
@@ -79,7 +80,7 @@ fn fits_into_max_size<'a, Body>(size: usize) -> bool
 where
     Body: GenericBlockBody<'a>,
 {
-    size <= Body::MAX_SIZE as usize
+    size <= usize::cast_from(Body::MAX_SIZE)
 }
 
 /// Calculates a Merkle Tree root for a provided list of segment roots
@@ -208,11 +209,16 @@ impl<'a> OwnSegments<'a> {
             &[
                 {
                     const {
-                        assert!((ShardIndex::SIZE + LocalSegmentIndex::SIZE) as usize <= BLOCK_LEN);
+                        assert!(
+                            usize::cast_from(ShardIndex::SIZE + LocalSegmentIndex::SIZE)
+                                <= BLOCK_LEN
+                        );
                     }
-                    let mut pair = [0u8; (ShardIndex::SIZE + LocalSegmentIndex::SIZE) as usize];
-                    pair[..ShardIndex::SIZE as usize].copy_from_slice(shard_index.as_bytes());
-                    pair[ShardIndex::SIZE as usize..]
+                    let mut pair =
+                        [0u8; usize::cast_from(ShardIndex::SIZE + LocalSegmentIndex::SIZE)];
+                    pair[..usize::cast_from(ShardIndex::SIZE)]
+                        .copy_from_slice(shard_index.as_bytes());
+                    pair[usize::cast_from(ShardIndex::SIZE)..]
                         .copy_from_slice(self.first_local_segment_index.as_bytes());
 
                     single_block_hash(&pair).expect("Less than a single block worth of bytes; qed")
@@ -906,7 +912,7 @@ impl<'a> BeaconChainBody<'a> {
 
         let num_pot_checkpoints;
         (num_pot_checkpoints, bytes) = u32::from_bytes(bytes)?;
-        let num_pot_checkpoints = *num_pot_checkpoints as usize;
+        let num_pot_checkpoints = usize::cast_from(*num_pot_checkpoints);
 
         let num_own_segment_roots = usize::from(*bytes.split_off_first()?);
 
@@ -1282,7 +1288,7 @@ impl<'a> LeafShardBlocksInfo<'a> {
     /// Number of leaf shard blocks
     #[inline(always)]
     pub const fn len(&self) -> usize {
-        self.num_blocks as usize
+        usize::from(self.num_blocks)
     }
 
     /// Returns `true` if there are no leaf shard blocks
@@ -1546,7 +1552,7 @@ impl<'a> Transactions<'a> {
     pub fn try_from_bytes(mut bytes: &'a [u8]) -> Option<(Self, &'a [u8])> {
         let num_transactions;
         (num_transactions, bytes) = bytes.split_first_chunk::<{ size_of::<u32>() }>()?;
-        let num_transactions = u32::from_le_bytes(*num_transactions) as usize;
+        let num_transactions = usize::cast_from(u32::from_le_bytes(*num_transactions));
 
         let mut remainder = align_to_and_ensure_zero_padding(bytes, Alignment::MAX)?;
         let bytes_start = remainder;

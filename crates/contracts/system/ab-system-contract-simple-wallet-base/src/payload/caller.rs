@@ -16,6 +16,7 @@ use ab_contracts_common::env::{Env, MethodContext, PreparedMethod};
 use ab_contracts_common::{ContractError, MAX_TOTAL_METHOD_ARGS};
 use ab_core_primitives::address::Address;
 use ab_io_type::alignment::Alignment;
+use cast_as::CastFrom;
 use core::ffi::c_void;
 use core::marker::PhantomData;
 use core::mem::{MaybeUninit, offset_of};
@@ -83,7 +84,7 @@ impl OutputAllocator for OutputBufferAllocator {
             .checked_next_multiple_of(usize::from(Alignment::MAX.get()))
             .ok_or(TransactionPayloadDecoderError::OutputBufferTooSmall)?;
         let used = offset
-            .checked_add(capacity as usize)
+            .checked_add(usize::cast_from(capacity))
             .ok_or(TransactionPayloadDecoderError::OutputBufferTooSmall)?;
 
         if used > self.size {
@@ -106,7 +107,7 @@ struct PendingOutputSize {
 }
 
 /// Sizes of the `#[output]`s of a method, with room for one per argument
-type PendingOutputSizes = [MaybeUninit<PendingOutputSize>; MAX_TOTAL_METHOD_ARGS as usize];
+type PendingOutputSizes = [MaybeUninit<PendingOutputSize>; usize::from(MAX_TOTAL_METHOD_ARGS)];
 
 /// Write to an external arguments pointer and move it forward.
 ///
@@ -283,7 +284,7 @@ impl<'pending> ExternalArgsWriter<'pending> {
     #[cfg_attr(feature = "no-panic", no_panic_const::no_panic)]
     unsafe fn output_pointer(&self, offset: u32) -> NonNull<u8> {
         // SAFETY: Guaranteed by the function contract
-        unsafe { self.output_buffer.byte_add(offset as usize) }
+        unsafe { self.output_buffer.byte_add(usize::cast_from(offset)) }
     }
 
     /// Sizes of `#[output]` arguments of the method
@@ -373,7 +374,7 @@ impl<'a> TransactionPayloadCaller<'a> {
         map_context: fn(TransactionMethodContext) -> MethodContext,
     ) -> Result<Self, TransactionPayloadDecoderError> {
         let mut allocator = OutputBufferAllocator {
-            size: size_of_val(output_buffer).min(u32::MAX as usize),
+            size: size_of_val(output_buffer).min(usize::cast_from(u32::MAX)),
             used: 0,
         };
 
@@ -413,7 +414,7 @@ impl<'a> TransactionPayloadCaller<'a> {
     {
         // Outside the writer, see `ExternalArgsWriter::pending_output_sizes`
         let mut pending_output_sizes: PendingOutputSizes =
-            [MaybeUninit::uninit(); MAX_TOTAL_METHOD_ARGS as usize];
+            [MaybeUninit::uninit(); usize::from(MAX_TOTAL_METHOD_ARGS)];
         let mut writer = ExternalArgsWriter::new(
             &mut *self.external_args_buffer,
             self.output_buffer,

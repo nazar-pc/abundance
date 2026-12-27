@@ -1,3 +1,4 @@
+#![feature(const_trait_impl)]
 #![no_std]
 
 use ab_contracts_common::ContractError;
@@ -6,6 +7,7 @@ use ab_contracts_macros::contract;
 use ab_core_primitives::address::Address;
 use ab_io_type::trivial_type::TrivialType;
 use ab_io_type::variable_bytes::VariableBytes;
+use cast_as::CastFrom;
 use core::mem::MaybeUninit;
 
 // TODO: How/where should this limit be defined?
@@ -17,7 +19,7 @@ pub fn with_state_buffer<F, R>(f: F) -> R
 where
     F: FnOnce(&mut VariableBytes<'_, RECOMMENDED_STATE_CAPACITY>) -> R,
 {
-    let mut state_bytes = [MaybeUninit::uninit(); RECOMMENDED_STATE_CAPACITY as usize];
+    let mut state_bytes = [MaybeUninit::uninit(); usize::cast_from(RECOMMENDED_STATE_CAPACITY)];
     let mut state_size = 0;
     let mut new_state = VariableBytes::from_uninit(&mut state_bytes, &mut state_size)
         .expect("Size is zero and the buffer is smaller than 4 GiB; qed");
@@ -33,12 +35,12 @@ where
         &mut VariableBytes<'_, RECOMMENDED_STATE_CAPACITY>,
     ) -> R,
 {
-    let mut state_bytes_a = [MaybeUninit::uninit(); RECOMMENDED_STATE_CAPACITY as usize];
+    let mut state_bytes_a = [MaybeUninit::uninit(); usize::cast_from(RECOMMENDED_STATE_CAPACITY)];
     let mut state_size_a = 0;
     let mut new_state_a = VariableBytes::from_uninit(&mut state_bytes_a, &mut state_size_a)
         .expect("Size is zero and the buffer is smaller than 4 GiB; qed");
 
-    let mut state_bytes_b = [MaybeUninit::uninit(); RECOMMENDED_STATE_CAPACITY as usize];
+    let mut state_bytes_b = [MaybeUninit::uninit(); usize::cast_from(RECOMMENDED_STATE_CAPACITY)];
     let mut state_size_b = 0;
     let mut new_state_b = VariableBytes::from_uninit(&mut state_bytes_b, &mut state_size_b)
         .expect("Size is zero and the buffer is smaller than 4 GiB; qed");

@@ -23,6 +23,7 @@ use ab_io_type::maybe_data::MaybeData;
 use ab_io_type::trivial_type::TrivialType;
 use ab_io_type::variable_elements::VariableElements;
 use ab_system_contract_code::CodeExt;
+use cast_as::CastFrom;
 use core::ptr::NonNull;
 
 /// One byte, of which only `0` and `1` are valid values
@@ -131,7 +132,7 @@ fn call_with_bytes(
     capacity: u32,
 ) -> Result<(), ContractError> {
     assert!(size <= capacity);
-    assert!(usize::try_from(capacity).unwrap() <= bytes.len());
+    assert!(usize::cast_from(capacity) <= bytes.len());
     // The native executor trusts callers to give sizes and capacities that match the method's
     // metadata
     match method {

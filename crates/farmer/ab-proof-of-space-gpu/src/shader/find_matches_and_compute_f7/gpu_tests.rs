@@ -9,6 +9,7 @@ use crate::shader::find_matches_and_compute_f7::{
 };
 use crate::shader::select_shader_features_limits;
 use crate::shader::types::{CompactMetadata, Position, PositionExt, PositionR, Y};
+use cast_as::CastFrom;
 use chacha20::ChaCha8Rng;
 use chacha20::rand_core::{Rng, SeedableRng};
 use futures::executor::block_on;
@@ -31,7 +32,7 @@ fn find_matches_and_compute_f7_gpu() {
     // Generate `y`s within `0..PARAM_BC*NUM_BUCKETS` range to fill the first `NUM_BUCKETS` buckets
     let parent_table_ys =
         iter::repeat_with(|| Y::from(rng.next_u32() % (u32::from(PARAM_BC) * NUM_BUCKETS as u32)))
-            .take(TABLE_1_SIZE as usize)
+            .take(usize::cast_from(TABLE_1_SIZE))
             .collect::<Vec<_>>();
     let parent_buckets = {
         // SAFETY: Contents is `MaybeUninit`
@@ -43,13 +44,13 @@ fn find_matches_and_compute_f7_gpu() {
         let mut bucket_offsets = [0usize; NUM_BUCKETS];
         for (position, &y) in parent_table_ys.iter().enumerate() {
             let (bucket_index, r) = y.into_bucket_index_and_r();
-            let next_index = bucket_offsets[bucket_index as usize];
+            let next_index = bucket_offsets[usize::cast_from(bucket_index)];
             if next_index < REDUCED_BUCKET_SIZE {
-                buckets[bucket_index as usize][next_index].write(PositionR {
+                buckets[usize::cast_from(bucket_index)][next_index].write(PositionR {
                     position: Position::from_u32(position as u32),
                     r,
                 });
-                bucket_offsets[bucket_index as usize] += 1;
+                bucket_offsets[usize::cast_from(bucket_index)] += 1;
             }
         }
 
@@ -171,7 +172,7 @@ async fn find_matches_and_compute_f7(
             .iter()
             .zip(adapter_result.1.iter_mut())
             .for_each(|(&bucket_size, bucket)| {
-                bucket[..bucket_size as usize]
+                bucket[..usize::cast_from(bucket_size)]
                     .sort_by_key(|proof_targets| proof_targets.absolute_position);
             });
 
@@ -300,7 +301,7 @@ async fn find_matches_and_compute_f7_adapter(
 
     let table_6_proof_targets_sizes_host = device.create_buffer(&BufferDescriptor {
         label: None,
-        size: size_of::<[u32; NUM_S_BUCKETS]>() as BufferAddress,
+        size: BufferAddress::cast_from(size_of::<[u32; NUM_S_BUCKETS]>()),
         usage: BufferUsages::MAP_READ | BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });
@@ -314,8 +315,9 @@ async fn find_matches_and_compute_f7_adapter(
 
     let table_6_proof_targets_host = device.create_buffer(&BufferDescriptor {
         label: None,
-        size: size_of::<[[ProofTargets; NUM_ELEMENTS_PER_S_BUCKET]; NUM_S_BUCKETS]>()
-            as BufferAddress,
+        size: BufferAddress::cast_from(size_of::<
+            [[ProofTargets; NUM_ELEMENTS_PER_S_BUCKET]; NUM_S_BUCKETS],
+        >()),
         usage: BufferUsages::MAP_READ | BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });

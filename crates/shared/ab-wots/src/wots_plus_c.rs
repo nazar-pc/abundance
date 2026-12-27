@@ -53,6 +53,7 @@ mod tests;
 use crate::chains::{ChainJob, KEYS_CHAINS, compress_public_keys, walk_chains};
 use crate::wots_plus_c::combinations::digit_combinations;
 use crate::{ChainPosition, HASH_BYTES, HashLen, NUM_LANES, Winternitz, WotsHasher};
+use cast_as::CastFrom;
 use core::marker::ConstParamTy;
 
 /// Hash output length of [`WotsPlusCParams`], usable as a const generic argument
@@ -87,12 +88,8 @@ pub const SIGNATURE_BYTES<const PARAMS: WotsPlusCParams, const RANDOMIZER_BYTES:
 /// factor of `2^checked_bits` at the minimum, rather than from a published security proof.
 pub const MIN_RANDOMIZER_BITS<const PARAMS: WotsPlusCParams>: u32 = PARAMS.min_randomizer_bits();
 /// [`MIN_RANDOMIZER_BITS`] rounded up to bytes, usable as [`WotsCHasher::RANDOMIZER_BYTES`]
-pub const MIN_RANDOMIZER_BYTES<const PARAMS: WotsPlusCParams>: usize = {
-    let Ok(bytes) = usize::try_from(MIN_RANDOMIZER_BITS::<PARAMS>.div_ceil(u8::BITS)) else {
-        panic!("At most 512 bits, which fit into `usize`; qed");
-    };
-    bytes
-};
+pub const MIN_RANDOMIZER_BYTES<const PARAMS: WotsPlusCParams>: usize =
+    usize::cast_from(MIN_RANDOMIZER_BITS::<PARAMS>.div_ceil(u8::BITS));
 
 /// Parameters of WOTS+C.
 ///
@@ -275,8 +272,7 @@ fn digits<const PARAMS: WotsPlusCParams>(
     digest: &[u8; HASH_BYTES::<{ HASH_LEN::<PARAMS> }>],
 ) -> Option<[ChainPosition; CHAINS::<PARAMS>]> {
     let zero_bits = u32::from(PARAMS.zero_bits);
-    let zero_bytes = usize::try_from(zero_bits / u8::BITS)
-        .expect("At most 255 / 8 zero bytes, which fit into `usize`; qed");
+    let zero_bytes = usize::cast_from(zero_bits / u8::BITS);
     let zero_high_bits = zero_bits % u8::BITS;
     let (digest, zero_tail) = digest
         .split_at_checked(digest.len() - zero_bytes)

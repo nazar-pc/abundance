@@ -6,6 +6,7 @@ use crate::shader::find_matches_in_buckets::LeftTarget;
 use crate::shader::find_matches_in_buckets::cpu_tests::find_matches_in_buckets_correct;
 use crate::shader::select_shader_features_limits;
 use crate::shader::types::{Match, Position, PositionExt, PositionR, Y};
+use cast_as::CastFrom;
 use chacha20::ChaCha8Rng;
 use chacha20::rand_core::{Rng, SeedableRng};
 use futures::executor::block_on;
@@ -39,13 +40,13 @@ fn find_matches_in_buckets_gpu() {
         let mut total_found = [0usize; NUM_BUCKETS];
         for (position, &y) in parent_table_ys.iter().enumerate() {
             let (bucket_index, r) = y.into_bucket_index_and_r();
-            let next_index = total_found[bucket_index as usize];
+            let next_index = total_found[usize::cast_from(bucket_index)];
             if next_index < REDUCED_BUCKET_SIZE {
-                buckets[bucket_index as usize][next_index] = PositionR {
+                buckets[usize::cast_from(bucket_index)][next_index] = PositionR {
                     position: Position::from_u32(position as u32),
                     r,
                 };
-                total_found[bucket_index as usize] += 1;
+                total_found[usize::cast_from(bucket_index)] += 1;
             }
         }
 
@@ -73,8 +74,8 @@ fn find_matches_in_buckets_overflow_gpu() {
     let mut bucket_sizes = [0_usize; NUM_BUCKETS];
     for (position, &y) in ys.iter().enumerate() {
         let (bucket_index, r) = y.into_bucket_index_and_r();
-        let bucket_size = &mut bucket_sizes[bucket_index as usize];
-        buckets[bucket_index as usize][*bucket_size] = PositionR {
+        let bucket_size = &mut bucket_sizes[usize::cast_from(bucket_index)];
+        buckets[usize::cast_from(bucket_index)][*bucket_size] = PositionR {
             position: Position::from_u32(position as u32),
             r,
         };
@@ -236,7 +237,9 @@ async fn find_matches_in_buckets_adapter(
 
     let matches_host = device.create_buffer(&BufferDescriptor {
         label: None,
-        size: (size_of::<[Match; REDUCED_MATCHES_COUNT]>() * num_bucket_pairs) as BufferAddress,
+        size: BufferAddress::cast_from(
+            size_of::<[Match; REDUCED_MATCHES_COUNT]>() * num_bucket_pairs,
+        ),
         usage: BufferUsages::MAP_READ | BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });
@@ -250,7 +253,7 @@ async fn find_matches_in_buckets_adapter(
 
     let matches_counts_host = device.create_buffer(&BufferDescriptor {
         label: None,
-        size: (size_of::<u32>() * num_bucket_pairs) as BufferAddress,
+        size: BufferAddress::cast_from(size_of::<u32>() * num_bucket_pairs),
         usage: BufferUsages::MAP_READ | BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });
@@ -335,7 +338,7 @@ async fn find_matches_in_buckets_adapter(
         matches
             .iter()
             .zip(matches_counts)
-            .map(|(matches, &matches_count)| matches[..matches_count as usize].to_vec())
+            .map(|(matches, &matches_count)| matches[..usize::cast_from(matches_count)].to_vec())
             .collect()
     };
     matches_host.unmap();

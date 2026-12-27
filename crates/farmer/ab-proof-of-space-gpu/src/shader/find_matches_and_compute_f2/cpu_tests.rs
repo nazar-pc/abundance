@@ -5,6 +5,7 @@ use crate::shader::constants::{
 };
 use crate::shader::find_matches_in_buckets::cpu_tests::find_matches_in_buckets_correct;
 use crate::shader::types::{Metadata, Position, PositionExt, PositionR, Y};
+use cast_as::CastFrom;
 use core::mem::MaybeUninit;
 
 pub(super) fn find_matches_and_compute_f2_correct<
@@ -35,7 +36,7 @@ pub(super) fn find_matches_and_compute_f2_correct<
         for (index, (m, match_positions)) in matches.iter().zip(positions).enumerate() {
             let (bucket_offset, r_target, positions_offset) = m.split();
 
-            let left_position_r = left_bucket[bucket_offset as usize];
+            let left_position_r = left_bucket[usize::cast_from(bucket_offset)];
             let left_position = left_position_r.position;
             let left_r = left_position_r.r.get();
 
@@ -44,7 +45,7 @@ pub(super) fn find_matches_and_compute_f2_correct<
             let right_positions = unsafe { rmap.get(r_target) };
             // SAFETY: `positions_offset` is always either `0` or `1`
             let right_position =
-                *unsafe { right_positions.get_unchecked(positions_offset as usize) };
+                *unsafe { right_positions.get_unchecked(usize::cast_from(positions_offset)) };
 
             let left_metadata = Metadata::from(left_position);
             let right_metadata = Metadata::from(right_position);
@@ -58,12 +59,13 @@ pub(super) fn find_matches_and_compute_f2_correct<
             let (bucket_index, r) = y.into_bucket_index_and_r();
 
             // SAFETY: Bucket is obtained using division by `PARAM_BC` and fits by definition
-            let bucket_offset = unsafe { bucket_offsets.get_unchecked_mut(bucket_index as usize) };
+            let bucket_offset =
+                unsafe { bucket_offsets.get_unchecked_mut(usize::cast_from(bucket_index)) };
             // SAFETY: Bucket is obtained using division by `PARAM_BC` and fits by definition
-            let bucket = unsafe { buckets.get_unchecked_mut(bucket_index as usize) };
+            let bucket = unsafe { buckets.get_unchecked_mut(usize::cast_from(bucket_index)) };
 
             if *bucket_offset < REDUCED_BUCKET_SIZE as u16 {
-                bucket[*bucket_offset as usize].write(PositionR {
+                bucket[usize::from(*bucket_offset)].write(PositionR {
                     position: Position::from_u32(metadatas_offset + index as u32),
                     r,
                 });

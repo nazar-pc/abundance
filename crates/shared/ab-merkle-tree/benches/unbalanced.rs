@@ -7,6 +7,7 @@
 )]
 
 use ab_merkle_tree::blake3::UnbalancedMerkleTree;
+use cast_as::CastFrom;
 use criterion::{Criterion, criterion_group, criterion_main};
 use std::hint::black_box;
 use std::mem::MaybeUninit;
@@ -31,7 +32,7 @@ fn unbalanced<const MAX_N: u64>(c: &mut Criterion) {
     // SAFETY: Data structure filled with zeroes is a valid invariant
     let mut input = unsafe { Box::<[[u8; 32]; U64_TO_USIZE::<MAX_N>]>::new_zeroed().assume_init() };
     for (index, input) in input.iter_mut().enumerate() {
-        *input = [(index % u8::MAX as usize + 1) as u8; 32];
+        *input = [(index % usize::from(u8::MAX) + 1) as u8; 32];
     }
 
     c.bench_function(&format!("{MAX_N}/unbalanced/compute-root-only"), |b| {
@@ -91,7 +92,7 @@ fn unbalanced<const MAX_N: u64>(c: &mut Criterion) {
                         (),
                         black_box(&root),
                         black_box(proof),
-                        black_box(index as u64),
+                        black_box(u64::cast_from(index)),
                         black_box(input[index]),
                         black_box(MAX_N),
                     ));

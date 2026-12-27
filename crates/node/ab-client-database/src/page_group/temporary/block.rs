@@ -11,6 +11,7 @@ use ab_core_primitives::segments::SegmentRoot;
 use ab_core_primitives::trees::BlockMerkleMountainRange;
 use ab_io_type::trivial_type::TrivialType;
 use ab_merkle_tree::mmr::MerkleMountainRangeBytes;
+use cast_as::CastFrom;
 use triomphe::Arc;
 
 #[derive(Debug, Copy, Clone, TrivialType)]
@@ -146,8 +147,7 @@ impl StorageItemTemporaryBlock {
         let table_size = table_size(5).expect("Small number; qed");
         let best_number_size = <BlockNumber as TrivialType>::SIZE.next_multiple_of(Align16::ALIGN);
         // The MMR is written as its in-memory bytes
-        let mmr_size = u64::try_from(size_of::<BlockMerkleMountainRange>())
-            .expect("`usize` is at most 64 bits on supported platforms; qed");
+        let mmr_size = u64::cast_from(size_of::<BlockMerkleMountainRange>());
         let max_new_shard_segments_bits_size =
             (block_size / <SegmentRoot as TrivialType>::SIZE).div_ceil(u8::BITS);
 

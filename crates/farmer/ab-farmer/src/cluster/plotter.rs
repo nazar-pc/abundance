@@ -24,6 +24,7 @@ use anyhow::anyhow;
 use async_nats::RequestErrorKind;
 use async_trait::async_trait;
 use backon::{BackoffBuilder, ExponentialBackoff, ExponentialBuilder};
+use cast_as::CastFrom;
 use derive_more::Display;
 use event_listener_primitives::{Bag, HandlerId};
 use futures::channel::mpsc;
@@ -93,7 +94,7 @@ struct SectorChunk(SharedAlignedBuffer<Align4096>);
 impl Encode for SectorChunk {
     #[inline]
     fn size_hint(&self) -> usize {
-        Compact::<u32>::compact_len(&self.0.len()) + self.0.len() as usize
+        Compact::<u32>::compact_len(&self.0.len()) + usize::cast_from(self.0.len())
     }
 
     #[inline]
@@ -119,11 +120,11 @@ impl Decode for SectorChunk {
         }
         // The length comes from a remote plotter, check it before allocating memory
         if let Some(remaining) = input.remaining_len()?
-            && remaining < length as usize
+            && remaining < usize::cast_from(length)
         {
             return Err("Not enough bytes for a sector chunk".into());
         }
-        input.on_before_alloc_mem(length as usize)?;
+        input.on_before_alloc_mem(usize::cast_from(length))?;
 
         let mut buffer = OwnedAlignedBuffer::<Align4096>::try_zeroed(length)
             .map_err(|_error| "Failed to allocate sector chunk")?;
@@ -453,7 +454,7 @@ impl ClusterPlotter {
                 // other side
                 let (mut sector_sender, sector_receiver) = mpsc::channel(
                     sector_size(pieces_in_sector)
-                        .div_ceil(sector_chunk_size(&nats_client) as usize),
+                        .div_ceil(usize::cast_from(sector_chunk_size(&nats_client))),
                 );
                 let mut maybe_sector_receiver = Some(sector_receiver);
                 loop {

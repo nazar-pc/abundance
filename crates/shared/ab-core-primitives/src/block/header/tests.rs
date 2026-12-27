@@ -7,6 +7,7 @@ use crate::wots_plus_c_seal::{
     WotsPlusCSealKeyIndex, WotsPlusCSealPublicKey, WotsPlusCSealSecretSeed, WotsPlusCSealSignature,
 };
 use ab_io_type::trivial_type::TrivialType;
+use cast_as::CastFrom;
 use core::array;
 #[cfg(feature = "scale-codec")]
 use parity_scale_codec::{Decode, Encode, MaxEncodedLen};
@@ -24,7 +25,7 @@ fn derive_hashing_keys(shard_membership_commitments_root: u8) -> SealKeyHashingK
 #[test]
 fn wots_plus_c_seal_size() {
     assert_eq!(
-        usize::try_from(BlockHeaderWotsPlusCSeal::SIZE).unwrap(),
+        usize::cast_from(BlockHeaderWotsPlusCSeal::SIZE),
         WotsPlusCSealKeyIndex::SIZE + SealKeyCommitmentProof::SIZE + WotsPlusCSealSignature::SIZE
     );
     assert_eq!(
@@ -84,7 +85,7 @@ fn wots_plus_c_seal_scale_codec() {
     assert_eq!(bytes, seal.as_bytes());
     assert_eq!(
         BlockHeaderWotsPlusCSeal::max_encoded_len(),
-        usize::try_from(BlockHeaderWotsPlusCSeal::SIZE).unwrap()
+        usize::cast_from(BlockHeaderWotsPlusCSeal::SIZE)
     );
     assert_eq!(
         BlockHeaderWotsPlusCSeal::decode(&mut bytes.as_slice()),

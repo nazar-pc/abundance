@@ -1,3 +1,4 @@
+use cast_as::CastFrom;
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
@@ -17,8 +18,8 @@ pub(crate) struct RateLimiter {
 impl RateLimiter {
     pub(crate) fn new(out_connections: u32, pending_out_connections: u32) -> Self {
         let permits = Self::calculate_connection_semaphore_size(
-            out_connections as usize,
-            pending_out_connections as usize,
+            usize::cast_from(out_connections),
+            usize::cast_from(pending_out_connections),
         );
 
         debug!(%out_connections, %pending_out_connections, %permits, "Rate limiter was instantiated.");

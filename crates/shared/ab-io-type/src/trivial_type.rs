@@ -3,6 +3,7 @@ use crate::alignment::Alignment;
 use crate::metadata::{IoTypeMetadataKind, MAX_METADATA_CAPACITY, concat_metadata_sources};
 use crate::unaligned::Unaligned;
 pub use ab_io_type_derive::TrivialType;
+use cast_as::CastFrom;
 use core::ops::{Deref, DerefMut};
 use core::ptr::NonNull;
 use core::{ptr, slice};
@@ -11,11 +12,11 @@ const SIZE_OF<T>: usize = size_of::<T>();
 /// Ensures the number of array elements (encoded in metadata) and array size fit into `u32`
 const SUPPORTED_ARRAY<T, const N: usize>: usize = {
     assert!(
-        u32::MAX as usize >= N,
+        usize::cast_from(u32::MAX) >= N,
         "Number of array elements must be smaller than 2^32"
     );
     assert!(
-        u32::MAX as usize >= size_of::<[T; N]>(),
+        usize::cast_from(u32::MAX) >= size_of::<[T; N]>(),
         "Type size must be smaller than 2^32"
     );
     0
@@ -105,7 +106,7 @@ where
     //  https://internals.rust-lang.org/t/final-associated-constants/24655
     const SIZE: u32 = {
         assert!(
-            u32::MAX as usize >= size_of::<Self>(),
+            usize::cast_from(u32::MAX) >= size_of::<Self>(),
             "Type size must be smaller than 2^32"
         );
         size_of::<Self>() as u32

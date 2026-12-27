@@ -35,6 +35,7 @@ use ab_riscv_interpreter::prelude::*;
 use ab_riscv_macros::{instruction, instruction_execution};
 use ab_riscv_primitives::prelude::*;
 use anyhow::Context;
+use cast_as::CastFrom;
 use core::fmt;
 use object::{Object, ObjectSection};
 
@@ -54,11 +55,11 @@ const MEMORY_SIZE: usize = 64 * 1024;
 /// Address at which the interpreter stops execution gracefully
 const TRAP_ADDRESS: u64 = 0;
 /// Where the host puts the bytes to be checksummed, past the program image and below the stack
-const INPUT_ADDRESS: u64 = MEMORY_BASE_ADDRESS + MEMORY_SIZE as u64 / 2;
+const INPUT_ADDRESS: u64 = MEMORY_BASE_ADDRESS + u64::cast_from(MEMORY_SIZE) / 2;
 /// How many bytes there are to checksum
 const INPUT_LENGTH: usize = 4096;
 /// Stack pointer at the top of guest memory, 16-byte aligned as the psABI requires
-const STACK_POINTER: u64 = (MEMORY_BASE_ADDRESS + MEMORY_SIZE as u64) & !0xf;
+const STACK_POINTER: u64 = (MEMORY_BASE_ADDRESS + u64::cast_from(MEMORY_SIZE)) & !0xf;
 
 /// Register type of the composed instruction set
 type ChecksumRegister = Reg<u64>;
@@ -239,7 +240,7 @@ fn main() -> anyhow::Result<()> {
     regs.write(Reg::Ra, TRAP_ADDRESS);
     regs.write(Reg::Sp, STACK_POINTER);
     regs.write(Reg::A0, INPUT_ADDRESS);
-    regs.write(Reg::A1, input.len() as u64);
+    regs.write(Reg::A1, u64::cast_from(input.len()));
 
     let mut state = BasicInterpreterState {
         regs,

@@ -5,6 +5,7 @@ use crate::shader::constants::{NUM_CHUNKS, NUM_S_BUCKETS};
 use crate::shader::find_matches_and_compute_f7::{NUM_ELEMENTS_PER_S_BUCKET, ProofTargets};
 use crate::shader::mark_found_proofs::FOUND_PROOFS_U32_WORDS;
 use crate::shader::types::{Position, PositionExt};
+use cast_as::CastFrom;
 use core::mem::MaybeUninit;
 use spirv_std_nightly::arch::{atomic_i_add, workgroup_memory_barrier_with_group_sync};
 use spirv_std_nightly::glam::UVec3;
@@ -52,7 +53,7 @@ pub fn select_proof_targets(
     let local_invocation_id = local_invocation_id.x;
     let workgroup_id = workgroup_id.x;
 
-    let count_proofs = |word_index: u32| found_proofs[word_index as usize].count_ones();
+    let count_proofs = |word_index: u32| found_proofs[usize::cast_from(word_index)].count_ones();
 
     // Count proofs in all preceding workgroups together
     if local_invocation_id < workgroup_id {
@@ -78,7 +79,7 @@ pub fn select_proof_targets(
 
     workgroup_memory_barrier_with_group_sync();
 
-    let s_bucket = (workgroup_id * WORKGROUP_SIZE + local_invocation_id) as usize;
+    let s_bucket = usize::cast_from(workgroup_id * WORKGROUP_SIZE + local_invocation_id);
     let bucket_size = bucket_sizes[s_bucket];
     bucket_sizes[s_bucket] = 0;
 
@@ -96,11 +97,11 @@ pub fn select_proof_targets(
             proof_index += count_proofs(first_word_index + previous_word_offset);
         }
 
-        let last_word = found_proofs[(first_word_index + word_offset) as usize];
+        let last_word = found_proofs[usize::cast_from(first_word_index + word_offset)];
         // Only keep bits of s-buckets before this one
         let last_word_mask = (1 << (local_invocation_id % u32::BITS)) - 1;
 
-        (proof_index + (last_word & last_word_mask).count_ones()) as usize
+        usize::cast_from(proof_index + (last_word & last_word_mask).count_ones())
     };
 
     if proof_index >= NUM_CHUNKS {
@@ -114,7 +115,7 @@ pub fn select_proof_targets(
         positions: [Position::SENTINEL; 2],
     };
     for index in 0..bucket_size {
-        let proof_targets = buckets[s_bucket][index as usize];
+        let proof_targets = buckets[s_bucket][usize::cast_from(index)];
         if proof_targets.absolute_position < min_proof_targets.absolute_position {
             min_proof_targets = proof_targets;
         }

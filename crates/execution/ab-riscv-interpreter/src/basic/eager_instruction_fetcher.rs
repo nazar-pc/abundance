@@ -9,6 +9,7 @@ use crate::{
 };
 use ab_riscv_primitives::prelude::*;
 use alloc::alloc::{alloc, dealloc, handle_alloc_error};
+use cast_as::CastFrom;
 use core::alloc::Layout;
 use core::hint::cold_path;
 use core::marker::PhantomData;
@@ -327,8 +328,7 @@ where
 
         // The largest guest address, which is `u32::MAX` for a 32-bit guest
         let max_address = Address::<I>::truncate_from_u64(u64::MAX).as_u64();
-        // Lossless on the 64-bit hosts this is compiled for
-        let code_size = instructions.len() as u64;
+        let code_size = u64::cast_from(instructions.len());
         // `base_addr` is a guest address too, so the subtraction doesn't underflow
         if code_size > max_address - base_addr.as_u64() {
             return Err(BasicEagerDecodeError::CodeOverflowsAddressSpace);
@@ -522,7 +522,7 @@ where
         Address::<I>::truncate_from_u64(
             self.base_addr()
                 .as_u64()
-                .wrapping_add_signed(guest_byte_offset as i64),
+                .wrapping_add_signed(i64::cast_from(guest_byte_offset)),
         )
     }
 
@@ -540,7 +540,7 @@ where
         // Byte offset from the instruction being executed to the branch target. The program counter
         // is advanced during instruction fetching, so that instruction starts `instruction_size`
         // bytes back.
-        let offset = (offset as isize).wrapping_sub(isize::from(instruction_size));
+        let offset = isize::cast_from(offset).wrapping_sub(isize::from(instruction_size));
         // Every alignment step of guest code owns one decoded instruction, so the target is
         // reached by moving within the decoded stream
         let byte_delta =
@@ -586,9 +586,10 @@ where
         // always a whole number of them from the start of the stream, so this is exact
         let address =
             Address::<I>::truncate_from_u64(self.base_addr().as_u64().wrapping_add_signed(
-                (decoded_instruction_byte_offset
-                    / BasicEagerInstructions::<I>::STREAM_BYTES_PER_GUEST_BYTE.cast_signed())
-                    as i64,
+                i64::cast_from(
+                    decoded_instruction_byte_offset
+                        / BasicEagerInstructions::<I>::STREAM_BYTES_PER_GUEST_BYTE.cast_signed(),
+                ),
             ));
 
         self.set_pc(memory, address)

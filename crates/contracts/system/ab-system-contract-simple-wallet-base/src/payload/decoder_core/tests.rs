@@ -107,9 +107,9 @@ fn payload_decode_too_many_slot_and_input_arguments() {
     for (num_slots, num_inputs, num_outputs) in [(5, 5, 0), (5, 0, 5), (0, 5, 5), (3, 3, 3)] {
         let mut payload = TestPayload::new(&[]);
         payload.method(
-            &[SlotTag::address(); MAX_TOTAL_METHOD_ARGS as usize][..usize::from(num_slots)],
-            &[InputTag::value(1); MAX_TOTAL_METHOD_ARGS as usize][..usize::from(num_inputs)],
-            &[OutputTag::output(0); MAX_TOTAL_METHOD_ARGS as usize][..usize::from(num_outputs)],
+            &[SlotTag::address(); usize::from(MAX_TOTAL_METHOD_ARGS)][..usize::from(num_slots)],
+            &[InputTag::value(1); usize::from(MAX_TOTAL_METHOD_ARGS)][..usize::from(num_inputs)],
+            &[OutputTag::output(0); usize::from(MAX_TOTAL_METHOD_ARGS)][..usize::from(num_outputs)],
         );
 
         assert_eq!(

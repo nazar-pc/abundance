@@ -1,5 +1,6 @@
 //! Metrics for CPU plotter
 
+use cast_as::CastFrom;
 use prometheus_client::metrics::counter::Counter;
 use prometheus_client::metrics::gauge::Gauge;
 use prometheus_client::metrics::histogram::{Histogram, exponential_buckets};
@@ -115,7 +116,7 @@ impl CpuPlotterMetrics {
         );
 
         let plotting_capacity_total = Gauge::<i64, AtomicI64>::default();
-        plotting_capacity_total.set((total_capacity.get() as u64).cast_signed());
+        plotting_capacity_total.set(u64::cast_from(total_capacity.get()).cast_signed());
         registry.register_with_unit(
             "plotting_capacity_total",
             "Plotting capacity total",

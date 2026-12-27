@@ -13,6 +13,7 @@ use ab_contract_file::instruction::{ContractInstruction, ContractRegister};
 use ab_contracts_common::{HOST_CALL_FN, HOST_CALL_FN_IMPORT};
 use ab_riscv_primitives::prelude::*;
 use anyhow::Context;
+use cast_as::CastFrom;
 use object::elf::{
     DF_1_NOW, DF_BIND_NOW, DF_SYMBOLIC, DT_FLAGS, DT_FLAGS_1, DT_HASH, DT_JMPREL, DT_NULL,
     DT_PLTGOT, DT_PLTREL, DT_PLTRELSZ, DT_RELA, DT_STRSZ, DT_STRTAB, DT_SYMENT, DT_SYMTAB, Dyn64,
@@ -34,13 +35,13 @@ use std::collections::HashSet;
 /// Page size used for segment alignment
 const PAGE_SIZE: u64 = 0x1000;
 /// Alignment of 64-bit words, ELF structures and tables containing them
-const WORD_ALIGNMENT: u64 = size_of::<u64>() as u64;
+const WORD_ALIGNMENT: u64 = u64::cast_from(size_of::<u64>());
 /// Alignment of contract instructions
-const INSTRUCTION_ALIGNMENT: u64 = <ContractInstruction as Instruction>::ALIGNMENT as u64;
-const PROGRAM_HEADER_SIZE: u64 = size_of::<ProgramHeader64<LittleEndian>>() as u64;
-const SYMBOL_SIZE: u64 = size_of::<Sym64<LittleEndian>>() as u64;
-const RELA_SIZE: u64 = size_of::<Rela64<LittleEndian>>() as u64;
-const DYNAMIC_ENTRY_SIZE: u64 = size_of::<Dyn64<LittleEndian>>() as u64;
+const INSTRUCTION_ALIGNMENT: u64 = u64::from(<ContractInstruction as Instruction>::ALIGNMENT);
+const PROGRAM_HEADER_SIZE: u64 = u64::cast_from(size_of::<ProgramHeader64<LittleEndian>>());
+const SYMBOL_SIZE: u64 = u64::cast_from(size_of::<Sym64<LittleEndian>>());
+const RELA_SIZE: u64 = u64::cast_from(size_of::<Rela64<LittleEndian>>());
+const DYNAMIC_ENTRY_SIZE: u64 = u64::cast_from(size_of::<Dyn64<LittleEndian>>());
 /// `PT_PHDR`, three `PT_LOAD`, `PT_DYNAMIC`, `PT_GNU_STACK` and `PT_RISCV_ATTRIBUTES`
 const NUM_PROGRAM_HEADERS: usize = 7;
 /// `DT_FLAGS`, `DT_FLAGS_1`, `DT_SYMTAB`, `DT_SYMENT`, `DT_STRTAB`, `DT_STRSZ`, `DT_HASH` and
@@ -56,7 +57,7 @@ const PLT_SIZE: u64 = PLT_HEADER_SIZE + PLT_ENTRY_SIZE;
 /// Two reserved entries for the dynamic linker followed by a single entry for the host call
 /// function import
 const GOT_PLT_ENTRIES: usize = 3;
-const GOT_PLT_SIZE: u64 = (GOT_PLT_ENTRIES * size_of::<u64>()) as u64;
+const GOT_PLT_SIZE: u64 = u64::cast_from(GOT_PLT_ENTRIES * size_of::<u64>());
 /// Offset of the host call function import entry relative to the beginning of `.got.plt`
 const GOT_PLT_IMPORT_ENTRY_OFFSET: u64 = 2 * WORD_ALIGNMENT;
 /// `Tag_RISCV_stack_align` attribute tag
@@ -109,7 +110,7 @@ fn parse_host_call_fn(
         return Ok(None);
     }
 
-    let offset_in_code = usize::try_from(host_call_fn_offset)?
+    let offset_in_code = usize::cast_from(host_call_fn_offset)
         .checked_sub(code_offset)
         .context("Host call function is before code section")?;
     let instruction_bytes = contract_file
@@ -146,7 +147,7 @@ fn parse_host_call_fn(
         }
     };
 
-    let address = read_only_memory_size + u64::try_from(offset_in_code)?;
+    let address = read_only_memory_size + u64::cast_from(offset_in_code);
     let plt_entry_address = address
         .checked_add_signed(jump_offset)
         .context("Host call function jumps outside of contract memory")?;
@@ -171,7 +172,7 @@ fn parse_contract(input_file: &[u8]) -> anyhow::Result<ParsedContract<'_>> {
     let code = input_file
         .get(code_offset..)
         .context("Code section is out of range of the contract file")?;
-    let read_only_size = usize::try_from(header.read_only_section_file_size)?;
+    let read_only_size = usize::cast_from(header.read_only_section_file_size);
     let read_only_offset = code_offset
         .checked_sub(read_only_size)
         .context("Read-only section is out of range of the contract file")?;
@@ -183,7 +184,7 @@ fn parse_contract(input_file: &[u8]) -> anyhow::Result<ParsedContract<'_>> {
     if header.metadata_size == 0 {
         return Err(anyhow::anyhow!("Metadata not found"));
     }
-    let metadata_offset = usize::try_from(header.metadata_offset)?;
+    let metadata_offset = usize::cast_from(header.metadata_offset);
     let metadata = input_file
         .get(metadata_offset..)
         .and_then(|metadata| metadata.get(..usize::from(header.metadata_size)))
@@ -509,7 +510,7 @@ pub fn recover(input_file: &[u8]) -> anyhow::Result<Vec<u8>> {
     let read_only_sections = read_only_sections
         .into_iter()
         .map(|(section, data)| {
-            let size = u64::try_from(data.len())?;
+            let size = u64::cast_from(data.len());
             let placement = Placement::identity(writer.reserve(size, 1), size);
             anyhow::Ok((section, placement, data))
         })
@@ -524,7 +525,7 @@ pub fn recover(input_file: &[u8]) -> anyhow::Result<Vec<u8>> {
     let text = Placement {
         offset: read_only.end_offset() + read_only_padding % PAGE_SIZE,
         address: read_only.address + read_only_memory_size,
-        size: u64::try_from(code.len())?,
+        size: u64::cast_from(code.len()),
     };
     if !text.address.is_multiple_of(INSTRUCTION_ALIGNMENT) {
         return Err(anyhow::anyhow!(
@@ -570,7 +571,7 @@ pub fn recover(input_file: &[u8]) -> anyhow::Result<Vec<u8>> {
         Placement {
             offset,
             address: executable_end.end_address().next_multiple_of(PAGE_SIZE) + offset % PAGE_SIZE,
-            size: u64::try_from(num_dynamic_entries)? * DYNAMIC_ENTRY_SIZE,
+            size: u64::cast_from(num_dynamic_entries) * DYNAMIC_ENTRY_SIZE,
         }
     };
     let got_plt = host_call_fn
@@ -579,7 +580,7 @@ pub fn recover(input_file: &[u8]) -> anyhow::Result<Vec<u8>> {
 
     // Non-allocated sections
     let riscv_attributes_placement = {
-        let size = u64::try_from(riscv_attributes.len())?;
+        let size = u64::cast_from(riscv_attributes.len());
         Placement {
             offset: writer.reserve(size, 1),
             address: 0,
@@ -639,7 +640,7 @@ pub fn recover(input_file: &[u8]) -> anyhow::Result<Vec<u8>> {
 
     let program_headers = Placement::identity(
         writer.write_align_program_headers(),
-        u64::try_from(NUM_PROGRAM_HEADERS)? * PROGRAM_HEADER_SIZE,
+        u64::cast_from(NUM_PROGRAM_HEADERS) * PROGRAM_HEADER_SIZE,
     );
     let program_headers: [_; NUM_PROGRAM_HEADERS] = [
         program_headers.program_header(PT_PHDR, PF_R, WORD_ALIGNMENT),
@@ -686,7 +687,7 @@ pub fn recover(input_file: &[u8]) -> anyhow::Result<Vec<u8>> {
     }
     // SysV hash table with as many buckets as there are symbols, the same way as `lld` builds it
     writer.write_hash(num_symbols, num_symbols, |symbol_index| {
-        let symbol = symbols.get(usize::try_from(symbol_index.checked_sub(1)?).ok()?)?;
+        let symbol = symbols.get(usize::cast_from(symbol_index.checked_sub(1)?))?;
         Some(object::elf::hash(symbol.name.as_bytes()))
     });
     writer.write_dynstr();

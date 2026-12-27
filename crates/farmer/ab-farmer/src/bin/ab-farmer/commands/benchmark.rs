@@ -16,6 +16,7 @@ use ab_farmer_components::sector::sector_size;
 use ab_farmer_rpc_primitives::SlotInfo;
 use ab_proof_of_space::Table;
 use anyhow::anyhow;
+use cast_as::CastFrom;
 use clap::{Parser, Subcommand};
 use criterion::{BatchSize, Criterion, Throughput};
 use rayon::{ThreadPool, ThreadPoolBuildError, ThreadPoolBuilder};
@@ -202,9 +203,7 @@ where
     {
         let mut group = criterion.benchmark_group("audit");
         group.throughput(Throughput::Bytes(
-            u64::try_from(sector_size).expect("Sector size fits into `u64`; qed")
-                * u64::try_from(sectors_metadata.iter().flatten().count())
-                    .expect("Number of sectors fits into `u64`; qed"),
+            u64::cast_from(sector_size) * u64::cast_from(sectors_metadata.iter().flatten().count()),
         ));
         if with_single {
             let plot = OpenOptions::new()

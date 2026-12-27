@@ -21,6 +21,7 @@ use ab_farmer_components::{FarmerProtocolInfo, ReadAt, ReadAtSync};
 use ab_proof_of_space::Table;
 use ab_proof_of_space::chia::ChiaTable;
 use async_lock::{Mutex as AsyncMutex, Semaphore};
+use cast_as::CastFrom;
 use chacha20::ChaCha8Rng;
 use chacha20::rand_core::{Rng, SeedableRng};
 use criterion::{Criterion, Throughput, criterion_group, criterion_main};
@@ -101,7 +102,8 @@ pub fn criterion_benchmark(c: &mut Criterion) {
         let plotted_sector_bytes =
             OwnedAlignedBuffer::from_bytes(&fs::read(&persisted_sector).unwrap());
         let sector_contents_map = SectorContentsMap::from_bytes(
-            &plotted_sector_bytes[..SectorContentsMap::encoded_size(pieces_in_sector) as usize],
+            &plotted_sector_bytes
+                [..usize::cast_from(SectorContentsMap::encoded_size(pieces_in_sector))],
             pieces_in_sector,
         )
         .unwrap();
@@ -152,7 +154,7 @@ pub fn criterion_benchmark(c: &mut Criterion) {
         (plotted_sector, plotted_sector_bytes)
     };
 
-    assert_eq!(plotted_sector_bytes.len() as usize, sector_size);
+    assert_eq!(usize::cast_from(plotted_sector_bytes.len()), sector_size);
 
     if persist_sector && !persisted_sector.is_file() {
         println!(
@@ -197,7 +199,7 @@ pub fn criterion_benchmark(c: &mut Criterion) {
             .unwrap();
 
         plot_file
-            .preallocate(sector_size as u64 * sectors_count)
+            .preallocate(u64::cast_from(sector_size) * sectors_count)
             .unwrap();
         plot_file.advise_random_access().unwrap();
 
@@ -211,7 +213,7 @@ pub fn criterion_benchmark(c: &mut Criterion) {
         group.bench_function("piece/disk", |b| {
             b.iter(|| {
                 for sector_index in 0..sectors_count {
-                    let sector = plot_file.offset(sector_index * sector_size as u64);
+                    let sector = plot_file.offset(sector_index * u64::cast_from(sector_size));
                     read_piece::<PosTable, _, _>(
                         black_box(piece_offset),
                         black_box(&plotted_sector.sector_id),

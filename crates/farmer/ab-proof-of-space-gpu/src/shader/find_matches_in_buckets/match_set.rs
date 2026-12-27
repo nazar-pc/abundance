@@ -2,11 +2,12 @@
 mod tests;
 
 use crate::shader::constants::{PARAM_M, REDUCED_BUCKET_SIZE};
+use cast_as::CastFrom;
 use spirv_std_nightly::arch::{atomic_i_add, atomic_or};
 use spirv_std_nightly::memory::{Scope, Semantics};
 
 /// Number of words that store one bit for each `m`
-const WORDS_PER_ENTRY: usize = PARAM_M as usize / u32::BITS as usize;
+const WORDS_PER_ENTRY: usize = usize::from(PARAM_M) / usize::cast_from(u32::BITS);
 /// Counts of individual entries are packed into bytes
 const COUNTS_PER_WORD: usize = size_of::<u32>();
 const ENTRIES_PER_BLOCK: usize = 16;
@@ -17,7 +18,7 @@ const {
     assert!(REDUCED_BUCKET_SIZE.is_multiple_of(ENTRIES_PER_BLOCK));
     assert!(ENTRIES_PER_BLOCK.is_multiple_of(COUNTS_PER_WORD));
     // Each `m` has two matches at most, their total number must fit into a byte
-    assert!(PARAM_M as u32 * 2 <= u8::MAX as u32);
+    assert!(u32::from(PARAM_M) * 2 <= u32::from(u8::MAX));
 }
 
 /// A set of `(bucket_offset, m)` pairs that have matches.
@@ -51,7 +52,7 @@ impl MatchSet {
     /// Each pair must be inserted at most once.
     #[inline(always)]
     pub(super) fn insert_data_parallel(&mut self, bucket_offset: usize, m: u32, num_matches: u32) {
-        let ms = &mut self.ms[bucket_offset * WORDS_PER_ENTRY + (m / u32::BITS) as usize];
+        let ms = &mut self.ms[bucket_offset * WORDS_PER_ENTRY + usize::cast_from(m / u32::BITS)];
         let m_bit = 1 << (m % u32::BITS);
         let entry_counts = &mut self.entry_counts[bucket_offset / COUNTS_PER_WORD];
         let entry_count = num_matches << ((bucket_offset % COUNTS_PER_WORD) as u32 * u8::BITS);

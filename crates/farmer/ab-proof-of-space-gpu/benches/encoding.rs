@@ -5,6 +5,7 @@ use ab_core_primitives::solutions::FarmCommitmentsRoot;
 use ab_erasure_coding::ErasureCoding;
 use ab_farmer_components::plotting::RecordsEncoder;
 use ab_proof_of_space_gpu::{Device, DeviceType};
+use cast_as::CastFrom;
 use chacha20::ChaCha8Rng;
 use criterion::{Criterion, Throughput, criterion_group, criterion_main};
 use futures::executor::block_on;
@@ -51,7 +52,7 @@ fn criterion_benchmark(c: &mut Criterion) {
     let mut group = c.benchmark_group(format!("encoding[{pieces_in_sector}]"));
     group.throughput(Throughput::ElementsAndBytes {
         elements: u64::from(pieces_in_sector),
-        bytes: u64::from(pieces_in_sector) * Piece::SIZE as u64,
+        bytes: u64::from(pieces_in_sector) * u64::cast_from(Piece::SIZE),
     });
     for device in devices {
         // Too slow to be useful

@@ -17,7 +17,7 @@ const OPMVX: u8 = 0b110;
 /// Build funct7 from funct6 and vm bit
 /// vm=true means unmasked (bit=1), vm=false means masked (bit=0)
 const fn funct7(funct6: u8, vm: bool) -> u8 {
-    (funct6 << 1) | (vm as u8)
+    (funct6 << 1) | u8::from(vm)
 }
 
 // Single-width integer multiply (Section 12.10)

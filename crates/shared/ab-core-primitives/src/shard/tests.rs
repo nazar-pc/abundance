@@ -1,6 +1,7 @@
 use crate::nano_u256::NanoU256;
 use crate::shard::{NumShards, ShardIndex, ShardKind};
 use crate::solutions::{FarmCommitmentsRoot, ShardMembershipCommitment, ShardMembershipEntropy};
+use cast_as::CastFrom;
 use core::array;
 use core::num::NonZeroU16;
 
@@ -42,7 +43,7 @@ fn iter_leaf_shards() {
         let leaf_shards = num_shards.iter_leaf_shards().collect::<Vec<_>>();
         assert_eq!(
             leaf_shards.len(),
-            usize::try_from(num_shards.leaf_shards().get()).unwrap()
+            usize::cast_from(num_shards.leaf_shards().get())
         );
         assert!(
             leaf_shards

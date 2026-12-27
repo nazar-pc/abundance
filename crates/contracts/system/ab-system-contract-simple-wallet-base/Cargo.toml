@@ -22,6 +22,7 @@ ab-core-primitives = { workspace = true }
 ab-io-type = { workspace = true }
 ab-system-contract-state = { workspace = true }
 blake3 = { workspace = true }
+cast-as = { workspace = true, features = ["const-trait"] }
 no-panic-const = { workspace = true, optional = true }
 schnorrkel = { workspace = true }
 thiserror = { workspace = true }

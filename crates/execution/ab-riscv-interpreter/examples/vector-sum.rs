@@ -41,6 +41,7 @@ use ab_riscv_interpreter::prelude::*;
 use ab_riscv_macros::{instruction, instruction_execution};
 use ab_riscv_primitives::prelude::*;
 use anyhow::Context;
+use cast_as::CastFrom;
 use core::fmt;
 use core::mem::variant_count;
 use object::{Object, ObjectSection};
@@ -54,9 +55,9 @@ const MEMORY_SIZE: usize = 64 * 1024;
 /// Address at which the interpreter stops execution gracefully
 const TRAP_ADDRESS: u64 = 0;
 /// Where the host puts the array to be summed, past the program image and below the stack
-const INPUT_ADDRESS: u64 = MEMORY_BASE_ADDRESS + MEMORY_SIZE as u64 / 2;
+const INPUT_ADDRESS: u64 = MEMORY_BASE_ADDRESS + u64::cast_from(MEMORY_SIZE) / 2;
 /// Stack pointer at the top of guest memory, 16-byte aligned as the psABI requires
-const STACK_POINTER: u64 = (MEMORY_BASE_ADDRESS + MEMORY_SIZE as u64) & !0xf;
+const STACK_POINTER: u64 = (MEMORY_BASE_ADDRESS + u64::cast_from(MEMORY_SIZE)) & !0xf;
 /// How many `u64` values the guest is asked to sum
 const INPUT_LENGTH: usize = 1024;
 /// How many vector CSRs there are: `vstart`, `vxsat`, `vxrm`, `vcsr`, `vl`, `vtype` and `vlenb`
@@ -261,7 +262,7 @@ impl Env {
 }
 
 fn main() -> anyhow::Result<()> {
-    let input = (0..INPUT_LENGTH as u64)
+    let input = (0..u64::cast_from(INPUT_LENGTH))
         .map(|index| index.wrapping_mul(0x9e37_79b9_7f4a_7c15))
         .collect::<Vec<_>>();
 
@@ -292,7 +293,7 @@ fn main() -> anyhow::Result<()> {
     regs.write(Reg::Ra, TRAP_ADDRESS);
     regs.write(Reg::Sp, STACK_POINTER);
     regs.write(Reg::A0, INPUT_ADDRESS);
-    regs.write(Reg::A1, input.len() as u64);
+    regs.write(Reg::A1, u64::cast_from(input.len()));
 
     let mut state = BasicInterpreterState {
         regs,

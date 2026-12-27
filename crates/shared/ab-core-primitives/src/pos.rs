@@ -3,6 +3,7 @@
 use crate::hashes::Blake3Hash;
 use ab_blake3::single_chunk_hash;
 use ab_io_type::trivial_type::TrivialType;
+use cast_as::CastFrom;
 use core::fmt;
 use derive_more::{Deref, DerefMut, From, Into};
 #[cfg(feature = "scale-codec")]
@@ -94,8 +95,9 @@ impl Default for PosProof {
     }
 }
 
-const PROOF_SIZE: usize =
-    usize::from(PosProof::K) * 2usize.pow(u32::from(PosProof::NUM_TABLES - 1)) / u8::BITS as usize;
+const PROOF_SIZE: usize = usize::from(PosProof::K)
+    * 2usize.pow(u32::from(PosProof::NUM_TABLES - 1))
+    / usize::cast_from(u8::BITS);
 
 // TODO: This is a workaround for https://github.com/rust-lang/rust/issues/157097. When resolved,
 //  `PROOF_SIZE` should simply be inlined into `PosProof::SIZE`

@@ -3,6 +3,7 @@ mod gpu_tests;
 
 use crate::shader::constants::NUM_CHUNKS;
 use crate::shader::find_proofs::PROOF_U32_WORDS;
+use cast_as::CastFrom;
 use core::mem::MaybeUninit;
 use spirv_std_nightly::glam::UVec3;
 use spirv_std_nightly::spirv;
@@ -26,7 +27,7 @@ pub fn hash_proofs(
     #[spirv(storage_buffer, descriptor_set = 0, binding = 1)] proof_hashes: &mut [MaybeUninit<[u32; HASH_U32_WORDS]>;
              NUM_CHUNKS],
 ) {
-    let proof_index = global_invocation_id.x as usize;
+    let proof_index = usize::cast_from(global_invocation_id.x);
 
     let mut blocks = [[0; BLOCK_U32_WORDS]; PROOF_U32_WORDS.div_ceil(BLOCK_U32_WORDS)];
     for word_index in 0..PROOF_U32_WORDS {

@@ -193,6 +193,8 @@ impl FileExt for File {
         cfg_select! {
             unix => std::os::unix::fs::FileExt::read_exact_at(self, buf, offset),
             windows => {
+                use cast_as::CastFrom;
+
                 let mut buf = buf;
                 let mut offset = offset;
 
@@ -203,7 +205,7 @@ impl FileExt for File {
                         }
                         Ok(n) => {
                             buf = &mut buf[n..];
-                            offset += n as u64;
+                            offset += u64::cast_from(n);
                         }
                         Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {
                             // Try again
@@ -233,6 +235,8 @@ impl FileExt for File {
         cfg_select! {
             unix => std::os::unix::fs::FileExt::write_all_at(self, buf, offset),
             windows => {
+                use cast_as::CastFrom;
+
                 let mut buf = buf;
                 let mut offset = offset;
 
@@ -246,7 +250,7 @@ impl FileExt for File {
                         }
                         Ok(n) => {
                             buf = &buf[n..];
-                            offset += n as u64;
+                            offset += u64::cast_from(n);
                         }
                         Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {
                             // Try again

@@ -19,6 +19,7 @@ use ab_networking::utils::piece_provider::PieceProvider;
 use anyhow::anyhow;
 use async_lock::{RwLock as AsyncRwLock, Semaphore};
 use backon::ExponentialBuilder;
+use cast_as::CastFrom;
 use clap::{Parser, ValueHint};
 use futures::channel::oneshot;
 use futures::stream::FuturesUnordered;
@@ -168,7 +169,7 @@ pub(super) async fn controller(
         node.clone(),
         SegmentRootPieceValidator::new(node.clone(), node_client.clone()),
         Arc::new(Semaphore::new(
-            out_connections as usize * PIECE_PROVIDER_MULTIPLIER,
+            usize::cast_from(out_connections) * PIECE_PROVIDER_MULTIPLIER,
         )),
     );
 

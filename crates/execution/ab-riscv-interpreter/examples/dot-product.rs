@@ -55,6 +55,7 @@ use ab_riscv_interpreter::prelude::*;
 use ab_riscv_macros::{instruction, instruction_execution};
 use ab_riscv_primitives::prelude::*;
 use anyhow::Context;
+use cast_as::CastFrom;
 use core::fmt;
 use core::hint::cold_path;
 use object::{Object, ObjectSection};
@@ -70,11 +71,11 @@ const TRAP_ADDRESS: u64 = 0;
 /// How many `u64` values each of the two arrays holds
 const INPUT_LENGTH: usize = 1024;
 /// Where the host puts the first array, past the program image and below the stack
-const A_ADDRESS: u64 = MEMORY_BASE_ADDRESS + MEMORY_SIZE as u64 / 2;
+const A_ADDRESS: u64 = MEMORY_BASE_ADDRESS + u64::cast_from(MEMORY_SIZE) / 2;
 /// Where the host puts the second one, right after the first
-const B_ADDRESS: u64 = A_ADDRESS + (INPUT_LENGTH * size_of::<u64>()) as u64;
+const B_ADDRESS: u64 = A_ADDRESS + u64::cast_from(INPUT_LENGTH * size_of::<u64>());
 /// Stack pointer at the top of guest memory, 16-byte aligned as the psABI requires
-const STACK_POINTER: u64 = (MEMORY_BASE_ADDRESS + MEMORY_SIZE as u64) & !0xf;
+const STACK_POINTER: u64 = (MEMORY_BASE_ADDRESS + u64::cast_from(MEMORY_SIZE)) & !0xf;
 
 /// Register type of the composed instruction set
 type DotProductRegister = Reg<u64>;
@@ -375,10 +376,10 @@ fn main() -> anyhow::Result<()> {
         return Ok(());
     }
 
-    let a = (0..INPUT_LENGTH as u64)
+    let a = (0..u64::cast_from(INPUT_LENGTH))
         .map(|index| index.wrapping_mul(0x9e37_79b9_7f4a_7c15))
         .collect::<Vec<_>>();
-    let b = (0..INPUT_LENGTH as u64)
+    let b = (0..u64::cast_from(INPUT_LENGTH))
         .map(|index| index.wrapping_mul(0xbf58_476d_1ce4_e5b9))
         .collect::<Vec<_>>();
 
@@ -432,7 +433,7 @@ fn main() -> anyhow::Result<()> {
     regs.write(Reg::Sp, STACK_POINTER);
     regs.write(Reg::A0, A_ADDRESS);
     regs.write(Reg::A1, B_ADDRESS);
-    regs.write(Reg::A2, INPUT_LENGTH as u64);
+    regs.write(Reg::A2, u64::cast_from(INPUT_LENGTH));
 
     let ThreadedExecutionResult {
         outcome,

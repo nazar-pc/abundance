@@ -8,6 +8,7 @@ use ab_io_type::IoType;
 use ab_io_type::maybe_data::MaybeData;
 use ab_io_type::trivial_type::TrivialType;
 use ab_io_type::variable_elements::VariableElements;
+use cast_as::CastFrom;
 use core::borrow::BorrowMut;
 use core::mem;
 use core::mem::MaybeUninit;
@@ -53,7 +54,7 @@ where
     Output: OutputArg<Target>,
 {
     let (ptr, _size, capacity) = output.as_raw_output();
-    assert!(bytes.len() <= capacity as usize);
+    assert!(bytes.len() <= usize::cast_from(capacity));
     // SAFETY: The pointer is valid for writes of the capacity (`OutputArg` contract), which `bytes`
     // fit into, and `output` isn't used until after the write
     unsafe {

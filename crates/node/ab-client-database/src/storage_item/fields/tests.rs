@@ -3,6 +3,7 @@ use crate::storage_item::fields::{CountingFieldsWriter, FieldsReader, FieldsWrit
 use crate::test_utils::storage_item_with_fields;
 use ab_aligned_buffer::SharedAlignedBuffer;
 use ab_io_type::trivial_type::TrivialType;
+use cast_as::CastFrom;
 use std::assert_matches;
 
 /// Lengths of fields around alignment boundaries, including no fields and empty fields
@@ -45,10 +46,7 @@ fn written_fields_are_read_back() {
         for field in &fields {
             counting_writer.write_field(field).unwrap();
         }
-        assert_eq!(
-            usize::try_from(counting_writer.num_fields()).unwrap(),
-            fields.len()
-        );
+        assert_eq!(usize::cast_from(counting_writer.num_fields()), fields.len());
         assert_eq!(
             counting_writer.storage_item_size().unwrap(),
             storage_item.len()
@@ -121,7 +119,7 @@ fn fields_must_take_whole_storage_item() {
                     Err(StorageItemError::InvalidFieldLengths {
                         fields_size: error_fields_size,
                         available_bytes,
-                    }) if error_fields_size == fields_size as u64
+                    }) if error_fields_size == u64::cast_from(fields_size)
                         && available_bytes == len - table_size,
                     "{lens:?} {len}"
                 );
@@ -136,7 +134,7 @@ fn fields_must_take_whole_storage_item() {
                 Err(StorageItemError::InvalidFieldLengths {
                     fields_size: error_fields_size,
                     available_bytes,
-                }) if error_fields_size == fields_size as u64
+                }) if error_fields_size == u64::cast_from(fields_size)
                     && available_bytes == fields_size + num_extra_bytes,
                 "{lens:?} {num_extra_bytes}"
             );

@@ -2,6 +2,7 @@
 use crate::chiapos::constants::PARAM_BC;
 use crate::chiapos::constants::PARAM_EXT;
 use crate::chiapos::table::metadata_size_bits;
+use cast_as::CastFrom;
 use core::iter::Step;
 #[cfg(feature = "alloc")]
 use core::ops::RangeInclusive;
@@ -10,7 +11,7 @@ use transparent_wrapper::TransparentWrapper;
 
 /// Metadata size in bytes
 const METADATA_SIZE_BYTES<const K: u8, const TABLE_NUMBER: u8>: usize =
-    metadata_size_bits(K, TABLE_NUMBER).div_ceil(u8::BITS as usize);
+    metadata_size_bits(K, TABLE_NUMBER).div_ceil(usize::cast_from(u8::BITS));
 
 /// Stores data in lower bits
 #[derive(Debug, Copy, Clone, Ord, PartialOrd, Eq, PartialEq, From, Into, Add, AddAssign)]
@@ -102,7 +103,7 @@ impl From<Y> for u128 {
 impl From<Y> for usize {
     #[inline(always)]
     fn from(value: Y) -> Self {
-        value.0 as Self
+        Self::cast_from(value.0)
     }
 }
 
@@ -118,7 +119,8 @@ impl Y {
     pub(in super::super) fn bucket_range_from_first_k_bits(value: u32) -> RangeInclusive<usize> {
         let from = value << PARAM_EXT;
         let to = from | (u32::MAX >> (u32::BITS - u32::from(PARAM_EXT)));
-        from as usize / usize::from(PARAM_BC)..=to as usize / usize::from(PARAM_BC)
+        usize::cast_from(from) / usize::from(PARAM_BC)
+            ..=usize::cast_from(to) / usize::from(PARAM_BC)
     }
 
     /// Get the first `K` bits
@@ -186,7 +188,7 @@ impl Step for Position {
 impl From<Position> for usize {
     #[inline(always)]
     fn from(value: Position) -> Self {
-        value.0 as Self
+        Self::cast_from(value.0)
     }
 }
 

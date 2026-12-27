@@ -14,6 +14,7 @@ use ab_core_primitives::block::{BlockNumber, BlockRoot};
 use ab_core_primitives::segments::LocalSegmentIndex;
 use ab_core_primitives::shard::ShardIndex;
 use ab_core_primitives::trees::BlockMerkleMountainRange;
+use cast_as::CastFrom;
 use replace_with::replace_with_or_abort;
 use smallvec::SmallVec;
 use std::any::Any;
@@ -515,9 +516,9 @@ where
             .checked_sub(block_number)
             .expect("Known block roots always have valid block offset; qed");
 
-        let block = usize::try_from(u64::from(block_offset))
-            .ok()
-            .and_then(|block_offset| self.blocks.get(block_offset))
+        let block = self
+            .blocks
+            .get(usize::cast_from(u64::from(block_offset)))
             .expect("Valid block offsets always have block entries; qed")
             .forks
             .iter()
@@ -540,7 +541,7 @@ where
         let best_number = self.best_tip().number;
 
         let ancestor_block_offset =
-            u64::from(best_number.checked_sub(ancestor_block_number)?) as usize;
+            usize::cast_from(u64::from(best_number.checked_sub(ancestor_block_number)?));
         let ancestor_block_candidates = &self.blocks.get(ancestor_block_offset)?.forks;
 
         let descendant_block_number = *self.block_roots.get(descendant_block_root)?;
@@ -548,7 +549,7 @@ where
             return None;
         }
         let descendant_block_offset =
-            u64::from(best_number.checked_sub(descendant_block_number)?) as usize;
+            usize::cast_from(u64::from(best_number.checked_sub(descendant_block_number)?));
 
         // Range of blocks where the first item is expected to contain a descendant
         let mut blocks_range_iter = self.blocks.iter().enumerate().skip(descendant_block_offset);
@@ -702,17 +703,18 @@ where
         let block_number = header.prefix.number;
         let block_root = *header.root();
 
-        let block_offset = u64::from(
+        let block_offset = usize::cast_from(u64::from(
             best_number
                 .checked_sub(block_number)
                 .ok_or(PersistBlockError::MissingParent)?,
-        ) as usize;
+        ));
 
         // A fork block at the fork pruning block offset or deeper could only become a part of the
         // best chain with a reorg of at least `block_confirmation_depth` blocks (see the block
         // lifecycle in `ClientDatabaseOptions`), also from the best block before opening
-        let replayed_block_offset =
-            u64::from(self.replayed_best_number.saturating_sub(block_number)) as usize;
+        let replayed_block_offset = usize::cast_from(u64::from(
+            self.replayed_best_number.saturating_sub(block_number),
+        ));
         if block_offset.max(replayed_block_offset) >= options.fork_pruning_block_offset() {
             return Err(PersistBlockError::OutsideAcceptableRange);
         }
@@ -784,12 +786,14 @@ where
             .block_roots
             .get(&ancestor_root)
             .and_then(|&parent_number| self.best_tip().number.checked_sub(parent_number))
-            .map_or(usize::MAX, |block_offset| u64::from(block_offset) as usize);
+            .map_or(usize::MAX, |block_offset| {
+                usize::cast_from(u64::from(block_offset))
+            });
         let ancestors = self
             .blocks
             .iter()
             .skip(parent_block_offset)
-            .take(u64::from(shard_confirmation_depth) as usize)
+            .take(usize::cast_from(u64::from(shard_confirmation_depth)))
             .map_while(|blocks_at_height| {
                 let ancestor_block = blocks_at_height
                     .forks
@@ -892,7 +896,7 @@ where
     /// the list of fork tips
     #[must_use = "The return value indicates whether the fork tip was pruned"]
     fn prune_outdated_fork(&mut self, best_number: BlockNumber, fork_tip: &ForkTip) -> bool {
-        let block_offset = u64::from(best_number - fork_tip.number) as usize;
+        let block_offset = usize::cast_from(u64::from(best_number - fork_tip.number));
 
         // Prune fork top and all its ancestors that are not used
         let mut block_root_to_prune = fork_tip.root;
@@ -1019,7 +1023,7 @@ where
         // 0 ..= block_confirmation_depth - 2  in memory, fork blocks and their parents
         // block_confirmation_depth - 1        in memory, parents of the deepest fork blocks
         // block_confirmation_depth            dropped from memory here
-        let block_offset = u64::from(options.block_confirmation_depth) as usize;
+        let block_offset = usize::cast_from(u64::from(options.block_confirmation_depth));
 
         let Some(fork_blocks) = self
             .blocks
@@ -1264,8 +1268,7 @@ where
             }
 
             if let Some(block_offset) = best_number.checked_sub(block_number) {
-                usize::try_from(u64::from(block_offset))
-                    .expect("Smaller than the block offset of the parent in memory; qed")
+                usize::cast_from(u64::from(block_offset))
             } else {
                 self.blocks.push_front(BlocksAtHeight::new(SmallVec::new()));
                 // Will insert a new block at the front
@@ -1385,10 +1388,11 @@ where
             // Blocks that were final before opening stay final, deeper block offsets have no forks
             // already
             let fork_pruning_block_offset = options.fork_pruning_block_offset();
-            let first_final_block_offset = u64::from(block_number)
-                .saturating_add(fork_pruning_block_offset as u64)
-                .saturating_sub(u64::from(self.replayed_best_number))
-                as usize;
+            let first_final_block_offset = usize::cast_from(
+                u64::from(block_number)
+                    .saturating_add(u64::cast_from(fork_pruning_block_offset))
+                    .saturating_sub(u64::from(self.replayed_best_number)),
+            );
             for block_offset in first_final_block_offset..fork_pruning_block_offset {
                 self.prune_non_canonical_blocks(block_offset);
             }
@@ -1421,7 +1425,7 @@ where
     /// ([`ClientDatabaseBlock::InMemory`]): from `writing_depth` up to the first block offset
     /// without blocks in memory
     fn writing_block_offsets(&self, writing_depth: BlockNumber) -> Range<usize> {
-        let writing_depth = u64::from(writing_depth) as usize;
+        let writing_depth = usize::cast_from(u64::from(writing_depth));
         let num_writing_block_offsets = self
             .blocks
             .iter()
@@ -1568,9 +1572,9 @@ where
             return;
         };
         let is_confirmed = block_offset >= block_confirmation_depth;
-        let Some(block) = usize::try_from(u64::from(block_offset))
-            .ok()
-            .and_then(|block_offset| self.blocks.get_mut(block_offset))
+        let Some(block) = self
+            .blocks
+            .get_mut(usize::cast_from(u64::from(block_offset)))
             .and_then(|blocks_at_height| {
                 blocks_at_height
                     .forks

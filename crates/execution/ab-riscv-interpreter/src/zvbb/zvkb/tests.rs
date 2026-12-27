@@ -6,6 +6,7 @@ use crate::{
     RegisterFile, Rs1Rs2OperandValues, Rs1Rs2Operands,
 };
 use ab_riscv_primitives::prelude::*;
+use cast_as::CastFrom;
 use core::assert_matches;
 
 fn encode_vtype(vsew: Vsew, vlmul: Vlmul) -> u64 {
@@ -108,7 +109,7 @@ fn set_mask_bit(
     i: u32,
     value: bool,
 ) {
-    let byte = &mut state.env.write_vregs().get_mut(reg)[(i / u8::BITS) as usize];
+    let byte = &mut state.env.write_vregs().get_mut(reg)[usize::cast_from(i / u8::BITS)];
     if value {
         *byte |= 1 << (i % u8::BITS);
     } else {

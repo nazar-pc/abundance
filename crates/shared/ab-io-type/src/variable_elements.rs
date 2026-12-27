@@ -4,6 +4,7 @@ mod tests;
 use crate::metadata::{IoTypeMetadataKind, MAX_METADATA_CAPACITY, concat_metadata_sources};
 use crate::trivial_type::{NON_ZERO_SIZED, TrivialType, try_skip_valid};
 use crate::{DerefWrapper, IoType, IoTypeOptional};
+use cast_as::CastFrom;
 use core::marker::PhantomData;
 use core::mem::MaybeUninit;
 use core::ops::{Deref, DerefMut};
@@ -23,7 +24,7 @@ where
 {
     // SAFETY: `ptr` is valid for reads of `size` initialized bytes, which are not written to
     // during the call (function contract)
-    let bytes = unsafe { slice::from_raw_parts(ptr.as_ptr().cast::<u8>(), size as usize) };
+    let bytes = unsafe { slice::from_raw_parts(ptr.as_ptr().cast::<u8>(), usize::cast_from(size)) };
     // SAFETY: `ptr` is aligned (function contract)
     unsafe { try_skip_valid::<Element, true>(bytes, bytes.len() / size_of::<Element>()) }.is_some()
 }
@@ -287,7 +288,7 @@ where
         buffer: &'a [Element],
         size: &'a u32,
     ) -> Option<impl Deref<Target = Self> + 'a> {
-        if size_of_val(buffer) != *size as usize {
+        if size_of_val(buffer) != usize::cast_from(*size) {
             return None;
         }
 
@@ -307,7 +308,7 @@ where
     /// Returns `None` if `size_of_val(buffer) != size`.
     #[inline(always)]
     pub fn from_buffer_mut(buffer: &'a mut [Element], size: &'a mut u32) -> Option<Self> {
-        if size_of_val(buffer) != *size as usize {
+        if size_of_val(buffer) != usize::cast_from(*size) {
             return None;
         }
 
@@ -354,7 +355,7 @@ where
         let size = self.size();
         let ptr = self.elements.as_ptr();
         // SAFETY: guaranteed by constructor and explicit methods by the user
-        unsafe { slice::from_raw_parts(ptr, (size / Element::SIZE) as usize) }
+        unsafe { slice::from_raw_parts(ptr, usize::cast_from(size / Element::SIZE)) }
     }
 
     /// Try to get exclusive access to initialized `Data`, returns `None` if not initialized
@@ -363,7 +364,7 @@ where
         let size = self.size();
         let ptr = self.elements.as_ptr();
         // SAFETY: guaranteed by constructor and explicit methods by the user
-        unsafe { slice::from_raw_parts_mut(ptr, (size / Element::SIZE) as usize) }
+        unsafe { slice::from_raw_parts_mut(ptr, usize::cast_from(size / Element::SIZE)) }
     }
 
     /// Append some elements by using more of allocated, but currently unused elements.
@@ -442,7 +443,7 @@ where
         // elements corresponds to that size
         unsafe {
             self.elements
-                .copy_from_nonoverlapping(src.elements, (src_size / Element::SIZE) as usize);
+                .copy_from_nonoverlapping(src.elements, usize::cast_from(src_size / Element::SIZE));
             self.size.write(src_size);
         }
 

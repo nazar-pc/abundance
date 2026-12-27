@@ -5,6 +5,7 @@
 //! alignment, and that no truncated metadata decodes.
 
 #![expect(dead_code, reason = "Types are only defined for their metadata")]
+#![feature(const_trait_impl)]
 #![recursion_limit = "256"]
 
 use ab_io_type::fixed_capacity_bytes::FixedCapacityBytes;
@@ -15,6 +16,7 @@ use ab_io_type::metadata::{IoTypeMetadataKind, MAX_METADATA_CAPACITY};
 use ab_io_type::trivial_type::TrivialType;
 use ab_io_type::unaligned::Unaligned;
 use ab_io_type::variable_elements::VariableElements;
+use cast_as::CastFrom;
 
 /// Max nesting depth of metadata decoded in tests
 const MAX_DEPTH: usize = 32;
@@ -145,7 +147,7 @@ fn check_decoding(
         IoTypeMetadataKind::type_details::<MAX_DEPTH>(metadata).unwrap();
     assert!(remainder.is_empty());
     assert_eq!(
-        usize::try_from(type_details.recommended_capacity).unwrap(),
+        usize::cast_from(type_details.recommended_capacity),
         capacity
     );
     assert_eq!(usize::from(type_details.alignment.get()), alignment);
@@ -493,7 +495,7 @@ fn fixed_capacity_elements() {
         let expected = Expected::new(IoTypeMetadataKind::FixedCapacityElements)
             .u32(u32::MAX - 4)
             .kind(IoTypeMetadataKind::U8);
-        check_trivial_type::<FixedCapacityBytes<{ u32::MAX as usize - 4 }>>(
+        check_trivial_type::<FixedCapacityBytes<{ usize::cast_from(u32::MAX) - 4 }>>(
             name, &expected, &expected,
         );
     }
@@ -614,7 +616,7 @@ fn fixed_capacity_string() {
     #[cfg(target_pointer_width = "64")]
     {
         let expected = Expected::new(IoTypeMetadataKind::FixedCapacityString).u32(u32::MAX - 4);
-        check_trivial_type::<FixedCapacityString<{ u32::MAX as usize - 4 }>>(
+        check_trivial_type::<FixedCapacityString<{ usize::cast_from(u32::MAX) - 4 }>>(
             name, &expected, &expected,
         );
     }

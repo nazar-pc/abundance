@@ -16,6 +16,7 @@ use ab_riscv_interpreter::basic::{
 };
 use ab_riscv_interpreter::prelude::*;
 use ab_riscv_primitives::prelude::Register;
+use cast_as::CastFrom;
 use criterion::{Criterion, Throughput, criterion_group, criterion_main};
 use ed25519_dalek::{Signer, SigningKey};
 use std::collections::HashMap;
@@ -106,7 +107,7 @@ fn criterion_benchmark(c: &mut Criterion) {
     if !contract_file.initialize_contract_memory(
         BorrowedBuf::from(
             memory
-                .get_mut_bytes(MEMORY_BASE_ADDRESS, contract_memory_size as usize)
+                .get_mut_bytes(MEMORY_BASE_ADDRESS, usize::cast_from(contract_memory_size))
                 .unwrap(),
         )
         .unfilled(),
@@ -118,9 +119,10 @@ fn criterion_benchmark(c: &mut Criterion) {
     }
 
     // Internal arguments are the end of the memory region
-    let internal_args_addr = MEMORY_BASE_ADDRESS + MEMORY_SIZE as u64
-        - size_of::<Blake3HashChunkInternalArgs>().max(size_of::<Ed25519VerifyInternalArgs>())
-            as u64;
+    let internal_args_addr = MEMORY_BASE_ADDRESS + u64::cast_from(MEMORY_SIZE)
+        - u64::cast_from(
+            size_of::<Blake3HashChunkInternalArgs>().max(size_of::<Ed25519VerifyInternalArgs>()),
+        );
     // Stack pointer must be 16-byte aligned, according to the psABI
     let stack_pointer = (internal_args_addr - 16).next_multiple_of(16);
 
@@ -169,7 +171,7 @@ fn criterion_benchmark(c: &mut Criterion) {
 
     {
         let mut group = c.benchmark_group("blake3_hash_chunk");
-        group.throughput(Throughput::Bytes(CHUNK_LEN as u64));
+        group.throughput(Throughput::Bytes(u64::cast_from(CHUNK_LEN)));
 
         let data_to_hash = [1; CHUNK_LEN];
 

@@ -2,6 +2,7 @@ use crate::shader::compute_fn::{compute_fn_impl, metadata_size_bits, y_size_bits
 use crate::shader::constants::K;
 use crate::shader::types::{Metadata, Y};
 use crate::shader::u32n::U32N;
+use cast_as::CastFrom;
 use chacha20::ChaCha8Rng;
 use chacha20::rand_core::{Rng, SeedableRng};
 use core::array;
@@ -25,7 +26,7 @@ pub(in super::super) fn correct_compute_fn<
     let hash = {
         // Take only bytes where bits were set
         let num_bytes_with_data =
-            (y_size_bits(K) + parent_metadata_bits * 2).div_ceil(u8::BITS) as usize;
+            usize::cast_from((y_size_bits(K) + parent_metadata_bits * 2).div_ceil(u8::BITS));
 
         // Collect `K` most significant bits of `y` at the final offset of eventual `input_a`
         let y_bits = U32N::<4>::from(y) << (U32N::<4>::BITS - y_size_bits(K));
@@ -50,8 +51,8 @@ pub(in super::super) fn correct_compute_fn<
             let input_b = right_metadata << (U32N::<4>::BITS - right_bits_pushed_into_input_b);
 
             let input = [input_a.to_be_bytes(), input_b.to_be_bytes()];
-            let input_len =
-                size_of::<U32N<4>>() + right_bits_pushed_into_input_b.div_ceil(u8::BITS) as usize;
+            let input_len = size_of::<U32N<4>>()
+                + usize::cast_from(right_bits_pushed_into_input_b.div_ceil(u8::BITS));
             ab_blake3::single_block_hash(&input.as_flattened()[..input_len])
                 .expect("Exactly a single block worth of bytes; qed")
         } else {
@@ -76,7 +77,7 @@ pub(in super::super) fn correct_compute_fn<
         // We collect the bytes necessary, potentially with extra bits at the start and end of the
         // bytes that will be taken care of later.
         let metadata = U32N::<4>::from_be_bytes(
-            hash[(y_size_bits(K) / u8::BITS) as usize..][..size_of::<U32N<4>>()]
+            hash[usize::cast_from(y_size_bits(K) / u8::BITS)..][..size_of::<U32N<4>>()]
                 .try_into()
                 .expect("Always enough bits for any K; qed"),
         );

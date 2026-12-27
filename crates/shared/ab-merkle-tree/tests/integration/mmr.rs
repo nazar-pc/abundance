@@ -7,6 +7,7 @@ use crate::test_hasher::{
 };
 use ab_merkle_tree::mmr::{self, MerkleMountainRangeBytes, MmrPeaks};
 use ab_merkle_tree::{MerkleHasher, unbalanced};
+use cast_as::CastFrom;
 use chacha20::ChaCha8Rng;
 use chacha20::rand_core::{Rng, SeedableRng};
 use core::mem::MaybeUninit;
@@ -215,9 +216,9 @@ fn mmr_peak_merging_boundaries() {
                 MerkleMountainRange::<MAX_N>::verify(
                     &mmr_root,
                     mmr_proof,
-                    leaf_index as u64,
+                    u64::cast_from(leaf_index),
                     *leaf,
-                    leaf_index as u64 + 1
+                    u64::cast_from(leaf_index) + 1
                 ),
                 "num_leaves {num_leaves} leaf_index {leaf_index}"
             );
@@ -225,7 +226,7 @@ fn mmr_peak_merging_boundaries() {
 
         assert_eq!(
             mmr.num_leaves(),
-            num_leaves as u64,
+            u64::cast_from(num_leaves),
             "num_leaves {num_leaves}"
         );
         assert_eq!(
@@ -249,11 +250,11 @@ fn mmr_peaks_round_trip() {
         assert!(mmr.add_leaves(leaves.iter().copied().take(num_leaves)));
 
         let peaks = mmr.peaks();
-        assert_eq!(peaks.num_leaves, num_leaves as u64);
+        assert_eq!(peaks.num_leaves, u64::cast_from(num_leaves));
         // The number of occupied peaks equals the number of set bits in the number of leaves
         assert_eq!(
             u32::from(peaks.num_peaks()),
-            (num_leaves as u64).count_ones(),
+            u64::cast_from(num_leaves).count_ones(),
             "num_leaves {num_leaves}"
         );
 
@@ -311,7 +312,7 @@ fn mmr_hash_single_leaf() {
 
     let mut mmr = Mmr::new();
     for (leaf_index, leaf) in leaves.iter().enumerate() {
-        let num_leaves = leaf_index as u64 + 1;
+        let num_leaves = u64::cast_from(leaf_index) + 1;
         let (mmr_root, mmr_proof) = mmr
             .add_leaf_and_compute_proof_in(leaf, mmr_proof_buffer)
             .unwrap();
@@ -327,7 +328,13 @@ fn mmr_hash_single_leaf() {
         assert_eq!(mmr_proof, expected_proof, "num_leaves {num_leaves}");
         assert_eq!(mmr.root(), Some(expected_root), "num_leaves {num_leaves}");
         assert!(
-            Mmr::verify(&mmr_root, mmr_proof, leaf_index as u64, *leaf, num_leaves),
+            Mmr::verify(
+                &mmr_root,
+                mmr_proof,
+                u64::cast_from(leaf_index),
+                *leaf,
+                num_leaves
+            ),
             "num_leaves {num_leaves}"
         );
 

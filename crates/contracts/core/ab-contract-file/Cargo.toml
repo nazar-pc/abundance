@@ -20,6 +20,7 @@ ab-contracts-common = { workspace = true }
 ab-riscv-interpreter = { workspace = true }
 ab-riscv-macros = { workspace = true, features = ["proc-macro"] }
 ab-riscv-primitives = { workspace = true }
+cast-as = { workspace = true, features = ["const-trait"] }
 ouroboros = { workspace = true }
 replace_with = { workspace = true }
 thiserror = { workspace = true }

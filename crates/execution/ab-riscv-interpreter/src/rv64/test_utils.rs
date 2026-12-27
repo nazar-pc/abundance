@@ -16,6 +16,7 @@ use ab_riscv_primitives::prelude::*;
 use alloc::collections::BTreeMap;
 use alloc::vec;
 use alloc::vec::Vec;
+use cast_as::CastFrom;
 use core::ops::ControlFlow;
 
 /// Hart configuration used in tests
@@ -48,7 +49,7 @@ impl VirtualMemory for TestMemory {
             .checked_sub(self.base_addr)
             .ok_or(VirtualMemoryError::OutOfBoundsRead { address })?;
 
-        if offset.saturating_add(size_of::<T>() as u64) > self.data.len() as u64 {
+        if offset.saturating_add(u64::cast_from(size_of::<T>())) > u64::cast_from(self.data.len()) {
             return Err(VirtualMemoryError::OutOfBoundsRead { address });
         }
 
@@ -83,13 +84,13 @@ impl VirtualMemory for TestMemory {
             .checked_sub(self.base_addr)
             .ok_or(VirtualMemoryError::OutOfBoundsRead { address })?;
 
-        if offset > self.data.len() as u64 {
+        if offset > u64::cast_from(self.data.len()) {
             return Err(VirtualMemoryError::OutOfBoundsRead { address });
         }
 
         self.data
             .get(offset as usize..)
-            .and_then(|data| data.get(..len as usize))
+            .and_then(|data| data.get(..usize::cast_from(len)))
             .ok_or(VirtualMemoryError::OutOfBoundsRead { address })
     }
 
@@ -98,12 +99,12 @@ impl VirtualMemory for TestMemory {
             return &[];
         };
 
-        if offset > self.data.len() as u64 {
+        if offset > u64::cast_from(self.data.len()) {
             return &[];
         }
 
         let remaining = self.data.get(offset as usize..).unwrap_or_default();
-        remaining.get(..len as usize).unwrap_or(remaining)
+        remaining.get(..usize::cast_from(len)).unwrap_or(remaining)
     }
 
     fn write<T>(&mut self, address: u64, value: T) -> Result<(), VirtualMemoryError>
@@ -114,7 +115,7 @@ impl VirtualMemory for TestMemory {
             .checked_sub(self.base_addr)
             .ok_or(VirtualMemoryError::OutOfBoundsWrite { address })?;
 
-        if offset.saturating_add(size_of::<T>() as u64) > self.data.len() as u64 {
+        if offset.saturating_add(u64::cast_from(size_of::<T>())) > u64::cast_from(self.data.len()) {
             return Err(VirtualMemoryError::OutOfBoundsWrite { address });
         }
 
@@ -135,7 +136,7 @@ impl VirtualMemory for TestMemory {
             .checked_sub(self.base_addr)
             .ok_or(VirtualMemoryError::OutOfBoundsWrite { address })?;
 
-        if offset > self.data.len() as u64 {
+        if offset > u64::cast_from(self.data.len()) {
             return Err(VirtualMemoryError::OutOfBoundsWrite { address });
         }
 

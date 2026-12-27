@@ -5,6 +5,7 @@ use crate::shader::select_shader_features_limits;
 use crate::shader::types::{PositionR, X};
 use ab_chacha8::ChaCha8State;
 use ab_core_primitives::pos::PosProof;
+use cast_as::CastFrom;
 use futures::executor::block_on;
 use std::slice;
 use wgpu::util::{BufferInitDescriptor, DeviceExt};
@@ -28,23 +29,24 @@ fn compute_f1_gpu() {
     };
 
     let expected_output = (X::ZERO..)
-        .take(TABLE_1_SIZE as usize)
+        .take(usize::cast_from(TABLE_1_SIZE))
         .map(|x| correct_compute_f1::<const { PosProof::K }>(x, &seed))
         .collect::<Vec<_>>();
 
     assert_eq!(
         actual_output.iter().map(Vec::len).sum::<usize>(),
-        TABLE_1_SIZE as usize
+        usize::cast_from(TABLE_1_SIZE)
     );
     for (bucket_index, bucket) in actual_output.iter().enumerate() {
         for &PositionR { position, r } in bucket {
             // TODO: This doesn't compile right now, but will be once this is resolved:
             //  https://github.com/Rust-GPU/rust-gpu/issues/241#issuecomment-3005693043
             // let expected_y = expected_output[usize::from(position)];
-            let expected_y = expected_output[position as usize];
+            let expected_y = expected_output[usize::cast_from(position)];
             let (expected_bucket_index, expected_r) = expected_y.into_bucket_index_and_r();
             assert_eq!(
-                bucket_index, expected_bucket_index as usize,
+                bucket_index,
+                usize::cast_from(expected_bucket_index),
                 "position={position:?}, r={r:?}"
             );
             assert_eq!(r, expected_r, "position={position:?}, r={r:?}");
@@ -184,7 +186,7 @@ async fn compute_f1_adapter(
 
     let bucket_sizes_host = device.create_buffer(&BufferDescriptor {
         label: None,
-        size: size_of::<[u32; NUM_BUCKETS]>() as BufferAddress,
+        size: BufferAddress::cast_from(size_of::<[u32; NUM_BUCKETS]>()),
         usage: BufferUsages::MAP_READ | BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });
@@ -198,7 +200,7 @@ async fn compute_f1_adapter(
 
     let buckets_host = device.create_buffer(&BufferDescriptor {
         label: None,
-        size: size_of::<[[PositionR; MAX_BUCKET_SIZE]; NUM_BUCKETS]>() as BufferAddress,
+        size: BufferAddress::cast_from(size_of::<[[PositionR; MAX_BUCKET_SIZE]; NUM_BUCKETS]>()),
         usage: BufferUsages::MAP_READ | BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });
@@ -286,7 +288,7 @@ async fn compute_f1_adapter(
         buckets
             .iter()
             .zip(bucket_sizes)
-            .map(|(bucket, &bucket_count)| bucket[..bucket_count as usize].to_vec())
+            .map(|(bucket, &bucket_count)| bucket[..usize::cast_from(bucket_count)].to_vec())
             .collect()
     };
     bucket_sizes_host.unmap();

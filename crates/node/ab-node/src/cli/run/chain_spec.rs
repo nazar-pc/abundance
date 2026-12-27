@@ -74,10 +74,12 @@ const {
     // chains that can still be extended share it and forks can't choose their entropy
     assert!(
         u64::from(CONSENSUS_CONSTANTS.pot.entropy_injection_interval)
-            * CONSENSUS_CONSTANTS
-                .pot
-                .entropy_injection_lookback_depth
-                .get() as u64
+            * u64::from(
+                CONSENSUS_CONSTANTS
+                    .pot
+                    .entropy_injection_lookback_depth
+                    .get()
+            )
             >= u64::from(CONSENSUS_CONSTANTS.block_confirmation_depth)
     );
     // Zero disables solution range adjustment

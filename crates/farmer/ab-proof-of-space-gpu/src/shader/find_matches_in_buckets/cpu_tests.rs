@@ -7,6 +7,7 @@ use crate::shader::find_matches_in_buckets::find_right_position;
 #[cfg(all(not(miri), not(target_arch = "spirv")))]
 use crate::shader::types::Match;
 use crate::shader::types::{Position, PositionExt, PositionR, R};
+use cast_as::CastFrom;
 #[cfg(all(not(miri), not(target_arch = "spirv")))]
 use core::mem::MaybeUninit;
 
@@ -36,11 +37,15 @@ impl Rmap {
     #[inline(always)]
     unsafe fn insertion_item(&mut self, r: u32) -> &mut [Position; 2] {
         // SAFETY: Guaranteed by function contract
-        let virtual_pointer = unsafe { self.virtual_pointers.get_unchecked_mut(r as usize) };
+        let virtual_pointer =
+            unsafe { self.virtual_pointers.get_unchecked_mut(usize::cast_from(r)) };
 
         if let Some(physical_pointer) = virtual_pointer.checked_sub(1) {
             // SAFETY: Internal pointers are always valid
-            return unsafe { self.positions.get_unchecked_mut(physical_pointer as usize) };
+            return unsafe {
+                self.positions
+                    .get_unchecked_mut(usize::from(physical_pointer))
+            };
         }
 
         let physical_pointer = self.next_physical_pointer;
@@ -50,7 +55,10 @@ impl Rmap {
         // SAFETY: It is guaranteed by the function contract that the number of added elements will
         // never exceed `REDUCED_BUCKETS_SIZE`, hence allocated pointers will always be within
         // bounds
-        unsafe { self.positions.get_unchecked_mut(physical_pointer as usize) }
+        unsafe {
+            self.positions
+                .get_unchecked_mut(usize::from(physical_pointer))
+        }
     }
 
     /// # Safety
@@ -74,11 +82,11 @@ impl Rmap {
     #[inline(always)]
     pub(in super::super) unsafe fn get(&self, r: u32) -> [Position; 2] {
         // SAFETY: Guaranteed by function contract
-        let virtual_pointer = *unsafe { self.virtual_pointers.get_unchecked(r as usize) };
+        let virtual_pointer = *unsafe { self.virtual_pointers.get_unchecked(usize::cast_from(r)) };
 
         if let Some(physical_pointer) = virtual_pointer.checked_sub(1) {
             // SAFETY: Internal pointers are always valid
-            *unsafe { self.positions.get_unchecked(physical_pointer as usize) }
+            *unsafe { self.positions.get_unchecked(usize::from(physical_pointer)) }
         } else {
             [Position::SENTINEL; 2]
         }

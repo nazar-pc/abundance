@@ -7,6 +7,7 @@ use crate::shader::find_matches_and_compute_f7::{
 };
 use crate::shader::find_matches_in_buckets::cpu_tests::find_matches_in_buckets_correct;
 use crate::shader::types::{CompactMetadata, Metadata, Position, PositionExt, PositionR, Y};
+use cast_as::CastFrom;
 use core::mem::MaybeUninit;
 
 #[expect(clippy::large_unopt_stack_frames, reason = "Fine for test function")]
@@ -34,7 +35,7 @@ pub(super) fn find_matches_and_compute_f7_correct<'a>(
         for m in matches {
             let (bucket_offset, r_target, positions_offset) = m.split();
 
-            let left_position_r = left_bucket[bucket_offset as usize];
+            let left_position_r = left_bucket[usize::cast_from(bucket_offset)];
             let left_position = left_position_r.position;
             let left_r = left_position_r.r.get();
 
@@ -43,21 +44,21 @@ pub(super) fn find_matches_and_compute_f7_correct<'a>(
             let right_positions = unsafe { rmap.get(r_target) };
             // SAFETY: `positions_offset` is always either `0` or `1`
             let right_position =
-                *unsafe { right_positions.get_unchecked(positions_offset as usize) };
+                *unsafe { right_positions.get_unchecked(usize::cast_from(positions_offset)) };
 
             // TODO: Correct version currently doesn't compile:
             //  https://github.com/Rust-GPU/rust-gpu/issues/241#issuecomment-3005693043
             // let left_metadata = parent_metadatas[usize::from(left_position)];
             // let right_metadata = parent_metadatas[usize::from(right_position)];
-            let left_metadata = parent_metadatas[left_position as usize];
-            let right_metadata = parent_metadatas[right_position as usize];
+            let left_metadata = parent_metadatas[usize::cast_from(left_position)];
+            let right_metadata = parent_metadatas[usize::cast_from(right_position)];
             let (y, _) = correct_compute_fn::<TABLE_NUMBER, PARENT_TABLE_NUMBER>(
                 Y::from(left_bucket_base + left_r),
                 Metadata::from(left_metadata),
                 Metadata::from(right_metadata),
             );
 
-            let s_bucket = y.first_k_bits() as usize;
+            let s_bucket = usize::cast_from(y.first_k_bits());
 
             let Some(bucket_offset) = bucket_offsets.get_mut(s_bucket) else {
                 continue;
@@ -67,7 +68,7 @@ pub(super) fn find_matches_and_compute_f7_correct<'a>(
             // within bounds.
             let bucket = unsafe { table_6_proof_targets.get_unchecked_mut(s_bucket) };
 
-            bucket[*bucket_offset as usize].write([left_position, right_position]);
+            bucket[usize::from(*bucket_offset)].write([left_position, right_position]);
             *bucket_offset += 1;
         }
     }

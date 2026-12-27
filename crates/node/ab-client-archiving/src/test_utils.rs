@@ -28,6 +28,7 @@ use ab_core_primitives::solutions::{Solution, SolutionRange};
 use ab_core_primitives::transaction::owned::OwnedTransaction;
 use ab_core_primitives::transaction::{Gas, TransactionHeader};
 use ab_erasure_coding::ErasureCoding;
+use cast_as::CastFrom;
 use futures::channel::mpsc;
 use futures::prelude::*;
 use std::collections::{HashMap, HashSet};
@@ -320,7 +321,7 @@ where
             .lock()
             .unwrap()
             .segment_headers
-            .get(usize::try_from(u64::from(segment_index)).unwrap())
+            .get(usize::cast_from(u64::from(segment_index)))
             .copied()
     }
 

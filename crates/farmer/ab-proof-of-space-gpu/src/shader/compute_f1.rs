@@ -8,6 +8,7 @@ use crate::shader::constants::{K, MAX_BUCKET_SIZE, NUM_BUCKETS, PARAM_EXT, TABLE
 use crate::shader::polyfills::ArrayIndexingPolyfill;
 use crate::shader::types::{Position, PositionExt, PositionR, X, Y};
 use ab_chacha8::{ChaCha8Block, ChaCha8State};
+use cast_as::CastFrom;
 use core::mem::MaybeUninit;
 use spirv_std_nightly::arch::atomic_i_increment;
 use spirv_std_nightly::glam::{UVec3, UVec4};
@@ -39,7 +40,8 @@ pub const ELEMENTS_PER_INVOCATION: u32 = BITS_PER_INVOCATION / K as u32;
 const BLOCKS_PER_INVOCATION: u32 = BITS_PER_INVOCATION / CHACHA8_BLOCK_BITS;
 // `+1` is needed due to the way `compute_fn_impl` does slightly outside what it, strictly speaking,
 // needs (for efficiency purposes)
-const INVOCATION_KEYSTREAM_WORDS: usize = BLOCKS_PER_INVOCATION as usize * CHACHA8_BLOCK_WORDS + 1;
+const INVOCATION_KEYSTREAM_WORDS: usize =
+    usize::cast_from(BLOCKS_PER_INVOCATION) * CHACHA8_BLOCK_WORDS + 1;
 
 #[derive(Debug, Copy, Clone)]
 pub struct UniformChaCha8Block([UVec4; 4]);
@@ -110,8 +112,8 @@ fn compute_f1_impl(x: X, chacha8_keystream: &[u32; INVOCATION_KEYSTREAM_WORDS]) 
     let skip_u32s = skip_bits / u32::BITS;
     let partial_y_offset = skip_bits % u32::BITS;
 
-    let high = chacha8_keystream[skip_u32s as usize].to_be();
-    let low = chacha8_keystream[skip_u32s as usize + 1].to_be();
+    let high = chacha8_keystream[usize::cast_from(skip_u32s)].to_be();
+    let low = chacha8_keystream[usize::cast_from(skip_u32s) + 1].to_be();
 
     // `K` bits of `partial_y` followed by `PARAM_EXT` extra bits that will be cleared
     // TODO: Only unchecked because ` % u32::BITS` is not taken into consideration
@@ -167,7 +169,7 @@ pub unsafe fn compute_f1(
         let block = initial_state.compute_block(counter);
         // TODO: More idiomatic version currently doesn't compile:
         //  https://github.com/Rust-GPU/rust-gpu/issues/241#issuecomment-3005693043
-        let block_write_offset = block_index as usize * CHACHA8_BLOCK_WORDS;
+        let block_write_offset = usize::cast_from(block_index) * CHACHA8_BLOCK_WORDS;
         #[expect(clippy::manual_memcpy, reason = "Doesn't compile under rust-gpu")]
         for offset in 0..CHACHA8_BLOCK_WORDS {
             chacha8_keystream[block_write_offset + offset] = block[offset];
@@ -180,7 +182,7 @@ pub unsafe fn compute_f1(
         let y = compute_f1_impl(X::from(x), &chacha8_keystream);
 
         let (bucket_index, r) = y.into_bucket_index_and_r();
-        let bucket_size = &mut bucket_sizes[bucket_index as usize];
+        let bucket_size = &mut bucket_sizes[usize::cast_from(bucket_index)];
         // SAFETY: TODO: Probably should not be unsafe to begin with:
         //  https://github.com/Rust-GPU/rust-gpu/pull/394#issuecomment-3316594485
         let bucket_offset = unsafe {
@@ -189,11 +191,13 @@ pub unsafe fn compute_f1(
 
         // SAFETY: Bucket size upper bound is known statically to be [`MAX_BUCKET_SIZE`], so
         // `bucket_offset` is always within bounds
-        unsafe { buckets[bucket_index as usize].get_unchecked_mut(bucket_offset as usize) }.write(
-            PositionR {
-                position: Position::from_u32(x),
-                r,
-            },
-        );
+        unsafe {
+            buckets[usize::cast_from(bucket_index)]
+                .get_unchecked_mut(usize::cast_from(bucket_offset))
+        }
+        .write(PositionR {
+            position: Position::from_u32(x),
+            r,
+        });
     }
 }

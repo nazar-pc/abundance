@@ -14,6 +14,7 @@ use async_lock::{
     RwLockUpgradableReadGuardArc as AsyncRwLockUpgradableReadGuard,
 };
 use async_trait::async_trait;
+use cast_as::CastFrom;
 use futures::{FutureExt, Stream, StreamExt, select};
 use std::pin::Pin;
 use std::sync::Arc as StdArc;
@@ -36,7 +37,8 @@ impl SuperSegmentHeaders {
     /// Push a new super segment header to the cache if it is the next super segment header.
     /// Otherwise, skip the push.
     fn push(&mut self, new_segment_header: SuperSegmentHeader) {
-        if self.super_segment_headers.len() as u64 == u64::from(new_segment_header.index.as_inner())
+        if u64::cast_from(self.super_segment_headers.len())
+            == u64::from(new_segment_header.index.as_inner())
         {
             self.super_segment_headers.push(new_segment_header);
         }
@@ -53,7 +55,7 @@ impl SuperSegmentHeaders {
             .iter()
             .map(|super_segment_index| {
                 self.super_segment_headers
-                    .get(u64::from(*super_segment_index) as usize)
+                    .get(usize::cast_from(u64::from(*super_segment_index)))
                     .copied()
             })
             .collect::<Vec<_>>()
@@ -64,7 +66,7 @@ impl SuperSegmentHeaders {
         self.super_segment_headers
             .iter()
             .rev()
-            .take(limit as usize)
+            .take(usize::cast_from(limit))
             .rev()
             .copied()
             .map(Some)
@@ -113,9 +115,9 @@ impl SuperSegmentHeaders {
     {
         let mut extra_super_segment_headers = Vec::new();
         let mut super_segment_index_offset =
-            SuperSegmentIndex::from(self.super_segment_headers.len() as u64);
+            SuperSegmentIndex::from(u64::cast_from(self.super_segment_headers.len()));
         let segment_index_step =
-            SuperSegmentIndex::from(MAX_SUPER_SEGMENT_HEADERS_PER_REQUEST as u64);
+            SuperSegmentIndex::from(u64::cast_from(MAX_SUPER_SEGMENT_HEADERS_PER_REQUEST));
 
         'outer: loop {
             let from = super_segment_index_offset;
@@ -237,11 +239,13 @@ where
                     // skipped when not processed in time or lost while the source is restarting),
                     // download missing headers before handling this one to not end up with a gap
                     loop {
-                        let cached_count = super_segment_headers
-                            .read()
-                            .await
-                            .super_segment_headers
-                            .len() as u64;
+                        let cached_count = u64::cast_from(
+                            super_segment_headers
+                                .read()
+                                .await
+                                .super_segment_headers
+                                .len(),
+                        );
                         if cached_count >= u64::from(super_segment_index.as_inner()) {
                             break;
                         }

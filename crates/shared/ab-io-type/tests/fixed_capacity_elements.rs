@@ -5,11 +5,14 @@
 //! elements. Parsing must reject a length above the capacity and invalid elements, including
 //! unused ones.
 
+#![feature(const_trait_impl)]
+
 use ab_io_type::fixed_capacity_bytes::FixedCapacityBytes;
 use ab_io_type::fixed_capacity_elements::FixedCapacityElements;
 use ab_io_type::fixed_capacity_string::FixedCapacityString;
 use ab_io_type::trivial_type::TrivialType;
 use ab_io_type::unaligned::Unaligned;
+use cast_as::CastFrom;
 
 #[derive(Debug, Default, Copy, Clone, PartialEq, Eq, TrivialType)]
 #[repr(C)]
@@ -65,7 +68,7 @@ macro_rules! check_layout {
         let expected: &[u8] = &$expected;
 
         assert_eq!(size_of::<Container>(), expected.len());
-        assert_eq!(Container::SIZE as usize, expected.len());
+        assert_eq!(usize::cast_from(Container::SIZE), expected.len());
         assert_eq!(align_of::<Container>(), align_of::<$element>());
 
         let container = Container::try_from_slice(&$elements).unwrap();
@@ -227,11 +230,11 @@ fn size_limits() {
     #[cfg(target_pointer_width = "64")]
     {
         assert_eq!(
-            FixedCapacityBytes::<{ u32::MAX as usize - 4 }>::SIZE,
+            FixedCapacityBytes::<{ usize::cast_from(u32::MAX) - 4 }>::SIZE,
             u32::MAX
         );
         assert_eq!(
-            FixedCapacityString::<{ u32::MAX as usize - 4 }>::SIZE,
+            FixedCapacityString::<{ usize::cast_from(u32::MAX) - 4 }>::SIZE,
             u32::MAX
         );
         assert_eq!(
@@ -240,7 +243,10 @@ fn size_limits() {
         );
     }
     // Zero-sized elements only need space for the length
-    assert_eq!(FixedCapacityElements::<(), { u32::MAX as usize }>::SIZE, 4);
+    assert_eq!(
+        FixedCapacityElements::<(), { usize::cast_from(u32::MAX) }>::SIZE,
+        4
+    );
 }
 
 #[test]

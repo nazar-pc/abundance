@@ -10,6 +10,7 @@ use crate::hashes::Blake3Hash;
 use crate::transaction::owned::{OwnedTransaction, OwnedTransactionError};
 use ab_io_type::alignment::Alignment;
 use ab_io_type::trivial_type::TrivialType;
+use cast_as::CastFrom;
 use core::ops::Deref;
 use derive_more::{Deref, DerefMut, Display, From, Into};
 
@@ -184,10 +185,8 @@ impl<'a> Transaction<'a> {
             return None;
         }
 
-        // Lossless, the crate only compiles for targets where `usize` is at least 32 bits (see the
-        // assertion in the crate root)
-        let payload = payload as usize;
-        let seal = seal as usize;
+        let payload = usize::cast_from(payload);
+        let seal = usize::cast_from(seal);
 
         let (read_slots, remainder) =
             TransactionSlot::slice_from_bytes(remainder, usize::from(read_slots))?;

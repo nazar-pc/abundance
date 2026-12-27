@@ -7,6 +7,7 @@
 )]
 
 use ab_merkle_tree::blake3::MerkleMountainRange;
+use cast_as::CastFrom;
 use criterion::{Criterion, criterion_group, criterion_main};
 use std::hint::black_box;
 use std::mem::MaybeUninit;
@@ -30,7 +31,7 @@ fn mmr<const MAX_N: u64>(c: &mut Criterion) {
     // SAFETY: Data structure filled with zeroes is a valid invariant
     let mut input = unsafe { Box::<[[u8; 32]; U64_TO_USIZE::<MAX_N>]>::new_zeroed().assume_init() };
     for (index, input) in input.iter_mut().enumerate() {
-        *input = [(index % u8::MAX as usize + 1) as u8; 32];
+        *input = [(index % usize::from(u8::MAX) + 1) as u8; 32];
     }
 
     // Aggregate all leaves in bulk and compute the root
@@ -75,7 +76,13 @@ fn mmr<const MAX_N: u64>(c: &mut Criterion) {
         for (index, leaf) in input.iter().enumerate() {
             let (root, proof) = mmr.add_leaf_and_compute_proof_in(leaf, &mut proof).unwrap();
             if indices.contains(&index) {
-                snapshots.push((root, proof.to_vec(), index as u64, *leaf, index as u64 + 1));
+                snapshots.push((
+                    root,
+                    proof.to_vec(),
+                    u64::cast_from(index),
+                    *leaf,
+                    u64::cast_from(index) + 1,
+                ));
             }
         }
 

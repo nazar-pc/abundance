@@ -24,6 +24,7 @@ name = "erasure-coding"
 harness = false
 
 [dependencies]
+cast-as = { workspace = true, features = ["const-trait"] }
 rayon = { workspace = true, optional = true }
 reed-solomon-simd = { workspace = true }
 thiserror = { workspace = true, default-features = false }

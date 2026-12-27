@@ -3,6 +3,7 @@ use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::wots_plus_c_seal::{
     WotsPlusCSealKeyIndex, WotsPlusCSealPublicSeed, WotsPlusCSealSecretSeed,
 };
+use cast_as::CastFrom;
 use criterion::{Criterion, Throughput, criterion_group, criterion_main};
 use std::hint::black_box;
 
@@ -23,7 +24,7 @@ fn criterion_benchmark(c: &mut Criterion) {
         keys.map(|key| Blake3Hash::new(single_block_hash(&u32::from(key).to_le_bytes()).unwrap()));
 
     let mut group = c.benchmark_group("wots-plus-c-seal");
-    group.throughput(Throughput::Elements(u64::try_from(BATCH).unwrap()));
+    group.throughput(Throughput::Elements(u64::cast_from(BATCH)));
 
     group.bench_function("public-key", |b| {
         b.iter(|| {

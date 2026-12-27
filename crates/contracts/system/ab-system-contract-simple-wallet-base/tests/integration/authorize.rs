@@ -17,6 +17,7 @@ use ab_io_type::trivial_type::TrivialType;
 use ab_system_contract_code::CodeExt;
 use ab_system_contract_simple_wallet_base::seal::hash_and_sign;
 use ab_system_contract_simple_wallet_base::{Seal, SimpleWalletBase};
+use cast_as::CastFrom;
 use schnorrkel::{ExpansionMode, MiniSecretKey};
 
 #[test]
@@ -104,8 +105,8 @@ fn seal_at_misaligned_address_is_accepted() {
             "A seal can't be misaligned, `authorize()` no longer needs an unaligned read"
         );
     }
-    let mut buffer = [0_u64; Seal::SIZE as usize / size_of::<u64>() + 1];
-    let seal_bytes = &mut buffer.as_bytes_mut()[1..][..Seal::SIZE as usize];
+    let mut buffer = [0_u64; usize::cast_from(Seal::SIZE) / size_of::<u64>() + 1];
+    let seal_bytes = &mut buffer.as_bytes_mut()[1..][..usize::cast_from(Seal::SIZE)];
     seal_bytes.copy_from_slice(seal.as_bytes());
 
     let slots = TxHandlerSlots::from_buffer(&[], &0).unwrap();

@@ -1,6 +1,7 @@
 use ab_core_primitives::block::{BlockNumber, BlockRoot};
 use ab_core_primitives::transaction::TransactionHash;
 use ab_core_primitives::transaction::owned::OwnedTransaction;
+use cast_as::CastFrom;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::num::{NonZeroU8, NonZeroU64, NonZeroUsize};
 
@@ -120,7 +121,7 @@ impl TransactionPool {
             return Err(TransactionAddError::TooManyTransactions);
         }
 
-        let tx_size = tx.buffer().len() as usize;
+        let tx_size = usize::cast_from(tx.buffer().len());
         if self.limits.size.get() - self.total_size < tx_size {
             return Err(TransactionAddError::TotalSizeTooLarge);
         }
@@ -197,7 +198,7 @@ impl TransactionPool {
 
     fn remove_single_tx(&mut self, tx_hash: &TransactionHash) {
         if let Some(tx) = self.transactions.remove(tx_hash) {
-            self.total_size -= tx.tx.buffer().len() as usize;
+            self.total_size -= usize::cast_from(tx.tx.buffer().len());
 
             let block_root = &tx.tx.transaction().header.block_root;
             // The entry is kept even when it becomes empty, new transactions can still be added at
@@ -228,7 +229,7 @@ impl TransactionPool {
                 if let Some(tx_hashes) = self.by_block_root.remove(existing_block_root) {
                     for tx_hash in tx_hashes.txs {
                         if let Some(tx) = self.transactions.remove(&tx_hash) {
-                            self.total_size -= tx.tx.buffer().len() as usize;
+                            self.total_size -= usize::cast_from(tx.tx.buffer().len());
                         }
                     }
                 }

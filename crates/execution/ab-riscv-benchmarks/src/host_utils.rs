@@ -2,6 +2,7 @@ use crate::ed25519::{Ed25519PublicKey, Ed25519Signature};
 use ab_blake3::{CHUNK_LEN, OUT_LEN};
 use ab_contract_file::instruction::{ContractInstruction, ContractRegister};
 use ab_io_type::trivial_type::TrivialType;
+use cast_as::CastFrom;
 use core::mem::offset_of;
 
 /// Contract file bytes
@@ -32,10 +33,10 @@ impl Blake3HashChunkInternalArgs {
     /// Create a new instance
     pub fn new(internal_args_addr: u64, chunk: [u8; CHUNK_LEN]) -> Self {
         Self {
-            chunk_ptr: internal_args_addr + offset_of!(Self, chunk) as u64,
+            chunk_ptr: internal_args_addr + u64::cast_from(offset_of!(Self, chunk)),
             chunk_size: CHUNK_LEN as u32,
             chunk_capacity: CHUNK_LEN as u32,
-            result_ptr: internal_args_addr + offset_of!(Self, result) as u64,
+            result_ptr: internal_args_addr + u64::cast_from(offset_of!(Self, result)),
             chunk,
             result: [0; _],
         }
@@ -85,16 +86,16 @@ impl Ed25519VerifyInternalArgs {
         message: [u8; OUT_LEN],
     ) -> Self {
         Self {
-            public_key_ptr: internal_args_addr + offset_of!(Self, public_key) as u64,
+            public_key_ptr: internal_args_addr + u64::cast_from(offset_of!(Self, public_key)),
             public_key_size: Ed25519PublicKey::SIZE as u32,
             public_key_capacity: Ed25519PublicKey::SIZE as u32,
-            signature_ptr: internal_args_addr + offset_of!(Self, signature) as u64,
+            signature_ptr: internal_args_addr + u64::cast_from(offset_of!(Self, signature)),
             signature_size: Ed25519Signature::SIZE as u32,
             signature_capacity: Ed25519Signature::SIZE as u32,
-            message_ptr: internal_args_addr + offset_of!(Self, message) as u64,
+            message_ptr: internal_args_addr + u64::cast_from(offset_of!(Self, message)),
             message_size: OUT_LEN as u32,
             message_capacity: OUT_LEN as u32,
-            result_ptr: internal_args_addr + offset_of!(Self, result) as u64,
+            result_ptr: internal_args_addr + u64::cast_from(offset_of!(Self, result)),
             public_key,
             signature,
             message,

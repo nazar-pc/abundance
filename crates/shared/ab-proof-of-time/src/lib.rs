@@ -4,6 +4,7 @@
     any(all(not(miri), target_arch = "aarch64"), target_arch = "x86_64"),
     feature(portable_simd)
 )]
+#![feature(const_convert, const_trait_impl)]
 #![no_std]
 
 mod aes;

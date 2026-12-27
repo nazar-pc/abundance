@@ -1,3 +1,5 @@
+#![feature(const_trait_impl)]
+
 pub mod authorize;
 #[cfg(feature = "payload-builder")]
 pub mod basic;

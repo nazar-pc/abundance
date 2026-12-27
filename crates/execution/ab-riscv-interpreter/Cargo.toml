@@ -31,6 +31,7 @@ required-features = ["alloc"]
 [dependencies]
 ab-riscv-macros = { workspace = true, features = ["proc-macro"] }
 ab-riscv-primitives = { workspace = true }
+cast-as = { workspace = true, features = ["const-trait"] }
 const-fn-specialization = { workspace = true }
 no-panic-const = { workspace = true, optional = true }
 replace_with = { workspace = true }

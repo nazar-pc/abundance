@@ -6,6 +6,7 @@ use ab_contract_file::{
 };
 use ab_contracts_common::metadata::ContractMetadataKind;
 use ab_io_type::trivial_type::TrivialType;
+use cast_as::CastFrom;
 use core::assert_matches;
 use core::io::BorrowedBuf;
 use core::mem::offset_of;
@@ -128,7 +129,7 @@ fn method_addresses() {
         .collect::<Vec<_>>();
     assert_eq!(iterated_methods, expected_methods);
 
-    let mut contract_memory = vec![0; contract_file.contract_memory_size() as usize];
+    let mut contract_memory = vec![0; usize::cast_from(contract_file.contract_memory_size())];
     assert!(
         contract_file.initialize_contract_memory(
             BorrowedBuf::from(contract_memory.as_mut_slice()).unfilled()
@@ -136,7 +137,7 @@ fn method_addresses() {
     );
     for ((_, address, size), method) in expected_methods.into_iter().zip(&methods) {
         assert_eq!(
-            &contract_memory[address as usize..][..size as usize],
+            &contract_memory[usize::cast_from(address)..][..usize::cast_from(size)],
             method.as_slice()
         );
     }
@@ -155,7 +156,8 @@ fn method_range_overflow() {
         offset: code_offset,
         size: u32::MAX,
     };
-    file[ContractFileHeader::SIZE as usize..][..ContractFileMethodMetadata::SIZE as usize]
+    file[usize::cast_from(ContractFileHeader::SIZE)..]
+        [..usize::cast_from(ContractFileMethodMetadata::SIZE)]
         .copy_from_slice(method_metadata.as_bytes());
 
     assert_matches!(
@@ -181,7 +183,8 @@ fn method_at_end_of_code() {
         offset: file_size,
         size: 0,
     };
-    file[ContractFileHeader::SIZE as usize..][..ContractFileMethodMetadata::SIZE as usize]
+    file[usize::cast_from(ContractFileHeader::SIZE)..]
+        [..usize::cast_from(ContractFileMethodMetadata::SIZE)]
         .copy_from_slice(method_metadata.as_bytes());
 
     let result = ContractFile::parse(&file, |_| Ok(()));

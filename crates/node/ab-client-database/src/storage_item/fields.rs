@@ -19,6 +19,7 @@ use ab_aligned_buffer::alignment::{Align16, Alignment};
 use ab_aligned_buffer::reader::SharedAlignedBufferReader;
 use ab_aligned_buffer::{AllocationError, SharedAlignedBuffer};
 use ab_io_type::trivial_type::{AnyBitPattern, TrivialType};
+use cast_as::CastFrom;
 use std::any::type_name;
 use std::slice;
 
@@ -187,8 +188,7 @@ impl<'a> AppendingFieldsWriter<'a> {
         );
 
         buffer.append(num_fields.as_bytes())?;
-        let next_length_offset =
-            usize::try_from(buffer.len()).expect("`u32` always fits into `usize`; qed");
+        let next_length_offset = usize::cast_from(buffer.len());
         for _ in 0..num_fields {
             buffer.append(0_u32.as_bytes())?;
         }
@@ -234,7 +234,7 @@ impl<'a> FieldsReader<'a> {
             })
             .expect("At most `u32::MAX / 4` fields of at most `u32::MAX` bytes each; qed");
         let available_bytes = reader.remaining().len();
-        if usize::try_from(fields_size) != Ok(available_bytes) {
+        if usize::cast_from(fields_size) != available_bytes {
             return Err(StorageItemError::InvalidFieldLengths {
                 fields_size,
                 available_bytes,

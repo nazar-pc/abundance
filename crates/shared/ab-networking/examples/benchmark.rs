@@ -5,6 +5,7 @@ use ab_networking::utils::piece_provider::{NoPieceValidator, PieceProvider, Piec
 use ab_networking::{Config, Node};
 use async_lock::Semaphore;
 use backon::{ExponentialBuilder, Retryable};
+use cast_as::CastFrom;
 use clap::Parser;
 use futures::StreamExt;
 use futures::channel::oneshot;
@@ -212,7 +213,7 @@ async fn simple_benchmark(node: Node, max_pieces: usize, start_with: usize, retr
     let piece_provider = PieceProvider::new(node, NoPieceValidator, Arc::new(Semaphore::new(100)));
     let mut total_duration = Duration::default();
     for i in start_with..(start_with + max_pieces) {
-        let piece_index = PieceIndex::from(i as u64);
+        let piece_index = PieceIndex::from(u64::cast_from(i));
         let start = Instant::now();
         let piece =
             get_piece_from_dsn_cache_with_retries(&piece_provider, piece_index, u32::from(retries))
@@ -270,9 +271,9 @@ async fn parallel_benchmark(
     let mut pure_total_duration = Duration::default();
     let mut pending_pieces = (start_with..(start_with + max_pieces))
         .cycle()
-        .take(max_pieces * repeat as usize)
+        .take(max_pieces * usize::from(repeat))
         .map(|i| {
-            let piece_index = PieceIndex::from(i as u64);
+            let piece_index = PieceIndex::from(u64::cast_from(i));
             async move {
                 let start = Instant::now();
 

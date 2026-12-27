@@ -1,6 +1,7 @@
 use crate::shader::constants::NUM_S_BUCKETS;
 use crate::shader::mark_found_proofs::{S_BUCKETS_PER_INVOCATION, WORKGROUP_SIZE};
 use crate::shader::select_shader_features_limits;
+use cast_as::CastFrom;
 use chacha20::ChaCha8Rng;
 use futures::executor::block_on;
 use rand::prelude::*;
@@ -29,8 +30,8 @@ fn mark_found_proofs_gpu() {
     };
 
     for (s_bucket, &bucket_size) in bucket_sizes.iter().enumerate() {
-        let found_proof = actual_found_proofs[s_bucket / u8::BITS as usize]
-            & (1 << (s_bucket % u8::BITS as usize));
+        let found_proof = actual_found_proofs[s_bucket / usize::cast_from(u8::BITS)]
+            & (1 << (s_bucket % usize::cast_from(u8::BITS)));
 
         assert_eq!(found_proof != 0, bucket_size > 0, "s_bucket={s_bucket}");
     }
@@ -38,7 +39,7 @@ fn mark_found_proofs_gpu() {
 
 async fn mark_found_proofs(
     bucket_sizes: &[u32; NUM_S_BUCKETS],
-) -> Option<Box<[u8; NUM_S_BUCKETS / u8::BITS as usize]>> {
+) -> Option<Box<[u8; NUM_S_BUCKETS / usize::cast_from(u8::BITS)]>> {
     let backends = Backends::from_env().unwrap_or(Backends::METAL | Backends::VULKAN);
     let instance = Instance::new(InstanceDescriptor {
         backends,
@@ -74,7 +75,7 @@ async fn mark_found_proofs(
 async fn mark_found_proofs_adapter(
     bucket_sizes: &[u32; NUM_S_BUCKETS],
     adapter: Adapter,
-) -> Option<Box<[u8; NUM_S_BUCKETS / u8::BITS as usize]>> {
+) -> Option<Box<[u8; NUM_S_BUCKETS / usize::cast_from(u8::BITS)]>> {
     let (shader, required_features, required_limits) = select_shader_features_limits(&adapter)?;
 
     let (device, queue) = adapter
@@ -147,7 +148,9 @@ async fn mark_found_proofs_adapter(
 
     let found_proofs_host = device.create_buffer(&BufferDescriptor {
         label: None,
-        size: size_of::<[u8; NUM_S_BUCKETS / u8::BITS as usize]>() as BufferAddress,
+        size: BufferAddress::cast_from(
+            size_of::<[u8; NUM_S_BUCKETS / usize::cast_from(u8::BITS)]>(),
+        ),
         usage: BufferUsages::MAP_READ | BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });
@@ -205,7 +208,7 @@ async fn mark_found_proofs_adapter(
             .get_mapped_range(..)
             .unwrap()
             .as_ptr()
-            .cast::<[u8; NUM_S_BUCKETS / u8::BITS as usize]>();
+            .cast::<[u8; NUM_S_BUCKETS / usize::cast_from(u8::BITS)]>();
         // SAFETY: The pointer points to correctly initialized and aligned memory
         Box::new(unsafe { *found_proofs_host_ptr })
     };

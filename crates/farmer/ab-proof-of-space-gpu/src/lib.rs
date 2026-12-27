@@ -18,12 +18,14 @@
         portable_simd
     )
 )]
-#![feature(const_block_items, generic_const_items, step_trait)]
-#![expect(incomplete_features, reason = "generic_const_*")]
-#![cfg_attr(
-    all(test, not(target_arch = "spirv")),
-    feature(const_convert, const_trait_impl)
+#![feature(
+    const_block_items,
+    const_convert,
+    const_trait_impl,
+    generic_const_items,
+    step_trait
 )]
+#![expect(incomplete_features, reason = "generic_const_*")]
 #![cfg_attr(
     all(test, not(any(miri, target_arch = "spirv"))),
     feature(maybe_uninit_fill)

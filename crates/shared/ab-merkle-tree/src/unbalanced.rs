@@ -4,19 +4,21 @@ use crate::{MerkleHasher, MerkleHasherForTreeSize, SizeIndependentMerkleHasher};
 use alloc::boxed::Box;
 #[cfg(feature = "alloc")]
 use alloc::vec::Vec;
+use cast_as::CastFrom;
 use core::cmp::Ordering;
 use core::iter::TrustedLen;
 use core::marker::PhantomCovariant;
 use core::mem::MaybeUninit;
 
 /// Number of elements in a proof for a tree with `MAX_N` leaves
-pub const PROOF_ELEMENTS<const MAX_N: u64>: usize = MAX_N.next_power_of_two().ilog2() as usize;
-const STACK_SIZE<const MAX_N: u64>: usize = MAX_N.next_power_of_two().ilog2() as usize + 1;
+pub const PROOF_ELEMENTS<const MAX_N: u64>: usize =
+    usize::cast_from(MAX_N.next_power_of_two().ilog2());
+const STACK_SIZE<const MAX_N: u64>: usize = usize::cast_from(MAX_N.next_power_of_two().ilog2()) + 1;
 /// Number of leaves in the buffer of [`UnbalancedMerkleTree::compute_root_only()`] and
 /// [`UnbalancedMerkleTree::compute_root_and_proof_in()`], which doesn't need to be larger than the
 /// largest perfect subtree of `MAX_N` leaves
 const BUFFER_NUM_LEAVES_FOR<const MAX_N: u64, H: MerkleHasher>: usize =
-    if MAX_N < BUFFER_NUM_LEAVES::<H> as u64 {
+    if MAX_N < u64::cast_from(BUFFER_NUM_LEAVES::<H>) {
         match MAX_N.checked_ilog2() {
             Some(height) => 2usize.pow(height),
             None => 1,
@@ -28,7 +30,7 @@ const SUPPORTED_LEAVES_ARRAY_SIZE<const N: usize>: usize = {
     assert!(N != 0, "Number of leaves must be greater than 0");
     0
 };
-const USIZE_TO_U64<const N: usize>: u64 = N as u64;
+const USIZE_TO_U64<const N: usize>: u64 = u64::cast_from(N);
 
 /// Merkle Tree variant that has pre-hashed leaves with arbitrary number of elements.
 ///
@@ -130,7 +132,7 @@ where
             let mut current = hash.into();
 
             // Every bit set to `1` corresponds to an active Merkle Tree level
-            let lowest_active_levels = num_leaves.trailing_ones() as usize;
+            let lowest_active_levels = usize::cast_from(num_leaves.trailing_ones());
             for item in stack.iter().take(lowest_active_levels) {
                 current = hasher.hash_pair(&[*item, current]);
             }
@@ -238,7 +240,7 @@ where
         num_leaves: u64,
         num_buffered: usize,
     ) {
-        let first_leaf = num_leaves - num_buffered as u64;
+        let first_leaf = num_leaves - u64::cast_from(num_buffered);
         // SAFETY: `num_buffered` is not larger than the buffer, and these leaves are initialized.
         // Subtrees start at multiples of their sizes because the buffer does, and end within
         // `num_leaves`, which is not larger than `MAX_N`, as `Self::push_subtree()` requires.
@@ -247,8 +249,8 @@ where
                 Self::push_subtree::<MAX_N>(
                     hasher,
                     stack,
-                    first_leaf + offset as u64,
-                    height as usize,
+                    first_leaf + u64::cast_from(offset),
+                    usize::cast_from(height),
                     root,
                 );
             });
@@ -269,7 +271,7 @@ where
         let mut stack_bits = num_leaves;
 
         {
-            let lowest_active_level = stack_bits.trailing_zeros() as usize;
+            let lowest_active_level = usize::cast_from(stack_bits.trailing_zeros());
             // Reuse `stack[0]` for resulting value
             // SAFETY: Active level must have been set successfully before, hence it exists
             stack[0] = *unsafe { stack.get_unchecked(lowest_active_level) };
@@ -279,9 +281,9 @@ where
 
         // Hash remaining peaks (if any) of the potentially unbalanced tree together
         loop {
-            let lowest_active_level = stack_bits.trailing_zeros() as usize;
+            let lowest_active_level = usize::cast_from(stack_bits.trailing_zeros());
 
-            if lowest_active_level == u64::BITS as usize {
+            if lowest_active_level == usize::cast_from(u64::BITS) {
                 break;
             }
 
@@ -398,7 +400,7 @@ where
         while let Some(height) = (target - *processed).checked_ilog2() {
             // The largest subtree that fits into the remaining zero leaves and starts at a multiple
             // of its size
-            let height = height.min(processed.trailing_zeros()) as usize;
+            let height = usize::cast_from(height.min(processed.trailing_zeros()));
 
             while *zeros_height < height {
                 // SAFETY: `height` is at most `log2(MAX_N)`, which is within `STACK_SIZE`
@@ -435,7 +437,7 @@ where
         mut node: [u8; H::OUT_LEN],
     ) {
         // Every bit set to `1` corresponds to an active Merkle Tree level
-        let active_levels = (processed >> height).trailing_ones() as usize;
+        let active_levels = usize::cast_from((processed >> height).trailing_ones());
         for item in stack.iter().skip(height).take(active_levels) {
             node = hasher.hash_pair(&[*item, node]);
         }
@@ -676,7 +678,7 @@ where
             let mut current = hash.into();
 
             // Every bit set to `1` corresponds to an active Merkle Tree level
-            let lowest_active_levels = num_leaves.trailing_ones() as usize;
+            let lowest_active_levels = usize::cast_from(num_leaves.trailing_ones());
 
             if current_index == target_index {
                 for item in stack.iter().take(lowest_active_levels) {
@@ -734,7 +736,7 @@ where
         let mut stack_bits = num_leaves;
 
         {
-            let lowest_active_level = stack_bits.trailing_zeros() as usize;
+            let lowest_active_level = usize::cast_from(stack_bits.trailing_zeros());
             // Reuse `stack[0]` for resulting value
             // SAFETY: Active level must have been set successfully before, hence it exists
             stack[0] = *unsafe { stack.get_unchecked(lowest_active_level) };
@@ -746,9 +748,9 @@ where
         // proof hashes
         let mut merged_peaks = false;
         loop {
-            let lowest_active_level = stack_bits.trailing_zeros() as usize;
+            let lowest_active_level = usize::cast_from(stack_bits.trailing_zeros());
 
-            if lowest_active_level == u64::BITS as usize {
+            if lowest_active_level == usize::cast_from(u64::BITS) {
                 break;
             }
 
@@ -805,7 +807,7 @@ where
         Item: Into<[u8; H::OUT_LEN]>,
         Iter: IntoIterator<Item = Item>,
     {
-        let target_index = target_index as u64;
+        let target_index = u64::cast_from(target_index);
         let mut buffer =
             [MaybeUninit::<[u8; H::OUT_LEN]>::uninit(); BUFFER_NUM_LEAVES_FOR::<MAX_N, H>];
         let mut num_leaves = 0u64;
@@ -870,7 +872,7 @@ where
         // in the stack, one of which contains it, and each of these merges wrote the other one into
         // the proof at its level, which is within the proof because the merged node has at most
         // `MAX_N` leaves.
-        let mut proof_length = target_level as usize;
+        let mut proof_length = usize::cast_from(target_level);
         // Peaks are at levels of bits set to `1` in the number of leaves and are hashed together
         // from the lowest to the highest
         let mut peaks = (0..u64::BITS)
@@ -922,12 +924,12 @@ where
         num_leaves: u64,
         num_buffered: usize,
     ) {
-        let first_leaf = num_leaves - num_buffered as u64;
+        let first_leaf = num_leaves - u64::cast_from(num_buffered);
         // Index of the target leaf in the buffer, or the number of buffered leaves if it is not
         // there
         let target_offset = target_index
             .wrapping_sub(first_leaf)
-            .min(num_buffered as u64) as usize;
+            .min(u64::cast_from(num_buffered)) as usize;
         let mut start = 0;
         while start < num_buffered {
             let end = match start.cmp(&target_offset) {
@@ -941,11 +943,11 @@ where
             unsafe {
                 hash_buffered_leaves(hasher, buffer, start, end, |offset, height, mut node| {
                     // Subtrees are pushed the same way as in `Self::push_subtree()`
-                    let processed = first_leaf + offset as u64;
-                    let height = height as usize;
+                    let processed = first_leaf + u64::cast_from(offset);
+                    let height = usize::cast_from(height);
 
                     // Every bit set to `1` corresponds to an active Merkle Tree level
-                    let active_levels = (processed >> height).trailing_ones() as usize;
+                    let active_levels = usize::cast_from((processed >> height).trailing_ones());
                     for (level, item) in stack.iter().enumerate().skip(height).take(active_levels) {
                         // The node is at the odd position `processed >> level` of its level and
                         // the one in the stack is right before it, so if one of them contains the
@@ -1116,6 +1118,6 @@ where
         // hashers that ignore the number of leaves.
         let (_lower, upper) = leaves.size_hint();
 
-        Some(H::new_for_tree_size(context, u64::try_from(upper?).ok()?))
+        Some(H::new_for_tree_size(context, u64::cast_from(upper?)))
     }
 }

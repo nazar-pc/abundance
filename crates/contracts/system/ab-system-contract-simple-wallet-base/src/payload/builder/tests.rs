@@ -30,6 +30,7 @@ use ab_core_primitives::address::Address;
 use ab_io_type::maybe_data::MaybeData;
 use ab_io_type::metadata::IoTypeMetadataKind;
 use ab_io_type::trivial_type::TrivialType;
+use cast_as::CastFrom;
 use core::ffi::c_void;
 use core::mem::MaybeUninit;
 use core::ptr::NonNull;
@@ -1254,7 +1255,7 @@ fn payload_empty() {
     let builder = TransactionPayloadBuilder::new(1024, 0).unwrap();
     assert_eq!(builder.payload.as_slice(), &[0]);
     let payload = builder.into_aligned_bytes().unwrap();
-    assert_eq!(payload.as_slice(), &[0; u128::SIZE as usize]);
+    assert_eq!(payload.as_slice(), &[0; usize::cast_from(u128::SIZE)]);
     assert_decoded(payload.as_u128_slice(), &[], &[]);
 
     // With room for the header only, no method call can be added
@@ -1329,7 +1330,7 @@ fn payload_max_size_above_max_capacity() {
         OwnedAlignedBuffer::<Align16>::MAX_CAPACITY
     );
     let payload = builder.into_aligned_bytes().unwrap();
-    assert_eq!(payload.as_slice(), &[0; u128::SIZE as usize]);
+    assert_eq!(payload.as_slice(), &[0; usize::cast_from(u128::SIZE)]);
 }
 
 #[test]

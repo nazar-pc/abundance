@@ -25,6 +25,7 @@ use crate::wots_plus_c_seal::{
 use ab_aligned_buffer::OwnedAlignedBuffer;
 use ab_aligned_buffer::alignment::Align16;
 use ab_io_type::trivial_type::TrivialType;
+use cast_as::CastFrom;
 use core::num::{NonZeroU16, NonZeroU32};
 
 fn prefix(shard_index: u32) -> BlockHeaderPrefix {
@@ -129,12 +130,12 @@ fn with_shared_parts(
     prefix: &BlockHeaderPrefix,
     consensus_info: &BlockHeaderConsensusInfo,
 ) -> OwnedAlignedBuffer {
-    let consensus_info_offset = (BlockHeaderPrefix::SIZE + BlockHeaderResult::SIZE) as usize;
+    let consensus_info_offset = usize::cast_from(BlockHeaderPrefix::SIZE + BlockHeaderResult::SIZE);
     let bytes = [
         prefix.as_bytes(),
-        &header[BlockHeaderPrefix::SIZE as usize..consensus_info_offset],
+        &header[usize::cast_from(BlockHeaderPrefix::SIZE)..consensus_info_offset],
         consensus_info.as_bytes(),
-        &header[consensus_info_offset + BlockHeaderConsensusInfo::SIZE as usize..],
+        &header[consensus_info_offset + usize::cast_from(BlockHeaderConsensusInfo::SIZE)..],
     ]
     .concat();
     OwnedAlignedBuffer::from_bytes(&bytes)
@@ -375,7 +376,7 @@ fn check_seal_covers_bytes_before_it<Header>(
     let bytes = header.buffer().as_slice();
     assert_eq!(recovered_root(bytes), Some(seal_key_commitments_root));
 
-    let seal_offset = bytes.len() - usize::try_from(BlockHeaderSeal::MAX_SIZE).unwrap();
+    let seal_offset = bytes.len() - usize::cast_from(BlockHeaderSeal::MAX_SIZE);
     for offset in [seal_offset - 1, bytes.len() - 1] {
         let mut modified_bytes = OwnedAlignedBuffer::<Align16>::from_bytes(bytes);
         modified_bytes.as_mut_slice()[offset] ^= 1;

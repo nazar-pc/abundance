@@ -16,6 +16,7 @@ use ab_io_type::trivial_type::TrivialType;
 use ab_io_type::unaligned::Unaligned;
 use ab_merkle_tree::blake3::BalancedMerkleTree;
 use alloc::vec::Vec;
+use cast_as::CastFrom;
 use core::cmp::Ordering;
 use core::mem;
 use core::num::NonZeroU32;
@@ -421,8 +422,7 @@ impl Archiver {
             Ordering::Greater => {}
         }
 
-        let archived_bytes_usize = usize::try_from(archived_bytes)
-            .expect("`u32` always fits into `usize` on supported platforms; qed");
+        let archived_bytes_usize = usize::cast_from(archived_bytes);
         // Archived bytes are at the beginning of the header followed by the body
         let archived_header = header
             .split_off(..archived_bytes_usize.min(header.len()))
@@ -485,8 +485,7 @@ impl Archiver {
                             .checked_sub(archived_bytes_before)
                             .expect("Objects before archived bytes were removed already; qed");
                         let offset_in_segment = write_outcome.offset_in_segment
-                            + usize::try_from(offset_in_written_bytes)
-                                .expect("`u32` always fits into `usize` on supported platforms; qed");
+                            + usize::cast_from(offset_in_written_bytes);
                         let piece_position = u8::try_from(offset_in_segment / Record::SIZE).expect(
                             "Objects are inside block bytes that are in the segment, whose number of \
                             records fits into `u8`; qed",
@@ -808,10 +807,8 @@ impl SegmentDeriver {
 /// Size of a block with `header` and `body`
 #[inline(always)]
 fn block_size(header: &[u8], body: &[u8]) -> u64 {
-    let header_size = u64::try_from(header.len())
-        .expect("`usize` always fits into `u64` on supported platforms; qed");
-    let body_size = u64::try_from(body.len())
-        .expect("`usize` always fits into `u64` on supported platforms; qed");
+    let header_size = u64::cast_from(header.len());
+    let body_size = u64::cast_from(body.len());
     header_size
         .checked_add(body_size)
         .expect("Slices are smaller than `isize::MAX` bytes; qed")

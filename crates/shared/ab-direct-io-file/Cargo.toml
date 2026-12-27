@@ -20,6 +20,7 @@ all-features = true
 
 [dependencies]
 ab-aligned-buffer = { workspace = true }
+cast-as = { workspace = true, features = ["const-trait"] }
 parking_lot = { workspace = true }
 thiserror = { workspace = true }
 

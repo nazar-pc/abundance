@@ -15,6 +15,7 @@ use ab_core_primitives::segments::{
 };
 use ab_core_primitives::shard::ShardIndex;
 use ab_erasure_coding::ErasureCoding;
+use cast_as::CastFrom;
 use chacha20::ChaCha8Rng;
 use chacha20::rand_core::{Rng, SeedableRng};
 #[cfg(feature = "parallel")]
@@ -40,8 +41,10 @@ where
     O: Into<u32>,
 {
     let offset: u32 = offset.into();
-    let (size, data) = data[offset as usize..].split_first_chunk().unwrap();
-    &data[..u32::from_le_bytes(*size) as usize]
+    let (size, data) = data[usize::cast_from(offset)..]
+        .split_first_chunk()
+        .unwrap();
+    &data[..usize::cast_from(u32::from_le_bytes(*size))]
 }
 
 fn extract_data_from_source_record<O>(record: &Record, offset: O) -> &[u8]
@@ -233,7 +236,8 @@ fn archiver() {
                         &super_segment.header.root,
                         super_segment.segment_roots.len() as u32,
                         super_segment.header.max_segment_index.as_inner(),
-                        segment_index.first_piece_index() + PieceIndex::from(position as u64),
+                        segment_index.first_piece_index()
+                            + PieceIndex::from(u64::cast_from(position)),
                     ),
                 )
             })
@@ -358,7 +362,7 @@ fn archiver() {
                 .max_segment_index
                 .as_inner()
                 + SegmentIndex::ONE
-                + SegmentIndex::from(segment_position as u64);
+                + SegmentIndex::from(u64::cast_from(segment_position));
             let segment_position = SegmentPosition::from(segment_position as u32);
             let segment_proof = super_segment.proof_for_segment(segment_position).unwrap();
             for piece in archived_segment.pieces.iter_mut() {
@@ -390,7 +394,8 @@ fn archiver() {
                             &super_segment.header.root,
                             super_segment.segment_roots.len() as u32,
                             super_segment.header.max_segment_index.as_inner(),
-                            segment_index.first_piece_index() + PieceIndex::from(position as u64),
+                            segment_index.first_piece_index()
+                                + PieceIndex::from(u64::cast_from(position)),
                         ),
                     )
                 })
@@ -478,7 +483,8 @@ fn archiver() {
                         &super_segment.header.root,
                         super_segment.segment_roots.len() as u32,
                         super_segment.header.max_segment_index.as_inner(),
-                        segment_index.first_piece_index() + PieceIndex::from(position as u64),
+                        segment_index.first_piece_index()
+                            + PieceIndex::from(u64::cast_from(position)),
                     ),
                 )
             })
@@ -608,13 +614,13 @@ fn object_on_the_edge_of_segment() {
             - PARENT_SEGMENT_HEADER_ITEM_SIZE
             - BLOCK_CONTINUATION_ITEM_OVERHEAD
             // Block continuation segment item bytes (that didn't fit into the very first segment)
-            - left_unarchived_from_first_block as usize
+            - usize::cast_from(left_unarchived_from_first_block)
             - BLOCK_ITEM_OVERHEAD) as u32,
     };
     let mut mapped_bytes = [0u8; 32];
     rng.fill_bytes(&mut mapped_bytes);
     // Write mapped bytes at expected offset in source data
-    second_block[object_mapping.offset as usize..][..mapped_bytes.len()]
+    second_block[usize::cast_from(object_mapping.offset)..][..mapped_bytes.len()]
         .copy_from_slice(&mapped_bytes);
 
     // First, ensure that any smaller offset will get translated into the first archived segment;
@@ -646,7 +652,7 @@ fn object_on_the_edge_of_segment() {
     assert_eq!(
         archived_segments[1].pieces[PiecePosition::from(0)]
             .record
-            .as_flattened()[object_mapping[0].offset as usize..][..mapped_bytes.len()],
+            .as_flattened()[usize::cast_from(object_mapping[0].offset)..][..mapped_bytes.len()],
         mapped_bytes
     );
 }
@@ -695,7 +701,7 @@ fn many_small_blocks() {
             .segment_header
             .last_archived_block
             .number(),
-        BlockNumber::from(BLOCKS_PER_SEGMENT as u64 - 1)
+        BlockNumber::from(u64::cast_from(BLOCKS_PER_SEGMENT) - 1)
     );
     assert_eq!(
         archived_segments[0]

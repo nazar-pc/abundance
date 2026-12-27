@@ -3,6 +3,7 @@
 
 use ab_merkle_tree::blake3::{BalancedMerkleTree, SparseMerkleTree};
 use ab_merkle_tree::sparse::{Leaf, PROOF_ELEMENTS};
+use cast_as::CastFrom;
 use chacha20::ChaCha8Rng;
 use chacha20::rand_core::{Rng, SeedableRng};
 use criterion::{Criterion, criterion_group, criterion_main};
@@ -40,7 +41,7 @@ fn sparse_full<const BITS: u8, const N: usize>(c: &mut Criterion) {
     // SAFETY: Data structure filled with zeroes is a valid invariant
     let mut input = unsafe { Box::<[[u8; 32]; N]>::new_zeroed().assume_init() };
     for (index, input) in input.iter_mut().enumerate() {
-        *input = [(index % u8::MAX as usize + 1) as u8; 32];
+        *input = [(index % usize::from(u8::MAX) + 1) as u8; 32];
     }
 
     c.bench_function(&format!("{BITS}/sparse/compute-root-only"), |b| {
@@ -76,7 +77,7 @@ fn sparse_full<const BITS: u8, const N: usize>(c: &mut Criterion) {
                     (),
                     black_box(&root),
                     black_box(proof),
-                    black_box(index as u128),
+                    black_box(u128::cast_from(index)),
                     black_box(input[index]),
                 ));
             }
@@ -112,7 +113,7 @@ fn sparse_skip<const BITS: u8>(c: &mut Criterion) {
 /// offset that is not aligned to a power of two, the rest of the leaves are empty
 fn sparse_run(c: &mut Criterion) {
     let input = (0..1000)
-        .map(|index| [(index % u8::MAX as usize + 1) as u8; 32])
+        .map(|index| [(index % usize::from(u8::MAX) + 1) as u8; 32])
         .collect::<Vec<_>>();
     let offset = NonZeroU128::new(0x0123_4567_89ab_cdef_0123_4567_89ab_cdef).unwrap();
 

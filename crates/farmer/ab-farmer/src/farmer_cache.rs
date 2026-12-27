@@ -24,6 +24,7 @@ use ab_networking::libp2p::kad::RecordKey;
 use ab_networking::utils::multihash::ToMultihash;
 use async_lock::RwLock as AsyncRwLock;
 use bytesize::ByteSize;
+use cast_as::CastFrom;
 use event_listener_primitives::{Bag, HandlerId};
 use futures::channel::mpsc;
 use futures::future::{Either, FusedFuture};
@@ -680,14 +681,16 @@ where
                             {
                                 info!(
                                     "Piece cache sync {progress:.2}% complete ({} / {})",
-                                    ByteSize::b(
-                                        (prev_downloaded_pieces_count * Piece::SIZE) as u64,
-                                    )
+                                    ByteSize::b(u64::cast_from(
+                                        prev_downloaded_pieces_count * Piece::SIZE
+                                    ),)
                                     .display()
                                     .iec(),
-                                    ByteSize::b((pieces_to_download_total * Piece::SIZE) as u64,)
-                                        .display()
-                                        .iec(),
+                                    ByteSize::b(u64::cast_from(
+                                        pieces_to_download_total * Piece::SIZE
+                                    ),)
+                                    .display()
+                                    .iec(),
                                 );
                             }
 
@@ -1319,7 +1322,9 @@ impl FarmerCache {
                             );
 
                             if let Some(metrics) = &self.metrics {
-                                metrics.cache_get_error.inc_by(pieces_to_get.len() as u64);
+                                metrics
+                                    .cache_get_error
+                                    .inc_by(u64::cast_from(pieces_to_get.len()));
                             }
                             for (piece_index, _key) in pieces_to_get.into_values() {
                                 tx.unbounded_send((piece_index, None)).expect(
@@ -1386,7 +1391,9 @@ impl FarmerCache {
                     }
 
                     if let Some(metrics) = &self.metrics {
-                        metrics.cache_get_error.inc_by(pieces_to_get.len() as u64);
+                        metrics
+                            .cache_get_error
+                            .inc_by(u64::cast_from(pieces_to_get.len()));
                     }
                     for (piece_offset, (piece_index, key)) in pieces_to_get {
                         error!(
@@ -1447,7 +1454,7 @@ impl FarmerCache {
                 if let Some(metrics) = &self.metrics {
                     metrics
                         .cache_get_miss
-                        .inc_by(pieces_to_get_from_plot_cache.len() as u64);
+                        .inc_by(u64::cast_from(pieces_to_get_from_plot_cache.len()));
                 }
 
                 for (piece_index, _key) in pieces_to_get_from_plot_cache {

@@ -11,6 +11,7 @@
 
 use crate::fips205::{AddressType, COMPRESSED_ADDRESS_BYTES, KeyAddress};
 use crate::{ChainStep, HASH_BYTES, HashLen, WotsHasher};
+use cast_as::CastFrom;
 use sha2::block_api::compress256;
 use sha2::{Digest, Sha256, Sha512};
 
@@ -149,8 +150,7 @@ impl<const N: HashLen> Sha2Hasher<N> {
         input: &[u8; HASH_BYTES::<N>],
     ) -> [u8; HASH_BYTES::<N>] {
         let message_bits =
-            u64::try_from(SHA256_BLOCK_BYTES + COMPRESSED_ADDRESS_BYTES + HASH_BYTES::<N>)
-                .expect("Less than one block of input after the public seed; qed")
+            u64::cast_from(SHA256_BLOCK_BYTES + COMPRESSED_ADDRESS_BYTES + HASH_BYTES::<N>)
                 * u64::from(u8::BITS);
 
         let mut block = [0; SHA256_BLOCK_BYTES];

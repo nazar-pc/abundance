@@ -23,6 +23,7 @@ use ab_core_primitives::block::{BlockNumber, BlockRoot};
 use ab_core_primitives::segments::{SegmentHeader, SuperSegmentHeader};
 use ab_core_primitives::shard::ShardIndex;
 use async_lock::RwLock as AsyncRwLock;
+use cast_as::CastFrom;
 use std::task::Poll;
 use std::{future, io};
 use tokio::sync::{mpsc, oneshot};
@@ -796,8 +797,7 @@ where
     let (mut headers_in_pages, headers_after_pages) =
         headers.split_at(headers.len() - headers.len() % num_headers_per_page);
     while !headers_in_pages.is_empty() {
-        let num_pages = usize::try_from(storage_backend_adapter.num_permanent_pages_left(logs))
-            .expect("`u32` always fits into `usize`; qed");
+        let num_pages = usize::cast_from(storage_backend_adapter.num_permanent_pages_left(logs));
         let (storage_item_headers, rest) = headers_in_pages
             .split_at((num_pages * num_headers_per_page).min(headers_in_pages.len()));
         storage_backend_adapter

@@ -13,6 +13,7 @@ use ab_core_primitives::pieces::RecordChunk;
 use ab_core_primitives::sectors::{SBucket, SectorId, SectorIndex, SectorSlotChallenge};
 use ab_core_primitives::solutions::{ShardRotationIndex, SolutionDistance, SolutionRange};
 use ab_direct_io_file::OwnedPages;
+use cast_as::CastFrom;
 use rayon::prelude::*;
 use std::{io, mem};
 use thiserror::Error;
@@ -162,8 +163,7 @@ where
 
                 let sector = plot.offset(
                     u64::from(sector_metadata.sector_index)
-                        * u64::try_from(sector_size(pieces_in_sector))
-                            .expect("Sector size fits into `u64`; qed"),
+                        * u64::cast_from(sector_size(pieces_in_sector)),
                 );
 
                 let s_bucket = sector
@@ -237,7 +237,7 @@ fn collect_sector_auditing_details(
     let s_bucket_audit_index = sector_slot_challenge.s_bucket_audit_index();
     let s_bucket_audit_size = RecordChunk::SIZE as u32
         * u32::from(sector_metadata.s_bucket_sizes[usize::from(s_bucket_audit_index)]);
-    let s_bucket_audit_offset = RecordChunk::SIZE as u64
+    let s_bucket_audit_offset = u64::cast_from(RecordChunk::SIZE)
         * sector_metadata
             .s_bucket_sizes
             .iter()

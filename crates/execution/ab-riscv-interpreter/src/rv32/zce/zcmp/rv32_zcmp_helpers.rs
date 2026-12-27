@@ -2,6 +2,7 @@
 
 use crate::{ExecutionError, ExecutionResult, RegisterFile, VirtualMemory};
 use ab_riscv_primitives::prelude::*;
+use cast_as::CastFrom;
 
 /// Execute CM.PUSH: store registers below sp, then decrement sp
 #[inline]
@@ -26,7 +27,7 @@ where
     #[expect(clippy::while_let_on_iterator, reason = "Const context")]
     while let Some(reg) = reg_list.next() {
         memory.write(store_addr, regs.read(reg))?;
-        store_addr = store_addr.wrapping_sub(size_of::<Reg::Type>() as u64);
+        store_addr = store_addr.wrapping_sub(u64::cast_from(size_of::<Reg::Type>()));
     }
     ExecutionResult::Continue {
         rd: Reg::SP,
@@ -60,7 +61,7 @@ where
     while let Some(reg) = reg_list.next() {
         let value = memory.read::<u32>(load_addr)?;
         regs.write(reg, value);
-        load_addr = load_addr.wrapping_sub(size_of::<Reg::Type>() as u64);
+        load_addr = load_addr.wrapping_sub(u64::cast_from(size_of::<Reg::Type>()));
     }
     regs.write(Reg::SP, new_sp);
     Ok(regs.read(Reg::RA))

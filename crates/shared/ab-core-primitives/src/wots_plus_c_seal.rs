@@ -55,6 +55,7 @@ use ab_wots::wots_plus_c::{
     WotsPlusCParams, WotsPlusCSignature,
 };
 use ab_wots::{ChainStep, HASH_BYTES, HashLen, Lanes, NUM_LANES, Winternitz, WotsHasher};
+use cast_as::CastFrom;
 use core::fmt;
 #[cfg(feature = "scale-codec")]
 use parity_scale_codec::{Decode, Encode, Input, MaxEncodedLen};
@@ -157,8 +158,7 @@ const impl From<WotsPlusCSealKeyIndex> for u32 {
 impl From<WotsPlusCSealKeyIndex> for usize {
     #[inline(always)]
     fn from(value: WotsPlusCSealKeyIndex) -> Self {
-        Self::try_from(u32::from(value))
-            .expect("The crate requires `usize` to be at least 32 bits; qed")
+        Self::cast_from(u32::from(value))
     }
 }
 

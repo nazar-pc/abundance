@@ -22,6 +22,7 @@ use ab_blake3::{KEY_LEN, single_block_keyed_hash};
 use ab_io_type::trivial_type::TrivialType;
 use ab_merkle_tree::blake3::BalancedMerkleTree;
 use blake3::{Hash, OUT_LEN};
+use cast_as::CastFrom;
 use core::fmt;
 use core::simd::Simd;
 use derive_more::{
@@ -157,8 +158,8 @@ impl SolutionRange {
             // Account for slot probability
             / slot_probability.1 * slot_probability.0
             // Now take the probability of hitting occupied s-bucket in a piece into account
-            / Record::NUM_CHUNKS as u64
-            * Record::NUM_S_BUCKETS as u64;
+            / u64::cast_from(Record::NUM_CHUNKS)
+            * u64::cast_from(Record::NUM_S_BUCKETS);
 
         // Take the number of pieces into account
         Self(solution_range / pieces)
@@ -174,8 +175,8 @@ impl SolutionRange {
             // Account for slot probability
             / slot_probability.1 * slot_probability.0
             // Now take the probability of hitting occupied s-bucket in sector into account
-            / Record::NUM_CHUNKS as u64
-            * Record::NUM_S_BUCKETS as u64;
+            / u64::cast_from(Record::NUM_CHUNKS)
+            * u64::cast_from(Record::NUM_S_BUCKETS);
 
         // Take solution range into account
         pieces / self.0
@@ -351,7 +352,7 @@ impl AsMut<[u8]> for ChunkProof {
 impl ChunkProof {
     /// Size of chunk proof in bytes.
     pub const SIZE: usize = OUT_LEN * Self::NUM_HASHES;
-    const NUM_HASHES: usize = Record::NUM_S_BUCKETS.ilog2() as usize;
+    const NUM_HASHES: usize = usize::cast_from(Record::NUM_S_BUCKETS.ilog2());
 }
 
 /// Solution verification errors
@@ -988,12 +989,7 @@ impl AsMut<[u8]> for ShardMembershipCommitmentProof {
 impl ShardMembershipCommitmentProof {
     /// Size of shard membership commitment proof in bytes
     pub const SIZE: usize = ShardMembershipCommitment::SIZE * Self::NUM_HASHES;
-    const NUM_HASHES: usize = {
-        let Ok(num_hashes) = usize::try_from(ShardMembershipCommitment::NUM_CHAINS.ilog2()) else {
-            unreachable!();
-        };
-        num_hashes
-    };
+    const NUM_HASHES: usize = usize::cast_from(ShardMembershipCommitment::NUM_CHAINS.ilog2());
 }
 
 /// Index of a shard rotation.
@@ -1069,9 +1065,7 @@ impl ShardRotationIndex {
     /// after [`ShardMembershipCommitment::NUM_CHAINS`] chains it wraps around to the first chain.
     #[inline(always)]
     pub const fn shard_membership_commitment_chain_index(self) -> u8 {
-        let Ok(num_chains) = u64::try_from(ShardMembershipCommitment::NUM_CHAINS) else {
-            panic!("Small constant; qed");
-        };
+        let num_chains = u64::cast_from(ShardMembershipCommitment::NUM_CHAINS);
         let Ok(chain_index) =
             u8::try_from(self.0 / u64::from(ShardMembershipCommitment::CHAIN_LENGTH) % num_chains)
         else {

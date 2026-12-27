@@ -4,6 +4,7 @@ use crate::test_hasher::{OUT_LEN, ParallelTreeSizeTestHasher, TestHasher, TreeSi
 use ab_merkle_tree::balanced::BalancedMerkleTree;
 use ab_merkle_tree::unbalanced::UnbalancedMerkleTree;
 use ab_merkle_tree::{MerkleHasher, MerkleHasherForTreeSize};
+use cast_as::CastFrom;
 use chacha20::ChaCha8Rng;
 use chacha20::rand_core::{Rng, SeedableRng};
 use core::iter;
@@ -54,9 +55,9 @@ fn test_balanced<const N: usize>() {
         "N {N}"
     );
     // The hasher is created for the number of leaves in the tree
-    let hasher = TreeSizeTestHasher::new_for_tree_size((), u64::try_from(N).unwrap());
+    let hasher = TreeSizeTestHasher::new_for_tree_size((), u64::cast_from(N));
     assert_eq!(reference_root(hasher, &leaves), root, "N {N}");
-    let hasher = TreeSizeTestHasher::new_for_tree_size((), u64::try_from(N).unwrap() + 1);
+    let hasher = TreeSizeTestHasher::new_for_tree_size((), u64::cast_from(N) + 1);
     assert_ne!(reference_root(hasher, &leaves), root, "N {N}");
 
     let proof_buffer = &mut [MaybeUninit::uninit(); _];
@@ -81,9 +82,9 @@ fn test_balanced<const N: usize>() {
                 (),
                 &root,
                 &proof,
-                u64::try_from(leaf_index).unwrap(),
+                u64::cast_from(leaf_index),
                 leaf,
-                u64::try_from(N).unwrap(),
+                u64::cast_from(N),
             ),
             "N {N} leaf_index {leaf_index}"
         );
@@ -211,9 +212,9 @@ fn size_dependent_hasher_parallel() {
                         (),
                         root,
                         proof,
-                        target_index as u64,
+                        u64::cast_from(target_index),
                         leaves[target_index],
-                        num_leaves as u64
+                        u64::cast_from(num_leaves)
                     ),
                     "num_leaves {num_leaves} target_index {target_index}"
                 );

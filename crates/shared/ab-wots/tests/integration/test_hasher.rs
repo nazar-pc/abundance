@@ -2,6 +2,7 @@
 
 use ab_wots::wots_plus_c::WotsCHasher;
 use ab_wots::{ChainStep, HASH_BYTES, HashLen, Lanes, WotsHasher};
+use cast_as::CastFrom;
 use core::cell::Cell;
 use core::gca;
 use std::rc::Rc;
@@ -64,7 +65,7 @@ impl<const N: HashLen, const LANES: Lanes> WotsHasher<N> for TestHasher<LANES> {
                     self.public_seed,
                     *secret_seed,
                     *key,
-                    u64::try_from(chain).unwrap(),
+                    u64::cast_from(chain),
                 ],
                 &[],
             )

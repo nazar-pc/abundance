@@ -9,6 +9,7 @@ use crate::{
     RegisterFile, Rs1Rs2OperandValues, Rs1Rs2Operands, VirtualMemory,
 };
 use ab_riscv_primitives::prelude::*;
+use cast_as::CastFrom;
 use core::{array, assert_matches};
 
 // With TEST_VLEN=256 and TEST_VLENB=32:
@@ -785,7 +786,8 @@ fn vse_vstart_nonzero_skips_earlier_elements() {
     let mut state = setup(Vl::new(4).unwrap(), Vsew::E32, Vlmul::M1);
     let mut vreg = [0u8; 16];
     for i in 0u32..4 {
-        vreg[i as usize * 4..(i as usize + 1) * 4].copy_from_slice(&(i + 1).to_le_bytes());
+        vreg[usize::cast_from(i) * 4..(usize::cast_from(i) + 1) * 4]
+            .copy_from_slice(&(i + 1).to_le_bytes());
     }
     set_vreg(&mut state, VReg::V0, &vreg);
     // Mark elements 0 and 1 positions with sentinels
@@ -1164,13 +1166,14 @@ fn vsuxei_masked_skips_inactive_elements() {
     set_vreg(&mut state, VReg::V0, &mask);
     let mut data_reg = [0u8; 16];
     for i in 0u32..4 {
-        data_reg[i as usize * 4..(i as usize + 1) * 4]
+        data_reg[usize::cast_from(i) * 4..(usize::cast_from(i) + 1) * 4]
             .copy_from_slice(&((i + 1) * 100).to_le_bytes());
     }
     set_vreg(&mut state, VReg::V2, &data_reg);
     let mut idx_reg = [0u8; 16];
     for i in 0u32..4 {
-        idx_reg[i as usize * 4..(i as usize + 1) * 4].copy_from_slice(&(i * 8).to_le_bytes());
+        idx_reg[usize::cast_from(i) * 4..(usize::cast_from(i) + 1) * 4]
+            .copy_from_slice(&(i * 8).to_le_bytes());
     }
     set_vreg(&mut state, VReg::V4, &idx_reg);
     // Sentinels at element 1 and 2 target addresses

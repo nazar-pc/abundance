@@ -15,6 +15,7 @@ use ab_core_primitives::sectors::SectorId;
 use ab_direct_io_file::{IoBufError, OwnedPages};
 use ab_erasure_coding::{ErasureCoding, ErasureCodingError, ShardsPresent};
 use ab_proof_of_space::{PosProofs, Table, TableGenerator};
+use cast_as::CastFrom;
 use futures::{TryStreamExt, stream};
 use parity_scale_codec::Decode;
 use rayon::prelude::*;
@@ -163,7 +164,7 @@ where
             |(index, ((record_chunk, maybe_chunk_offset), &s_bucket_offset))| {
                 let chunk_offset = maybe_chunk_offset?;
 
-                let chunk_location = chunk_offset as u64 + u64::from(s_bucket_offset);
+                let chunk_location = u64::cast_from(chunk_offset) + u64::from(s_bucket_offset);
 
                 Some((index, record_chunk, chunk_location))
             },
@@ -193,7 +194,7 @@ where
                                 mem::take(buffer),
                                 RecordChunk::SIZE as u32,
                                 sector_contents_map_size
-                                    + chunk_location * RecordChunk::SIZE as u64,
+                                    + chunk_location * u64::cast_from(RecordChunk::SIZE),
                             )
                             .map_err(|error| ReadingError::FailedToReadChunk {
                                 chunk_location,
@@ -229,7 +230,8 @@ where
                         .read_at(
                             OwnedPages::EMPTY,
                             RecordChunk::SIZE as u32,
-                            sector_contents_map_size + chunk_location * RecordChunk::SIZE as u64,
+                            sector_contents_map_size
+                                + chunk_location * u64::cast_from(RecordChunk::SIZE),
                         )
                         .await
                         .map_err(|error| ReadingError::FailedToReadChunk {
@@ -291,10 +293,10 @@ where
     A: ReadAtAsync,
 {
     let sector_metadata_start = u64::from(SectorContentsMap::encoded_size(pieces_in_sector))
-        + sector_record_chunks_size(pieces_in_sector) as u64;
+        + u64::cast_from(sector_record_chunks_size(pieces_in_sector));
     // Move to the beginning of the root and proof we care about
-    let record_metadata_offset =
-        sector_metadata_start + RecordMetadata::ENCODED_SIZE as u64 * u64::from(piece_offset);
+    let record_metadata_offset = sector_metadata_start
+        + u64::cast_from(RecordMetadata::ENCODED_SIZE) * u64::from(piece_offset);
 
     let record_metadata_size = RecordMetadata::ENCODED_SIZE as u32;
     let record_metadata_bytes = match sector {

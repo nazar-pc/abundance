@@ -27,6 +27,7 @@ ab-system-contract-native-token = { workspace = true }
 ab-system-contract-simple-wallet-base = { workspace = true }
 ab-system-contract-state = { workspace = true }
 arrayvec = { workspace = true }
+cast-as = { workspace = true, features = ["const-trait"] }
 halfbrown = { workspace = true, features = ["arraybackend", "fxhash"] }
 thiserror = { workspace = true }
 tracing = { workspace = true }

@@ -40,6 +40,7 @@ mod tests;
 use ab_aligned_buffer::alignment::{Align1, Alignment};
 use ab_aligned_buffer::{OwnedAlignedBuffer, SharedAlignedBuffer};
 use async_trait::async_trait;
+use cast_as::CastFrom;
 use futures::channel::{mpsc, oneshot};
 use futures::prelude::*;
 use futures::stream::FuturesUnordered;
@@ -209,7 +210,7 @@ impl ResponsePayload {
     pub fn len(&self) -> usize {
         self.buffers
             .iter()
-            .map(|buffer| buffer.len() as usize)
+            .map(|buffer| usize::cast_from(buffer.len()))
             .sum()
     }
 
@@ -1062,7 +1063,7 @@ impl RequestResponseCodec for GenericCodec {
         let length = unsigned_varint::aio::read_usize(&mut *io)
             .await
             .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))?;
-        if length > usize::try_from(self.max_request_size).unwrap_or(usize::MAX) {
+        if length > usize::cast_from(self.max_request_size) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 format!(
@@ -1102,7 +1103,7 @@ impl RequestResponseCodec for GenericCodec {
             Err(err) => return Err(io::Error::new(io::ErrorKind::InvalidInput, err)),
         };
 
-        if length > usize::try_from(self.max_response_size).unwrap_or(usize::MAX) {
+        if length > usize::cast_from(self.max_response_size) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 format!(

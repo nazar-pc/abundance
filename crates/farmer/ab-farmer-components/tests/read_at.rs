@@ -1,6 +1,7 @@
 use ab_aligned_buffer::alignment::Align4096;
 use ab_direct_io_file::{DirectIoFile, OwnedPages};
 use ab_farmer_components::ReadAtSync;
+use cast_as::CastFrom;
 use std::fs::{File, OpenOptions};
 use std::io;
 use std::io::Write;
@@ -29,7 +30,7 @@ where
         let contents = reader.read_at(buffer, len, u64::from(offset)).unwrap();
         assert_eq!(
             contents.as_slice(),
-            &bytes[offset as usize..][..len as usize]
+            &bytes[usize::cast_from(offset)..][..usize::cast_from(len)]
         );
         buffer = contents.into_empty();
     }

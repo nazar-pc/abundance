@@ -68,7 +68,7 @@ pub(super) fn verify_sequential_aes(
         inv_keys[i] = vaesimcq_u8(keys[10 - i]);
     }
 
-    let mut inputs: [uint8x16_t; PotCheckpoints::NUM_CHECKPOINTS.get() as usize] = [
+    let mut inputs: [uint8x16_t; usize::from(PotCheckpoints::NUM_CHECKPOINTS.get())] = [
         uint8x16_t::from(u8x16::from(*seed)),
         uint8x16_t::from(u8x16::from(checkpoints[0])),
         uint8x16_t::from(u8x16::from(checkpoints[1])),
@@ -79,7 +79,7 @@ pub(super) fn verify_sequential_aes(
         uint8x16_t::from(u8x16::from(checkpoints[6])),
     ];
 
-    let mut outputs: [uint8x16_t; PotCheckpoints::NUM_CHECKPOINTS.get() as usize] = [
+    let mut outputs: [uint8x16_t; usize::from(PotCheckpoints::NUM_CHECKPOINTS.get())] = [
         uint8x16_t::from(u8x16::from(checkpoints[0])),
         uint8x16_t::from(u8x16::from(checkpoints[1])),
         uint8x16_t::from(u8x16::from(checkpoints[2])),

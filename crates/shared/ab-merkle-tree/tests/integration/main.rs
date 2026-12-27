@@ -1,5 +1,6 @@
 #![expect(incomplete_features, reason = "generic_const_*")]
 #![feature(
+    const_convert,
     const_default,
     const_trait_impl,
     derive_const,

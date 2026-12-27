@@ -30,6 +30,7 @@ use ab_aligned_buffer::alignment::{Align8, Align16};
 use ab_aligned_buffer::{OwnedAlignedBuffer, SharedAlignedBuffer};
 use ab_io_type::alignment::Alignment;
 use ab_io_type::trivial_type::TrivialType;
+use cast_as::CastFrom;
 use core::fmt;
 use core::iter::{Step, TrustedLen};
 use derive_more::From;
@@ -161,7 +162,7 @@ impl TransactionBuilder {
         // The buffer can hold more than the max size where `usize` is 64-bit, so the max size is
         // checked separately
         if self.buffer.pad_to_alignment::<Align16>().is_err()
-            || !fits_into_max_size::<LeafShardBody<'_>>(self.buffer.len() as usize)
+            || !fits_into_max_size::<LeafShardBody<'_>>(usize::cast_from(self.buffer.len()))
         {
             self.dec_transaction_count();
             // SAFETY: Length was obtained from the same buffer before the last write
@@ -662,7 +663,7 @@ impl OwnedBeaconChainBody {
         let min_size = fixed_size
             .checked_add(pot_checkpoints_size)
             .filter(|&size| {
-                fits_into_max_size::<BeaconChainBody<'_>>(size as usize)
+                fits_into_max_size::<BeaconChainBody<'_>>(usize::cast_from(size))
                     && size <= OwnedAlignedBuffer::<Align16>::MAX_CAPACITY
             })
             .ok_or(OwnedBeaconChainBodyError::BlockBodyIsTooLarge)?;
@@ -732,7 +733,7 @@ impl OwnedBeaconChainBody {
             buffer
                 .append(&num_blocks.to_le_bytes())
                 .expect("Fixed size data structures that are guaranteed to fit; qed");
-            let mut segments_roots_num_cursor = buffer.len() as usize;
+            let mut segments_roots_num_cursor = usize::cast_from(buffer.len());
             for _ in 0..num_blocks {
                 // Placeholder values for the number of own segment roots, number of leaf shard
                 // blocks and number of leaf shard blocks with segments
@@ -783,7 +784,7 @@ impl OwnedBeaconChainBody {
             .map_err(|_error| OwnedBeaconChainBodyError::BlockBodyIsTooLarge)?;
         // Intermediate shard blocks were not known upfront, the parser would reject the body below,
         // but with a misleading error
-        if !fits_into_max_size::<BeaconChainBody<'_>>(buffer.len() as usize) {
+        if !fits_into_max_size::<BeaconChainBody<'_>>(usize::cast_from(buffer.len())) {
             return Err(OwnedBeaconChainBodyError::BlockBodyIsTooLarge);
         }
 
@@ -1010,7 +1011,7 @@ impl OwnedIntermediateShardBody {
             buffer
                 .append(&num_blocks.to_le_bytes())
                 .expect("Fixed size data structures that are guaranteed to fit; qed");
-            let mut own_segments_roots_num_cursor = buffer.len() as usize;
+            let mut own_segments_roots_num_cursor = usize::cast_from(buffer.len());
             for _ in 0..num_blocks {
                 buffer
                     .append(&[0])
@@ -1209,7 +1210,7 @@ impl OwnedLeafShardBody {
                 .expect("Enough capacity was allocated above; qed");
         }
 
-        let num_transactions_offset = buffer.len() as usize;
+        let num_transactions_offset = usize::cast_from(buffer.len());
         buffer
             .append(&0u32.to_le_bytes())
             .expect("Enough capacity was allocated above; qed");

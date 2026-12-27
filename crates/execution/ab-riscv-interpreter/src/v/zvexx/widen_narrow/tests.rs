@@ -6,6 +6,7 @@ use crate::{
     RegisterFile, Rs1Rs2OperandValues, Rs1Rs2Operands,
 };
 use ab_riscv_primitives::prelude::*;
+use cast_as::CastFrom;
 use core::assert_matches;
 
 fn encode_vtype(vsew: Vsew, vlmul: Vlmul) -> u64 {
@@ -113,7 +114,7 @@ fn write_mask(state: &mut TestInterpreterState<ZveXxWidenNarrowInstruction<TestH
     reg.fill(0);
     for i in 0..32 {
         if (bits >> i) & 1 != 0 {
-            reg[(i / u8::BITS) as usize] |= 1 << (i % u8::BITS);
+            reg[usize::cast_from(i / u8::BITS)] |= 1 << (i % u8::BITS);
         }
     }
 }
@@ -2129,7 +2130,7 @@ fn vwsubu_wv_e32_m1_vd_aliases_vs1_high_part_legal() {
     }
     // Narrow source lives in v3, the high register of the {v2,v3} destination group.
     for i in 0..4usize {
-        write_elem(&mut state, VReg::V3, i, Vsew::E32, (i as u64) + 1);
+        write_elem(&mut state, VReg::V3, i, Vsew::E32, u64::cast_from(i) + 1);
     }
     exec(
         &mut state,
@@ -2148,7 +2149,7 @@ fn vwsubu_wv_e32_m1_vd_aliases_vs1_high_part_legal() {
     for i in 0..4usize {
         assert_eq!(
             read_elem(&state, VReg::V2, i, Vsew::E64),
-            0x1_0000_0000u64 - (i as u64 + 1),
+            0x1_0000_0000u64 - (u64::cast_from(i) + 1),
             "elem {i}"
         );
     }
@@ -2242,7 +2243,7 @@ fn vsext_vf2_e16_m2_vs2_high_part_overlap_legal() {
     // Narrow E8 source elements live in v29, the high register of the {v28,v29} destination group.
     // High bit is set so sign-extension is exercised: byte 0x80+i -> i16 (i - 128).
     for i in 0..16usize {
-        write_elem(&mut state, VReg::V29, i, Vsew::E8, 0x80 + i as u64);
+        write_elem(&mut state, VReg::V29, i, Vsew::E8, 0x80 + u64::cast_from(i));
     }
     exec(
         &mut state,
@@ -2260,7 +2261,7 @@ fn vsext_vf2_e16_m2_vs2_high_part_overlap_legal() {
     for i in 0..16usize {
         assert_eq!(
             read_elem(&state, VReg::V28, i, Vsew::E16),
-            0xff80 + i as u64,
+            0xff80 + u64::cast_from(i),
             "elem {i}"
         );
     }

@@ -8,6 +8,7 @@ use crate::{
     RegisterFile, Rs1Rs2OperandValues, Rs1Rs2Operands,
 };
 use ab_riscv_primitives::prelude::*;
+use cast_as::CastFrom;
 use core::assert_matches;
 
 // With TEST_VLEN=256, VLENB=32:
@@ -184,7 +185,7 @@ fn set_mask_bit(
 fn vmul_vv_e32_m1_basic() {
     let mut state = setup(Vl::new(4).unwrap(), Vsew::E32, Vlmul::M1);
     for i in 0..4usize {
-        write_elem(&mut state, VReg::V2, i, Vsew::E32, (i + 1) as u64);
+        write_elem(&mut state, VReg::V2, i, Vsew::E32, u64::cast_from(i + 1));
         write_elem(&mut state, VReg::V4, i, Vsew::E32, 3);
     }
     exec(
@@ -202,7 +203,7 @@ fn vmul_vv_e32_m1_basic() {
     for i in 0..4usize {
         assert_eq!(
             read_elem(&state, VReg::V8, i, Vsew::E32),
-            (i + 1) as u64 * 3,
+            u64::cast_from(i + 1) * 3,
             "elem {i}"
         );
     }
@@ -995,7 +996,7 @@ fn vwmulu_vv_e8_spans_two_dest_regs() {
     // V8 into V9. This exercises the `reg_off` path of `write_wide_element_u64`
     let mut state = setup(Vl::new(20).unwrap(), Vsew::E8, Vlmul::M1);
     for i in 0..20usize {
-        write_elem(&mut state, VReg::V2, i, Vsew::E8, (i + 1) as u64);
+        write_elem(&mut state, VReg::V2, i, Vsew::E8, u64::cast_from(i + 1));
         write_elem(&mut state, VReg::V4, i, Vsew::E8, 200);
     }
     exec(
@@ -1013,7 +1014,7 @@ fn vwmulu_vv_e8_spans_two_dest_regs() {
     for i in 0..20usize {
         assert_eq!(
             read_wide_elem(&state, VReg::V8, i, Vsew::E8),
-            (i + 1) as u64 * 200,
+            u64::cast_from(i + 1) * 200,
             "elem {i}"
         );
     }
@@ -1023,7 +1024,13 @@ fn vwmulu_vv_e8_spans_two_dest_regs() {
 fn vwmulu_vx_e16_to_e32() {
     let mut state = setup(Vl::new(4).unwrap(), Vsew::E16, Vlmul::M1);
     for i in 0..4usize {
-        write_elem(&mut state, VReg::V2, i, Vsew::E16, (i + 1) as u64 * 1000);
+        write_elem(
+            &mut state,
+            VReg::V2,
+            i,
+            Vsew::E16,
+            u64::cast_from(i + 1) * 1000,
+        );
     }
     state.regs.write(Reg::A0, 7u64);
     exec(
@@ -1040,7 +1047,7 @@ fn vwmulu_vx_e16_to_e32() {
     for i in 0..4usize {
         assert_eq!(
             read_wide_elem(&state, VReg::V8, i, Vsew::E16),
-            (i + 1) as u64 * 7000,
+            u64::cast_from(i + 1) * 7000,
             "elem {i}"
         );
     }
@@ -1136,7 +1143,13 @@ fn vwmulu_mf2_e8_correct_result() {
     // With VLENB=32: 16 E8 elements fit in half a register, so VLMAX=16
     let mut state = setup(Vl::new(4).unwrap(), Vsew::E8, Vlmul::Mf2);
     for i in 0..4usize {
-        write_elem(&mut state, VReg::V2, i, Vsew::E8, (i + 1) as u64 * 10);
+        write_elem(
+            &mut state,
+            VReg::V2,
+            i,
+            Vsew::E8,
+            u64::cast_from(i + 1) * 10,
+        );
         write_elem(&mut state, VReg::V4, i, Vsew::E8, 3);
     }
     exec(
@@ -1154,7 +1167,7 @@ fn vwmulu_mf2_e8_correct_result() {
     for i in 0..4usize {
         assert_eq!(
             read_wide_elem(&state, VReg::V8, i, Vsew::E8),
-            (i + 1) as u64 * 30,
+            u64::cast_from(i + 1) * 30,
             "elem {i}"
         );
     }
@@ -1229,7 +1242,7 @@ fn vwmulu_m1_vs2_in_upper_dest_reg_is_legal() {
     // V5 source is not clobbered before it is read.
     let mut state = setup(Vl::new(4).unwrap(), Vsew::E8, Vlmul::M1);
     for i in 0..4usize {
-        write_elem(&mut state, VReg::V5, i, Vsew::E8, (i + 1) as u64);
+        write_elem(&mut state, VReg::V5, i, Vsew::E8, u64::cast_from(i + 1));
         write_elem(&mut state, VReg::V2, i, Vsew::E8, 2);
     }
     exec(
@@ -1247,7 +1260,7 @@ fn vwmulu_m1_vs2_in_upper_dest_reg_is_legal() {
     for i in 0..4usize {
         assert_eq!(
             read_wide_elem(&state, VReg::V4, i, Vsew::E8),
-            (i + 1) as u64 * 2,
+            u64::cast_from(i + 1) * 2,
             "elem {i}"
         );
     }
@@ -1260,7 +1273,7 @@ fn vwmulu_m1_vs1_in_upper_dest_reg_is_legal() {
     // register of the destination group.
     let mut state = setup(Vl::new(4).unwrap(), Vsew::E8, Vlmul::M1);
     for i in 0..4usize {
-        write_elem(&mut state, VReg::V7, i, Vsew::E8, (i + 1) as u64);
+        write_elem(&mut state, VReg::V7, i, Vsew::E8, u64::cast_from(i + 1));
         write_elem(&mut state, VReg::V11, i, Vsew::E8, 3);
     }
     exec(
@@ -1278,7 +1291,7 @@ fn vwmulu_m1_vs1_in_upper_dest_reg_is_legal() {
     for i in 0..4usize {
         assert_eq!(
             read_wide_elem(&state, VReg::V10, i, Vsew::E8),
-            (i + 1) as u64 * 3,
+            u64::cast_from(i + 1) * 3,
             "elem {i}"
         );
     }
@@ -1810,7 +1823,7 @@ fn vwmacc_mf2_e16_basic() {
     for i in 0..4usize {
         // acc in vd at E32 width
         write_wide_elem(&mut state, VReg::V8, i, Vsew::E16, 100);
-        write_elem(&mut state, VReg::V2, i, Vsew::E16, (i + 1) as u64);
+        write_elem(&mut state, VReg::V2, i, Vsew::E16, u64::cast_from(i + 1));
         write_elem(&mut state, VReg::V4, i, Vsew::E16, 10);
     }
     exec(
@@ -1829,7 +1842,7 @@ fn vwmacc_mf2_e16_basic() {
         // 100 + (i+1) * 10
         assert_eq!(
             read_wide_elem(&state, VReg::V8, i, Vsew::E16),
-            100 + (i + 1) as u64 * 10,
+            100 + u64::cast_from(i + 1) * 10,
             "elem {i}"
         );
     }

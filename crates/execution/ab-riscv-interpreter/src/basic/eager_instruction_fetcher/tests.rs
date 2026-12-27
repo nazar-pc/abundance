@@ -24,6 +24,7 @@ use crate::{
 use ab_riscv_macros::{instruction, instruction_execution};
 use ab_riscv_primitives::prelude::*;
 use alloc::vec::Vec;
+use cast_as::CastFrom;
 use core::ops::ControlFlow;
 use core::{assert_matches, fmt};
 
@@ -416,7 +417,7 @@ fn absolute_jump_to_the_farthest_trap_above_the_stream_stops_at_the_trap() {
     // down to an even address, which `ret` can jump to.
     let distance =
         isize::MAX.cast_unsigned() / BasicEagerInstructions::<I>::STREAM_BYTES_PER_GUEST_BYTE;
-    let return_trap_address = (BASE_ADDR + u64::try_from(distance).unwrap()) & !1;
+    let return_trap_address = (BASE_ADDR + u64::cast_from(distance)) & !1;
     assert_eq!(ret_to_trap(return_trap_address), [return_trap_address; 3]);
 }
 
@@ -457,7 +458,7 @@ fn first_return_trap_past_the_farthest_accepted_one_is_refused() {
     let farthest_below = isize::MIN / stream_bytes_per_guest_byte;
 
     let decode_with_trap_at = |distance: isize| {
-        let return_trap_address = BASE_ADDR.wrapping_add_signed(i64::try_from(distance).unwrap());
+        let return_trap_address = BASE_ADDR.wrapping_add_signed(i64::cast_from(distance));
         decode_and_drop(&code(), FALLBACK, return_trap_address, BASE_ADDR)
     };
 

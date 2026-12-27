@@ -1,4 +1,10 @@
-#![feature(const_block_items, future_join, try_blocks)]
+#![feature(
+    const_block_items,
+    const_convert,
+    const_trait_impl,
+    future_join,
+    try_blocks
+)]
 #![cfg_attr(
     test,
     expect(

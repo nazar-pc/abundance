@@ -22,7 +22,7 @@ fn balanced<const N: usize>(c: &mut Criterion) {
     // SAFETY: Data structure filled with zeroes is a valid invariant
     let mut input = unsafe { Box::<[[u8; 32]; N]>::new_zeroed().assume_init() };
     for (index, input) in input.iter_mut().enumerate() {
-        *input = [(index % u8::MAX as usize + 1) as u8; 32];
+        *input = [(index % usize::from(u8::MAX) + 1) as u8; 32];
     }
 
     let mut instance = Box::new_uninit();

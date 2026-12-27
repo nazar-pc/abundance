@@ -18,6 +18,7 @@ use ab_direct_io_file::{IoBufError, OwnedPages};
 use ab_erasure_coding::ErasureCoding;
 use ab_merkle_tree::blake3::BalancedMerkleTree;
 use ab_proof_of_space::PosProofs;
+use cast_as::CastFrom;
 use futures::FutureExt;
 use std::collections::VecDeque;
 use std::io;
@@ -389,7 +390,7 @@ where
             .into_iter()
             .map(move |chunk_candidate| {
                 let piece_offset = s_bucket_piece_offsets
-                    .get(chunk_candidate.chunk_offset as usize)
+                    .get(usize::cast_from(chunk_candidate.chunk_offset))
                     .expect(
                         "Auditing only creates candidates within the s-bucket size from metadata, \
                         which matches the map as checked above; qed",

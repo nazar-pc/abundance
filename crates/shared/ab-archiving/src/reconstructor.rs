@@ -11,6 +11,7 @@ use ab_io_type::trivial_type::TrivialType;
 use ab_io_type::unaligned::Unaligned;
 use alloc::boxed::Box;
 use alloc::vec::Vec;
+use cast_as::CastFrom;
 use core::array;
 
 /// Reconstructor-related instantiation error
@@ -159,15 +160,13 @@ impl PartialBlock {
             .capacity()
             .checked_sub(self.header.len())
             .expect("Never appended beyond the capacity; qed");
-        let header_remaining = usize::try_from(header_remaining)
-            .expect("`u32` always fits into `usize` on supported platforms; qed");
+        let header_remaining = usize::cast_from(header_remaining);
         let body_remaining = self
             .body
             .capacity()
             .checked_sub(self.body.len())
             .expect("Never appended beyond the capacity; qed");
-        let body_remaining = usize::try_from(body_remaining)
-            .expect("`u32` always fits into `usize` on supported platforms; qed");
+        let body_remaining = usize::cast_from(body_remaining);
 
         let (header_bytes, body_bytes) = bytes
             .split_at_checked(header_remaining)
@@ -417,9 +416,8 @@ impl Reconstructor {
                             header_size,
                             body_size,
                         } = sizes.as_inner();
-                        let header =
-                            remaining_bytes.split_off(..usize::try_from(header_size).ok()?)?;
-                        let body = remaining_bytes.split_off(..usize::try_from(body_size).ok()?)?;
+                        let header = remaining_bytes.split_off(..usize::cast_from(header_size))?;
+                        let body = remaining_bytes.split_off(..usize::cast_from(body_size))?;
                         (header, body, remaining_bytes)
                     };
                     let Some((header, body, remaining_bytes)) = decoded else {
@@ -427,8 +425,7 @@ impl Reconstructor {
                     };
                     bytes = remaining_bytes;
 
-                    let block_size = u64::try_from(header.len() + body.len())
-                        .expect("`usize` always fits into `u64` on supported platforms; qed");
+                    let block_size = u64::cast_from(header.len() + body.len());
                     if block_size > u64::from(self.max_block_size) {
                         return Err(ReconstructorError::BlockTooLarge {
                             block_size,
@@ -505,7 +502,7 @@ impl Reconstructor {
                     let decoded: Option<_> = try {
                         let (size, mut remaining_bytes) = Unaligned::<u32>::from_bytes(bytes)?;
                         let continuation_bytes =
-                            remaining_bytes.split_off(..usize::try_from(size.as_inner()).ok()?)?;
+                            remaining_bytes.split_off(..usize::cast_from(size.as_inner()))?;
                         (continuation_bytes, remaining_bytes)
                     };
                     let Some((continuation_bytes, remaining_bytes)) = decoded else {

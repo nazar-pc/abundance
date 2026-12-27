@@ -48,7 +48,7 @@ impl ContractError {
     /// Code must be larger than `u8::MAX` or `None` will be returned.
     #[inline(always)]
     pub const fn new_custom_code(code: u64) -> Option<Self> {
-        if code > u8::MAX as u64 {
+        if code > u64::from(u8::MAX) {
             Some(Self::Custom(CustomContractErrorCode(code)))
         } else {
             None
@@ -68,7 +68,7 @@ impl ContractError {
             Self::Conflict => 5,
             Self::InternalError => 6,
             Self::NotImplemented => 7,
-            Self::Unknown(unknown) => unknown.code() as u64,
+            Self::Unknown(unknown) => u64::from(unknown.code()),
             Self::Custom(custom) => custom.code(),
         })
     }

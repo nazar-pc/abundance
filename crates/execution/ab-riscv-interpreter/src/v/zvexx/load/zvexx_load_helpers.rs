@@ -8,6 +8,7 @@ use crate::v::vector_registers::{VLENB_USIZE, VectorRegisterFile, VectorRegister
 pub use crate::v::vector_registers::{VRegGroup, VRegSegmentGroup};
 use crate::{ExecutionError, VirtualMemory, VirtualMemoryError};
 use ab_riscv_primitives::prelude::*;
+use cast_as::CastFrom;
 use core::hint::cold_path;
 
 /// Effective address `base + offset`, wrapping around at the end of the `XLEN`-bit address space
@@ -210,8 +211,7 @@ where
         // At most 8 registers worth of bytes
         let len = count * u32::from(elem_bytes);
         // A range that wraps around the end of the address space is not contiguous in memory
-        if let Ok(len_usize) = usize::try_from(len)
-            && !access_wraps::<Reg>(addr, len_usize)
+        if !access_wraps::<Reg>(addr, usize::cast_from(len))
             && let Ok(bytes) = memory.read_slice(addr, len)
             && let Some(dst) = env
                 .write_vregs()

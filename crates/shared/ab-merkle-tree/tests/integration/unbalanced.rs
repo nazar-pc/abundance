@@ -5,6 +5,7 @@ use crate::test_hasher::{
 use ab_merkle_tree::{
     MerkleHasher, MerkleHasherForTreeSize, SizeIndependentMerkleHasher, unbalanced,
 };
+use cast_as::CastFrom;
 use chacha20::ChaCha8Rng;
 use chacha20::rand_core::{Rng, SeedableRng};
 use core::mem::MaybeUninit;
@@ -359,7 +360,7 @@ where
 {
     let parallel_pairs = H::PARALLEL_PAIRS;
     let num_leaves = leaves.len();
-    let expected_root = (num_leaves > 0 && num_leaves as u64 <= MAX_N)
+    let expected_root = (num_leaves > 0 && u64::cast_from(num_leaves) <= MAX_N)
         .then(|| naive_root::<H>(leaves))
         .map(|root| root.to_vec());
 
@@ -467,7 +468,7 @@ where
         hasher.hash_pair(&[subtree_root(hasher, left), subtree_root(hasher, right)])
     }
 
-    let hasher = H::new_for_tree_size((), leaves.len() as u64);
+    let hasher = H::new_for_tree_size((), u64::cast_from(leaves.len()));
     let root = subtree_root(&hasher, leaves);
     if leaves.len() == 1 {
         hasher.hash_single_leaf(&root)
@@ -508,7 +509,7 @@ fn test_basic(number_of_leaves: u64) {
         hash
     };
     let random_proof = {
-        let mut proof = vec![[0u8; OUT_LEN]; number_of_leaves.ilog2() as usize];
+        let mut proof = vec![[0u8; OUT_LEN]; usize::cast_from(number_of_leaves.ilog2())];
         for hash in &mut proof {
             rng.fill_bytes(hash);
         }
@@ -624,8 +625,8 @@ fn test_basic(number_of_leaves: u64) {
             SimpleUnbalancedMerkleTree::verify(&root, &proof, leaf_index, leaf, leaves.len()),
             "number_of_leaves {number_of_leaves} leaf_index {leaf_index}"
         );
-        let leaf_index_u64 = u64::try_from(leaf_index).unwrap();
-        let num_leaves_u64 = u64::try_from(leaves.len()).unwrap();
+        let leaf_index_u64 = u64::cast_from(leaf_index);
+        let num_leaves_u64 = u64::cast_from(leaves.len());
         assert!(
             UnbalancedMerkleTree::verify((), &root, &proof, leaf_index_u64, leaf, num_leaves_u64),
             "number_of_leaves {number_of_leaves} leaf_index {leaf_index}"
@@ -666,9 +667,9 @@ fn test_basic(number_of_leaves: u64) {
                     (),
                     &root,
                     &random_proof,
-                    leaf_index as u64,
+                    u64::cast_from(leaf_index),
                     leaf,
-                    leaves.len() as u64
+                    u64::cast_from(leaves.len())
                 ),
                 "number_of_leaves {number_of_leaves} leaf_index {leaf_index}"
             );
@@ -689,9 +690,9 @@ fn test_basic(number_of_leaves: u64) {
                     (),
                     &root,
                     &[[0; OUT_LEN]],
-                    leaf_index as u64,
+                    u64::cast_from(leaf_index),
                     leaf,
-                    leaves.len() as u64
+                    u64::cast_from(leaves.len())
                 ),
                 "number_of_leaves {number_of_leaves} leaf_index {leaf_index}"
             );
@@ -713,9 +714,9 @@ fn test_basic(number_of_leaves: u64) {
                     (),
                     &root,
                     &proof,
-                    bad_leaf_index as u64,
+                    u64::cast_from(bad_leaf_index),
                     leaf,
-                    leaves.len() as u64
+                    u64::cast_from(leaves.len())
                 ),
                 "number_of_leaves {number_of_leaves} leaf_index {leaf_index}"
             );
@@ -730,9 +731,9 @@ fn test_basic(number_of_leaves: u64) {
                 (),
                 &root,
                 &proof,
-                leaf_index as u64 + 1,
+                u64::cast_from(leaf_index) + 1,
                 leaf,
-                leaves.len() as u64
+                u64::cast_from(leaves.len())
             ),
             "number_of_leaves {number_of_leaves} leaf_index {leaf_index}"
         );
@@ -752,9 +753,9 @@ fn test_basic(number_of_leaves: u64) {
                 (),
                 &root,
                 &proof,
-                leaf_index as u64,
+                u64::cast_from(leaf_index),
                 random_hash,
-                leaves.len() as u64
+                u64::cast_from(leaves.len())
             ),
             "number_of_leaves {number_of_leaves} leaf_index {leaf_index}"
         );
@@ -762,7 +763,7 @@ fn test_basic(number_of_leaves: u64) {
         // Ensure MMR implementation produces the same root and proofs as the other implementations
         // and can verify them successfully
         let mmr_before = mmr;
-        let num_leaves = leaf_index as u64 + 1;
+        let num_leaves = u64::cast_from(leaf_index) + 1;
         let partial_root =
             SimpleUnbalancedMerkleTree::compute_root_only(leaves[..=leaf_index].iter()).unwrap();
 
@@ -796,7 +797,7 @@ fn test_basic(number_of_leaves: u64) {
                 (),
                 &mmr_root,
                 mmr_proof,
-                leaf_index as u64,
+                u64::cast_from(leaf_index),
                 leaf,
                 num_leaves
             ),
@@ -806,7 +807,7 @@ fn test_basic(number_of_leaves: u64) {
             MerkleMountainRange::<MAX_N>::verify(
                 &mmr_root,
                 mmr_proof,
-                leaf_index as u64,
+                u64::cast_from(leaf_index),
                 leaf,
                 num_leaves
             ),
@@ -902,7 +903,7 @@ fn test_basic(number_of_leaves: u64) {
             !MerkleMountainRange::<MAX_N>::verify(
                 &mmr_root,
                 mmr_proof,
-                leaf_index as u64,
+                u64::cast_from(leaf_index),
                 random_hash,
                 num_leaves
             ),
@@ -913,7 +914,7 @@ fn test_basic(number_of_leaves: u64) {
                 !MerkleMountainRange::<MAX_N>::verify(
                     &mmr_root,
                     &random_proof,
-                    leaf_index as u64,
+                    u64::cast_from(leaf_index),
                     leaf,
                     num_leaves
                 ),
@@ -925,7 +926,7 @@ fn test_basic(number_of_leaves: u64) {
                 !MerkleMountainRange::<MAX_N>::verify(
                     &mmr_root,
                     mmr_proof,
-                    bad_leaf_index as u64,
+                    u64::cast_from(bad_leaf_index),
                     leaf,
                     num_leaves
                 ),
@@ -1034,7 +1035,7 @@ impl MerkleHasher for CountingTestHasher {
 }
 
 /// The largest number of leaves in sparse tree tests
-const SPARSE_MAX_N: u64 = u16::MAX as u64;
+const SPARSE_MAX_N: u64 = u64::from(u16::MAX);
 
 /// Leaves at `positions` with random contents
 fn sparse_leaves(rng: &mut ChaCha8Rng, positions: &[u64]) -> Vec<(u64, [u8; OUT_LEN])> {
@@ -1164,7 +1165,7 @@ fn sparse_root_rejects_invalid_indices() {
 /// of non-zero leaves and the height of the tree rather than on the number of leaves
 #[test]
 fn sparse_root_hashes_zero_runs_as_subtrees() {
-    const HEIGHT: u64 = SPARSE_MAX_N.next_power_of_two().ilog2() as u64;
+    const HEIGHT: u64 = u64::from(SPARSE_MAX_N.next_power_of_two().ilog2());
 
     let mut rng = ChaCha8Rng::from_seed(Default::default());
     let num_hashes = |rng: &mut ChaCha8Rng, positions: &[u64]| {
@@ -1188,6 +1189,6 @@ fn sparse_root_hashes_zero_runs_as_subtrees() {
         .collect::<Vec<_>>();
     positions.sort_unstable();
     positions.dedup();
-    let num_positions = positions.len() as u64;
+    let num_positions = u64::cast_from(positions.len());
     assert!(num_hashes(&mut rng, &positions) <= (num_positions + 2) * HEIGHT + 1);
 }

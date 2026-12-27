@@ -6,6 +6,7 @@ use crate::{
     RegisterFile, Rs1Rs2OperandValues, Rs1Rs2Operands,
 };
 use ab_riscv_primitives::prelude::*;
+use cast_as::CastFrom;
 use core::assert_matches;
 
 // With TEST_VLEN=256, VLENB=32:
@@ -117,7 +118,7 @@ fn mask_bit(
     reg: VReg,
     i: u32,
 ) -> bool {
-    let byte = state.env.read_vregs().get(reg)[(i / u8::BITS) as usize];
+    let byte = state.env.read_vregs().get(reg)[usize::cast_from(i / u8::BITS)];
     (byte >> (i % u8::BITS)) & 1 != 0
 }
 
@@ -1200,7 +1201,7 @@ fn vmsbf_vmsof_vmsif_relationship() {
     let vl = 8u32;
 
     let mut vs2 = [0u8; 32];
-    vs2[(k / u8::BITS) as usize] |= 1 << (k % u8::BITS);
+    vs2[usize::cast_from(k / u8::BITS)] |= 1 << (k % u8::BITS);
 
     for i in 0..vl {
         let mut sbf_state = setup(Vl::new(vl).unwrap(), Vsew::E8, Vlmul::M1);
@@ -1485,7 +1486,7 @@ fn viota_e8_m8_vlmax_256_boundary() {
     for i in 0..256usize {
         assert_eq!(
             read_elem(&state, VReg::V16, i, Vsew::E8),
-            i as u64,
+            u64::cast_from(i),
             "elem {i}"
         );
     }
@@ -1510,7 +1511,7 @@ fn vid_basic_e8_m1() {
     for i in 0..16usize {
         assert_eq!(
             read_elem(&state, VReg::V4, i, Vsew::E8),
-            i as u64,
+            u64::cast_from(i),
             "elem {i}"
         );
     }
@@ -1535,7 +1536,7 @@ fn vid_e16_m1() {
     for i in 0..8usize {
         assert_eq!(
             read_elem(&state, VReg::V4, i, Vsew::E16),
-            i as u64,
+            u64::cast_from(i),
             "elem {i}"
         );
     }
@@ -1558,7 +1559,7 @@ fn vid_e32_m1() {
     for i in 0..4usize {
         assert_eq!(
             read_elem(&state, VReg::V4, i, Vsew::E32),
-            i as u64,
+            u64::cast_from(i),
             "elem {i}"
         );
     }
@@ -1602,7 +1603,7 @@ fn vid_respects_vl() {
     for i in 0..4usize {
         assert_eq!(
             read_elem(&state, VReg::V4, i, Vsew::E8),
-            i as u64,
+            u64::cast_from(i),
             "elem {i}"
         );
     }
@@ -1636,7 +1637,7 @@ fn vid_masked_inactive_undisturbed() {
         if i % 2 == 0 {
             assert_eq!(
                 read_elem(&state, VReg::V4, i, Vsew::E8),
-                i as u64,
+                u64::cast_from(i),
                 "active elem {i}"
             );
         } else {

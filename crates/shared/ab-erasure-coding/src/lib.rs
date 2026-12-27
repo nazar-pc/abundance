@@ -1,5 +1,6 @@
 #![expect(incomplete_features, reason = "generic_const_*")]
 #![feature(
+    const_trait_impl,
     gca_const_items,
     gca_macroless_args,
     gca_min_const_items,
@@ -7,6 +8,7 @@
 )]
 #![no_std]
 
+use cast_as::CastFrom;
 use core::{array, fmt, slice};
 use reed_solomon_simd::Error;
 use reed_solomon_simd::engine::DefaultEngine;
@@ -37,7 +39,7 @@ const MIN_COLUMN_BYTES: usize = 1024;
 const MAX_PARALLELISM: usize = 4;
 
 /// Number of `u64` words needed for a bit per shard
-const NUM_WORDS<const NUM_SHARDS: usize>: usize = NUM_SHARDS.div_ceil(u64::BITS as usize);
+const NUM_WORDS<const NUM_SHARDS: usize>: usize = NUM_SHARDS.div_ceil(usize::cast_from(u64::BITS));
 
 /// A bit per shard, typically saying whether that shard is present.
 ///
@@ -81,7 +83,7 @@ impl<const NUM_SHARDS: usize> ShardsBitmap<NUM_SHARDS> {
         };
 
         // Bits past the last shard must not be set
-        let unused_bits = NUM_WORDS::<NUM_SHARDS> * u64::BITS as usize - NUM_SHARDS;
+        let unused_bits = NUM_WORDS::<NUM_SHARDS> * usize::cast_from(u64::BITS) - NUM_SHARDS;
         if unused_bits > 0 {
             this.words[NUM_WORDS::<NUM_SHARDS> - 1] >>= unused_bits;
         }
@@ -96,14 +98,17 @@ impl<const NUM_SHARDS: usize> ShardsBitmap<NUM_SHARDS> {
             return false;
         }
 
-        (self.words[index / u64::BITS as usize] >> (index % u64::BITS as usize)) & 1 == 1
+        (self.words[index / usize::cast_from(u64::BITS)] >> (index % usize::cast_from(u64::BITS)))
+            & 1
+            == 1
     }
 
     /// Sets the shard at `index`, does nothing if `index` is out of bounds
     #[inline(always)]
     pub const fn set(&mut self, index: usize) {
         if index < NUM_SHARDS {
-            self.words[index / u64::BITS as usize] |= 1 << (index % u64::BITS as usize);
+            self.words[index / usize::cast_from(u64::BITS)] |=
+                1 << (index % usize::cast_from(u64::BITS));
         }
     }
 
@@ -111,7 +116,8 @@ impl<const NUM_SHARDS: usize> ShardsBitmap<NUM_SHARDS> {
     #[inline(always)]
     pub const fn unset(&mut self, index: usize) {
         if index < NUM_SHARDS {
-            self.words[index / u64::BITS as usize] &= !(1 << (index % u64::BITS as usize));
+            self.words[index / usize::cast_from(u64::BITS)] &=
+                !(1 << (index % usize::cast_from(u64::BITS)));
         }
     }
 
@@ -121,7 +127,7 @@ impl<const NUM_SHARDS: usize> ShardsBitmap<NUM_SHARDS> {
         let mut count = 0;
         let mut word_index = 0;
         while word_index < NUM_WORDS::<NUM_SHARDS> {
-            count += self.words[word_index].count_ones() as usize;
+            count += usize::cast_from(self.words[word_index].count_ones());
             word_index += 1;
         }
 

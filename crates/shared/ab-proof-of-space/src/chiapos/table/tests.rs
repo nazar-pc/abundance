@@ -27,6 +27,8 @@ use alloc::vec;
 #[cfg(feature = "alloc")]
 use alloc::vec::Vec;
 #[cfg(feature = "alloc")]
+use cast_as::CastFrom;
+#[cfg(feature = "alloc")]
 use core::f64::consts::SQRT_2;
 #[cfg(feature = "alloc")]
 use core::mem::MaybeUninit;
@@ -445,7 +447,8 @@ fn test_proofs_lower_bound() {
     let full_bucket_mean = f64::from(PARAM_BC) / f64::from(1_u32 << PARAM_EXT);
     // The last bucket covers only a part of the range of `y` values
     let last_bucket_fraction = ((1_u64 << (K + PARAM_EXT))
-        - (num_buckets as u64 - 1) * u64::from(PARAM_BC)) as f64
+        - (u64::cast_from(num_buckets) - 1) * u64::from(PARAM_BC))
+        as f64
         / f64::from(PARAM_BC);
     // Probability of an entry from the left bucket matching a particular entry from the right one
     let match_probability = f64::from(PARAM_M) / f64::from(PARAM_BC);

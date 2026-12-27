@@ -6,6 +6,7 @@ use crate::shader::find_proofs::cpu_tests::find_proofs_correct;
 use crate::shader::select_shader_features_limits;
 use crate::shader::types::Position;
 use ab_core_primitives::pos::PosProof;
+use cast_as::CastFrom;
 use chacha20::ChaCha8Rng;
 use futures::executor::block_on;
 use rand::prelude::*;
@@ -335,7 +336,7 @@ async fn find_proofs_adapter(
 
     let proofs_host = device.create_buffer(&BufferDescriptor {
         label: None,
-        size: size_of::<[PosProof; NUM_CHUNKS]>() as BufferAddress,
+        size: BufferAddress::cast_from(size_of::<[PosProof; NUM_CHUNKS]>()),
         usage: BufferUsages::MAP_READ | BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });

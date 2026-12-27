@@ -24,6 +24,7 @@ use ab_core_primitives::sectors::SBucket;
 use alloc::boxed::Box;
 #[cfg(feature = "alloc")]
 use array_reshape::Flatten;
+use cast_as::CastFrom;
 use core::mem::MaybeUninit;
 #[cfg(feature = "alloc")]
 use core::mem::offset_of;
@@ -38,7 +39,7 @@ pub impl(self) trait SupportedKValue {}
 
 /// Size of the proof in bytes for a given `K` value
 pub const PROOF_SIZE<const K: u8>: usize =
-    2usize.pow(u32::from(NUM_TABLES - 1)) * usize::from(K) / u8::BITS as usize;
+    2usize.pow(u32::from(NUM_TABLES - 1)) * usize::from(K) / usize::cast_from(u8::BITS);
 
 /// Proof-of-space proofs
 #[derive(Debug)]
@@ -55,7 +56,7 @@ pub struct Proofs<const K: u8> {
     /// protected invariant. [`Proofs::for_s_bucket()`] relies on it, and so does plotting in the
     /// farmer, which encodes every record chunk with one of these proofs. Some of them may be
     /// [`Proofs::PLACEHOLDER_PROOF`].
-    pub mut(self) found_proofs: [u8; Record::NUM_S_BUCKETS / u8::BITS as usize],
+    pub mut(self) found_proofs: [u8; Record::NUM_S_BUCKETS / usize::cast_from(u8::BITS)],
     /// [`Record::NUM_CHUNKS`] proofs, corresponding to set bits of `found_proofs`.
     pub mut(self) proofs: [[u8; PROOF_SIZE::<K>]; const { Record::NUM_CHUNKS }],
 }
@@ -117,7 +118,7 @@ impl<const K: u8> Proofs<K> {
     fn split_uninit(
         proofs: &mut MaybeUninit<Self>,
     ) -> (
-        &mut [u8; Record::NUM_S_BUCKETS / u8::BITS as usize],
+        &mut [u8; Record::NUM_S_BUCKETS / usize::cast_from(u8::BITS)],
         &mut [MaybeUninit<[u8; PROOF_SIZE::<K>]>; const { Record::NUM_CHUNKS }],
     ) {
         let proofs_ptr = proofs.as_mut_ptr();
@@ -290,7 +291,7 @@ where
         let mut num_placeholder_proofs = num_placeholder_proofs(table_6_proof_targets);
         let mut num_found_proofs = 0_usize;
         'outer: for (table_6_proof_targets, found_proofs) in table_6_proof_targets
-            .as_chunks::<{ u8::BITS as usize }>()
+            .as_chunks::<{ usize::cast_from(u8::BITS) }>()
             .0
             .iter()
             .zip(found_proofs)
@@ -416,14 +417,14 @@ where
     #[cfg_attr(feature = "no-panic", no_panic::no_panic)]
     fn collect_proof_targets<'a>(
         table_6_proof_targets: &[[Position; 2]; const { Record::NUM_S_BUCKETS }],
-        found_proofs: &mut [u8; Record::NUM_S_BUCKETS / u8::BITS as usize],
+        found_proofs: &mut [u8; Record::NUM_S_BUCKETS / usize::cast_from(u8::BITS)],
         targets: &'a mut [MaybeUninit<[Position; 2]>; const { Record::NUM_CHUNKS }],
     ) -> &'a [[Position; 2]] {
         let mut num_placeholder_proofs = num_placeholder_proofs(table_6_proof_targets);
         let mut num_found_proofs = 0_usize;
 
         'outer: for (table_6_proof_targets, found_proofs) in table_6_proof_targets
-            .as_chunks::<{ u8::BITS as usize }>()
+            .as_chunks::<{ usize::cast_from(u8::BITS) }>()
             .0
             .iter()
             .zip(found_proofs)
@@ -473,7 +474,7 @@ where
             challenge[..size_of::<u32>()]
                 .try_into()
                 .expect("Challenge is known to statically have enough bytes; qed"),
-        ) >> (u32::BITS as usize - usize::from(K));
+        ) >> (usize::cast_from(u32::BITS) - usize::from(K));
 
         // SAFETY: Bucket range is by definition in bounds
         let bucket = unsafe {
@@ -525,11 +526,12 @@ where
 
                 let mut hasher = Sha256::new();
                 hasher.update(challenge);
-                let left_right_xs = (u64::from(left_x) << (u64::BITS as usize - usize::from(K)))
-                    | (u64::from(right_x) << (u64::BITS as usize - usize::from(K * 2)));
+                let left_right_xs = (u64::from(left_x)
+                    << (usize::cast_from(u64::BITS) - usize::from(K)))
+                    | (u64::from(right_x) << (usize::cast_from(u64::BITS) - usize::from(K * 2)));
                 hasher.update(
                     &left_right_xs.to_be_bytes()
-                        [..(usize::from(K) * 2).div_ceil(u8::BITS as usize)],
+                        [..(usize::from(K) * 2).div_ceil(usize::cast_from(u8::BITS))],
                 );
                 hasher.finalize().into()
             })
@@ -619,15 +621,15 @@ where
             .for_each(|(offset, x)| {
                 let x_offset_in_bits = usize::from(K) * offset;
                 // Collect bytes where bits of `x` will be written
-                let proof_bytes = &mut proof[x_offset_in_bits / u8::BITS as usize..]
-                    [..(x_offset_in_bits % u8::BITS as usize + usize::from(K))
-                        .div_ceil(u8::BITS as usize)];
+                let proof_bytes = &mut proof[x_offset_in_bits / usize::cast_from(u8::BITS)..]
+                    [..(x_offset_in_bits % usize::cast_from(u8::BITS) + usize::from(K))
+                        .div_ceil(usize::cast_from(u8::BITS))];
 
                 // Bits of `x` already shifted to the correct location as they will appear
                 // in `proof`
                 let x_shifted = u32::from(x)
-                    << (u32::BITS as usize
-                        - (usize::from(K) + x_offset_in_bits % u8::BITS as usize));
+                    << (usize::cast_from(u32::BITS)
+                        - (usize::from(K) + x_offset_in_bits % usize::cast_from(u8::BITS)));
 
                 // TODO: Store proofs in words, like GPU version does
                 // Copy `x` bits into proof
@@ -650,8 +652,8 @@ where
         &self,
         first_challenge_bytes: [u8; 4],
     ) -> impl Iterator<Item = [u8; PROOF_SIZE::<K>]> + '_ {
-        let first_k_challenge_bits =
-            u32::from_be_bytes(first_challenge_bytes) >> (u32::BITS as usize - usize::from(K));
+        let first_k_challenge_bits = u32::from_be_bytes(first_challenge_bytes)
+            >> (usize::cast_from(u32::BITS) - usize::from(K));
 
         self.find_proof_raw(first_k_challenge_bits)
     }
@@ -667,17 +669,20 @@ where
         let ys_and_metadata = array::from_fn::<_, 64, _>(|offset| {
             let mut pre_x_bytes = 0u64.to_be_bytes();
             let offset_in_bits = usize::from(K) * offset;
-            let bytes_to_copy =
-                (offset_in_bits % u8::BITS as usize + usize::from(K)).div_ceil(u8::BITS as usize);
+            let bytes_to_copy = (offset_in_bits % usize::cast_from(u8::BITS) + usize::from(K))
+                .div_ceil(usize::cast_from(u8::BITS));
             // Copy full bytes that contain bits of `x`
             pre_x_bytes[..bytes_to_copy].copy_from_slice(
-                &proof_of_space[offset_in_bits / u8::BITS as usize..][..bytes_to_copy],
+                &proof_of_space[offset_in_bits / usize::cast_from(u8::BITS)..][..bytes_to_copy],
             );
             // Extract `pre_x` whose last `K` bits start with `x`
             let pre_x = u64::from_be_bytes(pre_x_bytes)
-                >> (u64::BITS as usize - (usize::from(K) + offset_in_bits % u8::BITS as usize));
+                >> (usize::cast_from(u64::BITS)
+                    - (usize::from(K) + offset_in_bits % usize::cast_from(u8::BITS)));
             // Convert to the desired type and clear extra bits
-            let x = X::from(pre_x as u32 & (u32::MAX >> (u32::BITS as usize - usize::from(K))));
+            let x = X::from(
+                pre_x as u32 & (u32::MAX >> (usize::cast_from(u32::BITS) - usize::from(K))),
+            );
 
             let y = compute_f1::<K>(x, seed);
 
@@ -722,7 +727,7 @@ where
     ) -> Option<Quality> {
         let first_k_challenge_bits =
             u32::from_be_bytes([challenge[0], challenge[1], challenge[2], challenge[3]])
-                >> (u32::BITS as usize - usize::from(K));
+                >> (usize::cast_from(u32::BITS) - usize::from(K));
 
         if !Self::verify_only_raw(seed, first_k_challenge_bits, proof_of_space) {
             return None;
@@ -739,23 +744,25 @@ where
         let left_right_xs_bit_offset = quality_index * usize::from(K * 2);
         // Collect `left_x` and `right_x` bits, potentially with extra bits at the beginning
         // and the end
-        let left_right_xs_bytes = &proof_of_space[left_right_xs_bit_offset / u8::BITS as usize..]
-            [..(left_right_xs_bit_offset % u8::BITS as usize + usize::from(K * 2))
-                .div_ceil(u8::BITS as usize)];
+        let left_right_xs_bytes =
+            &proof_of_space[left_right_xs_bit_offset / usize::cast_from(u8::BITS)..]
+                [..(left_right_xs_bit_offset % usize::cast_from(u8::BITS) + usize::from(K * 2))
+                    .div_ceil(usize::cast_from(u8::BITS))];
 
         let mut left_right_xs = 0u64.to_be_bytes();
         left_right_xs[..left_right_xs_bytes.len()].copy_from_slice(left_right_xs_bytes);
         // Move `left_x` and `right_x` bits to most significant bits
-        let left_right_xs =
-            u64::from_be_bytes(left_right_xs) << (left_right_xs_bit_offset % u8::BITS as usize);
+        let left_right_xs = u64::from_be_bytes(left_right_xs)
+            << (left_right_xs_bit_offset % usize::cast_from(u8::BITS));
         // Clear extra bits
-        let left_right_xs_mask = u64::MAX << (u64::BITS as usize - usize::from(K * 2));
+        let left_right_xs_mask = u64::MAX << (usize::cast_from(u64::BITS) - usize::from(K * 2));
         let left_right_xs = left_right_xs & left_right_xs_mask;
 
         let mut hasher = Sha256::new();
         hasher.update(challenge);
-        hasher
-            .update(&left_right_xs.to_be_bytes()[..usize::from(K * 2).div_ceil(u8::BITS as usize)]);
+        hasher.update(
+            &left_right_xs.to_be_bytes()[..usize::from(K * 2).div_ceil(usize::cast_from(u8::BITS))],
+        );
         Some(hasher.finalize().into())
     }
 

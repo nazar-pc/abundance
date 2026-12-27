@@ -296,6 +296,7 @@ use ab_core_primitives::segments::{
 };
 use ab_core_primitives::shard::{RealShardKind, ShardIndex};
 use async_lock::RwLock as AsyncRwLock;
+use cast_as::CastFrom;
 use rand::rngs::SysError;
 use std::any::Any;
 use std::num::{NonZeroU8, NonZeroU32, NonZeroU64, NonZeroUsize};
@@ -447,10 +448,8 @@ pub struct ClientDatabaseOptions<GBB, StorageBackend> {
     /// smaller fake value is used for testing purposes.
     ///
     /// The minimum size of the database depends on it (see the crate documentation).
-    // `usize` is at most 64 bits on supported platforms, and `TryFrom` results can't be unwrapped
-    // in constants yet
     pub segment_size: NonZeroU64 =
-        NonZeroU64::new(RecordedHistorySegment::SIZE as u64).expect("Not zero; qed"),
+        NonZeroU64::new(u64::cast_from(RecordedHistorySegment::SIZE)).expect("Not zero; qed"),
     /// Soft confirmation depth for blocks.
     ///
     /// Doesn't prevent forking on the consensus level but makes it extremely unlikely.
@@ -976,7 +975,7 @@ impl ClientDatabaseInnerOptions {
             .checked_sub(BlockNumber::ONE)
             .expect("Block confirmation depth is checked to be at least 2 in `Self::new()`; qed");
 
-        u64::from(fork_pruning_block_offset) as usize
+        usize::cast_from(u64::from(fork_pruning_block_offset))
     }
 
     /// The deepest block offset from the best block at which consensus looks up blocks of a shard
@@ -1039,8 +1038,7 @@ impl ClientDatabaseInnerOptions {
     /// At most `max(write_buffer_size, 1)` writes are in flight, and every new best block writes at
     /// least one storage item.
     fn reopen_slack(&self, writing_depth: BlockNumber) -> BlockNumber {
-        let max_writes_in_flight = u64::try_from(self.write_buffer_size.max(1))
-            .expect("`usize` is at most 64 bits on supported platforms; qed");
+        let max_writes_in_flight = u64::cast_from(self.write_buffer_size.max(1));
 
         writing_depth.saturating_add(BlockNumber::from(max_writes_in_flight))
     }

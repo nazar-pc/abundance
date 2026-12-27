@@ -24,6 +24,7 @@ ab-core-primitives = { workspace = true }
 array-reshape = { workspace = true }
 # NOTE: `blake3` is here only for `no-panic` feature
 blake3 = { workspace = true, optional = true }
+cast-as = { workspace = true, features = ["const-trait"] }
 chacha20 = { workspace = true, features = ["cipher"], optional = true }
 derive_more = { workspace = true, features = ["full"] }
 no-panic = { workspace = true, optional = true }

@@ -30,6 +30,7 @@ use ab_blake3::{BLOCK_LEN, single_block_hash, single_chunk_hash};
 use ab_io_type::trivial_type::TrivialType;
 use ab_io_type::unaligned::Unaligned;
 use blake3::CHUNK_LEN;
+use cast_as::CastFrom;
 use core::fmt;
 use core::num::NonZeroU32;
 use core::ops::Deref;
@@ -459,7 +460,7 @@ impl<'a> BlockHeaderConsensusParameters<'a> {
     /// Hash of the block consensus parameters, part of the eventual block root
     pub fn hash(&self) -> Blake3Hash {
         const {
-            assert!(Self::MAX_SIZE as usize <= CHUNK_LEN);
+            assert!(usize::cast_from(Self::MAX_SIZE) <= CHUNK_LEN);
         }
         Blake3Hash::new(
             single_chunk_hash(self.bytes).expect(
@@ -614,12 +615,7 @@ impl AsMut<[u8]> for SealKeyCommitmentProof {
 impl SealKeyCommitmentProof {
     /// Size of seal key commitment proof in bytes
     pub const SIZE: usize = WotsPlusCSealPublicKey::SIZE * Self::NUM_HASHES;
-    const NUM_HASHES: usize = {
-        let Ok(num_hashes) = usize::try_from(WotsPlusCSealKeyIndex::NUM_KEYS.ilog2()) else {
-            unreachable!();
-        };
-        num_hashes
-    };
+    const NUM_HASHES: usize = usize::cast_from(WotsPlusCSealKeyIndex::NUM_KEYS.ilog2());
 }
 
 /// WOTS+C seal.

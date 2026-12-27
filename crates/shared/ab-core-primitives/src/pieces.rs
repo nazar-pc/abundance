@@ -32,6 +32,7 @@ use alloc::boxed::Box;
 use alloc::vec::Vec;
 use array_reshape::{Flatten, Unflatten};
 use blake3::OUT_LEN;
+use cast_as::CastFrom;
 use core::array::TryFromSliceError;
 use core::hash::Hash;
 use core::iter::Step;
@@ -139,13 +140,13 @@ impl PieceIndex {
     /// Segment index piece index corresponds to
     #[inline]
     pub const fn segment_index(&self) -> SegmentIndex {
-        SegmentIndex::from(self.0 / RecordedHistorySegment::NUM_PIECES as u64)
+        SegmentIndex::from(self.0 / u64::cast_from(RecordedHistorySegment::NUM_PIECES))
     }
 
     /// Position of a piece in a segment
     #[inline]
     pub fn position(&self) -> PiecePosition {
-        PiecePosition::from((self.0 % RecordedHistorySegment::NUM_PIECES as u64) as u8)
+        PiecePosition::from((self.0 % u64::cast_from(RecordedHistorySegment::NUM_PIECES)) as u8)
     }
 }
 
@@ -934,7 +935,7 @@ impl<'a> From<&'a mut [u8; RecordProof::SIZE]> for &'a mut RecordProof {
 impl RecordProof {
     /// Size of record proof in bytes
     pub const SIZE: usize = OUT_LEN * Self::NUM_HASHES;
-    const NUM_HASHES: usize = RecordedHistorySegment::NUM_PIECES.ilog2() as usize;
+    const NUM_HASHES: usize = usize::cast_from(RecordedHistorySegment::NUM_PIECES.ilog2());
 }
 
 /// Proof that the segment belongs to a super segment
@@ -1058,7 +1059,8 @@ impl<'a> From<&'a mut [u8; SegmentProof::SIZE]> for &'a mut SegmentProof {
 impl SegmentProof {
     /// Size of segment proof in bytes
     pub const SIZE: usize = OUT_LEN * Self::NUM_HASHES;
-    const NUM_HASHES: usize = SuperSegmentRoot::MAX_SEGMENTS.next_power_of_two().ilog2() as usize;
+    const NUM_HASHES: usize =
+        usize::cast_from(SuperSegmentRoot::MAX_SEGMENTS.next_power_of_two().ilog2());
 }
 
 /// Header for a piece of archival history.

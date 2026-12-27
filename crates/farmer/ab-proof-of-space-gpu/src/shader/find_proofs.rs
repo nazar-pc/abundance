@@ -8,6 +8,7 @@ use crate::shader::constants::{
     K, NUM_CHUNKS, NUM_MATCH_BUCKETS, NUM_TABLES, REDUCED_MATCHES_COUNT,
 };
 use crate::shader::types::Position;
+use cast_as::CastFrom;
 use core::mem::MaybeUninit;
 use spirv_std_nightly::arch::{atomic_or, subgroup_memory_barrier, subgroup_shuffle};
 use spirv_std_nightly::glam::UVec3;
@@ -17,9 +18,9 @@ use spirv_std_nightly::spirv;
 // TODO: Same number as hardcoded in `#[spirv(compute(threads(..)))]` below, can be removed once
 //  https://github.com/Rust-GPU/rust-gpu/discussions/287 is resolved
 pub const WORKGROUP_SIZE: u32 = 256;
-const PROOF_X_SOURCES: usize = 2usize.pow(NUM_TABLES as u32 - 1);
-const PROOF_BITS: usize = PROOF_X_SOURCES * K as usize;
-const PROOF_BYTES: usize = PROOF_BITS.div_ceil(u8::BITS as usize);
+const PROOF_X_SOURCES: usize = 2usize.pow(u32::from(NUM_TABLES) - 1);
+const PROOF_BITS: usize = PROOF_X_SOURCES * usize::from(K);
+const PROOF_BYTES: usize = PROOF_BITS.div_ceil(usize::cast_from(u8::BITS));
 pub const PROOF_U32_WORDS: usize = PROOF_BYTES.div_ceil(size_of::<u32>());
 
 // TODO: Make unsafe and avoid bounds check
@@ -46,17 +47,17 @@ fn find_proofs_impl<const SUBGROUP_SIZE: u32>(
 ) {
     // Each invocation starts with targets of its own proof
     let table_6_proof_targets = proof_targets
-        [(positions_group_index * SUBGROUP_SIZE + subgroup_local_invocation_id) as usize];
+        [usize::cast_from(positions_group_index * SUBGROUP_SIZE + subgroup_local_invocation_id)];
 
     // TODO: This proof zeroing will not be needed once proofs are assembled in registers and no
     //  longer use atomic writes
     // Zero the proofs range with coalesced writes
     {
-        let positions_group_words = SUBGROUP_SIZE as usize * PROOF_U32_WORDS;
-        let base_word = positions_group_index as usize * positions_group_words;
+        let positions_group_words = usize::cast_from(SUBGROUP_SIZE) * PROOF_U32_WORDS;
+        let base_word = usize::cast_from(positions_group_index) * positions_group_words;
 
-        for offset in (subgroup_local_invocation_id as usize..positions_group_words)
-            .step_by(SUBGROUP_SIZE as usize)
+        for offset in (usize::cast_from(subgroup_local_invocation_id)..positions_group_words)
+            .step_by(usize::cast_from(SUBGROUP_SIZE))
         {
             proofs[base_word + offset].write(0);
         }
@@ -65,7 +66,7 @@ fn find_proofs_impl<const SUBGROUP_SIZE: u32>(
     }
 
     // `0` for left `1` for right
-    let left_right = (subgroup_local_invocation_id % 2) as usize;
+    let left_right = usize::cast_from(subgroup_local_invocation_id % 2);
     // Otherwise `left_right` will not work as expected
     const {
         assert!(MIN_SUBGROUP_SIZE >= 2);
@@ -82,7 +83,7 @@ fn find_proofs_impl<const SUBGROUP_SIZE: u32>(
         );
         let table_6_proof_target = table_6_proof_targets[left_right];
 
-        let table_5_proof_targets = table_6_positions[table_6_proof_target as usize];
+        let table_5_proof_targets = table_6_positions[usize::cast_from(table_6_proof_target)];
 
         // Reading positions from table 5
         chunk_index <<= 1u8;
@@ -93,7 +94,7 @@ fn find_proofs_impl<const SUBGROUP_SIZE: u32>(
             );
             let table_5_proof_target = table_5_proof_targets[left_right];
 
-            let table_4_proof_targets = table_5_positions[table_5_proof_target as usize];
+            let table_4_proof_targets = table_5_positions[usize::cast_from(table_5_proof_target)];
 
             // Reading positions from table 4
             chunk_index <<= 1u8;
@@ -104,7 +105,8 @@ fn find_proofs_impl<const SUBGROUP_SIZE: u32>(
                 );
                 let table_4_proof_target = table_4_proof_targets[left_right];
 
-                let table_3_proof_targets = table_4_positions[table_4_proof_target as usize];
+                let table_3_proof_targets =
+                    table_4_positions[usize::cast_from(table_4_proof_target)];
 
                 // Reading positions from table 3
                 chunk_index <<= 1u8;
@@ -115,7 +117,8 @@ fn find_proofs_impl<const SUBGROUP_SIZE: u32>(
                     );
                     let table_3_proof_target = table_3_proof_targets[left_right];
 
-                    let table_2_proof_targets = table_3_positions[table_3_proof_target as usize];
+                    let table_2_proof_targets =
+                        table_3_positions[usize::cast_from(table_3_proof_target)];
 
                     // Reading positions from table 2
                     chunk_index <<= 1u8;
@@ -127,7 +130,8 @@ fn find_proofs_impl<const SUBGROUP_SIZE: u32>(
                         );
                         let table_2_proof_target = table_2_proof_targets[left_right];
 
-                        let [x_left, x_right] = table_2_positions[table_2_proof_target as usize];
+                        let [x_left, x_right] =
+                            table_2_positions[usize::cast_from(table_2_proof_target)];
 
                         let global_x_left_offset =
                             subgroup_local_invocation_id * 2 + chunk_index * SUBGROUP_SIZE * 2;
@@ -136,9 +140,9 @@ fn find_proofs_impl<const SUBGROUP_SIZE: u32>(
                         let global_proof_index =
                             positions_group_index * SUBGROUP_SIZE + group_proof_index;
 
-                        let proof_base = global_proof_index as usize * PROOF_U32_WORDS;
+                        let proof_base = usize::cast_from(global_proof_index) * PROOF_U32_WORDS;
                         let first_proof_word_index =
-                            ((u32::from(K) * x_left_offset) / u32::BITS) as usize;
+                            usize::cast_from((u32::from(K) * x_left_offset) / u32::BITS);
 
                         // TODO: Writes below can be optimized by building the full proof into the
                         //  registers first and only write final result without atomics to global
@@ -160,9 +164,9 @@ fn find_proofs_impl<const SUBGROUP_SIZE: u32>(
 
                         let max_local_proof_word_index = {
                             let x_right_offset_in_bits = x_left_offset_in_bits + u32::from(K);
-                            let local_proof_words_index = (x_right_offset_in_bits / u32::BITS)
-                                as usize
-                                - first_proof_word_index;
+                            let local_proof_words_index =
+                                usize::cast_from(x_right_offset_in_bits / u32::BITS)
+                                    - first_proof_word_index;
                             let bit_offset = x_right_offset_in_bits % u32::BITS;
                             let x_shifted_to_start = x_right << (u32::BITS - u32::from(K));
 

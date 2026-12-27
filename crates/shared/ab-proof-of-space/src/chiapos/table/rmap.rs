@@ -37,7 +37,10 @@ impl Rmap {
 
         if let Some(physical_pointer) = virtual_pointer.checked_sub(1) {
             // SAFETY: Internal pointers are always valid
-            return unsafe { self.positions.get_unchecked_mut(physical_pointer as usize) };
+            return unsafe {
+                self.positions
+                    .get_unchecked_mut(usize::from(physical_pointer))
+            };
         }
 
         let physical_pointer = self.next_physical_pointer;
@@ -47,7 +50,10 @@ impl Rmap {
         // SAFETY: It is guaranteed by the function contract that the number of added elements will
         // never exceed `REDUCED_BUCKETS_SIZE`, hence allocated pointers will always be within
         // bounds
-        unsafe { self.positions.get_unchecked_mut(physical_pointer as usize) }
+        unsafe {
+            self.positions
+                .get_unchecked_mut(usize::from(physical_pointer))
+        }
     }
 
     /// # Safety
@@ -77,7 +83,7 @@ impl Rmap {
 
         if let Some(physical_pointer) = virtual_pointer.checked_sub(1) {
             // SAFETY: Internal pointers are always valid
-            *unsafe { self.positions.get_unchecked(physical_pointer as usize) }
+            *unsafe { self.positions.get_unchecked(usize::from(physical_pointer)) }
         } else {
             [Position::SENTINEL; 2]
         }

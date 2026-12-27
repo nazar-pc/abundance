@@ -33,6 +33,7 @@ harness = false
 
 [dependencies]
 array-reshape = { workspace = true }
+cast-as = { workspace = true, features = ["const-trait"] }
 no-panic = { workspace = true, optional = true }
 sha2 = { workspace = true, optional = true }
 shake = { workspace = true, optional = true }

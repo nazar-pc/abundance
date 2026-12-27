@@ -1,6 +1,7 @@
 use crate::{DirectIoError, DirectIoFile, OwnedPages};
 use ab_aligned_buffer::alignment::Align1;
 use ab_aligned_buffer::{AlignedBuffer, AllocationError, OwnedAlignedBuffer};
+use cast_as::CastFrom;
 use std::fs::OpenOptions;
 use std::{fs, io};
 use tempfile::tempdir;
@@ -47,12 +48,12 @@ fn data_region<B>(buffer: &B) -> usize
 where
     B: AlignedBuffer,
 {
-    buffer.as_ptr().addr() - buffer.offset() as usize
+    buffer.as_ptr().addr() - usize::cast_from(buffer.offset())
 }
 
 #[test]
 fn read_at() {
-    let page = OwnedPages::ALIGN as usize;
+    let page = usize::cast_from(OwnedPages::ALIGN);
     let (_tempdir, file, bytes) = file_with_bytes(page * 3);
 
     let mut buffer = OwnedPages::EMPTY;
@@ -66,10 +67,14 @@ fn read_at() {
         (page * 2, page),
     ] {
         let read = file
-            .read_at(buffer, len as u32, offset as u64)
+            .read_at(buffer, len as u32, u64::cast_from(offset))
             .unwrap_or_else(|error| panic!("Offset {offset}, len {len}: {error}"));
         assert_eq!(read.as_slice(), &bytes[offset..][..len], "Offset {offset}");
-        assert_eq!(read.offset() as usize, offset % page, "Offset {offset}");
+        assert_eq!(
+            usize::cast_from(read.offset()),
+            offset % page,
+            "Offset {offset}"
+        );
         assert!(data_region(&read).is_multiple_of(page), "Offset {offset}");
         assert!(read.allocation_alignment() >= OwnedPages::ALIGN);
 
@@ -85,7 +90,7 @@ fn read_at() {
 
     // Missing bytes, the buffer is returned
     let error = file
-        .read_at(OwnedPages::EMPTY, 11, (page * 3 - 10) as u64)
+        .read_at(OwnedPages::EMPTY, 11, u64::cast_from(page * 3 - 10))
         .unwrap_err();
     assert!(matches!(
         &error.error,
@@ -101,7 +106,7 @@ fn read_at() {
 
 #[test]
 fn read_pages_at() {
-    let page = OwnedPages::ALIGN as usize;
+    let page = usize::cast_from(OwnedPages::ALIGN);
     let (_tempdir, file, bytes) = file_with_bytes(page * 3);
 
     let pages = file.read_pages_at(OwnedPages::EMPTY, 2, 1).unwrap();
@@ -133,7 +138,7 @@ fn read_pages_at() {
 
 /// Buffer with `contents` at the same offset within a page as `offset`
 fn buffer_at(contents: &[u8], offset: usize) -> OwnedAlignedBuffer<Align1> {
-    let head = offset % OwnedPages::ALIGN as usize;
+    let head = offset % usize::cast_from(OwnedPages::ALIGN);
     let mut buffer = OwnedPages::with_capacity(u32::try_from(head + contents.len()).unwrap())
         .into_start_align::<Align1>();
     buffer.append(&vec![0; head]).unwrap();
@@ -144,7 +149,7 @@ fn buffer_at(contents: &[u8], offset: usize) -> OwnedAlignedBuffer<Align1> {
 
 #[test]
 fn write_at() {
-    let page = OwnedPages::ALIGN as usize;
+    let page = usize::cast_from(OwnedPages::ALIGN);
     let (_tempdir, file, mut bytes) = file_with_bytes(page * 3);
 
     for (offset, len) in [
@@ -162,7 +167,7 @@ fn write_at() {
             .map(|index| (index % 239) as u8 ^ 0xff)
             .collect::<Vec<_>>();
         let buffer = file
-            .write_at(buffer_at(&contents, offset), offset as u64)
+            .write_at(buffer_at(&contents, offset), u64::cast_from(offset))
             .unwrap_or_else(|error| panic!("Offset {offset}, len {len}: {error}"));
         assert_eq!(buffer.as_slice(), contents.as_slice());
 
@@ -179,9 +184,9 @@ fn write_at() {
 
     // Buffer that was read can be written back at the same offset
     let read = file
-        .read_at(OwnedPages::EMPTY, 100, page as u64 + 5)
+        .read_at(OwnedPages::EMPTY, 100, u64::cast_from(page) + 5)
         .unwrap();
-    file.write_at(read, page as u64 + 5).unwrap();
+    file.write_at(read, u64::cast_from(page) + 5).unwrap();
     let read = file
         .read_at(OwnedPages::EMPTY, bytes.len() as u32, 0)
         .unwrap();
@@ -199,7 +204,10 @@ fn write_at() {
 
     // Edge pages must exist in the file
     let error = file
-        .write_at(buffer_at(&[1; 10], page * 3 - 2), (page * 3 - 2) as u64)
+        .write_at(
+            buffer_at(&[1; 10], page * 3 - 2),
+            u64::cast_from(page * 3 - 2),
+        )
         .unwrap_err();
     assert!(matches!(
         &error.error,

@@ -3,6 +3,7 @@ use crate::shader::hash_proofs::WORKGROUP_SIZE;
 use crate::shader::select_shader_features_limits;
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pos::PosProof;
+use cast_as::CastFrom;
 use chacha20::ChaCha8Rng;
 use futures::executor::block_on;
 use rand::prelude::*;
@@ -139,7 +140,7 @@ async fn hash_proofs_adapter(proofs: &[PosProof], adapter: Adapter) -> Option<Ve
 
     let proof_hashes_host = device.create_buffer(&BufferDescriptor {
         label: None,
-        size: size_of::<[Blake3Hash; NUM_CHUNKS]>() as BufferAddress,
+        size: BufferAddress::cast_from(size_of::<[Blake3Hash; NUM_CHUNKS]>()),
         usage: BufferUsages::MAP_READ | BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });

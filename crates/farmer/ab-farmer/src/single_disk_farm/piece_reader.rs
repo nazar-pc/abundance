@@ -12,6 +12,7 @@ use ab_farmer_components::{ReadAt, ReadAtAsync, ReadAtSync, reading};
 use ab_proof_of_space::Table;
 use async_lock::{Mutex as AsyncMutex, RwLock as AsyncRwLock};
 use async_trait::async_trait;
+use cast_as::CastFrom;
 use futures::channel::{mpsc, oneshot};
 use futures::{SinkExt, StreamExt};
 use std::future::Future;
@@ -154,7 +155,7 @@ async fn read_pieces<PosTable, S>(
         }
 
         let sector_size = sector_size(pieces_in_sector);
-        let sector = plot_file.offset(u64::from(sector_index) * sector_size as u64);
+        let sector = plot_file.offset(u64::from(sector_index) * u64::cast_from(sector_size));
 
         // Take mutex briefly to make sure piece reading is allowed right now
         global_mutex.lock().await;

@@ -28,6 +28,7 @@ use ab_core_primitives::solutions::{
     SolutionVerifyStatelessParams,
 };
 use ab_proof_of_space::Table;
+use cast_as::CastFrom;
 use rand::prelude::*;
 use rayon::prelude::*;
 use std::future::ready;
@@ -188,7 +189,7 @@ fn check_proof_of_time(
         "The slot is after the parent slot, so the future slot is after the parent future slot; \
         qed",
     );
-    if u64::from(future_slots_between_blocks) != checkpoints.len() as u64 {
+    if u64::from(future_slots_between_blocks) != u64::cast_from(checkpoints.len()) {
         return Err(BlockVerificationError::from(
             BeaconChainBlockVerificationError::InvalidPotCheckpoints,
         ));

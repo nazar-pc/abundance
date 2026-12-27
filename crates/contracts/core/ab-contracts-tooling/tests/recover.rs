@@ -10,6 +10,7 @@ use ab_contracts_tooling::recover::recover;
 use ab_contracts_tooling::target_specification::TargetSpecification;
 use ab_io_type::trivial_type::TrivialType;
 use ab_riscv_primitives::prelude::*;
+use cast_as::CastFrom;
 use object::elf::{
     DF_1_NOW, DF_BIND_NOW, DF_SYMBOLIC, DT_FLAGS, DT_FLAGS_1, DT_HASH, DT_JMPREL, DT_NULL,
     DT_PLTGOT, DT_PLTREL, DT_PLTRELSZ, DT_RELA, DT_STRSZ, DT_STRTAB, DT_SYMENT, DT_SYMTAB, PF_R,
@@ -181,7 +182,7 @@ fn find_symbol_using_hash_table(elf: &ElfFile64<'_, LittleEndian>, name: &str) -
         .as_chunks::<4>()
         .0
         .iter()
-        .map(|&word| u32::from_le_bytes(word) as usize)
+        .map(|&word| usize::cast_from(u32::from_le_bytes(word)))
         .collect::<Vec<_>>();
     let [num_buckets, num_chains, ..] = hash_table[..] else {
         panic!("Hash table is too small");
@@ -190,7 +191,7 @@ fn find_symbol_using_hash_table(elf: &ElfFile64<'_, LittleEndian>, name: &str) -
     let chains = &hash_table[2 + num_buckets..][..num_chains];
     let symbols = elf.dynamic_symbol_table().unwrap();
 
-    let mut index = buckets[object::elf::hash(name.as_bytes()) as usize % num_buckets];
+    let mut index = buckets[usize::cast_from(object::elf::hash(name.as_bytes())) % num_buckets];
     while index != 0 {
         if symbols.symbol_by_index(SymbolIndex(index)).unwrap().name() == Ok(name) {
             return SymbolIndex(index);
@@ -226,7 +227,7 @@ fn check_recovered_elf(contract_file_bytes: &[u8], elf_bytes: &[u8]) {
     let code = contract_file.get_code();
     let code_offset = contract_file_bytes.len() - code.len();
     let read_only = &contract_file_bytes
-        [code_offset - header.read_only_section_file_size as usize..code_offset];
+        [code_offset - usize::cast_from(header.read_only_section_file_size)..code_offset];
 
     let elf = ElfFile64::<LittleEndian>::parse(elf_bytes).unwrap();
     let endian = LittleEndian;
@@ -247,7 +248,9 @@ fn check_recovered_elf(contract_file_bytes: &[u8], elf_bytes: &[u8]) {
         );
         assert_eq!(segment.p_filesz(endian), segment.p_memsz(endian));
         assert!(segment.p_vaddr(endian) >= previous_segment_end);
-        assert!(segment.p_offset(endian) + segment.p_filesz(endian) <= elf_bytes.len() as u64);
+        assert!(
+            segment.p_offset(endian) + segment.p_filesz(endian) <= u64::cast_from(elf_bytes.len())
+        );
         previous_segment_end = segment.p_vaddr(endian) + segment.p_memsz(endian);
     }
     // Memory as mapped by the dynamic loader
@@ -256,7 +259,8 @@ fn check_recovered_elf(contract_file_bytes: &[u8], elf_bytes: &[u8]) {
             .iter()
             .find(|segment| {
                 segment.p_vaddr(endian) <= address
-                    && address + size as u64 <= segment.p_vaddr(endian) + segment.p_memsz(endian)
+                    && address + u64::cast_from(size)
+                        <= segment.p_vaddr(endian) + segment.p_memsz(endian)
             })
             .unwrap_or_else(|| panic!("{size} bytes at {address:#x} are not mapped"));
         &elf_bytes[(segment.p_offset(endian) + address - segment.p_vaddr(endian)) as usize..]
@@ -376,7 +380,7 @@ fn check_recovered_elf(contract_file_bytes: &[u8], elf_bytes: &[u8]) {
             .symbol_by_index(find_symbol_using_hash_table(&elf, HOST_CALL_FN))
             .unwrap();
         let host_call_fn_address =
-            code_address + u64::from(header.host_call_fn_offset) - code_offset as u64;
+            code_address + u64::from(header.host_call_fn_offset) - u64::cast_from(code_offset);
         assert_eq!(host_call_fn.kind(), SymbolKind::Text);
         assert_eq!(host_call_fn.address(), host_call_fn_address);
         // Code is followed by PLT, so there are always enough bytes for the largest instruction

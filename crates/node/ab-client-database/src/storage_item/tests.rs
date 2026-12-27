@@ -24,6 +24,7 @@ use ab_core_primitives::shard::ShardIndex;
 use ab_core_primitives::trees::BlockMerkleMountainRange;
 use ab_io_type::trivial_type::TrivialType;
 use ab_io_type::unaligned::Unaligned;
+use cast_as::CastFrom;
 use std::assert_matches;
 use std::mem::offset_of;
 use triomphe::Arc;
@@ -31,7 +32,7 @@ use triomphe::Arc;
 #[test]
 fn read_of_truncated_storage_item_needs_more_bytes() {
     // Enough segment headers to not fit into the first page
-    let num_segment_headers = OwnedPages::ALIGN as usize / size_of::<SegmentHeader>() + 1;
+    let num_segment_headers = usize::cast_from(OwnedPages::ALIGN) / size_of::<SegmentHeader>() + 1;
     let container = StorageItemContainer {
         sequence_number: 0,
         storage_item: StorageItemTemporary::Segments(StorageItemTemporarySegments {
@@ -55,7 +56,7 @@ fn read_of_truncated_storage_item_needs_more_bytes() {
         )
         .unwrap();
     let storage_item_bytes_in_first_page =
-        OwnedPages::ALIGN as usize - size_of::<StorageItemPrefix>();
+        usize::cast_from(OwnedPages::ALIGN) - size_of::<StorageItemPrefix>();
 
     let (first_page, _rest) = pages.into_shared().split_at(OwnedPages::ALIGN).unwrap();
     let result = StorageItemContainer::<StorageItemTemporary>::read_from_pages(&first_page);
@@ -64,7 +65,7 @@ fn read_of_truncated_storage_item_needs_more_bytes() {
     };
     assert_eq!(
         missing_bytes,
-        layout.storage_item_size as usize - storage_item_bytes_in_first_page
+        usize::cast_from(layout.storage_item_size) - storage_item_bytes_in_first_page
     );
 }
 
@@ -79,7 +80,7 @@ fn write_zeroes_padding_and_writes_session_value() {
     };
     let layout = StorageItemLayout::new(&container.storage_item).unwrap();
     // A page with garbage in it, so that bytes that are not written can be detected
-    let mut page = OwnedPages::from_bytes(&[u8::MAX; OwnedPages::ALIGN as usize]);
+    let mut page = OwnedPages::from_bytes(&[u8::MAX; usize::cast_from(OwnedPages::ALIGN)]);
     page.truncate(0);
 
     let session_value = SessionValue([1, 2, 3]);
@@ -94,11 +95,11 @@ fn write_zeroes_padding_and_writes_session_value() {
         .unwrap();
 
     let bytes = page.as_slice();
-    assert_eq!(bytes.len(), OwnedPages::ALIGN as usize);
+    assert_eq!(bytes.len(), usize::cast_from(OwnedPages::ALIGN));
     let (prefix, _storage_item_bytes) = StorageItemPrefix::from_bytes(bytes).unwrap();
     assert_eq!(prefix.descriptor.session_value, session_value);
     let padding_after_storage_item =
-        &bytes[size_of::<StorageItemPrefix>() + layout.storage_item_size as usize..];
+        &bytes[size_of::<StorageItemPrefix>() + usize::cast_from(layout.storage_item_size)..];
     assert!(!padding_after_storage_item.is_empty());
     assert!(padding_after_storage_item.iter().all(|&byte| byte == 0));
 }
@@ -158,7 +159,8 @@ fn read_of_corrupted_storage_item_fails() {
     }
 
     // The storage item checksum covers the storage item up to its last byte
-    let storage_item_end = size_of::<StorageItemPrefix>() + layout.storage_item_size as usize;
+    let storage_item_end =
+        size_of::<StorageItemPrefix>() + usize::cast_from(layout.storage_item_size);
     let result = read_with_flipped_byte(storage_item_end - 1);
     let Err(StorageItemError::StorageItemChecksumMismatch { expected, actual }) = result else {
         panic!("Unexpected result: {result:?}");
@@ -208,7 +210,7 @@ fn storage_item_written_with_another_session_value_has_another_link() {
 #[test]
 fn read_of_torn_storage_item_fails() {
     // Enough segment headers to not fit into the first page
-    let num_segment_headers = OwnedPages::ALIGN as usize / size_of::<SegmentHeader>() + 1;
+    let num_segment_headers = usize::cast_from(OwnedPages::ALIGN) / size_of::<SegmentHeader>() + 1;
     let write = |first_segment_index| {
         let container = StorageItemContainer {
             sequence_number: 1,
@@ -234,7 +236,7 @@ fn read_of_torn_storage_item_fails() {
     };
     let old_bytes = write(0);
     let new_bytes = write(1);
-    let page_size = OwnedPages::ALIGN as usize;
+    let page_size = usize::cast_from(OwnedPages::ALIGN);
     assert_eq!(new_bytes.len(), 2 * page_size);
 
     for (first_page, second_page) in [(&old_bytes, &new_bytes), (&new_bytes, &old_bytes)] {
@@ -322,7 +324,7 @@ fn read_of_invalid_page_group_header_fails() {
             &mut FieldsReader::new(&storage_item).unwrap(),
         )
     };
-    let size = StorageItemPageGroupHeader::SIZE as usize;
+    let size = usize::cast_from(StorageItemPageGroupHeader::SIZE);
     let mut bytes = vec![0; size];
     assert_matches!(read(&bytes), Ok(_));
 

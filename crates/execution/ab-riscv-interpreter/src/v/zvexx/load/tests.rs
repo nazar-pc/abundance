@@ -10,6 +10,7 @@ use crate::{
     VirtualMemoryError,
 };
 use ab_riscv_primitives::prelude::*;
+use cast_as::CastFrom;
 use core::{array, assert_matches};
 
 // With TEST_VLEN=256 and TEST_VLENB=32, the VLMAX values are:
@@ -22,7 +23,7 @@ use core::{array, assert_matches};
 pub(in crate::v::zvexx) const WRAP_AROUND_REGION_SIZE: usize = 64;
 /// Address of the first byte of the upper region of [`WrapAroundMemory`]
 pub(in crate::v::zvexx) const WRAP_AROUND_HIGH_ADDR: u64 =
-    0u64.wrapping_sub(WRAP_AROUND_REGION_SIZE as u64);
+    0u64.wrapping_sub(u64::cast_from(WRAP_AROUND_REGION_SIZE));
 
 /// Memory with a region at the very end of the 64-bit address space and another one at address
 /// zero, for accesses that wrap around from one to the other.
@@ -79,13 +80,13 @@ impl VirtualMemory for WrapAroundMemory {
 
     fn read_slice(&self, address: u64, len: u32) -> Result<&[u8], VirtualMemoryError> {
         self.region(address)
-            .and_then(|region| region.get(..len as usize))
+            .and_then(|region| region.get(..usize::cast_from(len)))
             .ok_or(VirtualMemoryError::OutOfBoundsRead { address })
     }
 
     fn read_slice_up_to(&self, address: u64, len: u32) -> &[u8] {
         let region = self.region(address).unwrap_or_default();
-        region.get(..len as usize).unwrap_or(region)
+        region.get(..usize::cast_from(len)).unwrap_or(region)
     }
 
     fn write<T>(&mut self, _address: u64, _value: T) -> Result<(), VirtualMemoryError>
@@ -160,7 +161,10 @@ fn write_mem(
     data: &[u8],
 ) {
     for (i, &b) in data.iter().enumerate() {
-        state.memory.write::<u8>(addr + i as u64, b).unwrap();
+        state
+            .memory
+            .write::<u8>(addr + u64::cast_from(i), b)
+            .unwrap();
     }
 }
 
@@ -432,7 +436,7 @@ fn vlr_four_registers() {
     .unwrap();
 
     for i in 0u8..4 {
-        let expected: [u8; 32] = data[i as usize * 32..(i as usize + 1) * 32]
+        let expected: [u8; 32] = data[usize::from(i) * 32..(usize::from(i) + 1) * 32]
             .try_into()
             .unwrap();
         let reg = VReg::from_bits(4 + i).unwrap();
@@ -2567,7 +2571,7 @@ fn vlr_eight_registers() {
 
     for r in 0u8..8 {
         let reg = VReg::from_bits(r).unwrap();
-        let expected: [u8; 32] = data[r as usize * 32..(r as usize + 1) * 32]
+        let expected: [u8; 32] = data[usize::from(r) * 32..(usize::from(r) + 1) * 32]
             .try_into()
             .unwrap();
         assert_eq!(vreg_bytes(&state, reg), expected, "register v{r}");

@@ -23,6 +23,7 @@ use ab_farmer_components::plotting::RecordsEncoder;
 use ab_farmer_components::sector::{FoundProofs, SectorContentsMap};
 use ab_proof_of_space::PosProofs;
 use async_lock::Mutex as AsyncMutex;
+use cast_as::CastFrom;
 use futures::stream::FuturesOrdered;
 use futures::{StreamExt, TryStreamExt};
 use parking_lot::Mutex;
@@ -367,7 +368,7 @@ fn encode_record(
 ) {
     let num_found_proofs = found_proofs
         .iter()
-        .map(|&found_proofs| found_proofs.count_ones() as usize)
+        .map(|&found_proofs| usize::cast_from(found_proofs.count_ones()))
         .sum::<usize>();
     let mut num_placeholder_proofs = Record::NUM_CHUNKS.saturating_sub(num_found_proofs);
 
@@ -377,7 +378,7 @@ fn encode_record(
     let mut proof_hashes = proof_hashes.iter();
     let mut num_used_proofs = 0_usize;
     for (s_buckets, record_chunks_used) in (0..Record::NUM_S_BUCKETS)
-        .array_chunks::<{ u8::BITS as usize }>()
+        .array_chunks::<{ usize::cast_from(u8::BITS) }>()
         .zip(record_chunks_used)
     {
         for (proof_offset, s_bucket) in s_buckets.into_iter().enumerate() {
@@ -484,7 +485,7 @@ impl GpuRecordsEncoderInstance {
     fn new(device: wgpu::Device, queue: Queue, module: ShaderModule) -> Self {
         let initial_state_host = device.create_buffer(&BufferDescriptor {
             label: Some("initial_state_host"),
-            size: size_of::<ChaCha8Block>() as BufferAddress,
+            size: BufferAddress::cast_from(size_of::<ChaCha8Block>()),
             usage: BufferUsages::MAP_WRITE | BufferUsages::COPY_SRC,
             mapped_at_creation: true,
         });
@@ -496,9 +497,10 @@ impl GpuRecordsEncoderInstance {
             mapped_at_creation: false,
         });
 
-        let bucket_sizes_gpu_buffer_size = size_of::<[u32; NUM_BUCKETS]>() as BufferAddress;
+        let bucket_sizes_gpu_buffer_size =
+            BufferAddress::cast_from(size_of::<[u32; NUM_BUCKETS]>());
         let table_6_proof_targets_sizes_gpu_buffer_size =
-            size_of::<[u32; NUM_S_BUCKETS]>() as BufferAddress;
+            BufferAddress::cast_from(size_of::<[u32; NUM_S_BUCKETS]>());
         // TODO: Sizes are excessive, for `bucket_sizes_gpu` are less than `u16` and could use SWAR
         //  approach for storing bucket sizes. Similarly, `table_6_proof_targets_sizes_gpu` sizes
         //  are less than `u8` and could use SWAR too with even higher compression ratio
@@ -512,9 +514,9 @@ impl GpuRecordsEncoderInstance {
         let table_6_proof_targets_sizes_gpu = bucket_sizes_gpu.clone();
 
         let buckets_gpu_buffer_size =
-            size_of::<[[PositionR; MAX_BUCKET_SIZE]; NUM_BUCKETS]>() as BufferAddress;
+            BufferAddress::cast_from(size_of::<[[PositionR; MAX_BUCKET_SIZE]; NUM_BUCKETS]>());
         let proofs_gpu_buffer_size =
-            size_of::<[[u32; PROOF_U32_WORDS]; NUM_CHUNKS]>() as BufferAddress;
+            BufferAddress::cast_from(size_of::<[[u32; PROOF_U32_WORDS]; NUM_CHUNKS]>());
         let buckets_gpu = device.create_buffer(&BufferDescriptor {
             label: Some("buckets_gpu"),
             size: buckets_gpu_buffer_size.max(proofs_gpu_buffer_size),
@@ -524,7 +526,8 @@ impl GpuRecordsEncoderInstance {
         // Reuse the same buffer as `buckets_gpu`, they are not overlapping in use
         let proofs_gpu = buckets_gpu.clone();
 
-        let proof_hashes_gpu_buffer_size = size_of::<[Blake3Hash; NUM_CHUNKS]>() as BufferAddress;
+        let proof_hashes_gpu_buffer_size =
+            BufferAddress::cast_from(size_of::<[Blake3Hash; NUM_CHUNKS]>());
         let sorted_buckets_gpu = device.create_buffer(&BufferDescriptor {
             label: Some("sorted_buckets_gpu"),
             size: buckets_gpu_buffer_size.max(proof_hashes_gpu_buffer_size),
@@ -536,8 +539,9 @@ impl GpuRecordsEncoderInstance {
 
         let positions_f2_gpu = device.create_buffer(&BufferDescriptor {
             label: Some("positions_f2_gpu"),
-            size: size_of::<[[[Position; 2]; REDUCED_MATCHES_COUNT]; NUM_MATCH_BUCKETS]>()
-                as BufferAddress,
+            size: BufferAddress::cast_from(size_of::<
+                [[[Position; 2]; REDUCED_MATCHES_COUNT]; NUM_MATCH_BUCKETS],
+            >()),
             usage: BufferUsages::STORAGE,
             mapped_at_creation: false,
         });
@@ -570,11 +574,12 @@ impl GpuRecordsEncoderInstance {
             mapped_at_creation: false,
         });
 
-        let metadatas_gpu_buffer_size =
-            size_of::<[[Metadata; REDUCED_MATCHES_COUNT]; NUM_MATCH_BUCKETS]>() as BufferAddress;
-        let table_6_proof_targets_gpu_buffer_size = size_of::<
+        let metadatas_gpu_buffer_size = BufferAddress::cast_from(size_of::<
+            [[Metadata; REDUCED_MATCHES_COUNT]; NUM_MATCH_BUCKETS],
+        >());
+        let table_6_proof_targets_gpu_buffer_size = BufferAddress::cast_from(size_of::<
             [[ProofTargets; NUM_ELEMENTS_PER_S_BUCKET]; NUM_S_BUCKETS],
-        >() as BufferAddress;
+        >());
         let metadatas_a_gpu = device.create_buffer(&BufferDescriptor {
             label: Some("metadatas_a_gpu"),
             size: metadatas_gpu_buffer_size.max(table_6_proof_targets_gpu_buffer_size),
@@ -593,14 +598,14 @@ impl GpuRecordsEncoderInstance {
 
         let found_proofs_gpu = device.create_buffer(&BufferDescriptor {
             label: Some("found_proofs_gpu"),
-            size: size_of::<FoundProofs>() as BufferAddress,
+            size: BufferAddress::cast_from(size_of::<FoundProofs>()),
             usage: BufferUsages::STORAGE | BufferUsages::COPY_SRC,
             mapped_at_creation: false,
         });
 
         let proof_hashes_host = device.create_buffer(&BufferDescriptor {
             label: Some("proof_hashes_host"),
-            size: size_of::<ProofHashes>() as BufferAddress,
+            size: BufferAddress::cast_from(size_of::<ProofHashes>()),
             usage: BufferUsages::MAP_READ | BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -695,7 +700,7 @@ impl GpuRecordsEncoderInstance {
         // positions
         let proof_targets_gpu = device.create_buffer(&BufferDescriptor {
             label: Some("proof_targets_gpu"),
-            size: size_of::<[[Position; 2]; NUM_CHUNKS]>() as BufferAddress,
+            size: BufferAddress::cast_from(size_of::<[[Position; 2]; NUM_CHUNKS]>()),
             usage: BufferUsages::STORAGE,
             mapped_at_creation: false,
         });
@@ -904,7 +909,7 @@ impl GpuRecordsEncoderInstance {
             0,
             &self.proof_hashes_host,
             offset_of!(ProofHashes, hashes) as BufferAddress,
-            size_of::<[Blake3Hash; NUM_CHUNKS]>() as BufferAddress,
+            BufferAddress::cast_from(size_of::<[Blake3Hash; NUM_CHUNKS]>()),
         );
 
         // Map initial state for writes for the next iteration

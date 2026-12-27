@@ -16,6 +16,7 @@ use ab_core_primitives::sectors::{SBucket, SectorIndex};
 use ab_core_primitives::segments::HistorySize;
 use ab_direct_io_file::OwnedPages;
 use ab_io_type::trivial_type::TrivialType;
+use cast_as::CastFrom;
 use parity_scale_codec::{Decode, Encode};
 use rayon::prelude::*;
 use std::mem::MaybeUninit;
@@ -28,7 +29,7 @@ use tracing::debug;
 /// Total size of the plot can be computed with [`sector_size()`].
 #[inline]
 pub const fn sector_record_chunks_size(pieces_in_sector: u16) -> usize {
-    pieces_in_sector as usize * Record::SIZE
+    usize::from(pieces_in_sector) * Record::SIZE
 }
 
 /// Size of the part of the plot containing record metadata.
@@ -36,7 +37,7 @@ pub const fn sector_record_chunks_size(pieces_in_sector: u16) -> usize {
 /// Total size of the plot can be computed with [`sector_size()`].
 #[inline]
 pub const fn sector_record_metadata_size(pieces_in_sector: u16) -> usize {
-    pieces_in_sector as usize * RecordMetadata::ENCODED_SIZE
+    usize::from(pieces_in_sector) * RecordMetadata::ENCODED_SIZE
 }
 
 /// Size of the zero padding between record metadata and sector checksum.
@@ -46,10 +47,10 @@ pub const fn sector_record_metadata_size(pieces_in_sector: u16) -> usize {
 pub const fn sector_padding_size(pieces_in_sector: u16) -> usize {
     let unpadded_size = sector_record_chunks_size(pieces_in_sector)
         + sector_record_metadata_size(pieces_in_sector)
-        + SectorContentsMap::encoded_size(pieces_in_sector) as usize
+        + usize::cast_from(SectorContentsMap::encoded_size(pieces_in_sector))
         + Blake3Hash::SIZE;
 
-    unpadded_size.next_multiple_of(OwnedPages::ALIGN as usize) - unpadded_size
+    unpadded_size.next_multiple_of(usize::cast_from(OwnedPages::ALIGN)) - unpadded_size
 }
 
 /// Exact sector plot size (sector contents map, record chunks, record metadata, padding and
@@ -64,7 +65,7 @@ pub const fn sector_padding_size(pieces_in_sector: u16) -> usize {
 pub const fn sector_size(pieces_in_sector: u16) -> usize {
     sector_record_chunks_size(pieces_in_sector)
         + sector_record_metadata_size(pieces_in_sector)
-        + SectorContentsMap::encoded_size(pieces_in_sector) as usize
+        + usize::cast_from(SectorContentsMap::encoded_size(pieces_in_sector))
         + sector_padding_size(pieces_in_sector)
         + Blake3Hash::SIZE
 }
@@ -165,8 +166,8 @@ impl SectorMetadataChecksummed {
     /// Size of checksummed sector metadata on disk in pages of [`OwnedPages::ALIGN`] bytes, see
     /// [`Self::disk_size()`]
     pub const DISK_PAGES: u32 = {
-        assert!(Self::disk_size() <= u32::MAX as usize);
-        (Self::disk_size() / OwnedPages::ALIGN as usize) as u32
+        assert!(Self::disk_size() <= usize::cast_from(u32::MAX));
+        (Self::disk_size() / usize::cast_from(OwnedPages::ALIGN)) as u32
     };
 
     /// Size of checksummed sector metadata on disk.
@@ -177,7 +178,7 @@ impl SectorMetadataChecksummed {
     /// For sector plot size use [`sector_size()`].
     #[inline]
     pub const fn disk_size() -> usize {
-        Self::ENCODED_SIZE.next_multiple_of(OwnedPages::ALIGN as usize)
+        Self::ENCODED_SIZE.next_multiple_of(usize::cast_from(OwnedPages::ALIGN))
     }
 
     /// Encode checksummed sector metadata for storing on disk, padded with zeroes to
@@ -242,7 +243,7 @@ impl RawSector {
 /// large set of bits.
 ///
 /// There are always exactly [`Record::NUM_CHUNKS`] proofs produced/bits set to `1`.
-pub type FoundProofs = [u8; Record::NUM_S_BUCKETS / u8::BITS as usize];
+pub type FoundProofs = [u8; Record::NUM_S_BUCKETS / usize::cast_from(u8::BITS)];
 
 /// Error happening when trying to create [`SectorContentsMap`] from bytes
 #[derive(Debug, Error, Copy, Clone, Eq, PartialEq)]
@@ -315,9 +316,9 @@ impl SectorContentsMap {
         bytes: &[u8],
         pieces_in_sector: u16,
     ) -> Result<Self, SectorContentsMapFromBytesError> {
-        if bytes.len() != Self::encoded_size(pieces_in_sector) as usize {
+        if bytes.len() != usize::cast_from(Self::encoded_size(pieces_in_sector)) {
             return Err(SectorContentsMapFromBytesError::InvalidBytesLength {
-                expected: Self::encoded_size(pieces_in_sector) as usize,
+                expected: usize::cast_from(Self::encoded_size(pieces_in_sector)),
                 actual: bytes.len(),
             });
         }
@@ -350,7 +351,7 @@ impl SectorContentsMap {
         const {
             assert!(
                 size_of::<FoundProofs>() * usize::from(u16::MAX) + Blake3Hash::SIZE
-                    <= u32::MAX as usize
+                    <= usize::cast_from(u32::MAX)
             );
         }
         // Lossless as checked above
@@ -364,9 +365,13 @@ impl SectorContentsMap {
         &self,
         output: &'a mut [MaybeUninit<u8>],
     ) -> Result<&'a mut [u8], SectorContentsMapEncodeIntoError> {
-        if output.len() != Self::encoded_size(self.record_chunks_used.len() as u16) as usize {
+        if output.len()
+            != usize::cast_from(Self::encoded_size(self.record_chunks_used.len() as u16))
+        {
             return Err(SectorContentsMapEncodeIntoError::InvalidBytesLength {
-                expected: Self::encoded_size(self.record_chunks_used.len() as u16) as usize,
+                expected: usize::cast_from(
+                    Self::encoded_size(self.record_chunks_used.len() as u16),
+                ),
                 actual: output.len(),
             });
         }
@@ -455,8 +460,8 @@ impl SectorContentsMap {
             .map(SBucket::from)
             // In each s-bucket map all records used
             .map(move |s_bucket| {
-                let byte_offset = usize::from(s_bucket) / u8::BITS as usize;
-                let bit_mask = 1 << (usize::from(s_bucket) % u8::BITS as usize);
+                let byte_offset = usize::from(s_bucket) / usize::cast_from(u8::BITS);
+                let bit_mask = 1 << (usize::from(s_bucket) % usize::cast_from(u8::BITS));
 
                 if self.record_chunks_used[piece_offset][byte_offset] & bit_mask == 0 {
                     return None;
@@ -496,8 +501,8 @@ impl SectorContentsMap {
         Ok((PieceOffset::ZERO..)
             .zip(&self.record_chunks_used)
             .filter_map(move |(piece_offset, record_chunks_used)| {
-                let byte_offset = s_bucket / u8::BITS as usize;
-                let bit_mask = 1 << (s_bucket % u8::BITS as usize);
+                let byte_offset = s_bucket / usize::cast_from(u8::BITS);
+                let bit_mask = 1 << (s_bucket % usize::cast_from(u8::BITS));
 
                 (record_chunks_used[byte_offset] & bit_mask != 0).then_some(piece_offset)
             }))
@@ -525,8 +530,8 @@ impl SectorContentsMap {
             .record_chunks_used
             .iter()
             .map(move |record_chunks_used| {
-                let byte_offset = s_bucket / u8::BITS as usize;
-                let bit_mask = 1 << (s_bucket % u8::BITS as usize);
+                let byte_offset = s_bucket / usize::cast_from(u8::BITS);
+                let bit_mask = 1 << (s_bucket % usize::cast_from(u8::BITS));
 
                 record_chunks_used[byte_offset] & bit_mask != 0
             }))

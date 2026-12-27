@@ -4,14 +4,16 @@ use crate::{MerkleHasher, SizeIndependentMerkleHasher};
 use alloc::boxed::Box;
 #[cfg(feature = "alloc")]
 use alloc::vec::Vec;
+use cast_as::CastFrom;
 use core::mem;
 use core::mem::MaybeUninit;
 use core::ops::{Deref, DerefMut};
 
 /// Number of peaks in MMR with `MAX_N` leaves
-pub const NUM_PEAKS<const MAX_N: u64>: usize = MAX_N.next_power_of_two().ilog2() as usize;
+pub const NUM_PEAKS<const MAX_N: u64>: usize = usize::cast_from(MAX_N.next_power_of_two().ilog2());
 /// Max number of elements in a proof for MMR with `MAX_N` leaves
-pub const MAX_PROOF_ELEMENTS<const MAX_N: u64>: usize = MAX_N.next_power_of_two().ilog2() as usize;
+pub const MAX_PROOF_ELEMENTS<const MAX_N: u64>: usize =
+    usize::cast_from(MAX_N.next_power_of_two().ilog2());
 const STACK_SIZE<const MAX_N: u64>: usize = {
     // This constraint is actually needed to prevent issues related to MMR peaks, but making it
     // unrepresentable is better
@@ -20,12 +22,12 @@ const STACK_SIZE<const MAX_N: u64>: usize = {
         "This Merkle Mountain Range must have MAX_N > 1 leaves"
     );
 
-    MAX_N.next_power_of_two().ilog2() as usize + 1
+    usize::cast_from(MAX_N.next_power_of_two().ilog2()) + 1
 };
 
 /// Size of [`MerkleMountainRange`]/[`MerkleMountainRangeBytes`] in bytes
 const MERKLE_MOUNTAIN_RANGE_BYTES_SIZE<const MAX_N: u64, H: MerkleHasher>: usize =
-    size_of::<u64>() + H::OUT_LEN * (MAX_N.next_power_of_two().ilog2() as usize + 1);
+    size_of::<u64>() + H::OUT_LEN * (usize::cast_from(MAX_N.next_power_of_two().ilog2()) + 1);
 
 /// Hasher with a configurable output size for layout checks below
 #[derive(Debug)]
@@ -267,7 +269,8 @@ where
         while stack_bits != 0 {
             let stack_offset = stack_bits.trailing_zeros();
 
-            *result.stack.get_mut(stack_offset as usize)? = *peaks.peaks.get(peaks_offset)?;
+            *result.stack.get_mut(usize::cast_from(stack_offset))? =
+                *peaks.peaks.get(peaks_offset)?;
 
             peaks_offset += 1;
             // Clear the lowest set bit
@@ -322,7 +325,7 @@ where
         let mut root;
         let mut stack_bits = self.num_leaves;
         {
-            let lowest_active_level = stack_bits.trailing_zeros() as usize;
+            let lowest_active_level = usize::cast_from(stack_bits.trailing_zeros());
             // SAFETY: Active level must have been set successfully before, hence it exists
             root = *unsafe { self.stack.get_unchecked(lowest_active_level) };
             // Clear lowest active level
@@ -331,9 +334,9 @@ where
 
         // Hash remaining peaks (if any) of the potentially unbalanced tree together
         loop {
-            let lowest_active_level = stack_bits.trailing_zeros() as usize;
+            let lowest_active_level = usize::cast_from(stack_bits.trailing_zeros());
 
-            if lowest_active_level == u64::BITS as usize {
+            if lowest_active_level == usize::cast_from(u64::BITS) {
                 break;
             }
 
@@ -372,7 +375,7 @@ where
             // SAFETY: Stack offset is always within the range of stack and peaks, this is
             // guaranteed by internal invariants of the MMR
             *unsafe { result.peaks.get_unchecked_mut(peaks_offset) } =
-                *unsafe { self.stack.get_unchecked(stack_offset as usize) };
+                *unsafe { self.stack.get_unchecked(usize::cast_from(stack_offset)) };
 
             peaks_offset += 1;
             // Clear the lowest set bit
@@ -401,7 +404,7 @@ where
         let mut current = *leaf;
 
         // Every bit set to `1` corresponds to an active Merkle Tree level
-        let lowest_active_levels = self.num_leaves.trailing_ones() as usize;
+        let lowest_active_levels = usize::cast_from(self.num_leaves.trailing_ones());
         for item in self.stack.iter().take(lowest_active_levels) {
             current = hasher.hash_pair(&[*item, current]);
         }
@@ -442,7 +445,7 @@ where
             let mut current = leaf.into();
 
             // Every bit set to `1` corresponds to an active Merkle Tree level
-            let lowest_active_levels = self.num_leaves.trailing_ones() as usize;
+            let lowest_active_levels = usize::cast_from(self.num_leaves.trailing_ones());
             for item in self.stack.iter().take(lowest_active_levels) {
                 current = hasher.hash_pair(&[*item, current]);
             }
@@ -528,7 +531,7 @@ where
             let mut current = *leaf;
 
             // Every bit set to `1` corresponds to an active Merkle Tree level
-            let lowest_active_levels = self.num_leaves.trailing_ones() as usize;
+            let lowest_active_levels = usize::cast_from(self.num_leaves.trailing_ones());
 
             for item in self.stack.iter().take(lowest_active_levels) {
                 // If at the target leaf index, need to collect the proof
@@ -555,7 +558,7 @@ where
         let mut stack_bits = self.num_leaves;
 
         {
-            let lowest_active_level = stack_bits.trailing_zeros() as usize;
+            let lowest_active_level = usize::cast_from(stack_bits.trailing_zeros());
             // SAFETY: Active level must have been set successfully before, hence it exists
             root = *unsafe { self.stack.get_unchecked(lowest_active_level) };
             // Clear lowest active level
@@ -566,9 +569,9 @@ where
         // proof hashes
         let mut merged_peaks = false;
         loop {
-            let lowest_active_level = stack_bits.trailing_zeros() as usize;
+            let lowest_active_level = usize::cast_from(stack_bits.trailing_zeros());
 
-            if lowest_active_level == u64::BITS as usize {
+            if lowest_active_level == usize::cast_from(u64::BITS) {
                 break;
             }
 

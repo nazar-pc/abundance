@@ -50,7 +50,7 @@ impl SlotDuration {
     /// Get the value as [`Duration`] instance
     #[inline(always)]
     pub const fn as_duration(self) -> Duration {
-        Duration::from_millis(self.as_millis() as u64)
+        Duration::from_millis(u64::from(self.as_millis()))
     }
 }
 
@@ -499,18 +499,18 @@ impl PotOutput {
 )]
 #[cfg_attr(feature = "scale-codec", derive(Encode, Decode, MaxEncodedLen))]
 #[repr(C)]
-pub struct PotCheckpoints([PotOutput; PotCheckpoints::NUM_CHECKPOINTS.get() as usize]);
+pub struct PotCheckpoints([PotOutput; usize::from(PotCheckpoints::NUM_CHECKPOINTS.get())]);
 
 impl PotCheckpoints {
     /// Size in bytes
-    pub const SIZE: usize = PotOutput::SIZE * Self::NUM_CHECKPOINTS.get() as usize;
+    pub const SIZE: usize = PotOutput::SIZE * usize::from(Self::NUM_CHECKPOINTS.get());
     /// Number of PoT checkpoints produced (used to optimize verification)
     pub const NUM_CHECKPOINTS: NonZeroU8 = NonZeroU8::new(8).expect("Not zero; qed");
 
     /// Get proof of time output out of checkpoints (last checkpoint)
     #[inline]
     pub fn output(&self) -> PotOutput {
-        self.0[Self::NUM_CHECKPOINTS.get() as usize - 1]
+        self.0[usize::from(Self::NUM_CHECKPOINTS.get()) - 1]
     }
 }
 

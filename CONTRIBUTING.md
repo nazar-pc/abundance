@@ -82,6 +82,9 @@ and prefer obvious code to clever code.
 * Avoid `as` for conversions, it truncates silently. Prefer `T::from(value)` over `value.into()` so the resulting type
   is clear right away, unless naming the type would require a new dependency. Same for `T::try_from(value)`, with the
   error returned (or `expect()`ed if it can't fail). Use `NonZero*` types where zero is not a valid value.
+* Use `T::cast_from(value)` from the `cast-as` crate for lossless conversions of `usize` and `isize` that
+  `T::from(value)` doesn't support, like `u32` to `usize` or `usize` to `u64`. `u64` to `usize` only compiles on 64-bit
+  platforms, so crates that also support 32-bit ones need `usize::try_from(value)` for it.
 * Clippy requires a `// SAFETY:` comment on every `unsafe` block and a `# Safety` section on public `unsafe` functions,
   which internal ones get here too. What it can't check is the comment itself: a proof of soundness that can't be broken
   through the public API from safe Rust, referring to the invariant rather than to what the code does:

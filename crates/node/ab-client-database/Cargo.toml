@@ -22,6 +22,7 @@ ab-io-type = { workspace = true }
 ab-merkle-tree = { workspace = true }
 async-lock = { workspace = true, features = ["std"] }
 blake3 = { workspace = true }
+cast-as = { workspace = true, features = ["const-trait"] }
 enum-map = { workspace = true }
 futures = { workspace = true, features = ["alloc"] }
 rand = { workspace = true, features = ["sys_rng"] }

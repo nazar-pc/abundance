@@ -11,6 +11,7 @@ use ab_core_primitives::segments::{
 };
 use ab_core_primitives::shard::ShardIndex;
 use ab_io_type::unaligned::Unaligned;
+use cast_as::CastFrom;
 use std::collections::BTreeMap;
 use std::num::NonZeroU64;
 
@@ -38,7 +39,7 @@ impl SegmentHeadersCache {
         local_segment_index: LocalSegmentIndex,
     ) -> Option<SegmentHeader> {
         self.segment_headers_cache
-            .get(u64::from(local_segment_index) as usize)
+            .get(usize::cast_from(u64::from(local_segment_index)))
             .copied()
     }
 
@@ -132,11 +133,8 @@ impl SegmentHeadersCache {
             return BlockNumber::ZERO;
         };
 
-        usize::try_from(retained_segments.get())
-            .ok()
-            .and_then(|num_segments_before| {
-                resume_segment_position.checked_sub(num_segments_before)
-            })
+        resume_segment_position
+            .checked_sub(usize::cast_from(retained_segments.get()))
             .and_then(|position| self.segment_headers_cache.get(position))
             .map_or(BlockNumber::ZERO, |segment_header| {
                 segment_header.last_archived_block.number()
@@ -188,7 +186,7 @@ impl SuperSegmentHeadersCache {
         super_segment_index: SuperSegmentIndex,
     ) -> Option<SuperSegmentHeader> {
         self.super_segment_headers_cache
-            .get(u64::from(super_segment_index) as usize)
+            .get(usize::cast_from(u64::from(super_segment_index)))
             .copied()
     }
 

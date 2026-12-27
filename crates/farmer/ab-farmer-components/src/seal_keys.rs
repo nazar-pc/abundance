@@ -40,6 +40,7 @@ use ab_core_primitives::wots_plus_c_seal::{
     WotsPlusCSealKeyIndex, WotsPlusCSealPublicKey, WotsPlusCSealPublicSeed, WotsPlusCSealSecretSeed,
 };
 use ab_merkle_tree::balanced::BalancedMerkleTree;
+use cast_as::CastFrom;
 use parity_scale_codec::{Decode, Encode};
 use parking_lot::Mutex;
 use rayon::prelude::*;
@@ -82,19 +83,9 @@ type SealKeyCommitmentsTopMerkleTree<'a, 'key> =
     BalancedMerkleTree<'a, SEAL_KEY_COMMITMENTS_TOP_LEAVES, SealKeyCommitmentsMerkleHasher<'key>>;
 
 /// Number of nodes in the path of a public key in its subtree
-const SUBTREE_PATH_LENGTH: usize = {
-    let Ok(length) = usize::try_from(SEAL_KEY_COMMITMENTS_SUBTREE_LEAVES.ilog2()) else {
-        unreachable!();
-    };
-    length
-};
+const SUBTREE_PATH_LENGTH: usize = usize::cast_from(SEAL_KEY_COMMITMENTS_SUBTREE_LEAVES.ilog2());
 /// Number of nodes in the path of the root of a subtree in the top levels
-const TOP_PATH_LENGTH: usize = {
-    let Ok(length) = usize::try_from(SEAL_KEY_COMMITMENTS_TOP_LEAVES.ilog2()) else {
-        unreachable!();
-    };
-    length
-};
+const TOP_PATH_LENGTH: usize = usize::cast_from(SEAL_KEY_COMMITMENTS_TOP_LEAVES.ilog2());
 /// Number of seal keys that are prepared ahead of their use.
 ///
 /// One solution seals at most three blocks: on the beacon chain, on an intermediate shard and on a
@@ -103,12 +94,7 @@ const RESERVED_KEYS: usize = 3;
 /// Size of a copy of the counter of seal keys in storage
 const COUNTER_COPY_SIZE: usize = 4096;
 /// Offset of seal key commitments in storage, after both copies of the counter
-const COMMITMENTS_OFFSET: u64 = {
-    let Ok(offset) = u64::try_from(2 * COUNTER_COPY_SIZE) else {
-        unreachable!();
-    };
-    offset
-};
+const COMMITMENTS_OFFSET: u64 = u64::cast_from(2 * COUNTER_COPY_SIZE);
 /// Size of seal key commitments in storage: roots of all subtrees, the root of the seal key
 /// commitments tree and a BLAKE3 checksum of both
 const COMMITMENTS_SIZE: usize =
@@ -241,7 +227,7 @@ impl SealKeyCounter {
         if sequence_number.is_multiple_of(2) {
             0
         } else {
-            u64::try_from(COUNTER_COPY_SIZE).expect("Small constant fits into `u64`; qed")
+            u64::cast_from(COUNTER_COPY_SIZE)
         }
     }
 
@@ -744,9 +730,10 @@ impl Default for MemorySealKeysStorage {
 impl SealKeysStorage for MemorySealKeysStorage {
     fn read_exact_at(&self, buffer: &mut [u8], offset: u64) -> io::Result<()> {
         let bytes = self.bytes.lock();
-        let maybe_bytes = usize::try_from(offset)
-            .ok()
-            .and_then(|offset| bytes.get(offset..offset.checked_add(buffer.len())?));
+        let offset = usize::cast_from(offset);
+        let maybe_bytes = offset
+            .checked_add(buffer.len())
+            .and_then(|end| bytes.get(offset..end));
         let Some(bytes) = maybe_bytes else {
             return Err(io::Error::new(
                 io::ErrorKind::UnexpectedEof,
@@ -760,9 +747,10 @@ impl SealKeysStorage for MemorySealKeysStorage {
 
     fn write_all_at(&self, bytes: &[u8], offset: u64) -> io::Result<()> {
         let mut stored_bytes = self.bytes.lock();
-        let maybe_stored_bytes = usize::try_from(offset)
-            .ok()
-            .and_then(|offset| stored_bytes.get_mut(offset..offset.checked_add(bytes.len())?));
+        let offset = usize::cast_from(offset);
+        let maybe_stored_bytes = offset
+            .checked_add(bytes.len())
+            .and_then(|end| stored_bytes.get_mut(offset..end));
         let Some(stored_bytes) = maybe_stored_bytes else {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,

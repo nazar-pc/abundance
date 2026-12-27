@@ -18,6 +18,7 @@ use ab_contracts_common::method::MethodFingerprint;
 use ab_core_primitives::address::Address;
 use ab_io_type::alignment::Alignment;
 use ab_io_type::trivial_type::TrivialType;
+use cast_as::CastFrom;
 use core::ffi::c_void;
 use core::mem::MaybeUninit;
 use core::ptr;
@@ -230,8 +231,8 @@ impl TestPayload {
     /// Contract of every method
     pub(crate) const CONTRACT: Address = Address::SYSTEM_CODE;
     /// Bytes of the fingerprint of every method
-    const FINGERPRINT: [u8; MethodFingerprint::SIZE as usize] =
-        [7; MethodFingerprint::SIZE as usize];
+    const FINGERPRINT: [u8; usize::cast_from(MethodFingerprint::SIZE)] =
+        [7; usize::cast_from(MethodFingerprint::SIZE)];
 
     /// Payload without any bytes, not even the number of declared outputs
     pub(crate) fn empty() -> Self {

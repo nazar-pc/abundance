@@ -26,6 +26,7 @@ use ab_core_primitives::block::body::owned::{GenericOwnedBlockBody, OwnedBeaconC
 use ab_core_primitives::block::header::owned::GenericOwnedBlockHeader;
 use ab_core_primitives::block::owned::GenericOwnedBlock;
 use ab_core_primitives::segments::{SegmentHeader, SuperSegmentHeader};
+use cast_as::CastFrom;
 use std::any::Any;
 use std::collections::HashMap;
 use std::mem;
@@ -62,7 +63,7 @@ impl HeaderPages {
             });
         }
         if let Some(first_header) = headers.first()
-            && u64::try_from(self.num_headers) != Ok(first_header.position())
+            && u64::cast_from(self.num_headers) != first_header.position()
         {
             return Err(InvalidStorageItemError::HeadersAfterPages {
                 first_header_position: first_header.position(),

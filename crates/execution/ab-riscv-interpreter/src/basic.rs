@@ -27,6 +27,7 @@ use crate::{
 use ab_riscv_primitives::prelude::*;
 #[cfg(feature = "alloc")]
 use alloc::boxed::Box;
+use cast_as::CastFrom;
 use core::hint::{assert_unchecked, cold_path};
 use core::ops::ControlFlow;
 use replace_with::replace_with_or_abort_and_return;
@@ -358,7 +359,7 @@ impl<Regs, Env, Memory, IF> BasicInterpreterState<Regs, Env, Memory, IF> {
 /// Ensures [`BasicMemory`] doesn't wrap around the end of the address space
 const NON_WRAPPING_MEMORY<const BASE_ADDR: u64, const SIZE: usize>: usize = {
     assert!(
-        BASE_ADDR.checked_add(SIZE as u64).is_some(),
+        BASE_ADDR.checked_add(u64::cast_from(SIZE)).is_some(),
         "`BasicMemory` must not wrap around the end of the address space, or an address below its \
         base address could wrap into it"
     );
@@ -401,7 +402,7 @@ where
     {
         let offset = Self::offset(address);
 
-        if offset.saturating_add(size_of::<T>() as u64) > self.data.len() as u64 {
+        if offset.saturating_add(u64::cast_from(size_of::<T>())) > u64::cast_from(self.data.len()) {
             cold_path();
             return Err(VirtualMemoryError::OutOfBoundsRead { address });
         }
@@ -443,7 +444,7 @@ where
             // rather than inside so that callers can rely on it without the implementation being
             // inlined.
             unsafe {
-                assert_unchecked(bytes.len() == len as usize);
+                assert_unchecked(bytes.len() == usize::cast_from(len));
             }
         }
         result
@@ -453,13 +454,13 @@ where
     fn read_slice_up_to(&self, address: u64, len: u32) -> &[u8] {
         let offset = Self::offset(address);
 
-        if offset > self.data.len() as u64 {
+        if offset > u64::cast_from(self.data.len()) {
             cold_path();
             return &[];
         }
 
         let remaining = self.data.get(offset as usize..).unwrap_or_default();
-        remaining.get(..len as usize).unwrap_or(remaining)
+        remaining.get(..usize::cast_from(len)).unwrap_or(remaining)
     }
 
     #[inline(always)]
@@ -470,7 +471,7 @@ where
     {
         let offset = Self::offset(address);
 
-        if offset.saturating_add(size_of::<T>() as u64) > self.data.len() as u64 {
+        if offset.saturating_add(u64::cast_from(size_of::<T>())) > u64::cast_from(self.data.len()) {
             cold_path();
             return Err(VirtualMemoryError::OutOfBoundsWrite { address });
         }
@@ -491,7 +492,7 @@ where
     fn write_slice(&mut self, address: u64, data: &[u8]) -> Result<(), VirtualMemoryError> {
         let offset = Self::offset(address);
 
-        if offset > self.data.len() as u64 {
+        if offset > u64::cast_from(self.data.len()) {
             cold_path();
             return Err(VirtualMemoryError::OutOfBoundsWrite { address });
         }
@@ -543,14 +544,14 @@ where
     const fn read_slice_inner(&self, address: u64, len: u32) -> Result<&[u8], VirtualMemoryError> {
         let offset = Self::offset(address);
 
-        if offset > self.data.len() as u64 {
+        if offset > u64::cast_from(self.data.len()) {
             cold_path();
             return Err(VirtualMemoryError::OutOfBoundsRead { address });
         }
 
         self.data
             .get(offset as usize..)
-            .and_then(const |data| data.get(..len as usize))
+            .and_then(const |data| data.get(..usize::cast_from(len)))
             .ok_or(VirtualMemoryError::OutOfBoundsRead { address })
     }
 

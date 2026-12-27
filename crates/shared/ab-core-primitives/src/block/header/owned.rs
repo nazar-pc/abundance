@@ -25,6 +25,7 @@ use crate::shard::{NumShardsUnchecked, RealShardKind};
 use ab_aligned_buffer::alignment::Align16;
 use ab_aligned_buffer::{OwnedAlignedBuffer, SharedAlignedBuffer};
 use ab_io_type::trivial_type::TrivialType;
+use cast_as::CastFrom;
 use core::fmt;
 use core::ops::Deref;
 use derive_more::From;
@@ -417,7 +418,7 @@ impl OwnedBeaconChainHeaderUnsealedRef<'_> {
         let header_bytes = self
             .buffer
             .as_slice()
-            .get(self.header_offset as usize..)
+            .get(usize::cast_from(self.header_offset)..)
             .expect("The buffer only grew since `header_offset` was its length; qed");
         Blake3Hash::from(blake3::hash(header_bytes))
     }
@@ -715,7 +716,7 @@ impl OwnedIntermediateShardHeaderUnsealedRef<'_> {
         let header_bytes = self
             .buffer
             .as_slice()
-            .get(self.header_offset as usize..)
+            .get(usize::cast_from(self.header_offset)..)
             .expect("The buffer only grew since `header_offset` was its length; qed");
         Blake3Hash::from(blake3::hash(header_bytes))
     }
@@ -997,7 +998,7 @@ impl OwnedLeafShardHeaderUnsealedRef<'_> {
         let header_bytes = self
             .buffer
             .as_slice()
-            .get(self.header_offset as usize..)
+            .get(usize::cast_from(self.header_offset)..)
             .expect("The buffer only grew since `header_offset` was its length; qed");
         Blake3Hash::from(blake3::hash(header_bytes))
     }

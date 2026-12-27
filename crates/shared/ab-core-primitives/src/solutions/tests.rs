@@ -25,6 +25,7 @@ use crate::wots_plus_c_seal::{
 };
 use ab_merkle_tree::blake3::BalancedMerkleTree;
 use blake3::OUT_LEN;
+use cast_as::CastFrom;
 use core::array;
 use core::num::NonZeroU64;
 
@@ -167,7 +168,7 @@ fn solution_for_piece(
     segment_position: SegmentPosition,
     piece_position: PiecePosition,
 ) -> Solution {
-    let segment = &segments[u32::from(segment_position) as usize];
+    let segment = &segments[usize::cast_from(u32::from(segment_position))];
 
     Solution {
         piece_shard_index: segment.shard_index,
@@ -478,7 +479,7 @@ fn shard_rotation_index_from_block_number() {
 #[test]
 fn shard_rotation_index_shard_membership_commitment() {
     let chain_length = u64::from(ShardMembershipCommitment::CHAIN_LENGTH);
-    let num_chains = u64::try_from(ShardMembershipCommitment::NUM_CHAINS).unwrap();
+    let num_chains = u64::cast_from(ShardMembershipCommitment::NUM_CHAINS);
 
     for (shard_rotation_index, expected_chain_index, expected_index) in [
         (0, 0, ShardMembershipCommitment::CHAIN_LENGTH - 1),

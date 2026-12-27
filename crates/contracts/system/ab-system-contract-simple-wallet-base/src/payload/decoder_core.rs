@@ -24,6 +24,7 @@ use ab_contracts_common::method::MethodFingerprint;
 use ab_core_primitives::address::Address;
 use ab_io_type::alignment::Alignment;
 use ab_io_type::trivial_type::{AnyBitPattern, TrivialType};
+use cast_as::CastFrom;
 use core::mem::MaybeUninit;
 
 /// Contract, fingerprint and context of a decoded method
@@ -137,7 +138,7 @@ impl<'payload> PayloadReader<'payload> {
     ) -> Result<&'payload [u8], TransactionPayloadDecoderError> {
         self.ensure_alignment(alignment)?;
 
-        self.read_unaligned_bytes(size as usize)
+        self.read_unaligned_bytes(usize::cast_from(size))
     }
 
     /// Read the number of tags, followed by the tags, which are returned in place

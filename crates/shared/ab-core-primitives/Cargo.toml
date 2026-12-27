@@ -32,6 +32,7 @@ ab-wots = { workspace = true }
 array-reshape = { workspace = true }
 bech32 = { workspace = true }
 blake3 = { workspace = true }
+cast-as = { workspace = true, features = ["const-trait"] }
 const-fn-specialization = { workspace = true }
 derive_more = { workspace = true, features = ["full"] }
 hex = { workspace = true }

@@ -21,6 +21,7 @@ async-lock = { workspace = true, features = ["std"] }
 async-trait = { workspace = true }
 backon = { workspace = true, features = ["tokio-sleep"] }
 blake3 = { workspace = true }
+cast-as = { workspace = true }
 clap = { workspace = true }
 derive_more = { workspace = true, features = ["full"] }
 event-listener-primitives = { workspace = true }

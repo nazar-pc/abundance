@@ -120,13 +120,13 @@ const UNUSED_OUTPUT: DecodedOutput = DecodedOutput {
 #[derive(Debug)]
 struct DecodedArguments<'payload> {
     /// Entries before `num_slots` are arguments of the method
-    slots: [DecodedSlot<'payload>; MAX_TOTAL_METHOD_ARGS as usize],
+    slots: [DecodedSlot<'payload>; usize::from(MAX_TOTAL_METHOD_ARGS)],
     num_slots: u8,
     /// Entries before `num_inputs` are arguments of the method
-    inputs: [DecodedInput<'payload>; MAX_TOTAL_METHOD_ARGS as usize],
+    inputs: [DecodedInput<'payload>; usize::from(MAX_TOTAL_METHOD_ARGS)],
     num_inputs: u8,
     /// Entries before `num_outputs` are arguments of the method
-    outputs: [DecodedOutput; MAX_TOTAL_METHOD_ARGS as usize],
+    outputs: [DecodedOutput; usize::from(MAX_TOTAL_METHOD_ARGS)],
     num_outputs: u8,
 }
 
@@ -178,11 +178,11 @@ impl<'payload> DecodedArguments<'payload> {
     #[inline(always)]
     fn new() -> Self {
         Self {
-            slots: [UNUSED_SLOT; MAX_TOTAL_METHOD_ARGS as usize],
+            slots: [UNUSED_SLOT; usize::from(MAX_TOTAL_METHOD_ARGS)],
             num_slots: 0,
-            inputs: [UNUSED_INPUT; MAX_TOTAL_METHOD_ARGS as usize],
+            inputs: [UNUSED_INPUT; usize::from(MAX_TOTAL_METHOD_ARGS)],
             num_inputs: 0,
-            outputs: [UNUSED_OUTPUT; MAX_TOTAL_METHOD_ARGS as usize],
+            outputs: [UNUSED_OUTPUT; usize::from(MAX_TOTAL_METHOD_ARGS)],
             num_outputs: 0,
         }
     }

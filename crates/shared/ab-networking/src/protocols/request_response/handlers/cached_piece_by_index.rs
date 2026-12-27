@@ -13,6 +13,7 @@ use crate::protocols::request_response::request_response_factory::ResponsePayloa
 use ab_aligned_buffer::SharedAlignedBuffer;
 use ab_aligned_buffer::alignment::Align1;
 use ab_core_primitives::pieces::{Piece, PieceIndex};
+use cast_as::CastFrom;
 use derive_more::{Deref, DerefMut, From, Into};
 use libp2p::kad::K_VALUE;
 use libp2p::multiaddr::Protocol;
@@ -137,7 +138,7 @@ impl Decode for ClosestPeers {
     {
         let mut closest_peers = Vec::with_capacity(K_VALUE.get());
 
-        let closest_peers_count = Compact::<u32>::decode(input)?.0 as usize;
+        let closest_peers_count = usize::cast_from(Compact::<u32>::decode(input)?.0);
         for _ in 0..closest_peers_count {
             let peer_id =
                 PeerId::from_multihash(Multihash::decode(input)?).map_err(|multihash| {
@@ -147,7 +148,7 @@ impl Decode for ClosestPeers {
             let p2p = Multiaddr::from(Protocol::P2p(peer_id));
             let mut addresses = Vec::new();
 
-            let addresses_count = Compact::<u32>::decode(input)?.0 as usize;
+            let addresses_count = usize::cast_from(Compact::<u32>::decode(input)?.0);
 
             if addresses_count == 0 {
                 return Err(parity_scale_codec::Error::from(

@@ -27,6 +27,7 @@ use ab_io_type::trivial_type::TrivialType;
 use ab_proof_of_space::{Table, TableGenerator};
 use async_lock::{Mutex as AsyncMutex, Semaphore, SemaphoreGuardArc};
 use backon::{ExponentialBuilder, Retryable};
+use cast_as::CastFrom;
 use futures::stream::FuturesUnordered;
 use futures::{StreamExt, select};
 use parity_scale_codec::{Decode, Encode};
@@ -600,7 +601,7 @@ where
             .iter()
             .map(|bits| bits.count_ones())
             .sum::<u32>();
-        if usize::try_from(chunks_used) != Ok(Record::NUM_CHUNKS) {
+        if usize::cast_from(chunks_used) != Record::NUM_CHUNKS {
             return Err(PlottingError::BadRecordChunksUsed {
                 piece_offset,
                 provided: chunks_used,
@@ -648,7 +649,7 @@ pub fn write_sector(
 
     if !sector_output.is_empty() && sector_output.len() != sector_size_u32 {
         return Err(PlottingError::BadSectorOutputSize {
-            provided: sector_output.len() as usize,
+            provided: usize::cast_from(sector_output.len()),
             expected: sector_size,
         });
     }
@@ -668,7 +669,9 @@ pub fn write_sector(
     {
         let (sector_contents_map_region, remaining_bytes) = sector_output
             .spare_capacity_mut()
-            .split_at_mut(SectorContentsMap::encoded_size(pieces_in_sector) as usize);
+            .split_at_mut(usize::cast_from(SectorContentsMap::encoded_size(
+                pieces_in_sector,
+            )));
         // Slice remaining memory into belonging to s-buckets and metadata
         let (s_buckets_region, remaining_bytes) =
             remaining_bytes.split_at_mut(sector_record_chunks_size(pieces_in_sector));
@@ -777,7 +780,7 @@ fn record_encoding<PosTable>(
     // TODO: This can probably be optimized by using SIMD
     let mut num_found_proofs = 0_usize;
     for (s_buckets, found_proofs) in (0..Record::NUM_S_BUCKETS)
-        .array_chunks::<{ u8::BITS as usize }>()
+        .array_chunks::<{ usize::cast_from(u8::BITS) }>()
         .zip(pos_proofs.found_proofs)
     {
         for (proof_offset, s_bucket) in s_buckets.into_iter().enumerate() {

@@ -12,7 +12,7 @@
 //! copies and there is no need to handle arbitrarily aligned input. Only partially written pages at
 //! the edges of a write are copied, see [`DirectIoFile::write_at()`].
 
-#![feature(core_io_borrowed_buf)]
+#![feature(const_trait_impl, core_io_borrowed_buf)]
 #![cfg_attr(unix, feature(read_buf_at))]
 #![cfg_attr(windows, feature(seek_read_exact_seek_write_all))]
 
@@ -22,6 +22,7 @@ mod tests;
 
 use ab_aligned_buffer::alignment::{Align1, Align4096};
 use ab_aligned_buffer::{AlignedBuffer, AllocationError, OwnedAlignedBuffer, SharedAlignedBuffer};
+use cast_as::CastFrom;
 use parking_lot::Mutex;
 use std::fs::{File, OpenOptions};
 use std::io::BorrowedBuf;
@@ -34,10 +35,10 @@ use std::{io, mem};
 
 /// Page of memory aligned to its size, used for read-modify-write of partially written pages
 #[repr(C, align(4096))]
-struct Page([u8; OwnedPages::ALIGN as usize]);
+struct Page([u8; usize::cast_from(OwnedPages::ALIGN)]);
 
 const _: () = {
-    assert!(align_of::<Page>() == OwnedPages::ALIGN as usize);
+    assert!(align_of::<Page>() == usize::cast_from(OwnedPages::ALIGN));
 };
 
 /// Owned buffer of pages, which are the unit of direct I/O.
@@ -278,7 +279,7 @@ impl DirectIoFile {
 
                 // Checked at compile time, the structure is 8 bytes
                 const LENGTH_INFO_SIZE: u32 = {
-                    assert!(u32::MAX as usize >= size_of::<GET_LENGTH_INFORMATION>());
+                    assert!(usize::cast_from(u32::MAX) >= size_of::<GET_LENGTH_INFORMATION>());
                     size_of::<GET_LENGTH_INFORMATION>() as u32
                 };
 
@@ -490,7 +491,7 @@ impl DirectIoFile {
         buffer.try_ensure_capacity(len)?;
 
         self.read_exact(
-            BorrowedBuf::from(&mut buffer.spare_capacity_mut()[..len as usize]),
+            BorrowedBuf::from(&mut buffer.spare_capacity_mut()[..usize::cast_from(len)]),
             offset,
         )?;
         // SAFETY: `len` bytes were just read
@@ -506,12 +507,14 @@ impl DirectIoFile {
     fn read_exact(&self, mut buf: BorrowedBuf<'_, u8>, offset: u64) -> io::Result<()> {
         debug_assert!(
             offset.is_multiple_of(u64::from(OwnedPages::ALIGN))
-                && buf.capacity().is_multiple_of(OwnedPages::ALIGN as usize)
+                && buf
+                    .capacity()
+                    .is_multiple_of(usize::cast_from(OwnedPages::ALIGN))
                 && buf
                     .filled()
                     .as_ptr()
                     .addr()
-                    .is_multiple_of(OwnedPages::ALIGN as usize),
+                    .is_multiple_of(usize::cast_from(OwnedPages::ALIGN)),
             "Direct I/O requires page alignment"
         );
 
@@ -530,7 +533,7 @@ impl DirectIoFile {
             return Ok(());
         }
 
-        let page = OwnedPages::ALIGN as usize;
+        let page = usize::cast_from(OwnedPages::ALIGN);
         let head = usize::try_from(offset % u64::from(OwnedPages::ALIGN))
             .expect("Smaller than the size of a page; qed");
         if bytes.as_ptr().addr() % page != head {
@@ -554,7 +557,7 @@ impl DirectIoFile {
         (middle, bytes) = bytes.split_at(bytes.len() - bytes.len() % page);
         if !middle.is_empty() {
             self.write_pages(middle, offset)?;
-            offset += u64::try_from(middle.len()).expect("Buffers are smaller than 4 GiB; qed");
+            offset += u64::cast_from(middle.len());
         }
 
         if !bytes.is_empty() {
@@ -568,11 +571,13 @@ impl DirectIoFile {
     fn write_pages(&self, bytes: &[u8], offset: u64) -> io::Result<()> {
         debug_assert!(
             offset.is_multiple_of(u64::from(OwnedPages::ALIGN))
-                && bytes.len().is_multiple_of(OwnedPages::ALIGN as usize)
+                && bytes
+                    .len()
+                    .is_multiple_of(usize::cast_from(OwnedPages::ALIGN))
                 && bytes
                     .as_ptr()
                     .addr()
-                    .is_multiple_of(OwnedPages::ALIGN as usize),
+                    .is_multiple_of(usize::cast_from(OwnedPages::ALIGN)),
             "Direct I/O requires page alignment"
         );
 

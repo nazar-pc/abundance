@@ -18,6 +18,7 @@ ab-contracts-common = { workspace = true }
 ab-contracts-macros = { workspace = true }
 ab-core-primitives = { workspace = true }
 ab-io-type = { workspace = true }
+cast-as = { workspace = true, features = ["const-trait"] }
 
 [features]
 guest = [

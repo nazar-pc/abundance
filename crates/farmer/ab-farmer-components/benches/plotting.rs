@@ -15,6 +15,7 @@ use ab_farmer_components::sector::sector_size;
 use ab_proof_of_space::Table;
 use ab_proof_of_space::chia::ChiaTable;
 use async_lock::{Mutex as AsyncMutex, Semaphore};
+use cast_as::CastFrom;
 use chacha20::ChaCha8Rng;
 use chacha20::rand_core::{Rng, SeedableRng};
 use criterion::{Criterion, Throughput, criterion_group, criterion_main};
@@ -75,7 +76,7 @@ fn criterion_benchmark(c: &mut Criterion) {
     let mut sector_bytes = OwnedAlignedBuffer::EMPTY;
 
     let mut group = c.benchmark_group("plotting");
-    group.throughput(Throughput::Bytes(sector_size as u64));
+    group.throughput(Throughput::Bytes(u64::cast_from(sector_size)));
     group.bench_function("in-memory", |b| {
         b.iter(|| {
             block_on(plot_sector(PlotSectorOptions {

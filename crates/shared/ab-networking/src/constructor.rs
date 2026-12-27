@@ -15,6 +15,7 @@ use crate::utils::rate_limiter::RateLimiter;
 use crate::utils::{SubspaceMetrics, strip_peer_id};
 use ab_core_primitives::pieces::Piece;
 use backon::ExponentialBuilder;
+use cast_as::CastFrom;
 use futures::channel::mpsc;
 use libp2p::autonat::Config as AutonatConfig;
 use libp2p::connection_limits::ConnectionLimits;
@@ -406,13 +407,12 @@ pub fn construct(config: Config) -> Result<(Node, NodeRunner), CreationError> {
         kademlia,
         request_response_protocols,
         request_response_max_concurrent_streams: {
-            let max_num_connections = max_established_incoming_connections as usize
-                + max_established_outgoing_connections as usize;
+            let max_num_connections = usize::cast_from(max_established_incoming_connections)
+                + usize::cast_from(max_established_outgoing_connections);
             max_num_connections * MAX_CONCURRENT_STREAMS_PER_CONNECTION
         },
         connection_limits,
-        max_pending_incoming_connections: usize::try_from(max_pending_incoming_connections)
-            .expect("Always fits into `usize` on supported platforms; qed"),
+        max_pending_incoming_connections: usize::cast_from(max_pending_incoming_connections),
         reserved_peers: ReservedPeersConfig {
             reserved_peers: reserved_peers.clone(),
             dialing_interval: DIALING_INTERVAL_IN_SECS,

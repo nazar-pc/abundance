@@ -13,6 +13,7 @@ use const_fn_specialization::const_fn_specialization;
 mod ks {
     use crate::rv32::zk::zkn::zknd::rv32_zknd_helpers::SBOX;
     use ab_riscv_primitives::prelude::*;
+    use cast_as::CastFrom;
 
     /// AES key schedule step 1.
     ///
@@ -35,10 +36,10 @@ mod ks {
             w.rotate_right(8)
         };
 
-        let b0 = u32::from(SBOX[(rotated & 0xff) as usize]);
-        let b1 = u32::from(SBOX[((rotated >> 8u8) & 0xff) as usize]);
-        let b2 = u32::from(SBOX[((rotated >> 16u8) & 0xff) as usize]);
-        let b3 = u32::from(SBOX[((rotated >> 24u8) & 0xff) as usize]);
+        let b0 = u32::from(SBOX[usize::cast_from(rotated & 0xff)]);
+        let b1 = u32::from(SBOX[usize::cast_from((rotated >> 8u8) & 0xff)]);
+        let b2 = u32::from(SBOX[usize::cast_from((rotated >> 16u8) & 0xff)]);
+        let b3 = u32::from(SBOX[usize::cast_from((rotated >> 24u8) & 0xff)]);
         let subbed = b0 | (b1 << 8u8) | (b2 << 16u8) | (b3 << 24u8);
 
         let result = if let Some(round_constant) = rnum.constant() {
@@ -222,7 +223,7 @@ mod soft {
         for c in ConstRange::new(0usize, 2) {
             for r in ConstRange::new(0usize, 4) {
                 let src_col = (c + 4 - r) & 3;
-                let b = INV_SBOX[state_byte(rs1, rs2, src_col, r) as usize];
+                let b = INV_SBOX[usize::from(state_byte(rs1, rs2, src_col, r))];
                 out |= u64::from(b) << (c * 32 + r * 8);
             }
         }

@@ -11,6 +11,7 @@ use crate::segments::HistorySize;
 use crate::solutions::FarmCommitmentsRoot;
 use ab_blake3::{KEY_LEN, single_block_hash, single_block_keyed_hash};
 use ab_io_type::trivial_type::TrivialType;
+use cast_as::CastFrom;
 use core::hash::Hash;
 use core::iter::Step;
 use core::num::TryFromIntError;
@@ -138,7 +139,7 @@ impl SectorSlotChallenge {
         // As long as number of s-buckets is 2^16, we can pick first two bytes instead of actually
         // calculating `U256::from_le_bytes(self.0) % Record::NUM_S_BUCKETS)`
         const {
-            assert!(Record::NUM_S_BUCKETS == 1 << u16::BITS as usize);
+            assert!(Record::NUM_S_BUCKETS == 1 << usize::cast_from(u16::BITS));
         }
         SBucket::from(u16::from_le_bytes([self.0[0], self.0[1]]))
     }
@@ -175,12 +176,13 @@ impl SectorId {
         sector_index: SectorIndex,
         history_size: HistorySize,
     ) -> Self {
-        let mut bytes_to_hash =
-            [0; SectorIndex::SIZE + HistorySize::SIZE as usize + FarmCommitmentsRoot::SIZE];
+        let mut bytes_to_hash = [0; SectorIndex::SIZE
+            + usize::cast_from(HistorySize::SIZE)
+            + FarmCommitmentsRoot::SIZE];
         bytes_to_hash[..SectorIndex::SIZE].copy_from_slice(&sector_index.to_bytes());
-        bytes_to_hash[SectorIndex::SIZE..][..HistorySize::SIZE as usize]
+        bytes_to_hash[SectorIndex::SIZE..][..usize::cast_from(HistorySize::SIZE)]
             .copy_from_slice(&history_size.as_non_zero_u64().get().to_le_bytes());
-        bytes_to_hash[SectorIndex::SIZE + HistorySize::SIZE as usize..]
+        bytes_to_hash[SectorIndex::SIZE + usize::cast_from(HistorySize::SIZE)..]
             .copy_from_slice(farm_commitments_root.as_bytes());
         Self(Blake3Hash::new(
             single_block_keyed_hash(&Self::KEY, &bytes_to_hash)

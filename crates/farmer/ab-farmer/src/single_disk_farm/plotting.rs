@@ -18,6 +18,7 @@ use ab_farmer_components::farm_commitments::FarmCommitments;
 use ab_farmer_components::plotting::PlottedSector;
 use ab_farmer_components::sector::{SectorMetadataChecksummed, sector_size};
 use async_lock::{Mutex as AsyncMutex, RwLock as AsyncRwLock, RwLockReadGuard};
+use cast_as::CastFrom;
 use futures::channel::mpsc;
 use futures::future::{Fuse, FusedFuture};
 use futures::stream::FuturesUnordered;
@@ -704,8 +705,7 @@ where
     let start = Instant::now();
 
     {
-        let sector_write_base_offset = u64::from(sector_index)
-            * u64::try_from(sector_size).expect("Sector size fits into `u64`; qed");
+        let sector_write_base_offset = u64::from(sector_index) * u64::cast_from(sector_size);
         let mut total_received = 0;
         let mut sector_write_offset = sector_write_base_offset;
         while let Some(maybe_sector_chunk) = sector.next().await {
@@ -718,8 +718,7 @@ where
                 }
             };
 
-            total_received += usize::try_from(sector_chunk.len())
-                .expect("Sector chunk size fits into `usize`; qed");
+            total_received += usize::cast_from(sector_chunk.len());
 
             if total_received > sector_size {
                 return Ok(Err(PlottingError::LowLevel(format!(

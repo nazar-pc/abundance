@@ -1,6 +1,6 @@
 //! Low-level tooling around Abundance contracts
 
-#![feature(try_blocks)]
+#![feature(const_convert, const_trait_impl, try_blocks)]
 
 pub mod build;
 pub mod convert;

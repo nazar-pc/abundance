@@ -7,6 +7,7 @@ use ab_core_primitives::pieces::Record;
 use ab_core_primitives::sectors::SBucket;
 use alloc::boxed::Box;
 use alloc::vec::Vec;
+use cast_as::CastFrom;
 #[cfg(feature = "parallel")]
 use core::mem::MaybeUninit;
 
@@ -99,8 +100,8 @@ fn constant_proofs_are_rejected() {
         for offset_in_bits in 0..usize::from(K) * 64 {
             let bit_index = usize::from(K) - 1 - offset_in_bits % usize::from(K);
             if (x >> bit_index) & 1 == 1 {
-                proof[offset_in_bits / u8::BITS as usize] |=
-                    0b1000_0000 >> (offset_in_bits % u8::BITS as usize);
+                proof[offset_in_bits / usize::cast_from(u8::BITS)] |=
+                    0b1000_0000 >> (offset_in_bits % usize::cast_from(u8::BITS));
             }
         }
 

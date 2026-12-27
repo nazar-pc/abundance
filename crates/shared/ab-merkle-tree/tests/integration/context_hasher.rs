@@ -5,6 +5,7 @@ use ab_merkle_tree::balanced::BalancedMerkleTree;
 use ab_merkle_tree::sparse::{Leaf, SparseMerkleTree};
 use ab_merkle_tree::unbalanced::UnbalancedMerkleTree;
 use ab_merkle_tree::{MerkleHasher, SizeIndependentMerkleHasher};
+use cast_as::CastFrom;
 use chacha20::ChaCha8Rng;
 use chacha20::rand_core::{Rng, SeedableRng};
 use core::mem::MaybeUninit;
@@ -147,7 +148,7 @@ fn context_hasher_proofs() {
         assert_eq!(unbalanced_root, root, "leaf_index {leaf_index}");
         assert_eq!(unbalanced_proof, proof, "leaf_index {leaf_index}");
 
-        let leaf_index = u64::try_from(leaf_index).unwrap();
+        let leaf_index = u64::cast_from(leaf_index);
         assert!(
             Unbalanced::verify(&seed, &root, &proof, leaf_index, leaf, NUM_LEAVES),
             "leaf_index {leaf_index}"

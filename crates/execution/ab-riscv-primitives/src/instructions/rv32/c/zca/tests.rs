@@ -109,8 +109,8 @@ const fn make_cr_q10(funct3: u16, bit12: u16, rs1: u16, rs2: u16) -> u16 {
 /// Build a Q10 C.SWSP instruction.
 /// uimm[5:2]=inst[12:9], uimm[7:6]=inst[8:7]
 const fn make_swsp(rs2: u16, uimm: u8) -> u16 {
-    let uimm52 = ((uimm >> 2u8) & 0xf) as u16;
-    let uimm76 = ((uimm >> 6u8) & 0b11) as u16;
+    let uimm52 = u16::from((uimm >> 2u8) & 0xf);
+    let uimm76 = u16::from((uimm >> 6u8) & 0b11);
     (0b110 << 13u8) | (uimm52 << 9u8) | (uimm76 << 7u8) | (rs2 << 2u8) | 0b10
 }
 

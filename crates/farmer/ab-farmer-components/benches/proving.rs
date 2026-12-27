@@ -24,6 +24,7 @@ use ab_farmer_components::sector::{
 use ab_proof_of_space::chia::ChiaTable;
 use ab_proof_of_space::{Table, TableGenerator};
 use async_lock::{Mutex as AsyncMutex, Semaphore};
+use cast_as::CastFrom;
 use chacha20::ChaCha8Rng;
 use chacha20::rand_core::{Rng, SeedableRng};
 use criterion::{BatchSize, Criterion, Throughput, criterion_group, criterion_main};
@@ -105,7 +106,8 @@ pub fn criterion_benchmark(c: &mut Criterion) {
         let plotted_sector_bytes =
             OwnedAlignedBuffer::from_bytes(&fs::read(&persisted_sector).unwrap());
         let sector_contents_map = SectorContentsMap::from_bytes(
-            &plotted_sector_bytes[..SectorContentsMap::encoded_size(pieces_in_sector) as usize],
+            &plotted_sector_bytes
+                [..usize::cast_from(SectorContentsMap::encoded_size(pieces_in_sector))],
             pieces_in_sector,
         )
         .unwrap();
@@ -156,7 +158,7 @@ pub fn criterion_benchmark(c: &mut Criterion) {
         (plotted_sector, plotted_sector_bytes)
     };
 
-    assert_eq!(plotted_sector_bytes.len() as usize, sector_size);
+    assert_eq!(usize::cast_from(plotted_sector_bytes.len()), sector_size);
     let plot = plotted_sector_bytes.as_slice();
 
     if persist_sector && !persisted_sector.is_file() {
@@ -231,7 +233,7 @@ pub fn criterion_benchmark(c: &mut Criterion) {
             .unwrap();
 
         plot_file
-            .preallocate(sector_size as u64 * sectors_count)
+            .preallocate(u64::cast_from(sector_size) * sectors_count)
             .unwrap();
         plot_file.advise_random_access().unwrap();
 
@@ -243,7 +245,7 @@ pub fn criterion_benchmark(c: &mut Criterion) {
 
         let sectors_metadata = iter::repeat_n(
             Some(plotted_sector.sector_metadata.clone()),
-            sectors_count as usize,
+            usize::cast_from(sectors_count),
         )
         .collect::<Vec<_>>();
 

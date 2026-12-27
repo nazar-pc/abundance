@@ -61,6 +61,7 @@ use ab_proof_of_space::Table;
 use async_lock::{Mutex as AsyncMutex, RwLock as AsyncRwLock};
 use async_trait::async_trait;
 use bytesize::ByteSize;
+use cast_as::CastFrom;
 use event_listener_primitives::{Bag, HandlerId};
 use fs4::FileExt as _;
 use futures::channel::{mpsc, oneshot};
@@ -106,7 +107,7 @@ const NEW_SEGMENT_PROCESSING_DELAY: Duration = Duration::from_mins(10);
 /// Maximum number of sector metadata entries read from the metadata file at once, about 1 MiB
 const SECTOR_METADATA_READ_BATCH: u16 = {
     let batch = 1024 * 1024 / SectorMetadataChecksummed::disk_size();
-    assert!(batch > 0 && batch <= u16::MAX as usize);
+    assert!(batch > 0 && batch <= usize::from(u16::MAX));
     batch as u16
 };
 
@@ -679,9 +680,9 @@ impl AllocatedSpaceDistribution {
         let single_sector_overhead = sector_size + sector_metadata_size;
         // Fixed space usage regardless of plot size
         let fixed_space_usage = RESERVED_FARM_INFO
-            + Identity::file_size() as u64
-            + u64::try_from(SealKeys::STORAGE_SIZE).expect("Small constant fits into `u64`; qed")
-            + KnownPeersManager::file_size(KNOWN_PEERS_CACHE_SIZE) as u64;
+            + u64::cast_from(Identity::file_size())
+            + u64::cast_from(SealKeys::STORAGE_SIZE)
+            + u64::cast_from(KnownPeersManager::file_size(KNOWN_PEERS_CACHE_SIZE));
         // Calculate how many sectors can fit
         let target_sector_count = {
             let potentially_plottable_space = allocated_space.saturating_sub(fixed_space_usage)
@@ -1379,9 +1380,7 @@ impl SingleDiskFarm {
             .create(true)
             .truncate(false)
             .open(directory.join(Self::SEAL_KEYS_FILE))?;
-        seal_keys_file.preallocate(
-            u64::try_from(SealKeys::STORAGE_SIZE).expect("Small constant fits into `u64`; qed"),
-        )?;
+        seal_keys_file.preallocate(u64::cast_from(SealKeys::STORAGE_SIZE))?;
         SealKeys::create(&seal_keys_file)?;
 
         Ok(Identity::create(directory)?)
@@ -1510,13 +1509,13 @@ impl SingleDiskFarm {
             })?;
 
         let pieces_in_sector = single_disk_farm_info.pieces_in_sector();
-        let sector_size = sector_size(pieces_in_sector) as u64;
+        let sector_size = u64::cast_from(sector_size(pieces_in_sector));
         let sector_metadata_size = SectorMetadataChecksummed::disk_size();
         let allocated_space_distribution = AllocatedSpaceDistribution::new(
             allocated_space,
             sector_size,
             cache_percentage,
-            sector_metadata_size as u64,
+            u64::cast_from(sector_metadata_size),
         )?;
         let target_sector_count = allocated_space_distribution.target_sector_count;
 
@@ -1616,15 +1615,14 @@ impl SingleDiskFarm {
             Some(single_disk_farm_info) => {
                 let allocated_space_distribution = AllocatedSpaceDistribution::new(
                     single_disk_farm_info.allocated_space(),
-                    sector_size(single_disk_farm_info.pieces_in_sector()) as u64,
+                    u64::cast_from(sector_size(single_disk_farm_info.pieces_in_sector())),
                     cache_percentage,
-                    SectorMetadataChecksummed::disk_size() as u64,
+                    u64::cast_from(SectorMetadataChecksummed::disk_size()),
                 )?;
 
                 effective_disk_usage = single_disk_farm_info.allocated_space();
-                effective_disk_usage -= Identity::file_size() as u64;
-                effective_disk_usage -= u64::try_from(SealKeys::STORAGE_SIZE)
-                    .expect("Small constant fits into `u64`; qed");
+                effective_disk_usage -= u64::cast_from(Identity::file_size());
+                effective_disk_usage -= u64::cast_from(SealKeys::STORAGE_SIZE);
                 effective_disk_usage -= allocated_space_distribution.metadata_file_size;
                 effective_disk_usage -= allocated_space_distribution.plot_file_size;
                 effective_disk_usage -= allocated_space_distribution.piece_cache_file_size;
@@ -1636,7 +1634,7 @@ impl SingleDiskFarm {
         }
 
         if Identity::open(directory)?.is_some() {
-            effective_disk_usage += Identity::file_size() as u64;
+            effective_disk_usage += u64::cast_from(Identity::file_size());
         }
 
         match OpenOptions::new()
@@ -1976,7 +1974,7 @@ impl SingleDiskFarm {
             };
 
             let pieces_in_sector = info.pieces_in_sector();
-            let sector_size = sector_size(pieces_in_sector) as u64;
+            let sector_size = u64::cast_from(sector_size(pieces_in_sector));
 
             let plot_file_path = directory.join(Self::PLOT_FILE);
             let (plot_file, plot_sector_count) = {
@@ -2019,7 +2017,7 @@ impl SingleDiskFarm {
                 (plot_file, plot_size / sector_size)
             };
 
-            let sector_bytes_range = 0..(sector_size as usize - Blake3Hash::SIZE);
+            let sector_bytes_range = 0..(usize::cast_from(sector_size) - Blake3Hash::SIZE);
 
             info!("Checking sectors and corresponding metadata");
             (0..sector_count)
@@ -2110,8 +2108,8 @@ impl SingleDiskFarm {
                             for offset_in_sector in
                                 sector_bytes_range.clone().step_by(scratch_buffer.len())
                             {
-                                let offset =
-                                    u64::from(sector_index) * sector_size + offset_in_sector as u64;
+                                let offset = u64::from(sector_index) * sector_size
+                                    + u64::cast_from(offset_in_sector);
                                 let bytes_to_read = (offset_in_sector + scratch_buffer.len())
                                     .min(sector_bytes_range.end)
                                     - offset_in_sector;
@@ -2124,7 +2122,7 @@ impl SingleDiskFarm {
                                         %error,
                                         %sector_index,
                                         %offset,
-                                        size = %bytes.len() as u64,
+                                        size = %u64::cast_from(bytes.len()),
                                         "Failed to read sector bytes"
                                     );
 
@@ -2138,7 +2136,7 @@ impl SingleDiskFarm {
                             let mut expected_checksum = [0; Blake3Hash::SIZE];
                             {
                                 let offset = u64::from(sector_index) * sector_size
-                                    + sector_bytes_range.end as u64;
+                                    + u64::cast_from(sector_bytes_range.end);
                                 if let Err(error) =
                                     plot_file.read_exact_at(&mut expected_checksum, offset)
                                 {
@@ -2147,7 +2145,7 @@ impl SingleDiskFarm {
                                         %error,
                                         %sector_index,
                                         %offset,
-                                        size = %expected_checksum.len() as u64,
+                                        size = %u64::cast_from(expected_checksum.len()),
                                         "Failed to read sector checksum bytes"
                                     );
                                 }
@@ -2180,7 +2178,7 @@ impl SingleDiskFarm {
                                     sector_bytes_range.clone().step_by(scratch_buffer.len())
                                 {
                                     let offset = u64::from(sector_index) * sector_size
-                                        + offset_in_sector as u64;
+                                        + u64::cast_from(offset_in_sector);
                                     let bytes_to_write = (offset_in_sector + scratch_buffer.len())
                                         .min(sector_bytes_range.end)
                                         - offset_in_sector;
@@ -2191,7 +2189,7 @@ impl SingleDiskFarm {
                                     {
                                         return Err(SingleDiskFarmScrubError::FailedToWriteBytes {
                                             file: plot_file_path.clone(),
-                                            size: scratch_buffer.len() as u64,
+                                            size: u64::cast_from(scratch_buffer.len()),
                                             offset,
                                             error,
                                         });
@@ -2203,14 +2201,14 @@ impl SingleDiskFarm {
                                 {
                                     let checksum = *hasher.finalize().as_bytes();
                                     let offset = u64::from(sector_index) * sector_size
-                                        + sector_bytes_range.end as u64;
+                                        + u64::cast_from(sector_bytes_range.end);
                                     if !dry_run
                                         && let Err(error) =
                                             plot_file.write_all_at(&checksum, offset)
                                     {
                                         return Err(SingleDiskFarmScrubError::FailedToWriteBytes {
                                             file: plot_file_path.clone(),
-                                            size: checksum.len() as u64,
+                                            size: u64::cast_from(checksum.len()),
                                             offset,
                                             error,
                                         });
@@ -2285,64 +2283,69 @@ impl SingleDiskFarm {
 
         let element_size = DiskPieceCache::element_size();
         let number_of_cached_elements = cache_size / u64::from(element_size);
-        let dummy_element = vec![0; element_size as usize];
+        let dummy_element = vec![0; usize::cast_from(element_size)];
         (0..number_of_cached_elements)
             .into_par_iter()
-            .map_with(vec![0; element_size as usize], |element, cache_offset| {
-                let _span_guard = span.enter();
+            .map_with(
+                vec![0; usize::cast_from(element_size)],
+                |element, cache_offset| {
+                    let _span_guard = span.enter();
 
-                let offset = cache_offset * u64::from(element_size);
-                if let Err(error) = cache_file.read_exact_at(element, offset) {
-                    warn!(
-                        path = %file.display(),
-                        %cache_offset,
-                        size = %element.len() as u64,
-                        %offset,
-                        %error,
-                        "Failed to read cached piece, replacing with dummy element"
-                    );
+                    let offset = cache_offset * u64::from(element_size);
+                    if let Err(error) = cache_file.read_exact_at(element, offset) {
+                        warn!(
+                            path = %file.display(),
+                            %cache_offset,
+                            size = %u64::cast_from(element.len()),
+                            %offset,
+                            %error,
+                            "Failed to read cached piece, replacing with dummy element"
+                        );
 
-                    if !dry_run && let Err(error) = cache_file.write_all_at(&dummy_element, offset)
-                    {
-                        return Err(SingleDiskFarmScrubError::FailedToWriteBytes {
-                            file: file.clone(),
-                            size: u64::from(element_size),
-                            offset,
-                            error,
-                        });
+                        if !dry_run
+                            && let Err(error) = cache_file.write_all_at(&dummy_element, offset)
+                        {
+                            return Err(SingleDiskFarmScrubError::FailedToWriteBytes {
+                                file: file.clone(),
+                                size: u64::from(element_size),
+                                offset,
+                                error,
+                            });
+                        }
+
+                        return Ok(());
                     }
 
-                    return Ok(());
-                }
+                    let (index_and_piece_bytes, remaining_bytes) =
+                        element.split_at(PieceIndex::SIZE + Piece::SIZE);
+                    // The rest of the element after the checksum is zero padding
+                    let (expected_checksum, _padding) = remaining_bytes.split_at(Blake3Hash::SIZE);
+                    let actual_checksum = *blake3::hash(index_and_piece_bytes).as_bytes();
+                    if actual_checksum != expected_checksum && element != &dummy_element {
+                        warn!(
+                            %cache_offset,
+                            actual_checksum = %hex::encode(actual_checksum),
+                            expected_checksum = %hex::encode(expected_checksum),
+                            "Cached piece checksum mismatch, replacing with dummy element"
+                        );
 
-                let (index_and_piece_bytes, remaining_bytes) =
-                    element.split_at(PieceIndex::SIZE + Piece::SIZE);
-                // The rest of the element after the checksum is zero padding
-                let (expected_checksum, _padding) = remaining_bytes.split_at(Blake3Hash::SIZE);
-                let actual_checksum = *blake3::hash(index_and_piece_bytes).as_bytes();
-                if actual_checksum != expected_checksum && element != &dummy_element {
-                    warn!(
-                        %cache_offset,
-                        actual_checksum = %hex::encode(actual_checksum),
-                        expected_checksum = %hex::encode(expected_checksum),
-                        "Cached piece checksum mismatch, replacing with dummy element"
-                    );
+                        if !dry_run
+                            && let Err(error) = cache_file.write_all_at(&dummy_element, offset)
+                        {
+                            return Err(SingleDiskFarmScrubError::FailedToWriteBytes {
+                                file: file.clone(),
+                                size: u64::from(element_size),
+                                offset,
+                                error,
+                            });
+                        }
 
-                    if !dry_run && let Err(error) = cache_file.write_all_at(&dummy_element, offset)
-                    {
-                        return Err(SingleDiskFarmScrubError::FailedToWriteBytes {
-                            file: file.clone(),
-                            size: u64::from(element_size),
-                            offset,
-                            error,
-                        });
+                        return Ok(());
                     }
 
-                    return Ok(());
-                }
-
-                Ok(())
-            })
+                    Ok(())
+                },
+            )
             .try_for_each({
                 let span = &span;
                 let checked_elements = AtomicUsize::new(0);

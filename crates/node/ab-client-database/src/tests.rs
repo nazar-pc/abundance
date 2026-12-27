@@ -55,6 +55,7 @@ use ab_core_primitives::shard::{RealShardKind, ShardIndex};
 use ab_core_primitives::trees::BlockMerkleMountainRange;
 use ab_io_type::trivial_type::TrivialType;
 use ab_io_type::unaligned::Unaligned;
+use cast_as::CastFrom;
 use futures::FutureExt;
 use std::num::{NonZeroU8, NonZeroU32, NonZeroU64, NonZeroUsize};
 use std::ops::{Range, RangeInclusive};
@@ -74,7 +75,7 @@ const CRASH_PAGE_GROUP_SIZE: NonZeroU32 = NonZeroU32::new(8).unwrap();
 /// after the best block was at `best_number`, and that importing continues from there
 fn assert_persisted_chain(database: &Database, mut chain: Vec<BlockRoot>, best_number: u64) {
     let persisted_best_number = highest_persisted_number(database, best_number);
-    chain.truncate(usize::try_from(persisted_best_number + 1).unwrap());
+    chain.truncate(usize::cast_from(persisted_best_number + 1));
     assert_eq!(&database.best_root(), chain.last().unwrap());
     for block_root in &chain {
         assert!(database.header(block_root).is_some());
@@ -135,7 +136,7 @@ fn assert_consistent_retained(database: &Database) -> (u64, u64) {
         let best_number = u64::from(state.block_tree.best_tip().number);
         assert_eq!(
             blocks.len(),
-            usize::try_from(best_number - oldest_number + 1).unwrap()
+            usize::cast_from(best_number - oldest_number + 1)
         );
 
         let mut expected_root = state.block_tree.best_tip().root;
@@ -546,13 +547,12 @@ impl WrittenHeaders {
                             StorageItemPermanent::SegmentHeaders(storage_item) => {
                                 let num_headers = storage_item.entries.len();
                                 permanent_segment_headers.push(storage_item.entries);
-                                u64::try_from(num_headers).unwrap() / NUM_SEGMENT_HEADERS_PER_PAGE
+                                u64::cast_from(num_headers) / NUM_SEGMENT_HEADERS_PER_PAGE
                             }
                             StorageItemPermanent::SuperSegmentHeaders(storage_item) => {
                                 let num_headers = storage_item.entries.len();
                                 permanent_super_segment_headers.push(storage_item.entries);
-                                u64::try_from(num_headers).unwrap()
-                                    / NUM_SUPER_SEGMENT_HEADERS_PER_PAGE
+                                u64::cast_from(num_headers) / NUM_SUPER_SEGMENT_HEADERS_PER_PAGE
                             }
                         };
                         (arg.num_pages, expected_num_pages)
@@ -633,8 +633,8 @@ fn num_headers_in_pages(storage_backend: &MemoryStorageBackend) -> (u64, u64) {
     .unwrap();
 
     (
-        u64::try_from(num_segment_headers).unwrap(),
-        u64::try_from(num_super_segment_headers).unwrap(),
+        u64::cast_from(num_segment_headers),
+        u64::cast_from(num_super_segment_headers),
     )
 }
 
@@ -1744,7 +1744,7 @@ fn reorgs_move_new_best_chain_to_fork_offset_zero() {
     // `block_confirmation_depth - 1` blocks
     let block_confirmation_depth =
         u64::from(database_options(&MemoryStorageBackend::new()).block_confirmation_depth);
-    let deepest_fork_number = usize::try_from(7 - (block_confirmation_depth - 1)).unwrap();
+    let deepest_fork_number = usize::cast_from(7 - (block_confirmation_depth - 1));
     for fork_number in deepest_fork_number..=5 {
         let storage_backend = MemoryStorageBackend::new();
         let database = open_database(&storage_backend);
@@ -1756,7 +1756,7 @@ fn reorgs_move_new_best_chain_to_fork_offset_zero() {
         fork_chain.extend(persist_chain(
             &database,
             chain[fork_number],
-            u64::try_from(fork_number).unwrap() + 1..=7,
+            u64::cast_from(fork_number) + 1..=7,
             1,
         ));
         assert_best_chain(&database, &fork_chain);
@@ -1790,7 +1790,7 @@ fn reopen_moves_best_chain_to_fork_offset_zero() {
     let database = reopen(database, &storage_backend);
 
     let persisted_best_number = highest_persisted_number(&database, 7);
-    chain.truncate(usize::try_from(persisted_best_number + 1).unwrap());
+    chain.truncate(usize::cast_from(persisted_best_number + 1));
     assert_best_chain(&database, &chain);
     assert!(database.header(&a4).is_some());
     persist_block(
@@ -1871,7 +1871,7 @@ fn known_block_is_rejected() {
         chain.extend(persist_chain(&database, chain[0], 1..=10, 0));
 
         let number = 10 - block_offset;
-        let parent_root = chain[usize::try_from(number - 1).unwrap()];
+        let parent_root = chain[usize::cast_from(number - 1)];
         let roots_before = block_and_fork_tip_roots(&database);
         assert_matches!(
             persist_block(&database, number, parent_root, 0),
@@ -1879,11 +1879,7 @@ fn known_block_is_rejected() {
             "{block_offset}"
         );
         assert_eq!(block_and_fork_tip_roots(&database), roots_before);
-        assert!(
-            database
-                .header(&chain[usize::try_from(number).unwrap()])
-                .is_some()
-        );
+        assert!(database.header(&chain[usize::cast_from(number)]).is_some());
         assert_best_chain(&database, &chain);
         assert_consistent(&database, 10);
 
@@ -1928,7 +1924,7 @@ fn reopen_after_fork_at_boundary_heights() {
         let mut chain = vec![database.best_root()];
         chain.extend(persist_chain(&database, chain[0], 1..=fork_number, 0));
         // Sibling of the best block, persisted together with it, but written before it
-        let parent_root = chain[usize::try_from(fork_number - 1).unwrap()];
+        let parent_root = chain[usize::cast_from(fork_number - 1)];
         persist_block(&database, fork_number, parent_root, 1).unwrap();
         let best_number = 25;
         persist_chain(
@@ -2071,7 +2067,7 @@ fn reopen_after_fork_at_reopened_top() {
         assert_consistent(&database, persisted_best_number);
 
         // `aP` is persisted after `cP` was read when reopening
-        let persisted_best_index = usize::try_from(persisted_best_number).unwrap();
+        let persisted_best_index = usize::cast_from(persisted_best_number);
         let parent_root = chain[persisted_best_index - 1];
         let fork_root = persist_block(&database, persisted_best_number, parent_root, 1).unwrap();
         if reorg {
@@ -2556,7 +2552,7 @@ fn block_details_are_dropped_from_memory_at_block_confirmation_depth() {
 
     {
         let state = database.inner.state.read_blocking();
-        let block_offset = usize::try_from(block_confirmation_depth).unwrap();
+        let block_offset = usize::cast_from(block_confirmation_depth);
         #[expect(
             clippy::rest_pattern_accessible_field,
             reason = "Do not need other fields"
@@ -2578,10 +2574,9 @@ fn block_details_are_dropped_from_memory_at_block_confirmation_depth() {
     }
 
     // The deepest fork block that is accepted, block import reads block details of its parent
-    let fork_block_offset =
-        u64::try_from(database.inner.options.fork_pruning_block_offset()).unwrap() - 1;
+    let fork_block_offset = u64::cast_from(database.inner.options.fork_pruning_block_offset()) - 1;
     let fork_number = best_number - fork_block_offset;
-    let parent_root = chain[usize::try_from(fork_number - 1).unwrap()];
+    let parent_root = chain[usize::cast_from(fork_number - 1)];
     assert!(database.header_with_details(&parent_root).is_some());
     persist_block(&database, fork_number, parent_root, 1).unwrap();
 }
@@ -2713,7 +2708,7 @@ fn persist_segments(database: &Database, last_archived_block_numbers: &[u64]) {
 /// Check whether the block at `number` of `chain` (which starts with genesis) is retained, and that
 /// all ways to read it agree
 fn assert_retained(database: &Database, chain: &[BlockRoot], number: u64, retained: bool) {
-    let block_root = chain[usize::try_from(number).unwrap()];
+    let block_root = chain[usize::cast_from(number)];
     let block_number = BlockNumber::from(number);
     let best_root = database.best_root();
 
@@ -3232,7 +3227,7 @@ fn shard_max_local_segment_index_confirmed_numbers(
 ///
 /// [`State::new_base()`]: crate::state::State::new_base
 fn new_base_at(database: &Database, chain: &[BlockRoot], base_number: u64) -> NewBase {
-    let base_root = chain[usize::try_from(base_number).unwrap()];
+    let base_root = chain[usize::cast_from(base_number)];
     let base_page_offset = persisted_write_location(database, &base_root).page_offset;
     let mut state = database.inner.state.write_blocking();
     state
@@ -3623,7 +3618,7 @@ fn reopen_prunes_forks_at_fork_pruning_block_offset() {
     let database = reopen(database, &storage_backend);
     let persisted_best_number = highest_persisted_number(&database, 12);
     assert_consistent(&database, persisted_best_number);
-    chain.truncate(usize::try_from(persisted_best_number + 1).unwrap());
+    chain.truncate(usize::cast_from(persisted_best_number + 1));
     assert!(database.header(&a5).is_none());
     assert_matches!(
         persist_block(&database, 6, a5, 1),
@@ -3674,7 +3669,7 @@ fn blocks_confirmed_before_reopening_are_not_reverted() {
     let persisted_best_number = highest_persisted_number(&database, 12);
     assert_eq!(persisted_best_number, 9);
     assert_consistent(&database, persisted_best_number);
-    chain.truncate(usize::try_from(persisted_best_number + 1).unwrap());
+    chain.truncate(usize::cast_from(persisted_best_number + 1));
     // `a6` would be kept without the best block number recorded by `c9`
     assert!(persisted_best_number - 6 < block_confirmation_depth - 1);
     assert!(database.header(&a6).is_none());
@@ -3826,7 +3821,7 @@ fn max_fork_tip_distance_from_block_confirmation_depth_minus_two_up_has_the_same
                 chain.push(persist_block(&database, number, parent_root, 0).unwrap());
                 persist_block(&database, number, parent_root, 1).unwrap();
                 let fork_number = number - deepest_fork_block_offset;
-                let fork_parent_root = chain[usize::try_from(fork_number - 1).unwrap()];
+                let fork_parent_root = chain[usize::cast_from(fork_number - 1)];
                 persist_block(&database, fork_number, fork_parent_root, 2).unwrap();
 
                 block_and_fork_tip_roots(&database)
@@ -4283,7 +4278,7 @@ fn assert_chain_block(block: &OwnedBeaconChainBlock, chain: &[BlockRoot], number
     let parent_root = number
         .checked_sub(1)
         .map_or_else(BlockRoot::default, |parent_number| {
-            chain[usize::try_from(parent_number).unwrap()]
+            chain[usize::cast_from(parent_number)]
         });
     let expected = beacon_chain_block(number, parent_root, 0);
     assert_eq!(
@@ -4500,7 +4495,9 @@ fn storage_items_of_all_kinds_survive_reopen_across_page_groups() {
                 system_contract_states: [ContractSlotState {
                     owner: Address::NULL,
                     contract: Address::SYSTEM_STATE,
-                    contents: SharedAlignedBuffer::from_bytes(&[1; 2 * OwnedPages::ALIGN as usize]),
+                    contents: SharedAlignedBuffer::from_bytes(
+                        &[1; 2 * usize::cast_from(OwnedPages::ALIGN)],
+                    ),
                 }]
                 .into_iter()
                 .collect(),
@@ -5693,7 +5690,7 @@ fn persist_chain_with_orphaned_forks(
         steps.push(OrphanedForksStep {
             soft_confirmed_written: is_written(
                 database,
-                &chain[usize::try_from(number.saturating_sub(3)).unwrap()],
+                &chain[usize::cast_from(number.saturating_sub(3))],
             ),
             num_orphaned_pages: num_orphaned_pages(database),
             oldest_number: oldest_number(database),
@@ -5745,7 +5742,7 @@ fn blocks_are_only_written_once_confirmed_while_orphaned_blocks_exceed_the_budge
     let database = reopen(database, &storage_backend);
     assert_eq!(
         database.best_root(),
-        chain[usize::try_from(highest_persisted_number(&database, 80)).unwrap()]
+        chain[usize::cast_from(highest_persisted_number(&database, 80))]
     );
     assert_eq!(num_orphaned_pages(&database), 0);
 }
@@ -5920,8 +5917,9 @@ fn orphaned_blocks_are_counted_until_their_temporary_page_group_is_freed() {
             .count()
     };
     assert!(
-        steps.iter().any(|step| step.num_orphaned_pages
-            > u64::try_from(num_fork_blocks_in_memory(step)).unwrap())
+        steps
+            .iter()
+            .any(|step| step.num_orphaned_pages > u64::cast_from(num_fork_blocks_in_memory(step)))
     );
     assert_eq!(steps.last().unwrap().num_orphaned_pages, 0);
 }

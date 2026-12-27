@@ -3,6 +3,7 @@ use ab_core_primitives::pieces::PieceIndex;
 use ab_networking::KeyWithDistance;
 use ab_networking::libp2p::PeerId;
 use ab_networking::utils::multihash::ToMultihash;
+use cast_as::CastFrom;
 use std::collections::btree_map::Values;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use tracing::{debug, trace};
@@ -28,8 +29,9 @@ impl PieceCachesState {
     }
 
     pub(super) fn total_capacity(&self) -> usize {
-        self.backends()
-            .fold(0usize, |acc, backend| acc + backend.total_capacity as usize)
+        self.backends().fold(0usize, |acc, backend| {
+            acc + usize::cast_from(backend.total_capacity)
+        })
     }
 
     pub(super) fn pop_free_offset(&mut self) -> Option<FarmerCacheOffset> {

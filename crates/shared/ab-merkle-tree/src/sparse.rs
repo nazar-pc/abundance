@@ -7,6 +7,7 @@
 
 use crate::batching::{BUFFER_NUM_LEAVES, PARALLEL_PAIRS, perfect_subtree_root};
 use crate::{MerkleHasher, SizeIndependentMerkleHasher};
+use cast_as::CastFrom;
 use core::marker::PhantomCovariant;
 use core::mem::MaybeUninit;
 use core::num::NonZeroU128;
@@ -312,7 +313,7 @@ where
                 };
 
                 // Every bit set to `1` corresponds to an active Merkle Tree level
-                let lowest_active_levels = num_leaves.trailing_ones() as usize;
+                let lowest_active_levels = usize::cast_from(num_leaves.trailing_ones());
                 for item in stack.iter().take(lowest_active_levels) {
                     current = hasher.hash_pair(&[*item, current]);
                 }
@@ -471,7 +472,7 @@ where
             );
         }
 
-        Some(stack[BITS as usize])
+        Some(stack[usize::from(BITS)])
     }
 
     /// Push the root of a subtree of `2^height` leaves that starts at leaf `first_leaf`, merging it
@@ -486,14 +487,18 @@ where
         mut node: [u8; H::OUT_LEN],
     ) {
         // Every bit set to `1` corresponds to an active Merkle Tree level
-        let active_levels = (first_leaf >> height).trailing_ones() as usize;
-        for item in stack.iter().skip(height as usize).take(active_levels) {
+        let active_levels = usize::cast_from((first_leaf >> height).trailing_ones());
+        for item in stack
+            .iter()
+            .skip(usize::cast_from(height))
+            .take(active_levels)
+        {
             node = hasher.hash_pair(&[*item, node]);
         }
 
         // Place the node at the first inactive level, which is within the stack for subtrees
         // within the tree
-        if let Some(slot) = stack.get_mut(height as usize + active_levels) {
+        if let Some(slot) = stack.get_mut(usize::cast_from(height) + active_levels) {
             *slot = node;
         }
     }
@@ -519,7 +524,8 @@ where
         end: usize,
     ) {
         // Truncation keeps the lowest bits, which are the index in the buffer
-        let buffer_first_leaf = leaf_index - (leaf_index as usize % BUFFER_NUM_LEAVES::<H>) as u128;
+        let buffer_first_leaf =
+            leaf_index - u128::cast_from(leaf_index as usize % BUFFER_NUM_LEAVES::<H>);
 
         while start < end {
             // The largest subtree that starts at a multiple of its size and ends within the range
@@ -531,7 +537,7 @@ where
                 hasher,
                 stack,
                 lanes,
-                buffer_first_leaf + start as u128,
+                buffer_first_leaf + u128::cast_from(start),
                 u8::try_from(height)
                     .expect("Subtrees are within the buffer of 512 leaves at most; qed"),
                 root,
@@ -682,7 +688,7 @@ where
 
             let mut level = max_levels_to_skip;
             let mut current = Self::ZERO;
-            for item in stack.iter().skip(max_levels_to_skip as usize) {
+            for item in stack.iter().skip(usize::cast_from(max_levels_to_skip)) {
                 // Check the active level for merging up the stack.
                 //
                 // `BITS == u128::BITS` condition is only added for better dead code elimination
@@ -704,7 +710,7 @@ where
             // SAFETY: Level is limited by the number of leaves, which in turn is checked above to
             // fit into 2^BITS, while `BITS` generic in turn ensured sufficient stack size. For
             // `BITS == u128::BITS` the level is limited by the loop above instead.
-            *unsafe { stack.get_unchecked_mut(level as usize) } = current;
+            *unsafe { stack.get_unchecked_mut(usize::cast_from(level)) } = current;
 
             // Wrapping is needed for `BITS == u128::BITS`, where number of leaves narrowly
             // doesn't fit into `u128` itself

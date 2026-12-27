@@ -1,6 +1,7 @@
 use crate::utils::{AsyncJoinOnDrop, Handler, HandlerFn};
 use ab_core_primitives::hashes::Blake3Hash;
 use async_trait::async_trait;
+use cast_as::CastFrom;
 use event_listener_primitives::{Bag, HandlerId};
 use fs4::FileExt;
 use futures::FutureExt;
@@ -400,15 +401,15 @@ impl KnownPeersManager {
         }
 
         // *2 because we have a/b parts of the file
-        let file_resized = if file.seek(SeekFrom::End(0))? == file_size as u64 {
+        let file_resized = if file.seek(SeekFrom::End(0))? == u64::cast_from(file_size) {
             false
         } else {
             // Allocating the whole file (`set_len` below can create a sparse file, which will cause
             // writes to fail later)
-            file.allocate(file_size as u64)
+            file.allocate(u64::cast_from(file_size))
                 .map_err(KnownPeersManagerPersistenceError::CantPreallocateKnownPeersFile)?;
             // Truncating file (if necessary)
-            file.set_len(file_size as u64)?;
+            file.set_len(u64::cast_from(file_size))?;
             true
         };
 
@@ -421,7 +422,7 @@ impl KnownPeersManager {
         // SAFETY: Mapping disjoint sections of the file only for non-conflicting writes
         let mut b_mmap = unsafe {
             MmapOptions::new()
-                .offset(known_addresses_size as u64)
+                .offset(u64::cast_from(known_addresses_size))
                 .len(known_addresses_size)
                 .map_mut(&file)?
         };
@@ -513,7 +514,7 @@ impl KnownPeersManager {
         PeerId::random().to_bytes().encoded_size()
             + Compact::compact_len(&(ADDRESSES_CACHE_SIZE))
             + (Self::single_peer_encoded_address_size() + Some(0u64).encoded_size())
-                * ADDRESSES_CACHE_SIZE as usize
+                * usize::cast_from(ADDRESSES_CACHE_SIZE)
     }
 
     /// Size of known addresses and accompanying metadata.
@@ -525,7 +526,7 @@ impl KnownPeersManager {
         // records + checksum
         size_of::<u64>()
             + Compact::compact_len(&(cache_size))
-            + Self::single_peer_encoded_size() * cache_size as usize
+            + Self::single_peer_encoded_size() * usize::cast_from(cache_size)
             + Blake3Hash::SIZE
     }
 

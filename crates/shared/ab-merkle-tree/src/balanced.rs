@@ -2,6 +2,7 @@ use crate::batching::{BATCH_NUM_LEAVES, PARALLEL_PAIRS, hash_pairs, perfect_subt
 use crate::{MerkleHasher, MerkleHasherForTreeSize};
 #[cfg(feature = "alloc")]
 use alloc::boxed::Box;
+use cast_as::CastFrom;
 use core::iter::TrustedLen;
 use core::mem::MaybeUninit;
 use core::num::NonZero;
@@ -21,14 +22,14 @@ const TREE_SIZE_WITHOUT_LEAVES<const N: usize>: usize = {
     N - 1
 };
 /// Number of elements in a proof for a tree with `N` leaves
-pub const PROOF_ELEMENTS<const N: usize>: usize = N.ilog2() as usize;
+pub const PROOF_ELEMENTS<const N: usize>: usize = usize::cast_from(N.ilog2());
 const ROOT_ONLY_LARGE_STACK_SIZE<const N: usize, H: MerkleHasher>: usize = {
     // For small trees the large stack is not used, so the returned value does not matter as long as
     // it compiles
     if N < BATCH_NUM_LEAVES::<H> {
         1
     } else {
-        (N / BATCH_NUM_LEAVES::<H>).ilog2() as usize + 1
+        usize::cast_from((N / BATCH_NUM_LEAVES::<H>).ilog2()) + 1
     }
 };
 
@@ -211,7 +212,7 @@ where
             current_half.copy_from_slice(&current);
 
             // Every bit set to `1` corresponds to an active Merkle Tree level
-            let lowest_active_levels = num_chunks.trailing_ones() as usize;
+            let lowest_active_levels = usize::cast_from(num_chunks.trailing_ones());
             for parent in &mut stack[..lowest_active_levels] {
                 let parent_half = &mut parent_current[..PARALLEL_PAIRS::<H>];
                 parent_half.copy_from_slice(parent);
@@ -320,14 +321,7 @@ where
     /// Create a hasher from `context` for a tree with `N` leaves
     #[inline(always)]
     fn new_hasher(context: H::Context) -> H {
-        let num_leaves = const {
-            let Ok(num_leaves) = u64::try_from(N) else {
-                panic!("`usize` is not larger than `u64` on supported platforms; qed");
-            };
-            num_leaves
-        };
-
-        H::new_for_tree_size(context, num_leaves)
+        H::new_for_tree_size(context, u64::cast_from(N))
     }
 }
 

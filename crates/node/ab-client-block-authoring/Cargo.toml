@@ -21,6 +21,7 @@ ab-client-consensus-common = { workspace = true }
 ab-client-proof-of-time = { workspace = true }
 ab-core-primitives = { workspace = true, features = ["alloc"] }
 ab-proof-of-space = { workspace = true }
+cast-as = { workspace = true }
 futures = { workspace = true, features = ["alloc"] }
 send-future = { workspace = true }
 tokio = { workspace = true, features = ["sync", "time"] }

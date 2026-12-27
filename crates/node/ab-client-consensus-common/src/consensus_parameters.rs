@@ -19,6 +19,7 @@ use ab_core_primitives::segments::{
 };
 use ab_core_primitives::shard::ShardIndex;
 use ab_core_primitives::solutions::{ShardMembershipEntropy, ShardRotationIndex, SolutionRange};
+use cast_as::CastFrom;
 use std::collections::HashMap;
 use std::num::NonZeroU32;
 use std::sync::Arc as StdArc;
@@ -566,7 +567,7 @@ where
             let shard_segment_roots =
                 chain_info.shard_segment_roots(base_block_number, parent_block_root)?;
             let window_shard_segment_roots = (base_block_number + BlockNumber::ONE..)
-                .take(u64::from(shard_confirmation_depth) as usize)
+                .take(usize::cast_from(u64::from(shard_confirmation_depth)))
                 .map(|block_number| chain_info.shard_segment_roots(block_number, parent_block_root))
                 .collect::<Result<Vec<_>, _>>()?;
 
@@ -617,7 +618,7 @@ where
         //  the error will happen much later in the life cycle and it might be too late to revert
         //  once it is actually hit
         DeriveSuperSegmentForBlockError::TooManySegments {
-            extra_segment_roots: num_segments - SuperSegmentRoot::MAX_SEGMENTS as usize,
+            extra_segment_roots: num_segments - usize::cast_from(SuperSegmentRoot::MAX_SEGMENTS),
         }
     })
     .map(Some)
@@ -749,10 +750,10 @@ where
             last_confirmed_base_block_number != BlockNumber::ZERO
         })
     {
-        let shard_confirmation_window_length = usize::try_from(u64::from(shard_confirmation_depth))
-            .ok()
-            .and_then(|shard_confirmation_depth| shard_confirmation_depth.checked_add(1))
-            .expect("At least `shard_confirmation_depth + 1` blocks were read above; qed");
+        let shard_confirmation_window_length =
+            usize::cast_from(u64::from(shard_confirmation_depth))
+                .checked_add(1)
+                .expect("At least `shard_confirmation_depth + 1` blocks were read above; qed");
 
         for blocks_shard_segment_roots in
             shard_segment_roots.windows(shard_confirmation_window_length)

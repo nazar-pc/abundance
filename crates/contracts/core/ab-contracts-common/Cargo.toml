@@ -25,6 +25,7 @@ no-panic = { workspace = true, optional = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
+cast-as = { workspace = true, features = ["const-trait"] }
 trybuild = { workspace = true }
 
 [features]

@@ -36,6 +36,7 @@ use crate::trees::{
 use ab_aligned_buffer::alignment::Align16;
 use ab_aligned_buffer::{OwnedAlignedBuffer, SharedAlignedBuffer};
 use array_reshape::UnflattenEach;
+use cast_as::CastFrom;
 use core::num::{NonZeroU16, NonZeroU32};
 use core::{assert_matches, iter, ptr, slice};
 use transparent_wrapper::TransparentWrapper;
@@ -187,7 +188,7 @@ fn owned_leaf_shard_body_multiple_transactions() {
     for (body_transaction, transaction) in body_transactions.iter().zip(&transactions) {
         assert_eq!(
             body_transaction.encoded_size(),
-            usize::try_from(transaction.buffer().len()).unwrap()
+            usize::cast_from(transaction.buffer().len())
         );
         assert_eq!(
             body_transaction.write_slots,
@@ -303,14 +304,9 @@ fn transaction_with_15_bytes_of_padding() -> OwnedTransaction {
         .buffer()
         .len();
     let seal_len = (17 - unsealed_len % 16) % 16;
-    let transaction = OwnedTransaction::from_parts(
-        &header,
-        &[],
-        &[],
-        &[],
-        &vec![1; usize::try_from(seal_len).unwrap()],
-    )
-    .unwrap();
+    let transaction =
+        OwnedTransaction::from_parts(&header, &[], &[], &[], &vec![1; usize::cast_from(seal_len)])
+            .unwrap();
     assert_eq!(transaction.buffer().len() % 16, 1);
     transaction
 }
@@ -538,7 +534,7 @@ fn beacon_chain_blocks_with_inconsistent_intermediate_shard_blocks_root_are_reje
 fn beacon_chain_body_with_too_many_pot_checkpoints() {
     // Their size is 4 GiB, which doesn't fit into `usize` on 32-bit hosts
     let num_pot_checkpoints =
-        u32::try_from((1u64 << u32::BITS) / u64::try_from(PotCheckpoints::SIZE).unwrap()).unwrap();
+        u32::try_from((1u64 << u32::BITS) / u64::cast_from(PotCheckpoints::SIZE)).unwrap();
     let mut bytes = num_pot_checkpoints.to_le_bytes().to_vec();
     // No own segments and no intermediate shard blocks, followed by padding
     bytes.extend_from_slice(&[0; 4]);
@@ -564,11 +560,10 @@ fn bodies_longer_than_u32_max_bytes_are_rejected() {
 
     // Beacon chain body without own segments and intermediate shard blocks, so its length only
     // grows with PoT checkpoints after 8 bytes of numbers and padding
-    let beacon_chain_body_len = |num_pot_checkpoints: u64| {
-        8 + num_pot_checkpoints * u64::try_from(PotCheckpoints::SIZE).unwrap()
-    };
+    let beacon_chain_body_len =
+        |num_pot_checkpoints: u64| 8 + num_pot_checkpoints * u64::cast_from(PotCheckpoints::SIZE);
     let max_num_pot_checkpoints =
-        (max_body_len - beacon_chain_body_len(0)) / u64::try_from(PotCheckpoints::SIZE).unwrap();
+        (max_body_len - beacon_chain_body_len(0)) / u64::cast_from(PotCheckpoints::SIZE);
 
     // Leaf shard body without own segments and with one transaction after 16 bytes of numbers
     // and padding
@@ -580,7 +575,7 @@ fn bodies_longer_than_u32_max_bytes_are_rejected() {
     let leaf_shard_body_len = |seal_len: u32| max_body_len + 1 - 16 + u64::from(seal_len) * 16;
     let payload_len = u32::try_from(
         leaf_shard_body_len(0)
-            - u64::try_from(leaf_shard_len_without_transaction + transaction_header_size).unwrap(),
+            - u64::cast_from(leaf_shard_len_without_transaction + transaction_header_size),
     )
     .unwrap();
 
@@ -608,7 +603,7 @@ fn bodies_longer_than_u32_max_bytes_are_rejected() {
         check_lens(
             accepted_len,
             rejected_len,
-            u64::try_from(PotCheckpoints::SIZE).unwrap(),
+            u64::cast_from(PotCheckpoints::SIZE),
         );
 
         for (num_pot_checkpoints, expected_len) in [
@@ -664,11 +659,11 @@ fn bodies_longer_than_u32_max_bytes_are_rejected() {
     // A transaction that ends where the largest buffer ends is appended to a leaf shard body, but
     // padding after it doesn't fit, so the body is left unchanged and can be used further
     {
-        let max_capacity = usize::try_from(OwnedAlignedBuffer::<Align16>::MAX_CAPACITY).unwrap();
+        let max_capacity = usize::cast_from(OwnedAlignedBuffer::<Align16>::MAX_CAPACITY);
         assert_ne!(max_capacity % 16, 0, "Padding would fit");
         // The number of transactions and padding take 16 bytes before the first transaction
         let transaction_len = max_capacity - 16;
-        assert!(len >= u64::try_from(transaction_len).unwrap());
+        assert!(len >= u64::cast_from(transaction_len));
         let lengths = SerializedTransactionLengths {
             read_slots: 0,
             write_slots: 0,
@@ -716,7 +711,7 @@ fn bodies_larger_than_max_capacity_are_rejected() {
     use crate::transaction::{SerializedTransactionLengths, Transaction};
     use ab_io_type::trivial_type::TrivialType;
 
-    let max_capacity = usize::try_from(OwnedAlignedBuffer::<Align16>::MAX_CAPACITY).unwrap();
+    let max_capacity = usize::cast_from(OwnedAlignedBuffer::<Align16>::MAX_CAPACITY);
     // A leaf shard body without own segments takes 16 bytes before its first transaction, so it
     // becomes one byte longer than the largest buffer
     let transaction_len = max_capacity - 15;
@@ -776,7 +771,7 @@ fn bodies_larger_than_max_capacity_are_rejected() {
 
         assert_matches!(
             OwnedBeaconChainBody::new(
-                (0..u64::try_from(num_own_segment_roots).unwrap())
+                (0..u64::cast_from(num_own_segment_roots))
                     .map(|index| (LocalSegmentIndex::from(index), SegmentRoot::default())),
                 iter::empty::<IntermediateShardBlockInfo<'_>>(),
                 pot_checkpoints,
@@ -985,8 +980,10 @@ fn check_max_size<'a, Body>()
 where
     Body: GenericBlockBody<'a>,
 {
-    assert!(fits_into_max_size::<Body>(Body::MAX_SIZE as usize));
-    assert!(!fits_into_max_size::<Body>(Body::MAX_SIZE as usize + 1));
+    assert!(fits_into_max_size::<Body>(usize::cast_from(Body::MAX_SIZE)));
+    assert!(!fits_into_max_size::<Body>(
+        usize::cast_from(Body::MAX_SIZE) + 1
+    ));
 }
 
 // Bodies just over the max size take about 4 GiB, so the check shared by parsers, the beacon chain
@@ -2081,7 +2078,7 @@ fn leaf_shard_blocks() -> Vec<(OwnedLeafShardBlock, TestLeafShardBlock)> {
             .unwrap_or((LocalSegmentIndex::ZERO, Vec::new()));
         let mut builder = OwnedLeafShardBody::init(segment_roots.iter().enumerate().map(
             |(position, &segment_root)| {
-                let position = LocalSegmentIndex::from(u64::try_from(position).unwrap());
+                let position = LocalSegmentIndex::from(u64::cast_from(position));
                 (first_local_segment_index + position, segment_root)
             },
         ))
@@ -2375,7 +2372,7 @@ fn owned_bodies_with_local_segment_indices_near_u64_max() {
                 .iter()
                 .enumerate()
                 .map(|(position, &segment_root)| {
-                    let position = LocalSegmentIndex::from(u64::try_from(position).unwrap());
+                    let position = LocalSegmentIndex::from(u64::cast_from(position));
                     (first_local_segment_index + position, segment_root)
                 })
         };
@@ -2545,7 +2542,7 @@ fn to_owned_of_bodies_returns_the_bytes_written_by_builders() {
             .iter()
             .enumerate()
             .map(|(position, &segment_root)| {
-                let position = LocalSegmentIndex::from(u64::try_from(position).unwrap());
+                let position = LocalSegmentIndex::from(u64::cast_from(position));
                 (*first_local_segment_index + position, segment_root)
             })
     };

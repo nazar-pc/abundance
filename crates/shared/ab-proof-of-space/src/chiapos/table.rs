@@ -22,6 +22,7 @@ use ab_core_primitives::pieces::Record;
 use alloc::boxed::Box;
 #[cfg(feature = "alloc")]
 use alloc::vec::Vec;
+use cast_as::CastFrom;
 #[cfg(feature = "alloc")]
 use chacha20::cipher::{Iv, KeyIvInit, StreamCipher};
 #[cfg(feature = "alloc")]
@@ -98,12 +99,12 @@ const MAX_OTHER_TABLE_SIZE<const K: u8>: usize = NUM_BUCKET_PAIRS::<K> * REDUCED
 
 #[cfg(any(feature = "alloc", test))]
 const TABLE_1_YS_BATCH_SIMD<const K: u8>: usize =
-    usize::from(K) * COMPUTE_F1_SIMD_FACTOR / u8::BITS as usize;
+    usize::from(K) * COMPUTE_F1_SIMD_FACTOR / usize::cast_from(u8::BITS);
 
 /// Number of ChaCha8 keystream bytes the first table is derived from
 #[cfg(feature = "alloc")]
 const TABLE_1_PARTIAL_YS_SIZE<const K: u8>: usize =
-    (usize::from(K) * TABLE_1_SIZE::<K>).div_ceil(u8::BITS as usize);
+    (usize::from(K) * TABLE_1_SIZE::<K>).div_ceil(usize::cast_from(u8::BITS));
 
 /// Number of bucket pairs one chunk of [`group_by_buckets_from_buckets()`] covers.
 ///
@@ -285,7 +286,7 @@ fn group_by_buckets_internal<const K: u8>(
     let mut bucket_lengths = [0_u16; NUM_BUCKETS::<K>];
 
     for (&y, position) in ys.iter().zip(Position::ZERO..) {
-        let bucket_index = (u32::from(y) / u32::from(PARAM_BC)) as usize;
+        let bucket_index = usize::cast_from(u32::from(y) / u32::from(PARAM_BC));
 
         // SAFETY: Bucket is obtained using division by `PARAM_BC` and fits by definition
         unsafe {
@@ -349,7 +350,7 @@ unsafe fn count_ys_in_buckets<const K: u8>(
         let ys = unsafe { ys.get_unchecked(..usize::from(count)).assume_init_ref() };
 
         for &y in ys {
-            let bucket_index = (u32::from(y) / u32::from(PARAM_BC)) as usize;
+            let bucket_index = usize::cast_from(u32::from(y) / u32::from(PARAM_BC));
 
             // SAFETY: Bucket is obtained using division by `PARAM_BC` and fits by definition
             unsafe {
@@ -388,7 +389,7 @@ unsafe fn scatter_ys_into_buckets<const K: u8>(
         let ys = unsafe { ys.get_unchecked(..usize::from(count)).assume_init_ref() };
 
         for (&y, position) in ys.iter().zip(batch_start..) {
-            let bucket_index = (u32::from(y) / u32::from(PARAM_BC)) as usize;
+            let bucket_index = usize::cast_from(u32::from(y) / u32::from(PARAM_BC));
 
             // SAFETY: Bucket is obtained using division by `PARAM_BC` and fits by definition
             unsafe {
@@ -522,7 +523,7 @@ pub(super) fn compute_f1<const K: u8>(x: X, seed: &Seed) -> Y {
 
     let initial_state = ChaCha8State::init(seed, &[0; _]);
     let first_block_counter = skip_u32s / U32S_PER_BLOCK as u32;
-    let u32_in_first_block = skip_u32s as usize % U32S_PER_BLOCK;
+    let u32_in_first_block = usize::cast_from(skip_u32s) % U32S_PER_BLOCK;
 
     let first_block = initial_state.compute_block(first_block_counter);
     let hi = first_block[u32_in_first_block].to_be();
@@ -560,11 +561,11 @@ pub(super) fn compute_f1_simd<const K: u8>(
     // with the rest of bits being in undefined state
     let pre_ys_bytes = array::from_fn(|i| {
         let partial_y_offset = i * usize::from(K);
-        let partial_y_length =
-            (partial_y_offset % u8::BITS as usize + usize::from(K)).div_ceil(u8::BITS as usize);
+        let partial_y_length = (partial_y_offset % usize::cast_from(u8::BITS) + usize::from(K))
+            .div_ceil(usize::cast_from(u8::BITS));
         let mut pre_y_bytes = 0u64.to_be_bytes();
         pre_y_bytes[..partial_y_length].copy_from_slice(
-            &partial_ys[partial_y_offset / u8::BITS as usize..][..partial_y_length],
+            &partial_ys[partial_y_offset / usize::cast_from(u8::BITS)..][..partial_y_length],
         );
 
         u64::from_be_bytes(pre_y_bytes)
@@ -578,7 +579,7 @@ pub(super) fn compute_f1_simd<const K: u8>(
     // Mask for clearing the rest of bits of `pre_ys`.
     let pre_ys_mask = Simd::splat(
         (u32::MAX << usize::from(PARAM_EXT))
-            & (u32::MAX >> (u32::BITS as usize - usize::from(K + PARAM_EXT))),
+            & (u32::MAX >> (usize::cast_from(u32::BITS) - usize::from(K + PARAM_EXT))),
     );
 
     // Extract `PARAM_EXT` most significant bits from `xs` and store in the final offset of
@@ -702,21 +703,21 @@ pub(super) fn compute_fn<const K: u8, const TABLE_NUMBER: u8, const PARENT_TABLE
 
     // Part of the `right_bits` at the final offset of eventual `input_a`
     let y_and_left_bits = y_size_bits(K) + parent_metadata_bits;
-    let right_bits_start_offset = u128::BITS as usize - parent_metadata_bits;
+    let right_bits_start_offset = usize::cast_from(u128::BITS) - parent_metadata_bits;
 
     // Take only bytes where bits were set
     let num_bytes_with_data =
-        (y_size_bits(K) + parent_metadata_bits * 2).div_ceil(u8::BITS as usize);
+        (y_size_bits(K) + parent_metadata_bits * 2).div_ceil(usize::cast_from(u8::BITS));
 
     // Only supports `K` from 15 to 25 (otherwise math will not be correct when concatenating y,
     // left metadata and right metadata)
     let hash = {
         // Collect `K` most significant bits of `y` at the final offset of eventual `input_a`
-        let y_bits = u128::from(y) << (u128::BITS as usize - y_size_bits(K));
+        let y_bits = u128::from(y) << (usize::cast_from(u128::BITS) - y_size_bits(K));
 
         // Move bits of `left_metadata` at the final offset of eventual `input_a`
         let left_metadata_bits =
-            left_metadata << (u128::BITS as usize - parent_metadata_bits - y_size_bits(K));
+            left_metadata << (usize::cast_from(u128::BITS) - parent_metadata_bits - y_size_bits(K));
 
         // If `right_metadata` bits start to the left of the desired position in `input_a` move
         // bits right, else move left
@@ -727,11 +728,12 @@ pub(super) fn compute_fn<const K: u8, const TABLE_NUMBER: u8, const PARENT_TABLE
             let right_bits_a = right_metadata >> right_bits_pushed_into_input_b;
             let input_a = y_bits | left_metadata_bits | right_bits_a;
             // Collect bits of `right_metadata` that will spill over into `input_b`
-            let input_b = right_metadata << (u128::BITS as usize - right_bits_pushed_into_input_b);
+            let input_b =
+                right_metadata << (usize::cast_from(u128::BITS) - right_bits_pushed_into_input_b);
 
             let input = [input_a.to_be_bytes(), input_b.to_be_bytes()];
-            let input_len =
-                size_of::<u128>() + right_bits_pushed_into_input_b.div_ceil(u8::BITS as usize);
+            let input_len = size_of::<u128>()
+                + right_bits_pushed_into_input_b.div_ceil(usize::cast_from(u8::BITS));
             ab_blake3::single_block_hash(&input.as_flattened()[..input_len])
                 .expect("Exactly a single block worth of bytes; qed")
         } else {
@@ -745,7 +747,7 @@ pub(super) fn compute_fn<const K: u8, const TABLE_NUMBER: u8, const PARENT_TABLE
 
     let y_output = Y::from(
         u32::from_be_bytes([hash[0], hash[1], hash[2], hash[3]])
-            >> (u32::BITS as usize - y_size_bits(K)),
+            >> (usize::cast_from(u32::BITS) - y_size_bits(K)),
     );
 
     let metadata_size_bits = metadata_size_bits(K, TABLE_NUMBER);
@@ -757,14 +759,14 @@ pub(super) fn compute_fn<const K: u8, const TABLE_NUMBER: u8, const PARENT_TABLE
         // We collect the bytes necessary, potentially with extra bits at the start and end of the
         // bytes that will be taken care of later.
         let metadata = u128::from_be_bytes(
-            hash[y_size_bits(K) / u8::BITS as usize..][..size_of::<u128>()]
+            hash[y_size_bits(K) / usize::cast_from(u8::BITS)..][..size_of::<u128>()]
                 .try_into()
                 .expect("Always enough bits for any K; qed"),
         );
         // Remove extra bits at the beginning
-        let metadata = metadata << (y_size_bits(K) % u8::BITS as usize);
+        let metadata = metadata << (y_size_bits(K) % usize::cast_from(u8::BITS));
         // Move bits into the correct location
-        metadata >> (u128::BITS as usize - metadata_size_bits)
+        metadata >> (usize::cast_from(u128::BITS) - metadata_size_bits)
     } else {
         0
     };
@@ -807,11 +809,11 @@ fn compute_fn_simd<const K: u8, const TABLE_NUMBER: u8, const PARENT_TABLE_NUMBE
 
     // Part of the `right_bits` at the final offset of eventual `input_a`
     let y_and_left_bits = y_size_bits(K) + parent_metadata_bits;
-    let right_bits_start_offset = u128::BITS as usize - parent_metadata_bits;
+    let right_bits_start_offset = usize::cast_from(u128::BITS) - parent_metadata_bits;
 
     // Take only bytes where bits were set
     let num_bytes_with_data =
-        (y_size_bits(K) + parent_metadata_bits * 2).div_ceil(u8::BITS as usize);
+        (y_size_bits(K) + parent_metadata_bits * 2).div_ceil(usize::cast_from(u8::BITS));
 
     // Only supports `K` from 15 to 25 (otherwise math will not be correct when concatenating y,
     // left metadata and right metadata)
@@ -827,11 +829,11 @@ fn compute_fn_simd<const K: u8, const TABLE_NUMBER: u8, const PARENT_TABLE_NUMBE
 
             // Collect `K` most significant bits of `y` at the final offset of eventual
             // `input_a`
-            let y_bits = u128::from(y) << (u128::BITS as usize - y_size_bits(K));
+            let y_bits = u128::from(y) << (usize::cast_from(u128::BITS) - y_size_bits(K));
 
             // Move bits of `left_metadata` at the final offset of eventual `input_a`
             let left_metadata_bits =
-                left_metadata << (u128::BITS as usize - parent_metadata_bits - y_size_bits(K));
+                left_metadata << (usize::cast_from(u128::BITS) - parent_metadata_bits - y_size_bits(K));
 
             // If `right_metadata` bits start to the left of the desired position in `input_a` move
             // bits right, else move left
@@ -842,11 +844,11 @@ fn compute_fn_simd<const K: u8, const TABLE_NUMBER: u8, const PARENT_TABLE_NUMBE
                 let right_bits_a = right_metadata >> right_bits_pushed_into_input_b;
                 let input_a = y_bits | left_metadata_bits | right_bits_a;
                 // Collect bits of `right_metadata` that will spill over into `input_b`
-                let input_b = right_metadata << (u128::BITS as usize - right_bits_pushed_into_input_b);
+                let input_b = right_metadata << (usize::cast_from(u128::BITS) - right_bits_pushed_into_input_b);
 
                 let input = [input_a.to_be_bytes(), input_b.to_be_bytes()];
                 let input_len =
-                    size_of::<u128>() + right_bits_pushed_into_input_b.div_ceil(u8::BITS as usize);
+                    size_of::<u128>() + right_bits_pushed_into_input_b.div_ceil(usize::cast_from(u8::BITS));
                 ab_blake3::single_block_hash(&input.as_flattened()[..input_len])
                     .expect("Exactly a single block worth of bytes; qed")
             } else {
@@ -882,14 +884,14 @@ fn compute_fn_simd<const K: u8, const TABLE_NUMBER: u8, const PARENT_TABLE_NUMBE
             #(
             {
                 let metadata = u128::from_be_bytes(
-                    hashes[N][y_size_bits(K) / u8::BITS as usize..][..size_of::<u128>()]
+                    hashes[N][y_size_bits(K) / usize::cast_from(u8::BITS)..][..size_of::<u128>()]
                         .try_into()
                         .expect("Always enough bits for any K; qed"),
                 );
                 // Remove extra bits at the beginning
-                let metadata = metadata << (y_size_bits(K) % u8::BITS as usize);
+                let metadata = metadata << (y_size_bits(K) % usize::cast_from(u8::BITS));
                 // Move bits into the correct location
-                Metadata::from(metadata >> (u128::BITS as usize - metadata_size_bits))
+                Metadata::from(metadata >> (usize::cast_from(u128::BITS) - metadata_size_bits))
             },
             )*
             ]

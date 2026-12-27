@@ -31,6 +31,7 @@ use ab_farmer_rpc_primitives::{
 };
 use ab_networking::libp2p::Multiaddr;
 use async_lock::Mutex as AsyncMutex;
+use cast_as::CastFrom;
 use futures::channel::{mpsc, oneshot};
 use futures::{FutureExt, SinkExt, StreamExt, select};
 use jsonrpsee::core::{SubscriptionResult, async_trait};
@@ -349,8 +350,7 @@ where
         info!(%address, "Started farmer RPC server");
 
         let block_authoring_delay = u64::from(config.consensus_constants.block_authoring_delay);
-        let block_authoring_delay = usize::try_from(block_authoring_delay)
-            .expect("Block authoring delay will never exceed usize on any platform; qed");
+        let block_authoring_delay = usize::cast_from(block_authoring_delay);
         let solution_response_senders_capacity = u32::try_from(block_authoring_delay)
             .expect("Always a tiny constant in the protocol; qed");
 
@@ -745,14 +745,14 @@ where
         &self,
         limit: u32,
     ) -> Result<Vec<Option<SuperSegmentHeader>>, FarmerRpcApiError> {
-        if limit as usize > MAX_SUPER_SEGMENT_HEADERS_PER_REQUEST {
+        if usize::cast_from(limit) > MAX_SUPER_SEGMENT_HEADERS_PER_REQUEST {
             error!(
                 "Request limit ({}) exceed the server limit: {} ",
                 limit, MAX_SUPER_SEGMENT_HEADERS_PER_REQUEST
             );
 
             return Err(FarmerRpcApiError::SuperSegmentHeadersLengthExceeded {
-                actual: limit as usize,
+                actual: usize::cast_from(limit),
             });
         }
 
@@ -765,7 +765,7 @@ where
 
         let mut last_super_segment_headers = (SuperSegmentIndex::ZERO..=last_super_segment_index)
             .rev()
-            .take(limit as usize)
+            .take(usize::cast_from(limit))
             .map(|super_segment_index| {
                 self.beacon_chain_info
                     .get_super_segment_header(super_segment_index)
@@ -854,7 +854,7 @@ where
                 .and_then(|segment_position| {
                     super_segment
                         .segment_roots
-                        .get(u32::from(segment_position) as usize)
+                        .get(usize::cast_from(u32::from(segment_position)))
                 })
                 .copied()
             else {

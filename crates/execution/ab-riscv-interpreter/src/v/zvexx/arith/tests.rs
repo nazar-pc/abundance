@@ -6,6 +6,7 @@ use crate::{
     ExecutionResult, RegisterFile, Rs1Rs2OperandValues, Rs1Rs2Operands,
 };
 use ab_riscv_primitives::prelude::*;
+use cast_as::CastFrom;
 use core::assert_matches;
 use core::cell::Cell;
 
@@ -136,7 +137,7 @@ fn mask_bit(
     reg: VReg,
     i: u32,
 ) -> bool {
-    let byte = state.env.read_vregs().get(reg)[(i / u8::BITS) as usize];
+    let byte = state.env.read_vregs().get(reg)[usize::cast_from(i / u8::BITS)];
     (byte >> (i % u8::BITS)) & 1 != 0
 }
 
@@ -156,8 +157,14 @@ fn vadd_vv_e8_m1_basic() {
     let mut state = setup(Vl::new(4).unwrap(), Vsew::E8, Vlmul::M1);
     // vs2 = [1, 2, 3, 4, ...], vs1 = [10, 20, 30, 40, ...]
     for i in 0..4usize {
-        write_elem(&mut state, VReg::V2, i, Vsew::E8, (i + 1) as u64);
-        write_elem(&mut state, VReg::V1, i, Vsew::E8, ((i + 1) * 10) as u64);
+        write_elem(&mut state, VReg::V2, i, Vsew::E8, u64::cast_from(i + 1));
+        write_elem(
+            &mut state,
+            VReg::V1,
+            i,
+            Vsew::E8,
+            u64::cast_from((i + 1) * 10),
+        );
     }
     exec(
         &mut state,
@@ -174,7 +181,7 @@ fn vadd_vv_e8_m1_basic() {
     for i in 0..4usize {
         assert_eq!(
             read_elem(&state, VReg::V4, i, Vsew::E8),
-            ((i + 1) * 11) as u64,
+            u64::cast_from((i + 1) * 11),
             "elem {i}"
         );
     }
@@ -206,7 +213,7 @@ fn vadd_vv_e64_m1_wraps() {
 fn vadd_vx_e32_m1() {
     let mut state = setup(Vl::new(4).unwrap(), Vsew::E32, Vlmul::M1);
     for i in 0..4usize {
-        write_elem(&mut state, VReg::V2, i, Vsew::E32, i as u64);
+        write_elem(&mut state, VReg::V2, i, Vsew::E32, u64::cast_from(i));
     }
     state.regs.write(Reg::A0, 100);
     exec(
@@ -223,7 +230,7 @@ fn vadd_vx_e32_m1() {
     for i in 0..4usize {
         assert_eq!(
             read_elem(&state, VReg::V4, i, Vsew::E32),
-            i as u64 + 100,
+            u64::cast_from(i) + 100,
             "elem {i}"
         );
     }
@@ -258,7 +265,7 @@ fn vadd_vv_e8_m2_spans_two_regs() {
     // VLMAX=64: elements 0..31 in v2, 32..63 in v3 (32 E8 elems per VLENB=32 register)
     let mut state = setup(Vl::new(64).unwrap(), Vsew::E8, Vlmul::M2);
     for i in 0..64usize {
-        write_elem(&mut state, VReg::V2, i, Vsew::E8, i as u64);
+        write_elem(&mut state, VReg::V2, i, Vsew::E8, u64::cast_from(i));
         write_elem(&mut state, VReg::V4, i, Vsew::E8, 1);
     }
     exec(
@@ -276,7 +283,7 @@ fn vadd_vv_e8_m2_spans_two_regs() {
     for i in 0..64usize {
         assert_eq!(
             read_elem(&state, VReg::V6, i, Vsew::E8),
-            i as u64 + 1,
+            u64::cast_from(i) + 1,
             "elem {i}"
         );
     }
@@ -288,8 +295,8 @@ fn vadd_vv_e8_m2_spans_two_regs() {
 fn vsub_vv_e8_m1() {
     let mut state = setup(Vl::new(4).unwrap(), Vsew::E8, Vlmul::M1);
     for i in 0..4usize {
-        write_elem(&mut state, VReg::V2, i, Vsew::E8, (i + 10) as u64);
-        write_elem(&mut state, VReg::V1, i, Vsew::E8, i as u64);
+        write_elem(&mut state, VReg::V2, i, Vsew::E8, u64::cast_from(i + 10));
+        write_elem(&mut state, VReg::V1, i, Vsew::E8, u64::cast_from(i));
     }
     exec(
         &mut state,
@@ -333,7 +340,7 @@ fn vrsub_vx_e8_m1() {
     // vrsub: vd[i] = rs1 - vs2[i]
     let mut state = setup(Vl::new(4).unwrap(), Vsew::E8, Vlmul::M1);
     for i in 0..4usize {
-        write_elem(&mut state, VReg::V2, i, Vsew::E8, i as u64);
+        write_elem(&mut state, VReg::V2, i, Vsew::E8, u64::cast_from(i));
     }
     state.regs.write(Reg::A0, 10);
     exec(
@@ -350,7 +357,7 @@ fn vrsub_vx_e8_m1() {
     for i in 0..4usize {
         assert_eq!(
             read_elem(&state, VReg::V4, i, Vsew::E8),
-            (10 - i) as u64,
+            u64::cast_from(10 - i),
             "elem {i}"
         );
     }
@@ -360,7 +367,7 @@ fn vrsub_vx_e8_m1() {
 fn vrsub_vi_e16_m1() {
     let mut state = setup(Vl::new(4).unwrap(), Vsew::E16, Vlmul::M1);
     for i in 0..4usize {
-        write_elem(&mut state, VReg::V2, i, Vsew::E16, i as u64);
+        write_elem(&mut state, VReg::V2, i, Vsew::E16, u64::cast_from(i));
     }
     exec(
         &mut state,
@@ -376,7 +383,7 @@ fn vrsub_vi_e16_m1() {
     .unwrap();
     for i in 0..4usize {
         // 5 - i; for i > 5 this wraps mod 2^16
-        let expected = (5i64 - (i as u64).cast_signed()).rem_euclid(1 << 16u8) as u64;
+        let expected = (5i64 - u64::cast_from(i).cast_signed()).rem_euclid(1 << 16u8) as u64;
         assert_eq!(
             read_elem(&state, VReg::V4, i, Vsew::E16),
             expected,
@@ -772,13 +779,13 @@ fn vmseq_vv_e8_m1_writes_mask_bits() {
     let mut state = setup(Vl::new(8).unwrap(), Vsew::E8, Vlmul::M1);
     // vs2[i] == vs1[i] for even i
     for i in 0..8usize {
-        write_elem(&mut state, VReg::V2, i, Vsew::E8, i as u64);
+        write_elem(&mut state, VReg::V2, i, Vsew::E8, u64::cast_from(i));
         write_elem(
             &mut state,
             VReg::V1,
             i,
             Vsew::E8,
-            if i % 2 == 0 { i as u64 } else { 99 },
+            if i % 2 == 0 { u64::cast_from(i) } else { 99 },
         );
     }
     // Pre-fill vd (v4) with all-ones so we can detect undisturbed bits above vl
@@ -807,8 +814,8 @@ fn vmseq_vv_e8_m1_writes_mask_bits() {
     // Bits above vl (8..VLEN) must remain undisturbed (all-ones from pre-fill)
     for i in 8..256usize {
         assert_eq!(
-            (state.env.read_vregs().get(VReg::V4)[i / u8::BITS as usize]
-                >> (i % u8::BITS as usize))
+            (state.env.read_vregs().get(VReg::V4)[i / usize::cast_from(u8::BITS)]
+                >> (i % usize::cast_from(u8::BITS)))
                 & 1,
             1,
             "tail bit {i} was disturbed"
@@ -827,7 +834,7 @@ fn vmseq_vx_e32_m1() {
             VReg::V2,
             i,
             Vsew::E32,
-            if i == 2 { 42 } else { i as u64 },
+            if i == 2 { 42 } else { u64::cast_from(i) },
         );
     }
     state.regs.write(Reg::A0, 42);
@@ -879,13 +886,13 @@ fn vmseq_vi_e16() {
 fn vmsne_vv_e8() {
     let mut state = setup(Vl::new(4).unwrap(), Vsew::E8, Vlmul::M1);
     for i in 0..4usize {
-        write_elem(&mut state, VReg::V2, i, Vsew::E8, i as u64);
+        write_elem(&mut state, VReg::V2, i, Vsew::E8, u64::cast_from(i));
         write_elem(
             &mut state,
             VReg::V1,
             i,
             Vsew::E8,
-            if i == 1 { 99 } else { i as u64 },
+            if i == 1 { 99 } else { u64::cast_from(i) },
         );
     }
     exec(
@@ -996,7 +1003,7 @@ fn vmsleu_vi_negative_imm_always_true() {
     // vs2[i] <= imm is always true for all elements regardless of their value.
     let mut state = setup(Vl::new(4).unwrap(), Vsew::E8, Vlmul::M1);
     for i in 0..4usize {
-        write_elem(&mut state, VReg::V2, i, Vsew::E8, i as u64);
+        write_elem(&mut state, VReg::V2, i, Vsew::E8, u64::cast_from(i));
     }
     // Pre-clear vd bits so we can confirm they all get set
     state.env.write_vregs().get_mut(VReg::V4)[0] = 0x00;
@@ -1249,8 +1256,8 @@ fn nonzero_vstart_is_illegal() {
 fn nonzero_vstart_is_illegal_compare() {
     let mut state = setup(Vl::new(4).unwrap(), Vsew::E8, Vlmul::M1);
     for i in 0..4usize {
-        write_elem(&mut state, VReg::V2, i, Vsew::E8, i as u64);
-        write_elem(&mut state, VReg::V1, i, Vsew::E8, i as u64);
+        write_elem(&mut state, VReg::V2, i, Vsew::E8, u64::cast_from(i));
+        write_elem(&mut state, VReg::V1, i, Vsew::E8, u64::cast_from(i));
     }
     // Pre-fill vd bits with 0
     state.env.write_vregs().get_mut(VReg::V4)[0] = 0x00;
@@ -1542,8 +1549,8 @@ fn compare_mask_dest_may_overlap_vs2_base_lmul_gt_1() {
     // register (v3) are exercised, not just the non-overlapping one.
     let mut state = setup(Vl::new(16).unwrap(), Vsew::E32, Vlmul::M2);
     for i in 0..16usize {
-        write_elem(&mut state, VReg::V2, i, Vsew::E32, i as u64);
-        write_elem(&mut state, VReg::V6, i, Vsew::E32, i as u64);
+        write_elem(&mut state, VReg::V2, i, Vsew::E32, u64::cast_from(i));
+        write_elem(&mut state, VReg::V6, i, Vsew::E32, u64::cast_from(i));
     }
     exec(
         &mut state,
@@ -1564,8 +1571,8 @@ fn compare_mask_dest_may_overlap_vs2_base_lmul_gt_1() {
 fn compare_mask_dest_may_overlap_vs1_base_lmul_gt_1() {
     let mut state = setup(Vl::new(16).unwrap(), Vsew::E32, Vlmul::M2);
     for i in 0..16usize {
-        write_elem(&mut state, VReg::V2, i, Vsew::E32, i as u64);
-        write_elem(&mut state, VReg::V6, i, Vsew::E32, i as u64);
+        write_elem(&mut state, VReg::V2, i, Vsew::E32, u64::cast_from(i));
+        write_elem(&mut state, VReg::V6, i, Vsew::E32, u64::cast_from(i));
     }
     exec(
         &mut state,
@@ -1669,8 +1676,8 @@ fn compare_mask_dest_outside_source_group_lmul_gt_1_ok() {
     // vd=v8, group vs2=[v2,v3], vs1=[v6,v7]: no overlap, should succeed
     let mut state = setup(Vl::new(8).unwrap(), Vsew::E32, Vlmul::M2);
     for i in 0..8usize {
-        write_elem(&mut state, VReg::V2, i, Vsew::E32, i as u64);
-        write_elem(&mut state, VReg::V6, i, Vsew::E32, i as u64);
+        write_elem(&mut state, VReg::V2, i, Vsew::E32, u64::cast_from(i));
+        write_elem(&mut state, VReg::V6, i, Vsew::E32, u64::cast_from(i));
     }
     exec(
         &mut state,

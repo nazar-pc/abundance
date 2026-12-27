@@ -20,6 +20,7 @@ use ab_riscv_interpreter::basic::{BasicEagerInstructions, BasicMemory, BasicRegi
 use ab_riscv_interpreter::prelude::*;
 use ab_riscv_primitives::prelude::*;
 use anyhow::Context;
+use cast_as::CastFrom;
 use std::ffi::CStr;
 
 /// Coremark ELF binary compiled by build.rs for the RISC-V guest
@@ -70,7 +71,7 @@ fn main() -> anyhow::Result<()> {
 
     // argv is a pointer-to-pointer: write output_buf_addr as a `u64` into guest memory, then pass
     // its address in a1. Stack pointer sits below that, 16-byte aligned per psABI.
-    let stack_top = (MEMORY_BASE_ADDRESS + MEMORY_SIZE as u64) & !0xF;
+    let stack_top = (MEMORY_BASE_ADDRESS + u64::cast_from(MEMORY_SIZE)) & !0xF;
     let argv_addr = stack_top - 8;
     let stack_pointer = argv_addr - 8;
 

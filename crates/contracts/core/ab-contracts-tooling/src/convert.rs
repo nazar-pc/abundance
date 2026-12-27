@@ -7,6 +7,7 @@ use ab_contracts_common::metadata::decode::MetadataDecoder;
 use ab_contracts_common::{HOST_CALL_FN, HOST_CALL_FN_IMPORT, METADATA_STATIC_NAME_PREFIX};
 use ab_io_type::trivial_type::TrivialType;
 use anyhow::Context;
+use cast_as::CastFrom;
 use object::elf::{
     EF_RISCV_RVC, ELFCLASS64, ELFDATA2LSB, ELFMAG, ELFOSABI_GNU, EM_RISCV, ET_DYN, FileHeader64,
     FileVersion, Ident, R_RISCV_JUMP_SLOT, STB_GLOBAL, STV_DEFAULT,
@@ -432,7 +433,12 @@ fn extract_host_call_fn_offset(
         return Ok(0);
     };
 
-    if ![size_of::<u16>() as u64, size_of::<u32>() as u64].contains(&host_call_fn.size) {
+    if ![
+        u64::cast_from(size_of::<u16>()),
+        u64::cast_from(size_of::<u32>()),
+    ]
+    .contains(&host_call_fn.size)
+    {
         return Err(anyhow::anyhow!(
             "Host call function {HOST_CALL_FN} has invalid size {}",
             host_call_fn.size
@@ -556,7 +562,7 @@ pub fn convert(input_file: &[u8]) -> anyhow::Result<Vec<u8>> {
 
     let header_size = size_of::<ContractFileHeader>();
     let methods_metadata_size = size_of::<ContractFileMethodMetadata>() * metadata_methods.len();
-    let header_with_methods_metadata_size = (header_size + methods_metadata_size) as u64;
+    let header_with_methods_metadata_size = u64::cast_from(header_size + methods_metadata_size);
 
     let mut output_file = Vec::new();
 

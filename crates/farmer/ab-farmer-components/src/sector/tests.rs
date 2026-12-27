@@ -3,16 +3,17 @@ use ab_core_primitives::pieces::Record;
 use ab_core_primitives::sectors::SectorIndex;
 use ab_core_primitives::segments::{HistorySize, SegmentIndex};
 use ab_direct_io_file::OwnedPages;
+use cast_as::CastFrom;
 use parity_scale_codec::Encode;
 
 #[test]
 fn sector_size_is_aligned() {
     for pieces_in_sector in [1, 2, 1000, u16::MAX] {
         assert_eq!(
-            sector_size(pieces_in_sector) % OwnedPages::ALIGN as usize,
+            sector_size(pieces_in_sector) % usize::cast_from(OwnedPages::ALIGN),
             0
         );
-        assert!(sector_padding_size(pieces_in_sector) < OwnedPages::ALIGN as usize);
+        assert!(sector_padding_size(pieces_in_sector) < usize::cast_from(OwnedPages::ALIGN));
     }
 }
 
@@ -21,7 +22,8 @@ fn sector_size_is_aligned() {
 fn sector_metadata_disk_encoding() {
     assert_eq!(
         SectorMetadataChecksummed::disk_size(),
-        SectorMetadataChecksummed::DISK_PAGES as usize * OwnedPages::ALIGN as usize
+        usize::cast_from(SectorMetadataChecksummed::DISK_PAGES)
+            * usize::cast_from(OwnedPages::ALIGN)
     );
 
     let sector_metadata = SectorMetadataChecksummed::from(SectorMetadata {

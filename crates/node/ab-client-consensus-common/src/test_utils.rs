@@ -18,6 +18,7 @@ use ab_core_primitives::segments::{
 };
 use ab_core_primitives::shard::{NumShards, ShardIndex};
 use ab_core_primitives::solutions::{Solution, SolutionRange};
+use cast_as::CastFrom;
 use std::collections::HashMap;
 use std::num::{NonZeroU16, NonZeroU32};
 use triomphe::Arc;
@@ -245,8 +246,7 @@ impl MockBeaconChain {
             .prefix
             .number;
         let mut proof_of_time = PotOutput::default();
-        proof_of_time[..8]
-            .copy_from_slice(&u64::try_from(self.blocks.len()).unwrap().to_le_bytes());
+        proof_of_time[..8].copy_from_slice(&u64::cast_from(self.blocks.len()).to_le_bytes());
         let header =
             beacon_chain_header(parent_number + BlockNumber::ONE, parent_root, proof_of_time);
         let block_root = *header.root();

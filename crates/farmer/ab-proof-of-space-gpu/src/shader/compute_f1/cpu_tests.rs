@@ -5,6 +5,7 @@ use crate::shader::constants::PARAM_EXT;
 use crate::shader::types::{X, Y};
 use ab_chacha8::ChaCha8State;
 use ab_core_primitives::pos::PosProof;
+use cast_as::CastFrom;
 
 // TODO: Reuse code from `ab-proof-of-space`, right now this is copy-pasted from there
 /// `partial_y_offset` is in bits within `partial_y`
@@ -15,7 +16,7 @@ pub(super) fn correct_compute_f1<const K: u8>(x: X, seed: &[u8; 32]) -> Y {
 
     let initial_state = ChaCha8State::init(seed, &[0; _]);
     let first_block_counter = skip_u32s / CHACHA8_BLOCK_WORDS as u32;
-    let u32_in_first_block = skip_u32s as usize % CHACHA8_BLOCK_WORDS;
+    let u32_in_first_block = usize::cast_from(skip_u32s) % CHACHA8_BLOCK_WORDS;
 
     let first_block = initial_state.compute_block(first_block_counter);
     let hi = first_block[u32_in_first_block].to_be();
@@ -59,7 +60,7 @@ fn compute_f1_cpu() {
         *block = initial_state.compute_block(counter as u32);
     }
 
-    for x in (X::ZERO..).take(ELEMENTS_PER_INVOCATION as usize) {
+    for x in (X::ZERO..).take(usize::cast_from(ELEMENTS_PER_INVOCATION)) {
         assert_eq!(
             correct_compute_f1::<const { PosProof::K }>(x, &seed),
             compute_f1_impl(x, &chacha8_keystream),

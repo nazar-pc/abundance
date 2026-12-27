@@ -8,6 +8,7 @@ use crate::shader::constants::{
 #[cfg(target_arch = "spirv")]
 use crate::shader::polyfills::ArrayIndexingPolyfill;
 use crate::shader::types::PositionR;
+use cast_as::CastFrom;
 use spirv_std_nightly::arch::workgroup_memory_barrier_with_group_sync;
 use spirv_std_nightly::glam::UVec3;
 use spirv_std_nightly::spirv;
@@ -20,7 +21,7 @@ pub const WORKGROUP_SIZE: u32 = 256;
 ///
 /// This is less than [`MAX_BUCKET_SIZE`], but the probability of a bucket having more elements is
 /// negligible too. They would be ignored.
-const SORTED_BUCKET_SIZE: usize = WORKGROUP_SIZE as usize * 2;
+const SORTED_BUCKET_SIZE: usize = usize::cast_from(WORKGROUP_SIZE) * 2;
 
 const {
     assert!(SORTED_BUCKET_SIZE.is_power_of_two());
@@ -46,11 +47,11 @@ unsafe fn perform_compare_swap<T, LessOrEqual>(
     LessOrEqual: Fn(&T, &T) -> bool,
 {
     // Take a pair `(a_offset, b_offset)` where indices differ only at `bit_position` and swaps them
-    let pair_id = local_invocation_id as usize;
+    let pair_id = usize::cast_from(local_invocation_id);
     // Bits above `bit_position`
     let high = (pair_id >> bit_position) << (bit_position + 1);
     // Bits below `bit_position`
-    let low = pair_id & (u32::MAX as usize).unbounded_shr(u32::BITS - bit_position);
+    let low = pair_id & usize::cast_from(u32::MAX).unbounded_shr(u32::BITS - bit_position);
     let a_offset = high | low;
     let b_offset = a_offset | (1 << bit_position);
 
@@ -117,10 +118,10 @@ fn load_into_shared_bucket(
     bucket: &[PositionR; MAX_BUCKET_SIZE],
     shared_bucket: &mut [PositionR; SORTED_BUCKET_SIZE],
 ) {
-    for bucket_offset in
-        (local_invocation_id as usize..SORTED_BUCKET_SIZE).step_by(WORKGROUP_SIZE as usize)
+    for bucket_offset in (usize::cast_from(local_invocation_id)..SORTED_BUCKET_SIZE)
+        .step_by(usize::cast_from(WORKGROUP_SIZE))
     {
-        let position_r = if bucket_offset < bucket_size as usize {
+        let position_r = if bucket_offset < usize::cast_from(bucket_size) {
             // SAFETY: `bucket_offset` is within `0..SORTED_BUCKET_SIZE` range, which is not larger
             // than `0..MAX_BUCKET_SIZE`
             *unsafe { bucket.get_unchecked(bucket_offset) }
@@ -143,8 +144,8 @@ fn store_from_shared_bucket(
     }
 
     // The rest of the elements are never used
-    for bucket_offset in
-        (local_invocation_id as usize..REDUCED_BUCKET_SIZE).step_by(WORKGROUP_SIZE as usize)
+    for bucket_offset in (usize::cast_from(local_invocation_id)..REDUCED_BUCKET_SIZE)
+        .step_by(usize::cast_from(WORKGROUP_SIZE))
     {
         // SAFETY: `bucket_offset` is within `0..REDUCED_BUCKET_SIZE` range, which is not larger
         // than `0..SORTED_BUCKET_SIZE`
@@ -207,9 +208,9 @@ pub unsafe fn sort_buckets(
     // Process one bucket per workgroup
     // TODO: More idiomatic version currently doesn't compile:
     //  https://github.com/Rust-GPU/rust-gpu/issues/241#issuecomment-3005693043
-    let bucket_size = bucket_sizes[workgroup_id as usize];
-    let bucket = &buckets[workgroup_id as usize];
-    let sorted_bucket = &mut sorted_buckets[workgroup_id as usize];
+    let bucket_size = bucket_sizes[usize::cast_from(workgroup_id)];
+    let bucket = &buckets[usize::cast_from(workgroup_id)];
+    let sorted_bucket = &mut sorted_buckets[usize::cast_from(workgroup_id)];
 
     // SAFETY: Guaranteed by function contract
     unsafe {
@@ -223,6 +224,6 @@ pub unsafe fn sort_buckets(
     }
 
     if local_invocation_id == 0 {
-        bucket_sizes[workgroup_id as usize] = 0;
+        bucket_sizes[usize::cast_from(workgroup_id)] = 0;
     }
 }

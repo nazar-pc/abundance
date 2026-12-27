@@ -45,6 +45,7 @@ use ab_core_primitives::segments::{
 use ab_core_primitives::shard::{NumShards, ShardIndex};
 use ab_core_primitives::solutions::{Solution, SolutionRange};
 use ab_core_primitives::trees::BlockMerkleMountainRange;
+use cast_as::CastFrom;
 use futures::channel::oneshot;
 use futures::executor;
 use std::cell::RefCell;
@@ -178,7 +179,7 @@ pub(crate) struct MemoryStorageBackend {
     /// The number of pages of the storage backend
     num_pages: u32,
     /// Contents of the pages that were written, keyed by page offset
-    pages: Arc<Mutex<BTreeMap<u32, Box<[u8; OwnedPages::ALIGN as usize]>>>>,
+    pages: Arc<Mutex<BTreeMap<u32, Box<[u8; usize::cast_from(OwnedPages::ALIGN)]>>>>,
     /// Page offset and number of pages of each write so far, see [`Self::writes()`]
     writes: Arc<Mutex<Vec<(u32, u32)>>>,
     /// Number of writes that still reach the pages, `None` means unlimited
@@ -359,7 +360,7 @@ impl MemoryStorageBackend {
         assert!(page_offset < self.num_pages);
         let mut pages = self.pages.lock().unwrap();
         let page = pages.entry(page_offset).or_insert_with(|| Box::new([0; _]));
-        page[byte_offset as usize] ^= u8::MAX;
+        page[usize::cast_from(byte_offset)] ^= u8::MAX;
     }
 
     /// Only let `num_writes` more writes reach the pages and silently drop the rest, `None` lets
@@ -475,7 +476,9 @@ impl MemoryStorageBackend {
 
         let mut pages = self.pages.lock().unwrap();
         let (buffer_pages, _remainder) = buffer.as_chunks();
-        for (page_offset, page) in (offset..).zip(buffer_pages.iter().take(num_pages as usize)) {
+        for (page_offset, page) in
+            (offset..).zip(buffer_pages.iter().take(usize::cast_from(num_pages)))
+        {
             pages.insert(page_offset, Box::new(*page));
         }
 
