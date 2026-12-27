@@ -98,7 +98,7 @@ fn smt_too_many_leaves() {
 #[test]
 fn smt_32_full() {
     const N: usize = 32;
-    const BITS: u8 = N.ilog2() as u8;
+    const BITS: u8 = N.ilog2().strict_cast::<u8>();
 
     let mut rng = ChaCha8Rng::from_seed(Default::default());
 
@@ -124,7 +124,7 @@ fn smt_32_full() {
 #[test]
 fn smt_occupied_owned() {
     const N: usize = 32;
-    const BITS: u8 = N.ilog2() as u8;
+    const BITS: u8 = N.ilog2().strict_cast::<u8>();
 
     let mut rng = ChaCha8Rng::from_seed(Default::default());
 
@@ -191,7 +191,7 @@ fn smt_32_5_missing() {
 
 #[test]
 fn smt_128_bit() {
-    const BITS: u8 = u128::BITS as u8;
+    const BITS: u8 = u128::BITS.strict_cast::<u8>();
 
     assert_eq!(
         SparseMerkleTree::<BITS>::compute_root_only((), []).unwrap(),
@@ -291,7 +291,7 @@ fn smt_128_bit() {
 #[test]
 fn smt_32_verify() {
     const N: usize = 32;
-    const BITS: u8 = N.ilog2() as u8;
+    const BITS: u8 = N.ilog2().strict_cast::<u8>();
 
     let mut rng = ChaCha8Rng::from_seed(Default::default());
 
@@ -548,7 +548,7 @@ fn naive_sparse_merkle_tree_proof(
 
 fn test_32(total_skip_size: usize) {
     const N: usize = 32;
-    const BITS: u8 = N.ilog2() as u8;
+    const BITS: u8 = N.ilog2().strict_cast::<u8>();
 
     let mut rng = ChaCha8Rng::from_seed(Default::default());
 

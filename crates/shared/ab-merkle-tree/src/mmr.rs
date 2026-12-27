@@ -125,7 +125,8 @@ where
     #[inline(always)]
     #[cfg_attr(feature = "no-panic", no_panic::no_panic)]
     pub fn num_peaks(&self) -> u8 {
-        self.num_leaves.count_ones() as u8
+        // Doesn't truncate, there are at most 64 set bits in `u64`
+        self.num_leaves.count_ones().truncate::<u8>()
     }
 }
 

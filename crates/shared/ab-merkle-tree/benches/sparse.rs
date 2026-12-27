@@ -41,7 +41,7 @@ fn sparse_full<const BITS: u8, const N: usize>(c: &mut Criterion) {
     // SAFETY: Data structure filled with zeroes is a valid invariant
     let mut input = unsafe { Box::<[[u8; 32]; N]>::new_zeroed().assume_init() };
     for (index, input) in input.iter_mut().enumerate() {
-        *input = [(index % usize::from(u8::MAX) + 1) as u8; 32];
+        *input = [u8::try_from(index % usize::from(u8::MAX) + 1).unwrap(); 32];
     }
 
     c.bench_function(&format!("{BITS}/sparse/compute-root-only"), |b| {
@@ -113,7 +113,7 @@ fn sparse_skip<const BITS: u8>(c: &mut Criterion) {
 /// offset that is not aligned to a power of two, the rest of the leaves are empty
 fn sparse_run(c: &mut Criterion) {
     let input = (0..1000)
-        .map(|index| [(index % usize::from(u8::MAX) + 1) as u8; 32])
+        .map(|index| [u8::try_from(index % usize::from(u8::MAX) + 1).unwrap(); 32])
         .collect::<Vec<_>>();
     let offset = NonZeroU128::new(0x0123_4567_89ab_cdef_0123_4567_89ab_cdef).unwrap();
 

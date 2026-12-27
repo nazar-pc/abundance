@@ -173,7 +173,7 @@ where
 
     Unaligned::<IA>::try_from_bytes_exact(
         memory
-            .read_slice(internal_args_addr, size_of::<IA>() as u32)
+            .read_slice(internal_args_addr, u32::try_from(size_of::<IA>()).unwrap())
             .unwrap(),
     )
     .unwrap()

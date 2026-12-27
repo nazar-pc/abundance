@@ -55,7 +55,7 @@ where
 {
     const OWN_ISA_EXTENSIONS: &'static [IsaExtension] = &[];
 
-    const ALIGNMENT: u8 = align_of::<u32>() as u8;
+    const ALIGNMENT: u8 = align_of::<u32>().strict_cast::<u8>();
 
     type Hart = Hart;
 
@@ -66,7 +66,7 @@ where
 
     #[inline(always)]
     fn size(&self) -> u8 {
-        size_of::<u32>() as u8
+        const { size_of::<u32>().strict_cast::<u8>() }
     }
 }
 
@@ -145,7 +145,7 @@ where
 {
     const OWN_ISA_EXTENSIONS: &'static [IsaExtension] = &[];
 
-    const ALIGNMENT: u8 = align_of::<u32>() as u8;
+    const ALIGNMENT: u8 = align_of::<u32>().strict_cast::<u8>();
 
     type Hart = Hart;
 
@@ -156,7 +156,7 @@ where
 
     #[inline(always)]
     fn size(&self) -> u8 {
-        size_of::<u32>() as u8
+        const { size_of::<u32>().strict_cast::<u8>() }
     }
 }
 
@@ -186,7 +186,7 @@ where
 {
     const OWN_ISA_EXTENSIONS: &'static [IsaExtension] = &[];
 
-    const ALIGNMENT: u8 = align_of::<u32>() as u8;
+    const ALIGNMENT: u8 = align_of::<u32>().strict_cast::<u8>();
 
     type Hart = Hart;
 
@@ -197,7 +197,7 @@ where
 
     #[inline(always)]
     fn size(&self) -> u8 {
-        size_of::<u32>() as u8
+        const { size_of::<u32>().strict_cast::<u8>() }
     }
 }
 
@@ -242,7 +242,7 @@ where
 {
     const OWN_ISA_EXTENSIONS: &'static [IsaExtension] = &[];
 
-    const ALIGNMENT: u8 = align_of::<u32>() as u8;
+    const ALIGNMENT: u8 = align_of::<u32>().strict_cast::<u8>();
 
     type Hart = Hart;
 
@@ -253,7 +253,7 @@ where
 
     #[inline(always)]
     fn size(&self) -> u8 {
-        size_of::<u32>() as u8
+        const { size_of::<u32>().strict_cast::<u8>() }
     }
 }
 
@@ -283,7 +283,7 @@ where
 {
     const OWN_ISA_EXTENSIONS: &'static [IsaExtension] = &[];
 
-    const ALIGNMENT: u8 = align_of::<u32>() as u8;
+    const ALIGNMENT: u8 = align_of::<u32>().strict_cast::<u8>();
 
     type Hart = Hart;
 
@@ -294,7 +294,7 @@ where
 
     #[inline(always)]
     fn size(&self) -> u8 {
-        size_of::<u32>() as u8
+        const { size_of::<u32>().strict_cast::<u8>() }
     }
 }
 
@@ -348,7 +348,7 @@ where
 {
     const OWN_ISA_EXTENSIONS: &'static [IsaExtension] = &[];
 
-    const ALIGNMENT: u8 = align_of::<u32>() as u8;
+    const ALIGNMENT: u8 = align_of::<u32>().strict_cast::<u8>();
 
     type Hart = Hart;
 
@@ -359,7 +359,7 @@ where
 
     #[inline(always)]
     fn size(&self) -> u8 {
-        size_of::<u32>() as u8
+        const { size_of::<u32>().strict_cast::<u8>() }
     }
 }
 
@@ -398,7 +398,7 @@ where
 {
     const OWN_ISA_EXTENSIONS: &'static [IsaExtension] = &[];
 
-    const ALIGNMENT: u8 = align_of::<u32>() as u8;
+    const ALIGNMENT: u8 = align_of::<u32>().strict_cast::<u8>();
 
     type Hart = Hart;
 
@@ -413,7 +413,7 @@ where
 
     #[inline(always)]
     fn size(&self) -> u8 {
-        size_of::<u32>() as u8
+        const { size_of::<u32>().strict_cast::<u8>() }
     }
 }
 
@@ -452,7 +452,7 @@ where
 {
     const OWN_ISA_EXTENSIONS: &'static [IsaExtension] = &[];
 
-    const ALIGNMENT: u8 = align_of::<u32>() as u8;
+    const ALIGNMENT: u8 = align_of::<u32>().strict_cast::<u8>();
 
     type Hart = Hart;
 
@@ -467,7 +467,7 @@ where
 
     #[inline(always)]
     fn size(&self) -> u8 {
-        size_of::<u32>() as u8
+        const { size_of::<u32>().strict_cast::<u8>() }
     }
 }
 
@@ -500,7 +500,7 @@ where
 {
     const OWN_ISA_EXTENSIONS: &'static [IsaExtension] = &[];
 
-    const ALIGNMENT: u8 = align_of::<u32>() as u8;
+    const ALIGNMENT: u8 = align_of::<u32>().strict_cast::<u8>();
 
     type Hart = Hart;
 
@@ -511,7 +511,7 @@ where
 
     #[inline(always)]
     fn size(&self) -> u8 {
-        size_of::<u32>() as u8
+        const { size_of::<u32>().strict_cast::<u8>() }
     }
 }
 
@@ -541,7 +541,7 @@ where
 {
     const OWN_ISA_EXTENSIONS: &'static [IsaExtension] = &[];
 
-    const ALIGNMENT: u8 = align_of::<u32>() as u8;
+    const ALIGNMENT: u8 = align_of::<u32>().strict_cast::<u8>();
 
     type Hart = Hart;
 
@@ -552,7 +552,7 @@ where
 
     #[inline(always)]
     fn size(&self) -> u8 {
-        size_of::<u32>() as u8
+        const { size_of::<u32>().strict_cast::<u8>() }
     }
 }
 
@@ -582,7 +582,7 @@ where
 {
     const OWN_ISA_EXTENSIONS: &'static [IsaExtension] = &[];
 
-    const ALIGNMENT: u8 = align_of::<u32>() as u8;
+    const ALIGNMENT: u8 = align_of::<u32>().strict_cast::<u8>();
 
     type Hart = Hart;
 
@@ -593,7 +593,7 @@ where
 
     #[inline(always)]
     fn size(&self) -> u8 {
-        size_of::<u32>() as u8
+        const { size_of::<u32>().strict_cast::<u8>() }
     }
 }
 
@@ -638,7 +638,7 @@ where
 {
     const OWN_ISA_EXTENSIONS: &'static [IsaExtension] = &[];
 
-    const ALIGNMENT: u8 = align_of::<u32>() as u8;
+    const ALIGNMENT: u8 = align_of::<u32>().strict_cast::<u8>();
 
     type Hart = Hart;
 
@@ -649,7 +649,7 @@ where
 
     #[inline(always)]
     fn size(&self) -> u8 {
-        size_of::<u32>() as u8
+        const { size_of::<u32>().strict_cast::<u8>() }
     }
 }
 
@@ -683,7 +683,7 @@ where
 {
     const OWN_ISA_EXTENSIONS: &'static [IsaExtension] = &[];
 
-    const ALIGNMENT: u8 = align_of::<u32>() as u8;
+    const ALIGNMENT: u8 = align_of::<u32>().strict_cast::<u8>();
 
     type Hart = Hart;
 
@@ -694,7 +694,7 @@ where
 
     #[inline(always)]
     fn size(&self) -> u8 {
-        size_of::<u32>() as u8
+        const { size_of::<u32>().strict_cast::<u8>() }
     }
 }
 

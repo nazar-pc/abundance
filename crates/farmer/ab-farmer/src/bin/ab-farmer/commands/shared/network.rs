@@ -40,7 +40,7 @@ use triomphe::Arc;
 /// How many super segment headers can be requested at a time.
 ///
 /// Must be the same as RPC limit since all requests go to the node anyway.
-const SUPER_SEGMENT_HEADERS_LIMIT: u32 = MAX_SUPER_SEGMENT_HEADERS_PER_REQUEST as u32;
+const SUPER_SEGMENT_HEADERS_LIMIT: u32 = MAX_SUPER_SEGMENT_HEADERS_PER_REQUEST.strict_cast::<u32>();
 
 /// Configuration for network stack
 #[derive(Debug, Parser)]

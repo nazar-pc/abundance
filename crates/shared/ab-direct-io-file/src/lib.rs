@@ -14,7 +14,7 @@
 
 #![feature(const_trait_impl, core_io_borrowed_buf)]
 #![cfg_attr(unix, feature(read_buf_at))]
-#![cfg_attr(windows, feature(seek_read_exact_seek_write_all))]
+#![cfg_attr(windows, feature(integer_casts, seek_read_exact_seek_write_all))]
 
 // TODO: Windows shims are incomplete under Miri: https://github.com/rust-lang/miri/issues/3482
 #[cfg(all(test, not(all(miri, windows))))]
@@ -277,11 +277,8 @@ impl DirectIoFile {
                 };
                 use windows::Win32::System::Threading::CreateEventW;
 
-                // Checked at compile time, the structure is 8 bytes
-                const LENGTH_INFO_SIZE: u32 = {
-                    assert!(usize::cast_from(u32::MAX) >= size_of::<GET_LENGTH_INFORMATION>());
-                    size_of::<GET_LENGTH_INFORMATION>() as u32
-                };
+                const LENGTH_INFO_SIZE: u32 =
+                    size_of::<GET_LENGTH_INFORMATION>().strict_cast::<u32>();
 
                 // `io::Error::from()` would keep the `HRESULT` instead of the Win32 error code
                 let to_io_error =

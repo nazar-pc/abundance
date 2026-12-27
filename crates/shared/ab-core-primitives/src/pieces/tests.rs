@@ -54,12 +54,12 @@ fn flat_pieces() {
     let mut flat_pieces = FlatPieces::new(3);
     assert_eq!(flat_pieces.len(), 3);
     for (index, piece) in flat_pieces.iter_mut().enumerate() {
-        piece.record[0] = [index as u8 + 1; _];
+        piece.record[0] = [u8::try_from(index).unwrap() + 1; _];
     }
 
     // Owned pieces are copied
     for (index, piece) in flat_pieces.pieces().enumerate() {
-        assert_eq!(piece.record[0], [index as u8 + 1; _]);
+        assert_eq!(piece.record[0], [u8::try_from(index).unwrap() + 1; _]);
         assert!(!ptr::eq(
             piece.as_ref().as_ptr(),
             flat_pieces[index].as_bytes().as_ptr()
@@ -71,7 +71,7 @@ fn flat_pieces() {
     let pieces = flat_pieces.pieces().collect::<Vec<Piece>>();
     assert_eq!(pieces.len(), 3);
     for (index, piece) in pieces.iter().enumerate() {
-        assert_eq!(piece.record[0], [index as u8 + 1; _]);
+        assert_eq!(piece.record[0], [u8::try_from(index).unwrap() + 1; _]);
         assert!(ptr::eq(
             piece.as_ref().as_ptr(),
             flat_pieces[index].as_bytes().as_ptr()
@@ -112,7 +112,7 @@ fn piece_is_valid() {
                     if position == usize::from(piece_position) {
                         record_root
                     } else {
-                        [position as u8; _]
+                        [u8::try_from(position).unwrap(); _]
                     }
                 });
             let merkle_tree = BalancedMerkleTree::new((), &record_roots);

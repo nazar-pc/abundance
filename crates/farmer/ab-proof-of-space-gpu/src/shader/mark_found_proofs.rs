@@ -17,7 +17,11 @@ pub const S_BUCKETS_PER_INVOCATION: u32 = u32::BITS;
 pub const FOUND_PROOFS_U32_WORDS: usize = NUM_S_BUCKETS / usize::cast_from(u32::BITS);
 
 const {
-    assert!((NUM_S_BUCKETS as u32).is_multiple_of(WORKGROUP_SIZE * S_BUCKETS_PER_INVOCATION));
+    assert!(
+        NUM_S_BUCKETS
+            .strict_cast::<u32>()
+            .is_multiple_of(WORKGROUP_SIZE * S_BUCKETS_PER_INVOCATION)
+    );
 }
 
 /// Store which s-buckets have at least one proof

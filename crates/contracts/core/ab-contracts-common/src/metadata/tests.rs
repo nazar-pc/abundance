@@ -27,7 +27,7 @@ fn check_repr() {
         assert_eq!(ContractMetadataKind::try_from(repr_byte), Ok(kind));
     }
 
-    for byte in known_variants.len() as u8..=u8::MAX {
+    for byte in u8::try_from(known_variants.len()).unwrap()..=u8::MAX {
         assert_eq!(ContractMetadataKind::try_from(byte), Err(()));
     }
 }

@@ -56,7 +56,6 @@ where
     [(); SUPPORTED_CAPACITY::<u8, CAPACITY>]:,
 {
     const ALIGNMENT: Alignment = FixedCapacityElements::<u8, CAPACITY>::ALIGNMENT;
-    // Casting `CAPACITY` to `u32` is lossless, which is checked by the `SUPPORTED_CAPACITY` bound
     const METADATA: &[u8] = {
         #[inline(always)]
         const fn metadata(capacity: u32) -> ([u8; MAX_METADATA_CAPACITY], usize) {
@@ -67,7 +66,7 @@ where
         }
 
         // The reference extends the lifetime of metadata scratch to that of the constant
-        let (metadata_scratch, metadata_size) = &metadata(CAPACITY as u32);
+        let (metadata_scratch, metadata_size) = &metadata(CAPACITY.strict_cast::<u32>());
         metadata_scratch.split_at(*metadata_size).0
     };
 

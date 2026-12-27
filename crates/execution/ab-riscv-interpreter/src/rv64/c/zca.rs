@@ -81,7 +81,7 @@ where
                 uimm,
             } => {
                 let addr = rs1_value.wrapping_add(u64::from(uimm));
-                memory.write(addr, rs2_value as u32)?;
+                memory.write(addr, rs2_value.truncate::<u32>())?;
                 ExecutionResult::ContinueNoWrite
             }
             Self::CSd {
@@ -101,7 +101,11 @@ where
                 ExecutionResult::Continue { rd, value }
             }
             Self::CAddiw { rd, imm } => {
-                let sum = (regs.read(rd) as i32).wrapping_add(i32::from(imm));
+                let sum = regs
+                    .read(rd)
+                    .truncate::<u32>()
+                    .cast_signed()
+                    .wrapping_add(i32::from(imm));
                 ExecutionResult::Continue {
                     rd,
                     value: i64::from(sum).cast_unsigned(),
@@ -153,14 +157,22 @@ where
                 ExecutionResult::Continue { rd, value }
             }
             Self::CSubw { rd, rs2: _ } => {
-                let diff = (regs.read(rd) as i32).wrapping_sub(rs2_value as i32);
+                let diff = regs
+                    .read(rd)
+                    .truncate::<u32>()
+                    .cast_signed()
+                    .wrapping_sub(rs2_value.truncate::<u32>().cast_signed());
                 ExecutionResult::Continue {
                     rd,
                     value: i64::from(diff).cast_unsigned(),
                 }
             }
             Self::CAddw { rd, rs2: _ } => {
-                let sum = (regs.read(rd) as i32).wrapping_add(rs2_value as i32);
+                let sum = regs
+                    .read(rd)
+                    .truncate::<u32>()
+                    .cast_signed()
+                    .wrapping_add(rs2_value.truncate::<u32>().cast_signed());
                 ExecutionResult::Continue {
                     rd,
                     value: i64::from(sum).cast_unsigned(),
@@ -214,9 +226,12 @@ where
                 rd,
                 value: rs2_value,
             },
-            Self::CEbreak => {
-                env.handle_ebreak(regs, memory, program_counter, size_of::<u16>() as u8)
-            }
+            Self::CEbreak => env.handle_ebreak(
+                regs,
+                memory,
+                program_counter,
+                const { size_of::<u16>().strict_cast::<u8>() },
+            ),
             Self::CJalr { rs1: _ } => {
                 let target = rs1_value & !1;
                 let return_addr = program_counter.get_pc();
@@ -229,7 +244,7 @@ where
             }
             Self::CSwsp { rs2: _, uimm } => {
                 let addr = regs.read(Reg::SP).wrapping_add(u64::from(uimm));
-                memory.write(addr, rs2_value as u32)?;
+                memory.write(addr, rs2_value.truncate::<u32>())?;
                 ExecutionResult::ContinueNoWrite
             }
             Self::CSdsp { rs2: _, uimm } => {
@@ -238,7 +253,7 @@ where
                 ExecutionResult::ContinueNoWrite
             }
             Self::CUnimp => {
-                let old_pc = program_counter.old_pc(size_of::<u16>() as u8);
+                let old_pc = program_counter.old_pc(const { size_of::<u16>().strict_cast::<u8>() });
                 return ExecutionResult::Err(ExecutionError::IllegalInstruction {
                     address: PackedAddress::new(old_pc),
                 });

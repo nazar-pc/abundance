@@ -102,12 +102,12 @@ pub fn sat_add(a: u64, b: u64, sew: Vsew, vxsat: &mut bool) -> u64 {
     let max_val = i128::MAX >> (i128::BITS - u32::from(sew.bits_width()));
     if result < min_val {
         *vxsat = true;
-        (min_val as i64).cast_unsigned() & sew_mask(sew)
+        min_val.truncate::<i64>().cast_unsigned() & sew_mask(sew)
     } else if result > max_val {
         *vxsat = true;
-        (max_val as i64).cast_unsigned() & sew_mask(sew)
+        max_val.truncate::<i64>().cast_unsigned() & sew_mask(sew)
     } else {
-        (result as i64).cast_unsigned() & sew_mask(sew)
+        result.truncate::<i64>().cast_unsigned() & sew_mask(sew)
     }
 }
 
@@ -143,12 +143,12 @@ pub fn sat_sub(a: u64, b: u64, sew: Vsew, vxsat: &mut bool) -> u64 {
     let max_val = i128::MAX >> (i128::BITS - u32::from(sew.bits_width()));
     if result < min_val {
         *vxsat = true;
-        (min_val as i64).cast_unsigned() & sew_mask(sew)
+        min_val.truncate::<i64>().cast_unsigned() & sew_mask(sew)
     } else if result > max_val {
         *vxsat = true;
-        (max_val as i64).cast_unsigned() & sew_mask(sew)
+        max_val.truncate::<i64>().cast_unsigned() & sew_mask(sew)
     } else {
-        (result as i64).cast_unsigned() & sew_mask(sew)
+        result.truncate::<i64>().cast_unsigned() & sew_mask(sew)
     }
 }
 
@@ -190,12 +190,12 @@ pub fn avg_add(a: u64, b: u64, sew: Vsew, mode: Vxrm) -> u64 {
     let sum = i128::from(sa).wrapping_add(i128::from(sb));
     // The low bit is the fractional bit for rounding
     let r = match mode {
-        Vxrm::Rnu => (sum & 1).cast_unsigned() as u64,
+        Vxrm::Rnu => (sum & 1).cast_unsigned().truncate::<u64>(),
         Vxrm::Rne => {
             // round-to-nearest-even: increment if fractional bit set AND (result LSB or sticky)
             // For a single bit shift there are no lower sticky bits, so only check result LSB
-            let result_lsb = ((sum >> 1u8) & 1).cast_unsigned() as u64;
-            ((sum & 1).cast_unsigned() as u64) & result_lsb
+            let result_lsb = ((sum >> 1u8) & 1).cast_unsigned().truncate::<u64>();
+            (sum & 1).cast_unsigned().truncate::<u64>() & result_lsb
         }
         Vxrm::Rdn => 0,
         Vxrm::Rod => {
@@ -205,7 +205,7 @@ pub fn avg_add(a: u64, b: u64, sew: Vsew, mode: Vxrm) -> u64 {
         }
     };
     let result = (sum >> 1u8) + i128::from(r);
-    (result as i64).cast_unsigned() & sew_mask(sew)
+    result.truncate::<i64>().cast_unsigned() & sew_mask(sew)
 }
 
 /// Averaging unsigned subtract: `(vs2 - src) >> 1` with rounding per `vxrm`.
@@ -247,10 +247,10 @@ pub fn avg_sub(a: u64, b: u64, sew: Vsew, mode: Vxrm) -> u64 {
     let sb = sign_extend(b, sew);
     let diff = i128::from(sa).wrapping_sub(i128::from(sb));
     let r = match mode {
-        Vxrm::Rnu => (diff & 1).cast_unsigned() as u64,
+        Vxrm::Rnu => (diff & 1).cast_unsigned().truncate::<u64>(),
         Vxrm::Rne => {
-            let result_lsb = ((diff >> 1u8) & 1).cast_unsigned() as u64;
-            ((diff & 1).cast_unsigned() as u64) & result_lsb
+            let result_lsb = ((diff >> 1u8) & 1).cast_unsigned().truncate::<u64>();
+            (diff & 1).cast_unsigned().truncate::<u64>() & result_lsb
         }
         Vxrm::Rdn => 0,
         Vxrm::Rod => {
@@ -259,7 +259,7 @@ pub fn avg_sub(a: u64, b: u64, sew: Vsew, mode: Vxrm) -> u64 {
         }
     };
     let result = (diff >> 1u8) + i128::from(r);
-    (result as i64).cast_unsigned() & sew_mask(sew)
+    result.truncate::<i64>().cast_unsigned() & sew_mask(sew)
 }
 
 /// Fractional multiply with rounding and saturation: `vsmul`.
@@ -294,17 +294,17 @@ pub fn smul(a: u64, b: u64, sew: Vsew, mode: Vxrm, vxsat: &mut bool) -> u64 {
     // Extract the low SEW bits (the discarded portion) for rounding.
     // Cast to u128 first to avoid sign-extension contaminating the mask.
     let shift = u32::from(sew.bits_width());
-    let low_bits = (doubled.cast_unsigned() & u128::from(sew_mask(sew))) as u64;
+    let low_bits = (doubled.cast_unsigned() & u128::from(sew_mask(sew))).truncate::<u64>();
     // Arithmetic right shift by SEW gives the truncated signed result in SEW-wide range.
     let truncated = doubled >> shift;
     let r = round_increment(
         low_bits,
         shift.min(64),
         mode,
-        (truncated.cast_unsigned() as u64) & 1,
+        truncated.cast_unsigned().truncate::<u64>() & 1,
     );
     // `truncated` fits in i64 after the SEW-bit shift (it is a SEW-wide signed value).
-    let result = (truncated as i64).wrapping_add(r.cast_signed());
+    let result = truncated.truncate::<i64>().wrapping_add(r.cast_signed());
     // Clamp to SEW-wide signed range (only reachable if rounding pushed the value over)
     if result < min_sew {
         *vxsat = true;
@@ -489,9 +489,9 @@ pub fn execute_narrowing_clip_op<Reg, Env, F>(
                     .read_vregs()
                     .read(vs1, i)
                     .expect("`vs1` has the same `vl` as `vd`, checked above; qed");
-                (raw & shamt_mask) as u32
+                (raw & shamt_mask).truncate::<u32>()
             }
-            None => (src.scalar & shamt_mask) as u32,
+            None => (src.scalar & shamt_mask).truncate::<u32>(),
         };
         let result = op(wide_a, shamt, sew, vxrm, &mut any_sat);
         env.write_vregs()

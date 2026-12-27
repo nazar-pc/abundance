@@ -224,7 +224,7 @@ fn mt_unbalanced_too_many_leaves() {
     let mut rng = ChaCha8Rng::from_seed(Default::default());
 
     let leaves = {
-        let mut leaves = vec![[0u8; OUT_LEN]; NUM_LEAVES as usize + 1];
+        let mut leaves = vec![[0u8; OUT_LEN]; usize::try_from(NUM_LEAVES).unwrap() + 1];
         for hash in &mut leaves {
             rng.fill_bytes(hash);
         }
@@ -481,7 +481,7 @@ fn test_basic(number_of_leaves: u64) {
     let mut rng = ChaCha8Rng::from_seed(Default::default());
 
     let leaves = {
-        let mut leaves = vec![[0u8; OUT_LEN]; number_of_leaves as usize];
+        let mut leaves = vec![[0u8; OUT_LEN]; usize::try_from(number_of_leaves).unwrap()];
         for hash in &mut leaves {
             rng.fill_bytes(hash);
         }
@@ -1067,9 +1067,9 @@ fn random_positions(rng: &mut ChaCha8Rng, num_leaves: u64) -> Vec<u64> {
 fn check_sparse_root(rng: &mut ChaCha8Rng, num_leaves: u64, positions: &[u64]) {
     let leaves = sparse_leaves(rng, positions);
 
-    let mut dense_leaves = vec![[0u8; OUT_LEN]; num_leaves as usize];
+    let mut dense_leaves = vec![[0u8; OUT_LEN]; usize::try_from(num_leaves).unwrap()];
     for &(position, leaf) in &leaves {
-        dense_leaves[position as usize] = leaf;
+        dense_leaves[usize::try_from(position).unwrap()] = leaf;
     }
     let dense_root = TreeSizeUnbalanced::compute_root_only::<SPARSE_MAX_N, _, _>(
         (),

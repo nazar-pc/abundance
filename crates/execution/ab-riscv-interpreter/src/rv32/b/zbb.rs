@@ -156,15 +156,15 @@ where
                 ExecutionResult::Continue { rd, value }
             }
             Self::Sextb { rd, rs1: _ } => {
-                let value = i32::from(rs1_value as i8).cast_unsigned();
+                let value = i32::from(rs1_value.truncate::<u8>().cast_signed()).cast_unsigned();
                 ExecutionResult::Continue { rd, value }
             }
             Self::Sexth { rd, rs1: _ } => {
-                let value = i32::from(rs1_value as i16).cast_unsigned();
+                let value = i32::from(rs1_value.truncate::<u16>().cast_signed()).cast_unsigned();
                 ExecutionResult::Continue { rd, value }
             }
             Self::Zexth { rd, rs1: _ } => {
-                let value = u32::from(rs1_value as u16);
+                let value = u32::from(rs1_value.truncate::<u16>());
                 ExecutionResult::Continue { rd, value }
             }
             Self::Orcb { rd, rs1: _ } => {

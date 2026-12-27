@@ -96,13 +96,21 @@ impl CachedPieceByIndexRequest {
 #[derive(Debug, Default, PartialEq, Eq, Clone, From, Into, Deref, DerefMut)]
 pub struct ClosestPeers(Vec<(PeerId, Vec<Multiaddr>)>);
 
+impl ClosestPeers {
+    /// Length that precedes elements of a collection with `len` elements, encoded the same way as
+    /// for `Vec`
+    fn length_prefix(len: usize) -> u32 {
+        u32::try_from(len).expect("Numbers of peers and their addresses fit into `u32`; qed")
+    }
+}
+
 impl Encode for ClosestPeers {
     fn size_hint(&self) -> usize {
-        let mut size = Compact::compact_len(&(self.0.len() as u32));
+        let mut size = Compact::compact_len(&Self::length_prefix(self.0.len()));
 
         for (peer_id, addresses) in &self.0 {
             size += peer_id.as_ref().encoded_size();
-            size += Compact::compact_len(&(addresses.len() as u32));
+            size += Compact::compact_len(&Self::length_prefix(addresses.len()));
 
             for address in addresses {
                 size += address.as_ref().encoded_size();
@@ -116,11 +124,11 @@ impl Encode for ClosestPeers {
     where
         T: Output + ?Sized,
     {
-        Compact::from(self.0.len() as u32).encode_to(dest);
+        Compact::from(Self::length_prefix(self.0.len())).encode_to(dest);
 
         for (peer_id, addresses) in &self.0 {
             peer_id.as_ref().encode_to(dest);
-            Compact::from(addresses.len() as u32).encode_to(dest);
+            Compact::from(Self::length_prefix(addresses.len())).encode_to(dest);
 
             for address in addresses {
                 address.as_ref().encode_to(dest);

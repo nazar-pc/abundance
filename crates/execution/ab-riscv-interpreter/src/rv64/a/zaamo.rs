@@ -68,7 +68,7 @@ where
                     });
                 }
                 let old = amo_helpers::amo_read::<i32, _, _>(memory, rs1_value)?;
-                memory.write(rs1_value, rs2_value as u32)?;
+                memory.write(rs1_value, rs2_value.truncate::<u32>())?;
                 ExecutionResult::Continue {
                     rd,
                     value: i64::from(old).cast_unsigned(),
@@ -90,7 +90,7 @@ where
                     });
                 }
                 let old = amo_helpers::amo_read::<i32, _, _>(memory, rs1_value)?;
-                let new = (old.cast_unsigned()).wrapping_add(rs2_value as u32);
+                let new = (old.cast_unsigned()).wrapping_add(rs2_value.truncate::<u32>());
                 memory.write(rs1_value, new)?;
                 ExecutionResult::Continue {
                     rd,
@@ -113,7 +113,7 @@ where
                     });
                 }
                 let old = amo_helpers::amo_read::<i32, _, _>(memory, rs1_value)?;
-                let new = old.cast_unsigned() ^ (rs2_value as u32);
+                let new = old.cast_unsigned() ^ rs2_value.truncate::<u32>();
                 memory.write(rs1_value, new)?;
                 ExecutionResult::Continue {
                     rd,
@@ -136,7 +136,7 @@ where
                     });
                 }
                 let old = amo_helpers::amo_read::<i32, _, _>(memory, rs1_value)?;
-                let new = old.cast_unsigned() & (rs2_value as u32);
+                let new = old.cast_unsigned() & rs2_value.truncate::<u32>();
                 memory.write(rs1_value, new)?;
                 ExecutionResult::Continue {
                     rd,
@@ -159,7 +159,7 @@ where
                     });
                 }
                 let old = amo_helpers::amo_read::<i32, _, _>(memory, rs1_value)?;
-                let new = old.cast_unsigned() | (rs2_value as u32);
+                let new = old.cast_unsigned() | rs2_value.truncate::<u32>();
                 memory.write(rs1_value, new)?;
                 ExecutionResult::Continue {
                     rd,
@@ -182,10 +182,10 @@ where
                     });
                 }
                 let old = amo_helpers::amo_read::<i32, _, _>(memory, rs1_value)?;
-                let new = if old < (rs2_value as u32).cast_signed() {
+                let new = if old < rs2_value.truncate::<u32>().cast_signed() {
                     old.cast_unsigned()
                 } else {
-                    rs2_value as u32
+                    rs2_value.truncate::<u32>()
                 };
                 memory.write(rs1_value, new)?;
                 ExecutionResult::Continue {
@@ -209,10 +209,10 @@ where
                     });
                 }
                 let old = amo_helpers::amo_read::<i32, _, _>(memory, rs1_value)?;
-                let new = if old > (rs2_value as u32).cast_signed() {
+                let new = if old > rs2_value.truncate::<u32>().cast_signed() {
                     old.cast_unsigned()
                 } else {
-                    rs2_value as u32
+                    rs2_value.truncate::<u32>()
                 };
                 memory.write(rs1_value, new)?;
                 ExecutionResult::Continue {
@@ -236,10 +236,10 @@ where
                     });
                 }
                 let old = amo_helpers::amo_read::<i32, _, _>(memory, rs1_value)?;
-                let new = if old.cast_unsigned() < (rs2_value as u32) {
+                let new = if old.cast_unsigned() < rs2_value.truncate::<u32>() {
                     old.cast_unsigned()
                 } else {
-                    rs2_value as u32
+                    rs2_value.truncate::<u32>()
                 };
                 memory.write(rs1_value, new)?;
                 ExecutionResult::Continue {
@@ -263,10 +263,10 @@ where
                     });
                 }
                 let old = amo_helpers::amo_read::<i32, _, _>(memory, rs1_value)?;
-                let new = if old.cast_unsigned() > (rs2_value as u32) {
+                let new = if old.cast_unsigned() > rs2_value.truncate::<u32>() {
                     old.cast_unsigned()
                 } else {
-                    rs2_value as u32
+                    rs2_value.truncate::<u32>()
                 };
                 memory.write(rs1_value, new)?;
                 ExecutionResult::Continue {

@@ -63,7 +63,7 @@ fn self_verification() {
 
         {
             let raw_proofs = tables.find_proof_raw(challenge_index).collect::<Vec<_>>();
-            let s_bucket = SBucket::from(challenge_index as u16);
+            let s_bucket = SBucket::from(u16::try_from(challenge_index).unwrap());
             assert_eq!(
                 raw_proofs.first().copied(),
                 all_proofs.for_s_bucket(s_bucket),
@@ -174,14 +174,14 @@ fn placeholder_proofs_fill_missing_proofs() {
 
     let mut num_placeholders = Record::NUM_CHUNKS - num_targets;
     for (s_bucket, table_6_proof_targets) in table_6_proof_targets.iter().enumerate() {
-        let proof = proofs.for_s_bucket(SBucket::from(s_bucket as u16));
+        let proof = proofs.for_s_bucket(SBucket::from(u16::try_from(s_bucket).unwrap()));
 
         if table_6_proof_targets != &[Position::ZERO; 2] {
             let proof = proof.unwrap();
             assert_ne!(proof, Proofs::<K>::PLACEHOLDER_PROOF, "s-bucket {s_bucket}");
             if s_bucket % 64 == 0 {
                 assert!(
-                    Tables::<K>::verify_only_raw(&seed, s_bucket as u32, &proof),
+                    Tables::<K>::verify_only_raw(&seed, u32::try_from(s_bucket).unwrap(), &proof),
                     "s-bucket {s_bucket}"
                 );
             }

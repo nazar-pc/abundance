@@ -109,7 +109,7 @@ where
             usize::cast_from(u32::MAX) >= size_of::<Self>(),
             "Type size must be smaller than 2^32"
         );
-        size_of::<Self>() as u32
+        size_of::<Self>().strict_cast::<u32>()
     };
     /// Alignment of the type in metadata.
     ///
@@ -625,10 +625,10 @@ where
     [(); SUPPORTED_ARRAY::<T, SIZE>]:,
 {
     const ALIGNMENT: Alignment = T::ALIGNMENT;
-    // Casting `SIZE` to `u32` is lossless, which is checked by the `SUPPORTED_ARRAY` bound
     const METADATA: &[u8] = {
         // The reference extends the lifetime of metadata scratch to that of the constant
-        let (metadata_scratch, metadata_size) = &array_metadata(SIZE as u32, T::METADATA);
+        let (metadata_scratch, metadata_size) =
+            &array_metadata(SIZE.strict_cast::<u32>(), T::METADATA);
         metadata_scratch.split_at(*metadata_size).0
     };
 

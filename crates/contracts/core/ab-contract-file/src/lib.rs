@@ -42,6 +42,8 @@
     derive_const,
     explicit_tail_calls,
     fn_align,
+    integer_casts,
+    integer_widen_truncate,
     maybe_uninit_fill,
     signed_bigint_helpers,
     trusted_len,
@@ -655,7 +657,9 @@ impl<'a> ContractFile<'a> {
             + u32::from(self.num_methods) * ContractFileMethodMetadata::SIZE;
         let read_only_padding_size =
             self.read_only_section_memory_size - self.read_only_section_file_size;
-        self.bytes.len() as u32 - read_only_section_offset + read_only_padding_size
+        let file_size = u32::try_from(self.bytes.len())
+            .expect("Protected internal invariant checked in constructor; qed");
+        file_size - read_only_section_offset + read_only_padding_size
     }
 
     /// Initialize contract memory with file contents.

@@ -69,7 +69,7 @@ where
                 // low 16 bits of rs2 into bits [31:16], then sign-extend to 64 bits.
                 let lo = rs1_value & 0xFFFF;
                 let hi = (rs2_value & 0xFFFF) << 16;
-                let word = (lo | hi) as u32;
+                let word = (lo | hi).truncate::<u32>();
                 let value = i64::from(word.cast_signed()).cast_unsigned();
                 ExecutionResult::Continue { rd, value }
             }

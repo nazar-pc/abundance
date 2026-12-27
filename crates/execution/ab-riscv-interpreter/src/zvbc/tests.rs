@@ -288,7 +288,7 @@ fn vclmul_vv_vm_true_ignores_v0() {
         write_elem(&mut state, VReg::V2, i, Vsew::E64, 0x09);
         write_elem(&mut state, VReg::V1, i, Vsew::E64, 0x09);
         // v0 = all zeros: irrelevant for unmasked execution
-        set_mask_bit(&mut state, VReg::V0, i as u32, false);
+        set_mask_bit(&mut state, VReg::V0, u32::try_from(i).unwrap(), false);
     }
     exec(
         &mut state,

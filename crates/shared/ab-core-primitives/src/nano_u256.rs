@@ -38,7 +38,8 @@ impl Rem<u64> for NanoU256 {
 
         // If `hi` is 0, we can directly compute the remainder from `lo`
         if self.hi == 0 {
-            return (self.lo % rhs) as u64;
+            // Doesn't truncate, the remainder of division by `u64`
+            return (self.lo % rhs).truncate::<u64>();
         }
 
         // Process the high 128 bits first
@@ -53,6 +54,7 @@ impl Rem<u64> for NanoU256 {
         let low = self.lo & 0xffff_ffff_ffff_ffff;
         let final_rem = ((combined_rem << 64u8) | low) % rhs;
 
-        final_rem as u64
+        // Doesn't truncate, the remainder of division by `u64`
+        final_rem.truncate::<u64>()
     }
 }

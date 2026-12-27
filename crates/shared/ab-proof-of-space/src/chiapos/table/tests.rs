@@ -195,7 +195,7 @@ fn test_matches() {
             .zip(left_bucket_ys)
             .zip(0..left_bucket_ys.len())
         {
-            let position = Position::from(index as u32);
+            let position = Position::from(u32::try_from(index).unwrap());
             *output = (position, y);
         }
         let mut right_bucket = [(Position::SENTINEL, Y::SENTINEL); _];
@@ -205,7 +205,7 @@ fn test_matches() {
             .zip(right_bucket_ys)
             .zip((left_bucket_ys.len()..).take(right_bucket_ys.len()))
         {
-            let position = Position::from(index as u32);
+            let position = Position::from(u32::try_from(index).unwrap());
             *output = (position, y);
         }
         let parent_table_ys = left_bucket_ys
@@ -218,7 +218,7 @@ fn test_matches() {
         // SAFETY: Positions correspond to `y`s
         let matches = unsafe {
             find_matches_in_buckets(
-                left_bucket_index as u32,
+                u32::try_from(left_bucket_index).unwrap(),
                 &left_bucket,
                 &right_bucket,
                 &mut matches,

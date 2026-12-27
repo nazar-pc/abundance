@@ -125,7 +125,7 @@ fn read_wide_elem(
     let reg = state
         .env
         .read_vregs()
-        .get(VReg::from_bits(base_reg.to_bits() + reg_off as u8).unwrap());
+        .get(VReg::from_bits(base_reg.to_bits() + u8::try_from(reg_off).unwrap()).unwrap());
     let mut buf = [0u8; 8];
     buf[..wide_bytes].copy_from_slice(&reg[byte_off..byte_off + wide_bytes]);
     u64::from_le_bytes(buf)
@@ -160,7 +160,7 @@ fn write_wide_elem(
     let reg = state
         .env
         .write_vregs()
-        .get_mut(VReg::from_bits(base_reg.to_bits() + reg_off as u8).unwrap());
+        .get_mut(VReg::from_bits(base_reg.to_bits() + u8::try_from(reg_off).unwrap()).unwrap());
     let buf = value.to_le_bytes();
     reg[byte_off..byte_off + wide_bytes].copy_from_slice(&buf[..wide_bytes]);
 }
@@ -171,11 +171,11 @@ fn set_mask_bit(
     val: bool,
 ) {
     let reg = state.env.write_vregs().get_mut(VReg::V0);
-    let byte = &mut reg[usize::from(elem_i / u8::BITS as u16)];
+    let byte = &mut reg[usize::from(elem_i) / usize::cast_from(u8::BITS)];
     if val {
-        *byte |= 1 << (elem_i % u8::BITS as u16);
+        *byte |= 1 << (u32::from(elem_i) % u8::BITS);
     } else {
-        *byte &= !(1 << (elem_i % u8::BITS as u16));
+        *byte &= !(1 << (u32::from(elem_i) % u8::BITS));
     }
 }
 
@@ -886,8 +886,18 @@ fn vrem_vv_e32_basic() {
         },
     )
     .unwrap();
-    assert_eq!(read_elem(&state, VReg::V8, 0, Vsew::E32) as i32, -3i32);
-    assert_eq!(read_elem(&state, VReg::V8, 1, Vsew::E32) as i32, 3i32);
+    assert_eq!(
+        read_elem(&state, VReg::V8, 0, Vsew::E32)
+            .truncate::<u32>()
+            .cast_signed(),
+        -3i32
+    );
+    assert_eq!(
+        read_elem(&state, VReg::V8, 1, Vsew::E32)
+            .truncate::<u32>()
+            .cast_signed(),
+        3i32
+    );
 }
 
 #[test]
@@ -953,7 +963,12 @@ fn vrem_vx_e8() {
     )
     .unwrap();
     // -127 % 7 = -1 (truncation toward zero)
-    assert_eq!(read_elem(&state, VReg::V8, 0, Vsew::E8) as i8, -1i8);
+    assert_eq!(
+        read_elem(&state, VReg::V8, 0, Vsew::E8)
+            .truncate::<u8>()
+            .cast_signed(),
+        -1i8
+    );
 }
 
 // vwmulu
@@ -1414,7 +1429,9 @@ fn vwmul_vx_e16_signed() {
     )
     .unwrap();
     assert_eq!(
-        read_wide_elem(&state, VReg::V8, 0, Vsew::E16) as i32,
+        read_wide_elem(&state, VReg::V8, 0, Vsew::E16)
+            .truncate::<u32>()
+            .cast_signed(),
         -300i32
     );
 }
@@ -1466,7 +1483,9 @@ fn vwmulsu_vv_e8_signed_unsigned() {
     )
     .unwrap();
     assert_eq!(
-        read_wide_elem(&state, VReg::V8, 0, Vsew::E8) as i16,
+        read_wide_elem(&state, VReg::V8, 0, Vsew::E8)
+            .truncate::<u16>()
+            .cast_signed(),
         -200i16
     );
     assert_eq!(read_wide_elem(&state, VReg::V8, 1, Vsew::E8), 400u64);
@@ -1810,7 +1829,9 @@ fn vwmacc_vv_e8_signed() {
     assert_eq!(read_wide_elem(&state, VReg::V8, 0, Vsew::E8), 1u64);
     // 0 + (-128) * 2 = -256; as u16 = 0xFF00
     assert_eq!(
-        read_wide_elem(&state, VReg::V8, 1, Vsew::E8) as i16,
+        read_wide_elem(&state, VReg::V8, 1, Vsew::E8)
+            .truncate::<u16>()
+            .cast_signed(),
         -256i16
     );
 }
@@ -1878,7 +1899,9 @@ fn vwmaccsu_vv_e8() {
     .unwrap();
     // 0 + (-1) * 200 = -200 as u16 = 0xFF38
     assert_eq!(
-        read_wide_elem(&state, VReg::V8, 0, Vsew::E8) as i16,
+        read_wide_elem(&state, VReg::V8, 0, Vsew::E8)
+            .truncate::<u16>()
+            .cast_signed(),
         -200i16
     );
     // 0 + 2 * 200 = 400
@@ -1912,7 +1935,9 @@ fn vwmaccus_vx_e8() {
     .unwrap();
     // 0 + zext(255) * sext(-1) = 255 * (-1) = -255 as i16
     assert_eq!(
-        read_wide_elem(&state, VReg::V8, 0, Vsew::E8) as i16,
+        read_wide_elem(&state, VReg::V8, 0, Vsew::E8)
+            .truncate::<u16>()
+            .cast_signed(),
         -255i16
     );
     // 0 + zext(255) * sext(50) = 255 * 50 = 12750
@@ -1946,11 +1971,18 @@ fn vwmaccsu_vx_e8() {
     .unwrap();
     // 0 + sext(0xFF=-1) * zext(200) = -1 * 200 = -200 as i16
     assert_eq!(
-        read_wide_elem(&state, VReg::V8, 0, Vsew::E8) as i16,
+        read_wide_elem(&state, VReg::V8, 0, Vsew::E8)
+            .truncate::<u16>()
+            .cast_signed(),
         -200i16
     );
     // 0 + sext(0xFF=-1) * zext(50) = -1 * 50 = -50 as i16
-    assert_eq!(read_wide_elem(&state, VReg::V8, 1, Vsew::E8) as i16, -50i16);
+    assert_eq!(
+        read_wide_elem(&state, VReg::V8, 1, Vsew::E8)
+            .truncate::<u16>()
+            .cast_signed(),
+        -50i16
+    );
 }
 
 // common error paths

@@ -121,14 +121,20 @@ where
             }
 
             Self::Addw { rd, rs1: _, rs2: _ } => {
-                let sum = (rs1_value as i32).wrapping_add(rs2_value as i32);
+                let sum = rs1_value
+                    .truncate::<u32>()
+                    .cast_signed()
+                    .wrapping_add(rs2_value.truncate::<u32>().cast_signed());
                 ExecutionResult::Continue {
                     rd,
                     value: i64::from(sum).cast_unsigned(),
                 }
             }
             Self::Subw { rd, rs1: _, rs2: _ } => {
-                let diff = (rs1_value as i32).wrapping_sub(rs2_value as i32);
+                let diff = rs1_value
+                    .truncate::<u32>()
+                    .cast_signed()
+                    .wrapping_sub(rs2_value.truncate::<u32>().cast_signed());
                 ExecutionResult::Continue {
                     rd,
                     value: i64::from(diff).cast_unsigned(),
@@ -136,7 +142,7 @@ where
             }
             Self::Sllw { rd, rs1: _, rs2: _ } => {
                 let shamt = rs2_value & 0x1f;
-                let shifted = (rs1_value as u32) << shamt;
+                let shifted = rs1_value.truncate::<u32>() << shamt;
                 ExecutionResult::Continue {
                     rd,
                     value: i64::from(shifted.cast_signed()).cast_unsigned(),
@@ -144,7 +150,7 @@ where
             }
             Self::Srlw { rd, rs1: _, rs2: _ } => {
                 let shamt = rs2_value & 0x1f;
-                let shifted = (rs1_value as u32) >> shamt;
+                let shifted = rs1_value.truncate::<u32>() >> shamt;
                 ExecutionResult::Continue {
                     rd,
                     value: i64::from(shifted.cast_signed()).cast_unsigned(),
@@ -152,7 +158,7 @@ where
             }
             Self::Sraw { rd, rs1: _, rs2: _ } => {
                 let shamt = rs2_value & 0x1f;
-                let shifted = (rs1_value as i32) >> shamt;
+                let shifted = rs1_value.truncate::<u32>().cast_signed() >> shamt;
                 ExecutionResult::Continue {
                     rd,
                     value: i64::from(shifted).cast_unsigned(),
@@ -206,28 +212,31 @@ where
             }
 
             Self::Addiw { rd, rs1: _, imm } => {
-                let sum = (rs1_value as i32).wrapping_add(i32::from(imm));
+                let sum = rs1_value
+                    .truncate::<u32>()
+                    .cast_signed()
+                    .wrapping_add(i32::from(imm));
                 ExecutionResult::Continue {
                     rd,
                     value: i64::from(sum).cast_unsigned(),
                 }
             }
             Self::Slliw { rd, rs1: _, shamt } => {
-                let shifted = (rs1_value as u32) << shamt.get();
+                let shifted = rs1_value.truncate::<u32>() << shamt.get();
                 ExecutionResult::Continue {
                     rd,
                     value: i64::from(shifted.cast_signed()).cast_unsigned(),
                 }
             }
             Self::Srliw { rd, rs1: _, shamt } => {
-                let shifted = (rs1_value as u32) >> shamt.get();
+                let shifted = rs1_value.truncate::<u32>() >> shamt.get();
                 ExecutionResult::Continue {
                     rd,
                     value: i64::from(shifted.cast_signed()).cast_unsigned(),
                 }
             }
             Self::Sraiw { rd, rs1: _, shamt } => {
-                let shifted = (rs1_value as i32) >> shamt.get();
+                let shifted = rs1_value.truncate::<u32>().cast_signed() >> shamt.get();
                 ExecutionResult::Continue {
                     rd,
                     value: i64::from(shifted).cast_unsigned(),
@@ -301,7 +310,7 @@ where
                 imm,
             } => {
                 let addr = rs1_value.wrapping_add(i64::from(imm).cast_unsigned());
-                memory.write(addr, rs2_value as u8)?;
+                memory.write(addr, rs2_value.truncate::<u8>())?;
                 ExecutionResult::ContinueNoWrite
             }
             Self::Sh {
@@ -310,7 +319,7 @@ where
                 imm,
             } => {
                 let addr = rs1_value.wrapping_add(i64::from(imm).cast_unsigned());
-                memory.write(addr, rs2_value as u16)?;
+                memory.write(addr, rs2_value.truncate::<u16>())?;
                 ExecutionResult::ContinueNoWrite
             }
             Self::Sw {
@@ -319,7 +328,7 @@ where
                 imm,
             } => {
                 let addr = rs1_value.wrapping_add(i64::from(imm).cast_unsigned());
-                memory.write(addr, rs2_value as u32)?;
+                memory.write(addr, rs2_value.truncate::<u32>())?;
                 ExecutionResult::ContinueNoWrite
             }
             Self::Sd {
@@ -417,7 +426,7 @@ where
             },
 
             Self::Auipc { rd, imm } => {
-                let old_pc = program_counter.old_pc(size_of::<u32>() as u8);
+                let old_pc = program_counter.old_pc(const { size_of::<u32>().strict_cast::<u8>() });
                 ExecutionResult::Continue {
                     rd,
                     value: old_pc.wrapping_add(i64::from(imm).cast_unsigned()),
@@ -443,12 +452,15 @@ where
             }
 
             Self::Ecall => env.handle_ecall(regs, memory, program_counter),
-            Self::Ebreak => {
-                env.handle_ebreak(regs, memory, program_counter, size_of::<u32>() as u8)
-            }
+            Self::Ebreak => env.handle_ebreak(
+                regs,
+                memory,
+                program_counter,
+                const { size_of::<u32>().strict_cast::<u8>() },
+            ),
 
             Self::Unimp => {
-                let old_pc = program_counter.old_pc(size_of::<u32>() as u8);
+                let old_pc = program_counter.old_pc(const { size_of::<u32>().strict_cast::<u8>() });
                 ExecutionResult::Err(ExecutionError::IllegalInstruction {
                     address: PackedAddress::new(old_pc),
                 })

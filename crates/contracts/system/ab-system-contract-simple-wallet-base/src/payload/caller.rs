@@ -63,11 +63,11 @@ unsafe impl CallPrepared for Env<'_> {
 /// Allocates the memory of declared outputs one after another in an output buffer
 #[derive(Debug)]
 struct OutputBufferAllocator {
-    /// Size of the output buffer in bytes, at most `u32::MAX`, so that offsets fit into
-    /// [`DeclaredOutput`]
-    size: usize,
+    /// Size of the output buffer in bytes, only the first `u32::MAX` bytes of a larger one are
+    /// used
+    size: u32,
     /// Number of bytes before the end of the last output
-    used: usize,
+    used: u32,
 }
 
 impl OutputAllocator for OutputBufferAllocator {
@@ -81,10 +81,10 @@ impl OutputAllocator for OutputBufferAllocator {
     fn alloc(&mut self, capacity: u32) -> Result<u32, TransactionPayloadDecoderError> {
         let offset = self
             .used
-            .checked_next_multiple_of(usize::from(Alignment::MAX.get()))
+            .checked_next_multiple_of(u32::from(Alignment::MAX.get()))
             .ok_or(TransactionPayloadDecoderError::OutputBufferTooSmall)?;
         let used = offset
-            .checked_add(usize::cast_from(capacity))
+            .checked_add(capacity)
             .ok_or(TransactionPayloadDecoderError::OutputBufferTooSmall)?;
 
         if used > self.size {
@@ -92,8 +92,7 @@ impl OutputAllocator for OutputBufferAllocator {
         }
         self.used = used;
 
-        // Doesn't truncate, `offset` is at most `self.size`, which is at most `u32::MAX`
-        Ok(offset as u32)
+        Ok(offset)
     }
 }
 
@@ -189,7 +188,7 @@ impl<'payload> MethodSink<'payload> for ExternalArgsWriter<'_> {
             } => (
                 NonNull::from_ref(bytes).as_non_null_ptr(),
                 // Doesn't truncate, the size was read from the payload as `u32`
-                bytes.len() as u32,
+                u64::cast_from(bytes.len()).truncate::<u32>(),
             ),
             DecodedInput::Output(output) => (
                 // SAFETY: Declared outputs are allocated within the output buffer in
@@ -233,7 +232,7 @@ impl<'payload> MethodSink<'payload> for ExternalArgsWriter<'_> {
             pending_output_size.write(PendingOutputSize {
                 output_index: output.output_index,
                 // Doesn't truncate, `external_args_buffer` has at most `u8::MAX` bytes
-                external_args_offset: external_args_offset as u8,
+                external_args_offset: external_args_offset.truncate::<u8>(),
             });
             self.num_pending_output_sizes += 1;
         }
@@ -374,7 +373,7 @@ impl<'a> TransactionPayloadCaller<'a> {
         map_context: fn(TransactionMethodContext) -> MethodContext,
     ) -> Result<Self, TransactionPayloadDecoderError> {
         let mut allocator = OutputBufferAllocator {
-            size: size_of_val(output_buffer).min(usize::cast_from(u32::MAX)),
+            size: u32::try_from(size_of_val(output_buffer)).unwrap_or(u32::MAX),
             used: 0,
         };
 

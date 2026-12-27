@@ -30,10 +30,11 @@ fn find_matches_in_buckets_gpu() {
     let parent_table_size = 1000_usize;
 
     // Generate `y`s within `0..PARAM_BC*NUM_BUCKETS` range to fill the first `NUM_BUCKETS` buckets
-    let parent_table_ys =
-        iter::repeat_with(|| Y::from(rng.next_u32() % (u32::from(PARAM_BC) * NUM_BUCKETS as u32)))
-            .take(parent_table_size)
-            .collect::<Vec<_>>();
+    let parent_table_ys = iter::repeat_with(|| {
+        Y::from(rng.next_u32() % (u32::from(PARAM_BC) * u32::try_from(NUM_BUCKETS).unwrap()))
+    })
+    .take(parent_table_size)
+    .collect::<Vec<_>>();
     let buckets = {
         let mut buckets = [[PositionR::SENTINEL; MAX_BUCKET_SIZE]; NUM_BUCKETS];
 
@@ -43,7 +44,7 @@ fn find_matches_in_buckets_gpu() {
             let next_index = total_found[usize::cast_from(bucket_index)];
             if next_index < REDUCED_BUCKET_SIZE {
                 buckets[usize::cast_from(bucket_index)][next_index] = PositionR {
-                    position: Position::from_u32(position as u32),
+                    position: Position::from_u32(u32::try_from(position).unwrap()),
                     r,
                 };
                 total_found[usize::cast_from(bucket_index)] += 1;
@@ -76,7 +77,7 @@ fn find_matches_in_buckets_overflow_gpu() {
         let (bucket_index, r) = y.into_bucket_index_and_r();
         let bucket_size = &mut bucket_sizes[usize::cast_from(bucket_index)];
         buckets[usize::cast_from(bucket_index)][*bucket_size] = PositionR {
-            position: Position::from_u32(position as u32),
+            position: Position::from_u32(u32::try_from(position).unwrap()),
             r,
         };
         *bucket_size += 1;
@@ -96,7 +97,7 @@ fn assert_matches_cpu(buckets: &[[PositionR; MAX_BUCKET_SIZE]; NUM_BUCKETS]) {
         .map(|(left_bucket_index, [left_bucket, right_bucket])| {
             let mut matches = [MaybeUninit::uninit(); _];
             find_matches_in_buckets_correct(
-                left_bucket_index as u32,
+                u32::try_from(left_bucket_index).unwrap(),
                 left_bucket,
                 right_bucket,
                 &mut matches,
@@ -290,7 +291,7 @@ async fn find_matches_in_buckets_adapter(
         let mut cpass = encoder.begin_compute_pass(&ComputePassDescriptor::default());
         cpass.set_bind_group(0, &bind_group, &[]);
         cpass.set_pipeline(&compute_pipeline);
-        cpass.dispatch_workgroups(NUM_MATCH_BUCKETS as u32, 1, 1);
+        cpass.dispatch_workgroups(u32::try_from(NUM_MATCH_BUCKETS).unwrap(), 1, 1);
     }
 
     encoder.copy_buffer_to_buffer(&matches_gpu, 0, &matches_host, 0, matches_host.size());

@@ -81,7 +81,7 @@ const {
 /// Number of buckets for a given `k`
 #[cfg(feature = "alloc")]
 const NUM_BUCKETS<const K: u8>: usize = 2_usize
-    .pow(y_size_bits(K) as u32)
+    .pow(y_size_bits(K).strict_cast::<u32>())
     .div_ceil(usize::from(PARAM_BC));
 #[cfg(feature = "alloc")]
 const NUM_BUCKET_PAIRS<const K: u8>: usize = NUM_BUCKETS::<K> - 1;
@@ -187,8 +187,9 @@ fn compute_table_1_ys<'a, const K: u8>(
         .zip((X::ZERO..).step_by(COMPUTE_F1_SIMD_FACTOR))
         .zip(partial_ys.as_chunks::<{ TABLE_1_YS_BATCH_SIMD::<K> }>().0)
     {
-        let xs =
-            Simd::splat(u32::from(xs_batch_start)) + Simd::from_array(array::from_fn(|i| i as u32));
+        // Doesn't truncate, these are indices within a SIMD vector
+        let xs = Simd::splat(u32::from(xs_batch_start))
+            + Simd::from_array(array::from_fn(|i| u64::cast_from(i).truncate::<u32>()));
         let ys_batch = compute_f1_simd::<K>(xs, partial_ys);
 
         ys.write_copy_of_slice(&ys_batch);
@@ -467,7 +468,8 @@ unsafe fn group_by_buckets_from_buckets<const K: u8>(
             let offset = *bucket_length;
             // Buckets are limited to `REDUCED_BUCKET_SIZE`, anything past that is thrown away,
             // which also keeps offsets within `u16`
-            *bucket_length = (*bucket_length + *chunk_offset).min(REDUCED_BUCKET_SIZE as u16);
+            *bucket_length = (*bucket_length + *chunk_offset)
+                .min(const { REDUCED_BUCKET_SIZE.strict_cast::<u16>() });
             *chunk_offset = offset;
         }
     }
@@ -483,7 +485,10 @@ unsafe fn group_by_buckets_from_buckets<const K: u8>(
         .enumerate()
         .for_each(|(chunk_index, chunk_offsets)| {
             let chunk_range = chunk_range(chunk_index);
-            let batch_start = Position::from((chunk_range.start * REDUCED_MATCHES_COUNT) as u32);
+            let batch_start = Position::from(
+                u32::try_from(chunk_range.start * REDUCED_MATCHES_COUNT)
+                    .expect("Positions within a table fit into `u32`; qed"),
+            );
             let (ys, counts) = (&ys[chunk_range.clone()], &counts[chunk_range]);
 
             // SAFETY: Guaranteed by function contract, offsets of different chunks were made
@@ -522,7 +527,7 @@ pub(super) fn compute_f1<const K: u8>(x: X, seed: &Seed) -> Y {
     let partial_y_offset = skip_bits % u32::BITS;
 
     let initial_state = ChaCha8State::init(seed, &[0; _]);
-    let first_block_counter = skip_u32s / U32S_PER_BLOCK as u32;
+    let first_block_counter = skip_u32s / const { U32S_PER_BLOCK.strict_cast::<u32>() };
     let u32_in_first_block = usize::cast_from(skip_u32s) % U32S_PER_BLOCK;
 
     let first_block = initial_state.compute_block(first_block_counter);
@@ -571,8 +576,9 @@ pub(super) fn compute_f1_simd<const K: u8>(
         u64::from_be_bytes(pre_y_bytes)
     });
     let pre_ys_right_offset = array::from_fn(|i| {
-        let partial_y_offset = i as u32 * u32::from(K);
-        u64::from(u64::BITS - u32::from(K + PARAM_EXT) - partial_y_offset % u8::BITS)
+        let partial_y_offset = i * usize::from(K);
+        u64::from(u64::BITS - u32::from(K + PARAM_EXT))
+            - u64::cast_from(partial_y_offset % usize::cast_from(u8::BITS))
     });
     let pre_ys = Simd::from_array(pre_ys_bytes) >> Simd::from_array(pre_ys_right_offset);
 
@@ -617,7 +623,8 @@ unsafe fn find_matches_in_buckets<'a>(
         if right_position == Position::SENTINEL {
             break;
         }
-        let r = R::from((u32::from(y) - right_base) as u16);
+        // Doesn't truncate, `y` is in the right bucket, so the difference is below `PARAM_BC`
+        let r = R::from((u32::from(y) - right_base).truncate::<u16>());
         // SAFETY: `r` is within `0..PARAM_BC` range by definition, the right bucket is limited to
         // `REDUCED_BUCKETS_SIZE`
         unsafe {
@@ -635,7 +642,8 @@ unsafe fn find_matches_in_buckets<'a>(
             break;
         }
 
-        let r = R::from((u32::from(y) - left_base) as u16);
+        // Doesn't truncate, `y` is in the left bucket, so the difference is below `PARAM_BC`
+        let r = R::from((u32::from(y) - left_base).truncate::<u16>());
 
         for r_target in left_targets.calculate(r) {
             // SAFETY: Targets are always limited to `PARAM_BC`
@@ -683,8 +691,9 @@ pub(super) fn has_match(left_y: Y, right_y: Y) -> bool {
         return false;
     }
 
-    let left_r = R::from((u32::from(left_y) % u32::from(PARAM_BC)) as u16);
-    let right_r = R::from((u32::from(right_y) % u32::from(PARAM_BC)) as u16);
+    // Doesn't truncate, remainders of division by `u16`
+    let left_r = R::from((u32::from(left_y) % u32::from(PARAM_BC)).truncate::<u16>());
+    let right_r = R::from((u32::from(right_y) % u32::from(PARAM_BC)).truncate::<u16>());
 
     LeftTargets::new(left_bucket_index % 2 == 1).contains(left_r, right_r)
 }
@@ -865,7 +874,7 @@ fn compute_fn_simd<const K: u8, const TABLE_NUMBER: u8, const PARENT_TABLE_NUMBE
 
     let y_outputs = Simd::from_array(
         hashes.map(|hash| u32::from_be_bytes([hash[0], hash[1], hash[2], hash[3]])),
-    ) >> (u32::BITS - y_size_bits(K) as u32);
+    ) >> (u32::BITS - const { y_size_bits(K).strict_cast::<u32>() });
 
     let metadatas = if TABLE_NUMBER < 4 {
         seq!(N in 0..16 {
@@ -1533,16 +1542,19 @@ where
                     };
 
                     // SAFETY: Buckets are taken from `parent_table`
-                    *count = unsafe {
+                    let num_results = unsafe {
                         bucket_pair_to_results::<K, TABLE_NUMBER, PARENT_TABLE_NUMBER>(
                             &parent_table,
-                            left_bucket_index as u32,
+                            u32::try_from(left_bucket_index)
+                                .expect("Number of buckets fits into `u32`; qed"),
                             buckets,
                             ys,
                             positions,
                             metadatas,
-                        ) as u16
+                        )
                     };
+                    *count = u16::try_from(num_results)
+                        .expect("At most `REDUCED_MATCHES_COUNT` results; qed");
                 }
             }
         });
@@ -1718,13 +1730,15 @@ where
                     unsafe {
                         bucket_pair_to_proof_targets(
                             &parent_table,
-                            left_bucket_index as u32,
+                            u32::try_from(left_bucket_index)
+                                .expect("Number of buckets fits into `u32`; qed"),
                             buckets,
                             store_target,
                         );
                     }
 
-                    *count = num_targets as u16;
+                    *count = u16::try_from(num_targets)
+                        .expect("At most `REDUCED_MATCHES_COUNT` targets; qed");
                 }
             }
         });

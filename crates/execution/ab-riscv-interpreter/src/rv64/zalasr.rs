@@ -81,7 +81,7 @@ where
                 rs2: _,
                 aq: _,
             } => {
-                memory.write(rs1_value, rs2_value as u8)?;
+                memory.write(rs1_value, rs2_value.truncate::<u8>())?;
                 ExecutionResult::ContinueNoWrite
             }
             Self::ShRl {
@@ -89,7 +89,7 @@ where
                 rs2: _,
                 aq: _,
             } => {
-                memory.write(rs1_value, rs2_value as u16)?;
+                memory.write(rs1_value, rs2_value.truncate::<u16>())?;
                 ExecutionResult::ContinueNoWrite
             }
             Self::SwRl {
@@ -97,7 +97,7 @@ where
                 rs2: _,
                 aq: _,
             } => {
-                memory.write(rs1_value, rs2_value as u32)?;
+                memory.write(rs1_value, rs2_value.truncate::<u32>())?;
                 ExecutionResult::ContinueNoWrite
             }
             Self::SdRl {

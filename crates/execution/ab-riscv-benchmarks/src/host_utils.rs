@@ -34,8 +34,8 @@ impl Blake3HashChunkInternalArgs {
     pub fn new(internal_args_addr: u64, chunk: [u8; CHUNK_LEN]) -> Self {
         Self {
             chunk_ptr: internal_args_addr + u64::cast_from(offset_of!(Self, chunk)),
-            chunk_size: CHUNK_LEN as u32,
-            chunk_capacity: CHUNK_LEN as u32,
+            chunk_size: const { CHUNK_LEN.strict_cast::<u32>() },
+            chunk_capacity: const { CHUNK_LEN.strict_cast::<u32>() },
             result_ptr: internal_args_addr + u64::cast_from(offset_of!(Self, result)),
             chunk,
             result: [0; _],
@@ -87,14 +87,14 @@ impl Ed25519VerifyInternalArgs {
     ) -> Self {
         Self {
             public_key_ptr: internal_args_addr + u64::cast_from(offset_of!(Self, public_key)),
-            public_key_size: Ed25519PublicKey::SIZE as u32,
-            public_key_capacity: Ed25519PublicKey::SIZE as u32,
+            public_key_size: <Ed25519PublicKey as TrivialType>::SIZE,
+            public_key_capacity: <Ed25519PublicKey as TrivialType>::SIZE,
             signature_ptr: internal_args_addr + u64::cast_from(offset_of!(Self, signature)),
-            signature_size: Ed25519Signature::SIZE as u32,
-            signature_capacity: Ed25519Signature::SIZE as u32,
+            signature_size: <Ed25519Signature as TrivialType>::SIZE,
+            signature_capacity: <Ed25519Signature as TrivialType>::SIZE,
             message_ptr: internal_args_addr + u64::cast_from(offset_of!(Self, message)),
-            message_size: OUT_LEN as u32,
-            message_capacity: OUT_LEN as u32,
+            message_size: const { OUT_LEN.strict_cast::<u32>() },
+            message_capacity: const { OUT_LEN.strict_cast::<u32>() },
             result_ptr: internal_args_addr + u64::cast_from(offset_of!(Self, result)),
             public_key,
             signature,

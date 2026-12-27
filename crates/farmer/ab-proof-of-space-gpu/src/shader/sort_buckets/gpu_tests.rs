@@ -27,10 +27,10 @@ fn sort_buckets_gpu() {
         unsafe { Box::<[[PositionR; MAX_BUCKET_SIZE]; NUM_BUCKETS]>::new_zeroed().assume_init() };
 
     for (index, position_y) in buckets.as_flattened_mut().iter_mut().enumerate() {
-        let y = Y::from(rng.next_u32() >> (u32::BITS - y_size_bits(K) as u32));
+        let y = Y::from(rng.next_u32() >> (u32::BITS - u32::try_from(y_size_bits(K)).unwrap()));
         let (_bucket_index, r) = y.into_bucket_index_and_r();
         *position_y = PositionR {
-            position: Position::from_u32(index as u32),
+            position: Position::from_u32(u32::try_from(index).unwrap()),
             // Limit `y` to the appropriate number of bits
             r,
         };
@@ -39,8 +39,8 @@ fn sort_buckets_gpu() {
     buckets.as_flattened_mut().shuffle(&mut rng);
 
     // Less than the number of elements written after sorting, so that some of them are sentinels
-    let reduced_last_bucket_size = REDUCED_BUCKET_SIZE as u32 - 10;
-    let mut bucket_sizes = Box::new([SORTED_BUCKET_SIZE as u32; NUM_BUCKETS]);
+    let reduced_last_bucket_size = u32::try_from(REDUCED_BUCKET_SIZE).unwrap() - 10;
+    let mut bucket_sizes = Box::new([u32::try_from(SORTED_BUCKET_SIZE).unwrap(); NUM_BUCKETS]);
     *bucket_sizes.last_mut().unwrap() = reduced_last_bucket_size;
 
     let Some(actual_output) = block_on(sort_buckets(&bucket_sizes, &buckets)) else {
@@ -256,7 +256,7 @@ async fn sort_buckets_adapter(
         let mut cpass = encoder.begin_compute_pass(&ComputePassDescriptor::default());
         cpass.set_bind_group(0, &bind_group, &[]);
         cpass.set_pipeline(&compute_pipeline);
-        cpass.dispatch_workgroups(NUM_BUCKETS as u32, 1, 1);
+        cpass.dispatch_workgroups(u32::try_from(NUM_BUCKETS).unwrap(), 1, 1);
     }
 
     encoder.copy_buffer_to_buffer(

@@ -103,10 +103,10 @@ mod soft {
     #[inline(always)]
     #[cfg_attr(feature = "no-panic", no_panic_const::no_panic)]
     const fn mix_col(col: u32) -> u32 {
-        let s0 = col as u8;
-        let s1 = (col >> 8) as u8;
-        let s2 = (col >> 16) as u8;
-        let s3 = (col >> 24) as u8;
+        let s0 = col.truncate::<u8>();
+        let s1 = (col >> 8).truncate::<u8>();
+        let s2 = (col >> 16).truncate::<u8>();
+        let s3 = (col >> 24).truncate::<u8>();
         let r0 = gmul(s0, 0x02) ^ gmul(s1, 0x03) ^ s2 ^ s3;
         let r1 = s0 ^ gmul(s1, 0x02) ^ gmul(s2, 0x03) ^ s3;
         let r2 = s0 ^ s1 ^ gmul(s2, 0x02) ^ gmul(s3, 0x03);
@@ -119,7 +119,7 @@ mod soft {
     #[cfg_attr(feature = "no-panic", no_panic_const::no_panic)]
     const fn state_byte(rs1: u64, rs2: u64, col: usize, row: usize) -> u8 {
         let word = if col < 2 { rs1 } else { rs2 };
-        (word >> ((col % 2) * 32 + row * 8)) as u8
+        (word >> ((col % 2) * 32 + row * 8)).truncate::<u8>()
     }
 
     /// Apply ShiftRows + SubBytes to the full 128-bit state `(rs1, rs2)` and return the
@@ -146,8 +146,8 @@ mod soft {
     #[cfg_attr(feature = "no-panic", no_panic_const::no_panic)]
     pub(super) const fn aes64esm(rs1: u64, rs2: u64) -> u64 {
         let lo = aes64es(rs1, rs2);
-        let col0 = mix_col(lo as u32);
-        let col1 = mix_col((lo >> 32) as u32);
+        let col0 = mix_col(lo.truncate::<u32>());
+        let col1 = mix_col((lo >> 32).truncate::<u32>());
         u64::from(col0) | (u64::from(col1) << 32)
     }
 }

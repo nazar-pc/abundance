@@ -135,8 +135,10 @@ fn find_proofs_impl<const SUBGROUP_SIZE: u32>(
 
                         let global_x_left_offset =
                             subgroup_local_invocation_id * 2 + chunk_index * SUBGROUP_SIZE * 2;
-                        let group_proof_index = global_x_left_offset / PROOF_X_SOURCES as u32;
-                        let x_left_offset = global_x_left_offset % PROOF_X_SOURCES as u32;
+                        let group_proof_index =
+                            global_x_left_offset / const { PROOF_X_SOURCES.strict_cast::<u32>() };
+                        let x_left_offset =
+                            global_x_left_offset % const { PROOF_X_SOURCES.strict_cast::<u32>() };
                         let global_proof_index =
                             positions_group_index * SUBGROUP_SIZE + group_proof_index;
 

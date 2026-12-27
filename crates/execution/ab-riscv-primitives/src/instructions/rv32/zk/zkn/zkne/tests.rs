@@ -153,7 +153,7 @@ fn test_all_bs_values_decode_for_aes32esmi() {
     for bs in 0u32..=3 {
         let inst = make_rv32_zkne(FUNCT5_ESMI, 1, 1, 2, bs);
         let decoded = Rv32ZkneInstruction::<BasicHart<Reg<u32>>>::try_decode(inst);
-        let expected_bs = Rv32AesBs::from_bits(bs as u8).unwrap();
+        let expected_bs = Rv32AesBs::from_bits(u8::try_from(bs).unwrap()).unwrap();
         assert_eq!(
             decoded,
             Some(Rv32ZkneInstruction::Aes32Esmi {

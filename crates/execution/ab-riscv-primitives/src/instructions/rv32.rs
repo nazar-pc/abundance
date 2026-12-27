@@ -107,19 +107,19 @@ where
         &[IsaExtension::new("i", 2, 1)]
     };
 
-    const ALIGNMENT: u8 = align_of::<u32>() as u8;
+    const ALIGNMENT: u8 = align_of::<u32>().strict_cast::<u8>();
 
     type Hart = Hart;
 
     #[inline(always)]
     #[cfg_attr(feature = "no-panic", no_panic_const::no_panic(const))]
     fn try_decode(instruction: u32) -> Option<Self> {
-        let opcode = (instruction & 0b111_1111) as u8;
-        let rd_bits = ((instruction >> 7) & 0x1f) as u8;
-        let funct3 = ((instruction >> 12) & 0b111) as u8;
-        let rs1_bits = ((instruction >> 15) & 0x1f) as u8;
-        let rs2_bits = ((instruction >> 20) & 0x1f) as u8;
-        let funct7 = ((instruction >> 25) & 0b111_1111) as u8;
+        let opcode = (instruction & 0b111_1111).truncate::<u8>();
+        let rd_bits = ((instruction >> 7) & 0x1f).truncate::<u8>();
+        let funct3 = ((instruction >> 12) & 0b111).truncate::<u8>();
+        let rs1_bits = ((instruction >> 15) & 0x1f).truncate::<u8>();
+        let rs2_bits = ((instruction >> 20) & 0x1f).truncate::<u8>();
+        let funct7 = ((instruction >> 25) & 0b111_1111).truncate::<u8>();
 
         match opcode {
             // R-type
@@ -145,7 +145,7 @@ where
             0b001_0011 => {
                 let rd = Reg::from_bits(rd_bits)?;
                 let rs1 = Reg::from_bits(rs1_bits)?;
-                let imm = (instruction.cast_signed() >> 20) as i16;
+                let imm = (instruction.cast_signed() >> 20).truncate::<i16>();
                 match funct3 {
                     0b000 => Some(Self::Addi { rd, rs1, imm }),
                     0b010 => Some(Self::Slti { rd, rs1, imm }),
@@ -155,7 +155,8 @@ where
                     0b111 => Some(Self::Andi { rd, rs1, imm }),
                     0b001 => {
                         // RV32: 5-bit shamt, funct7 must be 0b0000000
-                        let shamt = Shamt::<u32>::new((instruction >> 20) as u8 & 0b1_1111)?;
+                        let shamt =
+                            Shamt::<u32>::new((instruction >> 20).truncate::<u8>() & 0b1_1111)?;
                         if funct7 == 0b000_0000 {
                             Some(Self::Slli { rd, rs1, shamt })
                         } else {
@@ -164,7 +165,8 @@ where
                     }
                     0b101 => {
                         // RV32: 5-bit shamt, funct7 distinguishes SRLI/SRAI
-                        let shamt = Shamt::<u32>::new((instruction >> 20) as u8 & 0b1_1111)?;
+                        let shamt =
+                            Shamt::<u32>::new((instruction >> 20).truncate::<u8>() & 0b1_1111)?;
                         match funct7 {
                             0b000_0000 => Some(Self::Srli { rd, rs1, shamt }),
                             0b010_0000 => Some(Self::Srai { rd, rs1, shamt }),
@@ -178,7 +180,7 @@ where
             0b000_0011 => {
                 let rd = Reg::from_bits(rd_bits)?;
                 let rs1 = Reg::from_bits(rs1_bits)?;
-                let imm = (instruction.cast_signed() >> 20) as i16;
+                let imm = (instruction.cast_signed() >> 20).truncate::<i16>();
                 match funct3 {
                     0b000 => Some(Self::Lb { rd, rs1, imm }),
                     0b001 => Some(Self::Lh { rd, rs1, imm }),
@@ -193,7 +195,7 @@ where
                 let rd = Reg::from_bits(rd_bits)?;
                 let rs1 = Reg::from_bits(rs1_bits)?;
                 if funct3 == 0b000 {
-                    let imm = (instruction.cast_signed() >> 20) as i16;
+                    let imm = (instruction.cast_signed() >> 20).truncate::<i16>();
                     Some(Self::Jalr { rd, rs1, imm })
                 } else {
                     None
@@ -207,7 +209,7 @@ where
                 let imm4_0 = ((instruction >> 7) & 0b1_1111).cast_signed();
                 let imm = (imm11_5 << 5) | imm4_0;
                 // Sign extend
-                let imm = ((imm << 20) >> 20) as i16;
+                let imm = ((imm << 20) >> 20).truncate::<i16>();
                 match funct3 {
                     0b000 => Some(Self::Sb { rs2, rs1, imm }),
                     0b001 => Some(Self::Sh { rs2, rs1, imm }),
@@ -225,7 +227,7 @@ where
                 let imm11 = ((instruction >> 7) & 1).cast_signed();
                 let imm = (imm12 << 12) | (imm11 << 11) | (imm10_5 << 5) | (imm4_1 << 1);
                 // Sign extend
-                let imm = ((imm << 19) >> 19) as i16;
+                let imm = ((imm << 19) >> 19).truncate::<i16>();
                 match funct3 {
                     0b000 => Some(Self::Beq { rs1, rs2, imm }),
                     0b001 => Some(Self::Bne { rs1, rs2, imm }),
@@ -264,8 +266,8 @@ where
             0b000_1111 => {
                 if funct3 == 0b000 {
                     let fm = (instruction >> 28) & 0b1111;
-                    let pred = ((instruction >> 24) & 0xf) as u8;
-                    let succ = ((instruction >> 20) & 0xf) as u8;
+                    let pred = ((instruction >> 24) & 0xf).truncate::<u8>();
+                    let succ = ((instruction >> 20) & 0xf).truncate::<u8>();
                     if fm == 0b1000 && pred == 0b0011 && succ == 0b0011 {
                         // FENCE.TSO: fm=8, pred=RW(0b0011), succ=RW(0b0011) - fixed by spec
                         Some(Self::FenceTso)
@@ -303,7 +305,7 @@ where
 
     #[inline(always)]
     fn size(&self) -> u8 {
-        size_of::<u32>() as u8
+        const { size_of::<u32>().strict_cast::<u8>() }
     }
 }
 

@@ -78,7 +78,7 @@ where
                 aq: _,
             } => {
                 let addr = u64::from(rs1_value);
-                memory.write(addr, rs2_value as u8)?;
+                memory.write(addr, rs2_value.truncate::<u8>())?;
                 ExecutionResult::ContinueNoWrite
             }
             Self::ShRl {
@@ -87,7 +87,7 @@ where
                 aq: _,
             } => {
                 let addr = u64::from(rs1_value);
-                memory.write(addr, rs2_value as u16)?;
+                memory.write(addr, rs2_value.truncate::<u16>())?;
                 ExecutionResult::ContinueNoWrite
             }
             Self::SwRl {

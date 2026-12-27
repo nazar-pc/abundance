@@ -112,19 +112,19 @@ where
 {
     const OWN_ISA_EXTENSIONS: &'static [IsaExtension] = &[];
 
-    const ALIGNMENT: u8 = align_of::<u32>() as u8;
+    const ALIGNMENT: u8 = align_of::<u32>().strict_cast::<u8>();
 
     type Hart = Hart;
 
     #[inline(always)]
     #[cfg_attr(feature = "no-panic", no_panic_const::no_panic(const))]
     fn try_decode(instruction: u32) -> Option<Self> {
-        let opcode = (instruction & 0b111_1111) as u8;
-        let rd_bits = ((instruction >> 7) & 0x1f) as u8;
-        let funct3 = ((instruction >> 12) & 0b111) as u8;
-        let rs1_bits = ((instruction >> 15) & 0x1f) as u8;
-        let rs2_bits = ((instruction >> 20) & 0x1f) as u8;
-        let funct7 = ((instruction >> 25) & 0b111_1111) as u8;
+        let opcode = (instruction & 0b111_1111).truncate::<u8>();
+        let rd_bits = ((instruction >> 7) & 0x1f).truncate::<u8>();
+        let funct3 = ((instruction >> 12) & 0b111).truncate::<u8>();
+        let rs1_bits = ((instruction >> 15) & 0x1f).truncate::<u8>();
+        let rs2_bits = ((instruction >> 20) & 0x1f).truncate::<u8>();
+        let funct7 = ((instruction >> 25) & 0b111_1111).truncate::<u8>();
 
         match opcode {
             // R-type: OP opcode (0x33)
@@ -152,7 +152,7 @@ where
                 let imm12 = instruction >> 20;
                 if (imm12 >> 5) == 0b001_1000 && (imm12 & 0b1_0000) != 0 {
                     // bits[11:5]=0b0011000, bit[4]=1, bits[3:0]=rnum
-                    let rnum = Rv64ZkndKsRnum::from_bits((imm12 & 0xf) as u8)?;
+                    let rnum = Rv64ZkndKsRnum::from_bits((imm12 & 0xf).truncate::<u8>())?;
                     Some(Self::Aes64Ks1i { rd, rs1, rnum })
                 } else {
                     None
@@ -164,7 +164,7 @@ where
 
     #[inline(always)]
     fn size(&self) -> u8 {
-        size_of::<u32>() as u8
+        const { size_of::<u32>().strict_cast::<u8>() }
     }
 }
 
@@ -210,19 +210,19 @@ where
 {
     const OWN_ISA_EXTENSIONS: &'static [IsaExtension] = &[IsaExtension::new("zknd", 1, 0)];
 
-    const ALIGNMENT: u8 = align_of::<u32>() as u8;
+    const ALIGNMENT: u8 = align_of::<u32>().strict_cast::<u8>();
 
     type Hart = Hart;
 
     #[inline(always)]
     #[cfg_attr(feature = "no-panic", no_panic_const::no_panic(const))]
     fn try_decode(instruction: u32) -> Option<Self> {
-        let opcode = (instruction & 0b111_1111) as u8;
-        let rd_bits = ((instruction >> 7) & 0x1f) as u8;
-        let funct3 = ((instruction >> 12) & 0b111) as u8;
-        let rs1_bits = ((instruction >> 15) & 0x1f) as u8;
-        let rs2_bits = ((instruction >> 20) & 0x1f) as u8;
-        let funct7 = ((instruction >> 25) & 0b111_1111) as u8;
+        let opcode = (instruction & 0b111_1111).truncate::<u8>();
+        let rd_bits = ((instruction >> 7) & 0x1f).truncate::<u8>();
+        let funct3 = ((instruction >> 12) & 0b111).truncate::<u8>();
+        let rs1_bits = ((instruction >> 15) & 0x1f).truncate::<u8>();
+        let rs2_bits = ((instruction >> 20) & 0x1f).truncate::<u8>();
+        let funct7 = ((instruction >> 25) & 0b111_1111).truncate::<u8>();
 
         match opcode {
             // R-type: OP opcode (0x33)
@@ -262,7 +262,7 @@ where
 
     #[inline(always)]
     fn size(&self) -> u8 {
-        size_of::<u32>() as u8
+        const { size_of::<u32>().strict_cast::<u8>() }
     }
 }
 

@@ -167,7 +167,7 @@ impl SectorMetadataChecksummed {
     /// [`Self::disk_size()`]
     pub const DISK_PAGES: u32 = {
         assert!(Self::disk_size() <= usize::cast_from(u32::MAX));
-        (Self::disk_size() / usize::cast_from(OwnedPages::ALIGN)) as u32
+        (Self::disk_size() / usize::cast_from(OwnedPages::ALIGN)).strict_cast::<u32>()
     };
 
     /// Size of checksummed sector metadata on disk.
@@ -354,8 +354,8 @@ impl SectorContentsMap {
                     <= usize::cast_from(u32::MAX)
             );
         }
-        // Lossless as checked above
-        size_of::<FoundProofs>() as u32 * u32::from(pieces_in_sector) + Blake3Hash::SIZE as u32
+        u32::from(pieces_in_sector) * const { size_of::<FoundProofs>().strict_cast::<u32>() }
+            + <Blake3Hash as TrivialType>::SIZE
     }
 
     /// Encode internal contents into `output`, which doesn't need to be initialized.
@@ -365,13 +365,12 @@ impl SectorContentsMap {
         &self,
         output: &'a mut [MaybeUninit<u8>],
     ) -> Result<&'a mut [u8], SectorContentsMapEncodeIntoError> {
-        if output.len()
-            != usize::cast_from(Self::encoded_size(self.record_chunks_used.len() as u16))
-        {
+        let pieces_in_sector = u16::try_from(self.record_chunks_used.len())
+            .expect("Constructors only accept `u16` number of pieces in a sector; qed");
+        let expected = usize::cast_from(Self::encoded_size(pieces_in_sector));
+        if output.len() != expected {
             return Err(SectorContentsMapEncodeIntoError::InvalidBytesLength {
-                expected: usize::cast_from(
-                    Self::encoded_size(self.record_chunks_used.len() as u16),
-                ),
+                expected,
                 actual: output.len(),
             });
         }
@@ -403,9 +402,13 @@ impl SectorContentsMap {
             .into_par_iter()
             .map(SBucket::from)
             .map(|s_bucket| {
-                self.iter_s_bucket_piece_offsets(s_bucket)
+                let s_bucket_size = self
+                    .iter_s_bucket_piece_offsets(s_bucket)
                     .expect("S-bucket guaranteed to be in range; qed")
-                    .count() as u16
+                    .count();
+                u16::try_from(s_bucket_size).expect(
+                    "At most one chunk per piece, number of pieces in a sector is `u16`; qed",
+                )
             })
             .collect::<Box<_>>();
 

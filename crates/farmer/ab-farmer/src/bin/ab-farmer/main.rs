@@ -1,4 +1,4 @@
-#![feature(type_changing_struct_update)]
+#![feature(const_trait_impl, integer_casts, type_changing_struct_update)]
 
 mod commands;
 

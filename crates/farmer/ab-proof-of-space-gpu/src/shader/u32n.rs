@@ -17,7 +17,7 @@ pub struct U32N<const N: usize>([u32; N]);
 
 impl<const N: usize> U32N<N> {
     pub const ZERO: Self = Self([0; N]);
-    pub const BITS: u32 = u32::BITS * N as u32;
+    pub const BITS: u32 = u32::BITS * N.strict_cast::<u32>();
     pub const WORD_BITS: u32 = u32::BITS;
 
     #[cfg(test)]

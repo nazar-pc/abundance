@@ -103,7 +103,7 @@ struct Args {
 enum Command {
     Simple {
         #[arg(long, default_value_t = 100)]
-        max_pieces: usize,
+        max_pieces: u32,
         #[arg(long, default_value_t = 0)]
         start_with: usize,
         #[arg(long, default_value_t = 0)]
@@ -111,7 +111,7 @@ enum Command {
     },
     Parallel {
         #[arg(long, default_value_t = 100)]
-        max_pieces: usize,
+        max_pieces: u32,
         #[arg(long, default_value_t = 0)]
         start_with: usize,
         #[arg(long, default_value_t = 0)]
@@ -203,7 +203,7 @@ impl PieceRequestStats {
     }
 }
 
-async fn simple_benchmark(node: Node, max_pieces: usize, start_with: usize, retries: u16) {
+async fn simple_benchmark(node: Node, max_pieces: u32, start_with: usize, retries: u16) {
     let mut stats = PieceRequestStats::default();
     if max_pieces == 0 {
         error!("Incorrect max_pieces variable set:{max_pieces}");
@@ -212,7 +212,7 @@ async fn simple_benchmark(node: Node, max_pieces: usize, start_with: usize, retr
 
     let piece_provider = PieceProvider::new(node, NoPieceValidator, Arc::new(Semaphore::new(100)));
     let mut total_duration = Duration::default();
-    for i in start_with..(start_with + max_pieces) {
+    for i in start_with..(start_with + usize::cast_from(max_pieces)) {
         let piece_index = PieceIndex::from(u64::cast_from(i));
         let start = Instant::now();
         let piece =
@@ -236,7 +236,7 @@ async fn simple_benchmark(node: Node, max_pieces: usize, start_with: usize, retr
             }
         }
     }
-    let average_duration = total_duration / max_pieces as u32;
+    let average_duration = total_duration / max_pieces;
     info!("Total time for {max_pieces} pieces: {:?}", total_duration);
     info!(
         "Average time for {max_pieces} pieces: {:?}",
@@ -247,7 +247,7 @@ async fn simple_benchmark(node: Node, max_pieces: usize, start_with: usize, retr
 
 async fn parallel_benchmark(
     node: Node,
-    max_pieces: usize,
+    max_pieces: u32,
     start_with: usize,
     retries: u16,
     parallelism_level: u16,
@@ -269,9 +269,9 @@ async fn parallel_benchmark(
     );
     let mut total_duration = Duration::default();
     let mut pure_total_duration = Duration::default();
-    let mut pending_pieces = (start_with..(start_with + max_pieces))
+    let mut pending_pieces = (start_with..(start_with + usize::cast_from(max_pieces)))
         .cycle()
-        .take(max_pieces * usize::from(repeat))
+        .take(usize::cast_from(max_pieces) * usize::from(repeat))
         .map(|i| {
             let piece_index = PieceIndex::from(u64::cast_from(i));
             async move {
@@ -318,8 +318,8 @@ async fn parallel_benchmark(
         }
     }
 
-    let average_duration = total_duration / max_pieces as u32;
-    let average_pure_duration = pure_total_duration / max_pieces as u32;
+    let average_duration = total_duration / max_pieces;
+    let average_pure_duration = pure_total_duration / max_pieces;
     info!(
         "Total time for {max_pieces} pieces: {:?}",
         Instant::now().duration_since(start)

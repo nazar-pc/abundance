@@ -158,7 +158,7 @@ unsafe fn compute_fn_into_buckets<
     OutputMetadata: From<Metadata>,
 {
     let left_bucket_base = left_bucket_index * u32::from(PARAM_BC);
-    let metadatas_offset = left_bucket_index * REDUCED_MATCHES_COUNT as u32;
+    let metadatas_offset = left_bucket_index * const { REDUCED_MATCHES_COUNT.strict_cast::<u32>() };
 
     const {
         assert!(REDUCED_MATCHES_COUNT <= usize::cast_from(WORKGROUP_SIZE) * 2);
@@ -235,7 +235,7 @@ pub unsafe fn find_matches_and_compute_fn<
     let right_bucket = &parent_buckets[left_bucket_index + 1];
     let positions = &mut positions[left_bucket_index];
     let metadatas = &mut metadatas[left_bucket_index];
-    let left_bucket_index = left_bucket_index as u32;
+    let left_bucket_index = workgroup_id;
 
     // TODO: Truncate buckets to reduced size here once it compiles:
     //  https://github.com/Rust-GPU/rust-gpu/issues/241#issuecomment-3005693043

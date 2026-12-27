@@ -19,6 +19,7 @@
 #![expect(incomplete_features, reason = "explicit_tail_calls")]
 #![feature(
     const_cmp,
+    const_convert,
     const_trait_impl,
     const_try,
     const_try_residual,
@@ -29,6 +30,8 @@
     gca_min_const_items,
     generic_const_items,
     inherent_associated_types,
+    integer_casts,
+    integer_widen_truncate,
     signed_bigint_helpers,
     try_blocks,
     variant_count
@@ -104,7 +107,7 @@ where
 {
     const OWN_ISA_EXTENSIONS: &'static [IsaExtension] = &[];
 
-    const ALIGNMENT: u8 = align_of::<u32>() as u8;
+    const ALIGNMENT: u8 = align_of::<u32>().strict_cast::<u8>();
 
     type Hart = Hart;
 
@@ -115,7 +118,7 @@ where
 
     #[inline(always)]
     fn size(&self) -> u8 {
-        size_of::<u32>() as u8
+        const { size_of::<u32>().strict_cast::<u8>() }
     }
 }
 
@@ -238,7 +241,9 @@ where
         program_counter: &PC,
     ) -> ExecutionResult<Reg<u64>> {
         ExecutionResult::Err(ExecutionError::EcallUnsupported {
-            address: PackedAddress::new(program_counter.old_pc(size_of::<u32>() as u8)),
+            address: PackedAddress::new(
+                program_counter.old_pc(const { size_of::<u32>().strict_cast::<u8>() }),
+            ),
         })
     }
 }

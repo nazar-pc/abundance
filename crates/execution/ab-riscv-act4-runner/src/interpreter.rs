@@ -393,7 +393,7 @@ where
         // TRAP_ON_ECALL_FROM_M is true for this core) - dispatch through the trap handler like any
         // other synchronous exception, rather than treating it as an illegal instruction. Per spec,
         // `mtval` is always zero for an environment call, regardless of any DUT config parameter.
-        let epc = program_counter.old_pc(size_of::<u32>() as u8);
+        let epc = program_counter.old_pc(const { size_of::<u32>().strict_cast::<u8>() });
         let trap_pc = self
             .take_trap(
                 MCauseException::MachineEnvironmentCall,

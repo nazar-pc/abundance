@@ -21,7 +21,8 @@ where
 {
     let sp = regs.read(Reg::SP);
     // Store from sp-4 downward, highest-priority register first
-    let mut store_addr = u64::from(sp.wrapping_sub(size_of::<Reg::Type>() as u32));
+    let mut store_addr =
+        u64::from(sp.wrapping_sub(const { size_of::<Reg::Type>().strict_cast::<u32>() }));
     let mut reg_list = urlist.reg_list();
     // `for` loops are not usable in const context
     #[expect(clippy::while_let_on_iterator, reason = "Const context")]
@@ -54,7 +55,8 @@ where
     let sp = regs.read(Reg::SP);
     let new_sp = sp.wrapping_add(u32::from(stack_adj));
     // Restore from [new_sp-4, new_sp-8, ...], matching push order
-    let mut load_addr = u64::from(new_sp.wrapping_sub(size_of::<Reg::Type>() as u32));
+    let mut load_addr =
+        u64::from(new_sp.wrapping_sub(const { size_of::<Reg::Type>().strict_cast::<u32>() }));
     let mut reg_list = urlist.reg_list();
     // `for` loops are not usable in const context
     #[expect(clippy::while_let_on_iterator, reason = "Const context")]

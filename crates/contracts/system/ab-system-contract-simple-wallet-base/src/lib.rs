@@ -16,10 +16,12 @@
     const_block_items,
     const_convert,
     const_trait_impl,
+    integer_widen_truncate,
     maybe_uninit_as_bytes,
     mut_restriction,
     slice_ptr_get
 )]
+#![cfg_attr(test, feature(integer_casts))]
 #![cfg_attr(feature = "no-panic", feature(const_closures))]
 #![no_std]
 

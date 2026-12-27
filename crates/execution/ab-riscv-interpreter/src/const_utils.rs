@@ -1,5 +1,7 @@
 //! Utilities that work around missing `const` implementations in `core`
 
+use cast_as::CastFrom;
+
 // TODO: Remove once native ranges are usable in const context
 /// `start..end` range of integers.
 ///
@@ -43,7 +45,7 @@ macro_rules! impl_const_range {
                 #[inline(always)]
                 #[cfg_attr(feature = "no-panic", no_panic_const::no_panic(const))]
                 fn size_hint(&self) -> (usize, Option<usize>) {
-                    let remaining = self.end.saturating_sub(self.start) as usize;
+                    let remaining = usize::cast_from(self.end.saturating_sub(self.start));
                     (remaining, Some(remaining))
                 }
             }
@@ -52,7 +54,7 @@ macro_rules! impl_const_range {
                 #[inline(always)]
                 #[cfg_attr(feature = "no-panic", no_panic_const::no_panic)]
                 fn len(&self) -> usize {
-                    self.end.saturating_sub(self.start) as usize
+                    usize::cast_from(self.end.saturating_sub(self.start))
                 }
             }
         )*

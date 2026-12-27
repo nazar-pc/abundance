@@ -1,8 +1,9 @@
 #![feature(
     const_block_items,
-    const_convert,
     const_trait_impl,
     future_join,
+    integer_casts,
+    integer_widen_truncate,
     try_blocks
 )]
 #![cfg_attr(

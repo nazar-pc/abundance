@@ -108,6 +108,8 @@
     gca_macroless_args,
     gca_min_const_items,
     generic_const_items,
+    integer_casts,
+    integer_widen_truncate,
     min_adt_const_params,
     mut_restriction,
     stmt_expr_attributes,

@@ -1,9 +1,11 @@
 #![expect(incomplete_features, reason = "generic_const_*")]
 #![feature(
+    const_trait_impl,
     gca_const_items,
     gca_macroless_args,
     gca_min_const_items,
-    generic_const_items
+    generic_const_items,
+    integer_casts
 )]
 
 use ab_merkle_tree::blake3::MerkleMountainRange;
@@ -12,7 +14,7 @@ use criterion::{Criterion, criterion_group, criterion_main};
 use std::hint::black_box;
 use std::mem::MaybeUninit;
 
-const U64_TO_USIZE<const N: u64>: usize = N as usize;
+const U64_TO_USIZE<const N: u64>: usize = N.strict_cast::<usize>();
 
 fn criterion_benchmark(c: &mut Criterion) {
     // Intentional inlining prevention doesn't allow the compiler to prove lack of panics
@@ -31,7 +33,7 @@ fn mmr<const MAX_N: u64>(c: &mut Criterion) {
     // SAFETY: Data structure filled with zeroes is a valid invariant
     let mut input = unsafe { Box::<[[u8; 32]; U64_TO_USIZE::<MAX_N>]>::new_zeroed().assume_init() };
     for (index, input) in input.iter_mut().enumerate() {
-        *input = [(index % usize::from(u8::MAX) + 1) as u8; 32];
+        *input = [u8::try_from(index % usize::from(u8::MAX) + 1).unwrap(); 32];
     }
 
     // Aggregate all leaves in bulk and compute the root

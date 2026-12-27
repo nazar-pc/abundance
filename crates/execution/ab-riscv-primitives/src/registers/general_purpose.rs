@@ -69,7 +69,7 @@ where
 }
 
 const impl RegType for u32 {
-    const BITS: u8 = u32::BITS as u8;
+    const BITS: u8 = u32::BITS.strict_cast::<u8>();
 
     #[inline(always)]
     fn as_u64(&self) -> u64 {
@@ -78,7 +78,7 @@ const impl RegType for u32 {
 
     #[inline(always)]
     fn truncate_from_u64(value: u64) -> Self {
-        value as Self
+        value.truncate::<Self>()
     }
 
     #[inline(always)]
@@ -93,7 +93,7 @@ const impl RegType for u32 {
 }
 
 const impl RegType for u64 {
-    const BITS: u8 = u64::BITS as u8;
+    const BITS: u8 = u64::BITS.strict_cast::<u8>();
 
     #[inline(always)]
     fn as_u64(&self) -> u64 {

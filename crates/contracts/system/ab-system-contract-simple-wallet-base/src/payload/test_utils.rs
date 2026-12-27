@@ -24,7 +24,8 @@ use core::mem::MaybeUninit;
 use core::ptr;
 
 /// Size of the output buffer of `SimpleWalletBase` in bytes
-pub(crate) const OUTPUT_BUFFER_BYTES: u32 = (OUTPUT_BUFFER_SIZE * size_of::<OutputChunk>()) as u32;
+pub(crate) const OUTPUT_BUFFER_BYTES: u32 =
+    (OUTPUT_BUFFER_SIZE * size_of::<OutputChunk>()).strict_cast::<u32>();
 
 /// Calls prepared methods with a function instead of the host
 pub(crate) struct CallWith<Call>(Call);

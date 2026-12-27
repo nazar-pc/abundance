@@ -51,7 +51,7 @@ fn read_mem_bytes<const N: usize>(
 ) -> &[u8; N] {
     state
         .memory
-        .read_slice(addr, N as u32)
+        .read_slice(addr, u32::try_from(N).unwrap())
         .unwrap()
         .try_into()
         .unwrap()
@@ -166,7 +166,7 @@ fn eew_above_elen_is_illegal() {
 fn vsr_single_register_stores_vlenb_bytes() {
     let mut state = initialize_state([]);
     state.env.init_vector_csrs();
-    let data = array::from_fn::<_, 16, _>(|i| i as u8 + 1);
+    let data = array::from_fn::<_, 16, _>(|i| u8::try_from(i).unwrap() + 1);
     set_vreg(&mut state, VReg::V2, &data);
     state.regs.write(Reg::A0, TEST_BASE_ADDR);
 
@@ -190,8 +190,8 @@ fn vsr_single_register_stores_vlenb_bytes() {
 fn vsr_two_registers_stores_two_vlenb_blocks() {
     let mut state = initialize_state([]);
     state.env.init_vector_csrs();
-    let data0 = array::from_fn::<_, 32, _>(|i| i as u8);
-    let data1 = array::from_fn::<_, 32, _>(|i| i as u8 + 32);
+    let data0 = array::from_fn::<_, 32, _>(|i| u8::try_from(i).unwrap());
+    let data1 = array::from_fn::<_, 32, _>(|i| u8::try_from(i).unwrap() + 32);
     set_vreg(&mut state, VReg::V2, &data0);
     set_vreg(&mut state, VReg::V3, &data1);
     state.regs.write(Reg::A0, TEST_BASE_ADDR);
@@ -216,7 +216,7 @@ fn vsr_four_registers_stores_four_vlenb_blocks() {
     let mut state = initialize_state([]);
     state.env.init_vector_csrs();
     for i in 0u8..4 {
-        let data = array::from_fn::<_, 32, _>(|j| i * 32 + j as u8);
+        let data = array::from_fn::<_, 32, _>(|j| i * 32 + u8::try_from(j).unwrap());
         set_vreg(&mut state, VReg::from_bits(4 + i).unwrap(), &data);
     }
     state.regs.write(Reg::A0, TEST_BASE_ADDR);
@@ -233,7 +233,7 @@ fn vsr_four_registers_stores_four_vlenb_blocks() {
     .unwrap();
 
     for i in 0u8..4 {
-        let expected = array::from_fn::<_, 32, _>(|j| i * 32 + j as u8);
+        let expected = array::from_fn::<_, 32, _>(|j| i * 32 + u8::try_from(j).unwrap());
         assert_eq!(
             read_mem_bytes::<32>(&state, TEST_BASE_ADDR + u64::from(i) * 32),
             &expected
@@ -246,7 +246,7 @@ fn vsr_eight_registers_stores_eight_vlenb_blocks() {
     let mut state = initialize_state([]);
     state.env.init_vector_csrs();
     for i in 0u8..8 {
-        let data = array::from_fn::<_, 32, _>(|j| i * 32 + j as u8);
+        let data = array::from_fn::<_, 32, _>(|j| i * 32 + u8::try_from(j).unwrap());
         set_vreg(&mut state, VReg::from_bits(8 + i).unwrap(), &data);
     }
     state.regs.write(Reg::A0, TEST_BASE_ADDR);
@@ -263,7 +263,7 @@ fn vsr_eight_registers_stores_eight_vlenb_blocks() {
     .unwrap();
 
     for i in 0u8..8 {
-        let expected = array::from_fn::<_, 32, _>(|j| i * 32 + j as u8);
+        let expected = array::from_fn::<_, 32, _>(|j| i * 32 + u8::try_from(j).unwrap());
         assert_eq!(
             read_mem_bytes::<32>(&state, TEST_BASE_ADDR + u64::from(i) * 32),
             &expected
@@ -298,7 +298,7 @@ fn vsr_ignores_vtype_and_vl() {
     state.env.init_vector_csrs();
     // Leave vtype as illegal (default)
     state.env.set_vector_config(None);
-    let data = array::from_fn::<_, 16, _>(|i| i as u8 + 0xAA);
+    let data = array::from_fn::<_, 16, _>(|i| u8::try_from(i).unwrap() + 0xAA);
     set_vreg(&mut state, VReg::V0, &data);
     state.regs.write(Reg::A0, TEST_BASE_ADDR);
 
@@ -341,7 +341,7 @@ fn vsr_vector_not_allowed_returns_illegal_instruction() {
 fn vsr_honors_nonzero_vstart() {
     let mut state = initialize_state([]);
     state.env.init_vector_csrs();
-    let data = array::from_fn::<_, 16, _>(|i| i as u8 + 1);
+    let data = array::from_fn::<_, 16, _>(|i| u8::try_from(i).unwrap() + 1);
     set_vreg(&mut state, VReg::V2, &data);
     state.regs.write(Reg::A0, TEST_BASE_ADDR);
     for i in 0u64..16 {
@@ -366,7 +366,7 @@ fn vsr_honors_nonzero_vstart() {
     for i in 5u64..16 {
         assert_eq!(
             state.memory.read::<u8>(TEST_BASE_ADDR + i).unwrap(),
-            i as u8 + 1
+            u8::try_from(i).unwrap() + 1
         );
     }
     assert_eq!(state.env.vstart(), Vstart::ZERO);
@@ -426,8 +426,8 @@ fn vsr_fault_records_faulting_element_in_vstart() {
 fn vsr_nreg2_vstart_spans_register_boundary() {
     let mut state = initialize_state([]);
     state.env.init_vector_csrs();
-    let d0 = array::from_fn::<_, 32, _>(|i| i as u8);
-    let d1 = array::from_fn::<_, 32, _>(|i| i as u8 + 32);
+    let d0 = array::from_fn::<_, 32, _>(|i| u8::try_from(i).unwrap());
+    let d1 = array::from_fn::<_, 32, _>(|i| u8::try_from(i).unwrap() + 32);
     set_vreg(&mut state, VReg::V2, &d0);
     set_vreg(&mut state, VReg::V3, &d1);
     state.regs.write(Reg::A0, TEST_BASE_ADDR);
@@ -453,7 +453,7 @@ fn vsr_nreg2_vstart_spans_register_boundary() {
     }
     // Bytes 36..64 correspond to v3 bytes 4..32, which equal (byte - 32) as u8 + 32
     for i in 36u64..64 {
-        let in_reg = (i - 32) as u8;
+        let in_reg = u8::try_from(i - 32).unwrap();
         assert_eq!(
             state.memory.read::<u8>(TEST_BASE_ADDR + i).unwrap(),
             in_reg + 32
@@ -649,7 +649,7 @@ fn vsm_vstart_past_evl_writes_nothing() {
 fn vse_e8_m1_stores_all_elements() {
     // VLMAX=32, store all 32 elements
     let mut state = setup(Vl::new(32).unwrap(), Vsew::E8, Vlmul::M1);
-    let data = array::from_fn::<_, 32, _>(|i| i as u8 + 1);
+    let data = array::from_fn::<_, 32, _>(|i| u8::try_from(i).unwrap() + 1);
     set_vreg(&mut state, VReg::V4, &data);
     state.regs.write(Reg::A0, TEST_BASE_ADDR);
 
@@ -749,7 +749,7 @@ fn vse_masked_skips_inactive_elements() {
     let mut mask = [0u8; 16];
     mask[0] = 0b0101_0101;
     set_vreg(&mut state, VReg::V0, &mask);
-    let data = array::from_fn::<_, 16, _>(|i| (i as u8 + 1) * 10);
+    let data = array::from_fn::<_, 16, _>(|i| (u8::try_from(i).unwrap() + 1) * 10);
     set_vreg(&mut state, VReg::V2, &data);
     // Fill memory with sentinel values so inactive positions are distinguishable
     for i in 0u64..8 {
@@ -936,7 +936,7 @@ fn vsse_zero_stride_writes_same_address_repeatedly() {
     // With stride=0 every active element overwrites the same location.
     // Last active element wins.
     let mut state = setup(Vl::new(4).unwrap(), Vsew::E8, Vlmul::M1);
-    let data = array::from_fn::<_, 16, _>(|i| i as u8 + 1);
+    let data = array::from_fn::<_, 16, _>(|i| u8::try_from(i).unwrap() + 1);
     set_vreg(&mut state, VReg::V1, &data);
     state.regs.write(Reg::A0, TEST_BASE_ADDR);
     state.regs.write(Reg::A1, 0);
@@ -1247,8 +1247,8 @@ fn vsseg_nf2_e8_m1_stores_two_fields_interleaved() {
     // Field 0 in v2, field 1 in v3
     // Memory layout per element: [f0, f1], stride=nf*eew_bytes=2
     let mut state = setup(Vl::new(4).unwrap(), Vsew::E8, Vlmul::M1);
-    let f0 = array::from_fn::<_, 16, _>(|i| i as u8 + 1);
-    let f1 = array::from_fn::<_, 16, _>(|i| i as u8 + 17);
+    let f0 = array::from_fn::<_, 16, _>(|i| u8::try_from(i).unwrap() + 1);
+    let f1 = array::from_fn::<_, 16, _>(|i| u8::try_from(i).unwrap() + 17);
     set_vreg(&mut state, VReg::V2, &f0);
     set_vreg(&mut state, VReg::V3, &f1);
     state.regs.write(Reg::A0, TEST_BASE_ADDR);
@@ -1342,7 +1342,7 @@ fn vsseg_masked_vs3_equals_v0_is_legal() {
     let mut mask_and_f0 = [0u8; 16];
     mask_and_f0[0] = 0b0000_1111;
     set_vreg(&mut state, VReg::V0, &mask_and_f0);
-    let f1 = array::from_fn::<_, 16, _>(|i| i as u8 + 100);
+    let f1 = array::from_fn::<_, 16, _>(|i| u8::try_from(i).unwrap() + 100);
     set_vreg(&mut state, VReg::V1, &f1);
     for i in 0u64..8 {
         state.memory.write::<u8>(TEST_BASE_ADDR + i, 0xEE).unwrap();
@@ -1369,7 +1369,7 @@ fn vsseg_masked_vs3_equals_v0_is_legal() {
         );
         assert_eq!(
             state.memory.read::<u8>(TEST_BASE_ADDR + i * 2 + 1).unwrap(),
-            i as u8 + 100
+            u8::try_from(i).unwrap() + 100
         );
     }
 }
@@ -1697,7 +1697,7 @@ fn vse_wraps_around_end_of_address_space() {
     // E8/M1 with vl=32: elements 0..16 go to the end of the address space and 16..32 to its
     // beginning
     let mut state = setup(Vl::new(32).unwrap(), Vsew::E8, Vlmul::M1);
-    *state.env.write_vregs().get_mut(VReg::V4) = array::from_fn(|i| i as u8 + 1);
+    *state.env.write_vregs().get_mut(VReg::V4) = array::from_fn(|i| u8::try_from(i).unwrap() + 1);
     let mut memory = WrapAroundMemory::default();
     state.regs.write(Reg::A0, WRAP_AROUND_HIGH_ADDR + 48);
 
@@ -1716,11 +1716,11 @@ fn vse_wraps_around_end_of_address_space() {
     assert_matches!(result, ExecutionResult::ContinueNoWrite);
     assert_eq!(
         memory.high[48..],
-        array::from_fn::<u8, 16, _>(|i| i as u8 + 1)
+        array::from_fn::<u8, 16, _>(|i| u8::try_from(i).unwrap() + 1)
     );
     assert_eq!(
         memory.low[..16],
-        array::from_fn::<u8, 16, _>(|i| i as u8 + 17)
+        array::from_fn::<u8, 16, _>(|i| u8::try_from(i).unwrap() + 17)
     );
 }
 

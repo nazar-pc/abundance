@@ -52,6 +52,7 @@
     gca_macroless_args,
     gca_min_const_items,
     generic_const_items,
+    integer_widen_truncate,
     iter_advance_by,
     maybe_uninit_uninit_array_transpose,
     phantom_variance_markers,

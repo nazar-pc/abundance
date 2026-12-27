@@ -37,20 +37,20 @@ where
 {
     const OWN_ISA_EXTENSIONS: &'static [IsaExtension] = &[IsaExtension::new("zba", 1, 0)];
 
-    const ALIGNMENT: u8 = align_of::<u32>() as u8;
+    const ALIGNMENT: u8 = align_of::<u32>().strict_cast::<u8>();
 
     type Hart = Hart;
 
     #[inline(always)]
     #[cfg_attr(feature = "no-panic", no_panic_const::no_panic(const))]
     fn try_decode(instruction: u32) -> Option<Self> {
-        let opcode = (instruction & 0b111_1111) as u8;
-        let rd_bits = ((instruction >> 7) & 0x1f) as u8;
-        let funct3 = ((instruction >> 12) & 0b111) as u8;
-        let rs1_bits = ((instruction >> 15) & 0x1f) as u8;
-        let rs2_bits = ((instruction >> 20) & 0x1f) as u8;
-        let funct7 = ((instruction >> 25) & 0b111_1111) as u8;
-        let funct6 = ((instruction >> 26) & 0b11_1111) as u8;
+        let opcode = (instruction & 0b111_1111).truncate::<u8>();
+        let rd_bits = ((instruction >> 7) & 0x1f).truncate::<u8>();
+        let funct3 = ((instruction >> 12) & 0b111).truncate::<u8>();
+        let rs1_bits = ((instruction >> 15) & 0x1f).truncate::<u8>();
+        let rs2_bits = ((instruction >> 20) & 0x1f).truncate::<u8>();
+        let funct7 = ((instruction >> 25) & 0b111_1111).truncate::<u8>();
+        let funct6 = ((instruction >> 26) & 0b11_1111).truncate::<u8>();
 
         match opcode {
             // R-type
@@ -70,7 +70,7 @@ where
                 let rd = Reg::from_bits(rd_bits)?;
                 let rs1 = Reg::from_bits(rs1_bits)?;
                 // shamt is 6 bits: [25:20]
-                let shamt = Shamt::<u64>::new(((instruction >> 20) & 0x3f) as u8)?;
+                let shamt = Shamt::<u64>::new(((instruction >> 20) & 0x3f).truncate::<u8>())?;
                 match (funct3, funct6) {
                     (0b001, 0b00_0010) => Some(Self::SlliUw { rd, rs1, shamt }),
                     _ => None,
@@ -118,7 +118,7 @@ where
 
     #[inline(always)]
     fn size(&self) -> u8 {
-        size_of::<u32>() as u8
+        const { size_of::<u32>().strict_cast::<u8>() }
     }
 }
 

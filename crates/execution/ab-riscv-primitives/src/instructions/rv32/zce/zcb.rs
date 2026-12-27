@@ -31,7 +31,7 @@ where
 {
     const OWN_ISA_EXTENSIONS: &'static [IsaExtension] = &[IsaExtension::new("zcb", 1, 0)];
 
-    const ALIGNMENT: u8 = align_of::<u16>() as u8;
+    const ALIGNMENT: u8 = align_of::<u16>().strict_cast::<u8>();
 
     type Hart = Hart;
 
@@ -43,7 +43,7 @@ where
 
     #[inline(always)]
     fn size(&self) -> u8 {
-        size_of::<u16>() as u8
+        const { size_of::<u16>().strict_cast::<u8>() }
     }
 }
 
@@ -109,7 +109,7 @@ where
 {
     const OWN_ISA_EXTENSIONS: &'static [IsaExtension] = &[];
 
-    const ALIGNMENT: u8 = align_of::<u16>() as u8;
+    const ALIGNMENT: u8 = align_of::<u16>().strict_cast::<u8>();
 
     type Hart = Hart;
 
@@ -122,21 +122,21 @@ where
             bits + 8
         }
 
-        let inst = instruction as u16;
+        let inst = instruction.truncate::<u16>();
         let quadrant = inst & 0b11;
-        let funct3 = ((inst >> 13) & 0b111) as u8;
+        let funct3 = ((inst >> 13) & 0b111).truncate::<u8>();
 
         match quadrant {
             // Q00 funct3=100: C.LBU / C.LHU / C.LH / C.SB / C.SH
             0b00 if funct3 == 0b100 => {
-                let sub = ((inst >> 10) & 0b111) as u8;
-                let rs1_bits = prime_reg_bits(((inst >> 7) & 0b111) as u8);
-                let rd_rs2_bits = prime_reg_bits(((inst >> 2) & 0b111) as u8);
+                let sub = ((inst >> 10) & 0b111).truncate::<u8>();
+                let rs1_bits = prime_reg_bits(((inst >> 7) & 0b111).truncate::<u8>());
+                let rd_rs2_bits = prime_reg_bits(((inst >> 2) & 0b111).truncate::<u8>());
 
                 match sub {
                     // C.LBU  uimm[1]=inst[5], uimm[0]=inst[6]
                     0b000 => {
-                        let uimm = ((((inst >> 5) & 1) << 1) | ((inst >> 6) & 1)) as u8;
+                        let uimm = ((((inst >> 5) & 1) << 1) | ((inst >> 6) & 1)).truncate::<u8>();
                         let rs1 = Reg::from_bits(rs1_bits)?;
                         let rd = Reg::from_bits(rd_rs2_bits)?;
                         Some(Self::CLbu { rd, rs1, uimm })
@@ -144,8 +144,8 @@ where
                     // C.LHU (funct1=inst[6]=0) / C.LH (funct1=inst[6]=1)
                     // uimm[1]=inst[5], uimm[0]=0 (halfword aligned)
                     0b001 => {
-                        let funct1 = ((inst >> 6) & 1) as u8;
-                        let uimm = (((inst >> 5) & 1) as u8) << 1;
+                        let funct1 = ((inst >> 6) & 1).truncate::<u8>();
+                        let uimm = ((inst >> 5) & 1).truncate::<u8>() << 1;
                         let rs1 = Reg::from_bits(rs1_bits)?;
                         let rd = Reg::from_bits(rd_rs2_bits)?;
                         if funct1 == 0 {
@@ -156,7 +156,7 @@ where
                     }
                     // C.SB  uimm[1]=inst[5], uimm[0]=inst[6]
                     0b010 => {
-                        let uimm = ((((inst >> 5) & 1) << 1) | ((inst >> 6) & 1)) as u8;
+                        let uimm = ((((inst >> 5) & 1) << 1) | ((inst >> 6) & 1)).truncate::<u8>();
                         let rs1 = Reg::from_bits(rs1_bits)?;
                         let rs2 = Reg::from_bits(rd_rs2_bits)?;
                         Some(Self::CSb { rs1, rs2, uimm })
@@ -166,7 +166,7 @@ where
                         if ((inst >> 6) & 1) != 0 {
                             None?;
                         }
-                        let uimm = (((inst >> 5) & 1) as u8) << 1;
+                        let uimm = ((inst >> 5) & 1).truncate::<u8>() << 1;
                         let rs1 = Reg::from_bits(rs1_bits)?;
                         let rs2 = Reg::from_bits(rd_rs2_bits)?;
                         Some(Self::CSh { rs1, rs2, uimm })
@@ -183,16 +183,16 @@ where
             //   0b10 => C.MUL, rs2' = inst[4:2]
             //   0b00, 0b01 => reserved
             0b01 if funct3 == 0b100 => {
-                let funct2_11_10 = ((inst >> 10) & 0b11) as u8;
+                let funct2_11_10 = ((inst >> 10) & 0b11).truncate::<u8>();
                 let bit12 = (inst >> 12) & 1;
 
                 if funct2_11_10 != 0b11 || bit12 == 0 {
                     None?;
                 }
 
-                let rd_rs1_bits = prime_reg_bits(((inst >> 7) & 0b111) as u8);
-                let funct2b = ((inst >> 5) & 0b11) as u8;
-                let rs2_sub = ((inst >> 2) & 0b111) as u8;
+                let rd_rs1_bits = prime_reg_bits(((inst >> 7) & 0b111).truncate::<u8>());
+                let funct2b = ((inst >> 5) & 0b11).truncate::<u8>();
+                let rs2_sub = ((inst >> 2) & 0b111).truncate::<u8>();
 
                 match funct2b {
                     // Unary ops: funct2b=0b11, sub-op in inst[4:2]
@@ -224,7 +224,7 @@ where
 
     #[inline(always)]
     fn size(&self) -> u8 {
-        size_of::<u16>() as u8
+        const { size_of::<u16>().strict_cast::<u8>() }
     }
 }
 

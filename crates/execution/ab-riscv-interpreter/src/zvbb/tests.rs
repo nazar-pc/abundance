@@ -125,7 +125,7 @@ fn vbrev_v_masked_v0_zeroes_undisturbed() {
     for i in 0..4 {
         write_elem(&mut state, VReg::V4, i, Vsew::E8, 0xAA);
         write_elem(&mut state, VReg::V2, i, Vsew::E8, 0xFF);
-        set_mask_bit(&mut state, VReg::V0, i as u32, false);
+        set_mask_bit(&mut state, VReg::V0, u32::try_from(i).unwrap(), false);
     }
     exec(
         &mut state,
@@ -149,7 +149,7 @@ fn vclz_v_masked_v0_zeroes_undisturbed() {
     for i in 0..4 {
         write_elem(&mut state, VReg::V4, i, Vsew::E8, 0xBB);
         write_elem(&mut state, VReg::V2, i, Vsew::E8, 0xFF);
-        set_mask_bit(&mut state, VReg::V0, i as u32, false);
+        set_mask_bit(&mut state, VReg::V0, u32::try_from(i).unwrap(), false);
     }
     exec(
         &mut state,
@@ -173,7 +173,7 @@ fn vctz_v_masked_v0_zeroes_undisturbed() {
     for i in 0..4 {
         write_elem(&mut state, VReg::V4, i, Vsew::E8, 0xCC);
         write_elem(&mut state, VReg::V2, i, Vsew::E8, 0xFF);
-        set_mask_bit(&mut state, VReg::V0, i as u32, false);
+        set_mask_bit(&mut state, VReg::V0, u32::try_from(i).unwrap(), false);
     }
     exec(
         &mut state,
@@ -197,7 +197,7 @@ fn vcpop_v_masked_v0_zeroes_undisturbed() {
     for i in 0..4 {
         write_elem(&mut state, VReg::V4, i, Vsew::E8, 0xDD);
         write_elem(&mut state, VReg::V2, i, Vsew::E8, 0xFF);
-        set_mask_bit(&mut state, VReg::V0, i as u32, false);
+        set_mask_bit(&mut state, VReg::V0, u32::try_from(i).unwrap(), false);
     }
     exec(
         &mut state,
@@ -223,7 +223,7 @@ fn vwsll_vv_masked_v0_zeroes_undisturbed() {
         write_elem(&mut state, VReg::V4, i, Vsew::E16, 0xBEEF);
         write_elem(&mut state, VReg::V2, i, Vsew::E8, 0xFF);
         write_elem(&mut state, VReg::V1, i, Vsew::E8, 4);
-        set_mask_bit(&mut state, VReg::V0, i as u32, false);
+        set_mask_bit(&mut state, VReg::V0, u32::try_from(i).unwrap(), false);
     }
     exec(
         &mut state,
@@ -316,7 +316,7 @@ fn vbrev_v_vm_true_ignores_v0() {
     let mut state = setup(Vl::new(2).unwrap(), Vsew::E8, Vlmul::M1);
     for i in 0..2 {
         write_elem(&mut state, VReg::V2, i, Vsew::E8, 0x80);
-        set_mask_bit(&mut state, VReg::V0, i as u32, false);
+        set_mask_bit(&mut state, VReg::V0, u32::try_from(i).unwrap(), false);
     }
     exec(
         &mut state,
@@ -1055,7 +1055,7 @@ fn vwsll_vi_masked_v0_all_active() {
     // vm=false, v0=all-ones: every element active, all written
     let mut state = setup(Vl::new(4).unwrap(), Vsew::E8, Vlmul::M1);
     for i in 0..4 {
-        set_mask_bit(&mut state, VReg::V0, i as u32, true);
+        set_mask_bit(&mut state, VReg::V0, u32::try_from(i).unwrap(), true);
         write_elem(&mut state, VReg::V2, i, Vsew::E8, 0x01);
     }
     exec(

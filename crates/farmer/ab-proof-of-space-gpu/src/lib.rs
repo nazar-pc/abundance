@@ -23,8 +23,10 @@
     const_convert,
     const_trait_impl,
     generic_const_items,
+    integer_casts,
     step_trait
 )]
+#![cfg_attr(test, feature(integer_widen_truncate))]
 #![expect(incomplete_features, reason = "generic_const_*")]
 #![cfg_attr(
     all(test, not(any(miri, target_arch = "spirv"))),

@@ -23,7 +23,7 @@ fn corrupt_shards(
     range: Range<usize>,
 ) {
     for index in range {
-        shards[index] = [index as u8; SHARD_BYTES];
+        shards[index] = [u8::try_from(index).unwrap(); SHARD_BYTES];
         present.unset(index);
     }
 }
@@ -162,7 +162,7 @@ fn scattered_shards() {
     // Same thing, but through shards that live inside a larger data structure
     let mut scattered_source: [Shard; NUM_SOURCE] = array::from_fn(|index| Shard {
         bytes: source_shards[index],
-        _unrelated_metadata: index as u32,
+        _unrelated_metadata: u32::try_from(index).unwrap(),
     });
     let mut scattered_parity = [Shard::default(); NUM_SOURCE];
     {
@@ -180,7 +180,7 @@ fn scattered_shards() {
     // Recovery through optional references, where missing parity shards have no memory at all
     let mut source_present = ShardsBitmap::<NUM_SOURCE>::all();
     for (index, shard) in scattered_source.iter_mut().enumerate().take(NUM_SHARDS / 4) {
-        shard.bytes = [index as u8; SHARD_BYTES];
+        shard.bytes = [u8::try_from(index).unwrap(); SHARD_BYTES];
         source_present.unset(index);
     }
 
@@ -282,7 +282,7 @@ fn large_shards() {
                    present: &ShardsBitmap<NUM_SOURCE>| {
         for (index, shard) in shards.iter_mut().enumerate() {
             if !present.get(index) {
-                shard.fill(index as u8);
+                shard.fill(u8::try_from(index).unwrap());
             }
         }
     };

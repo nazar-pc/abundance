@@ -379,13 +379,13 @@ fn pc_relative_hi_lo(offset: u64) -> (u32, u32) {
 }
 
 /// PLT header followed by a single entry, the same way as `lld` generates them
-fn plt_code(plt_address: u64, got_plt_address: u64) -> [u8; PLT_SIZE as usize] {
+fn plt_code(plt_address: u64, got_plt_address: u64) -> [u8; PLT_SIZE.strict_cast::<usize>()] {
     let (header_hi, header_lo) = pc_relative_hi_lo(got_plt_address - plt_address);
     let (entry_hi, entry_lo) = pc_relative_hi_lo(
         (got_plt_address + GOT_PLT_IMPORT_ENTRY_OFFSET) - (plt_address + PLT_HEADER_SIZE),
     );
 
-    let instructions: [u32; PLT_SIZE as usize / size_of::<u32>()] = [
+    let instructions: [u32; PLT_SIZE.strict_cast::<usize>() / size_of::<u32>()] = [
         // auipc t2, %pcrel_hi(.got.plt)
         0x0000_0397 | header_hi,
         // sub t1, t1, t3

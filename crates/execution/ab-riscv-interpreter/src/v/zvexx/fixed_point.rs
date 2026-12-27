@@ -1047,7 +1047,7 @@ where
                     sew,
                     |a, b, sew, vxrm, _vxsat| {
                         // Shift amount masked to log2(SEW) bits per spec §12.7
-                        let shamt = (b & u64::from(sew.bits_width() - 1)) as u32;
+                        let shamt = (b & u64::from(sew.bits_width() - 1)).truncate::<u32>();
                         let masked_a = a & zvexx_fixed_point_helpers::sew_mask(sew);
                         zvexx_fixed_point_helpers::rounded_srl(masked_a, shamt, vxrm)
                             & zvexx_fixed_point_helpers::sew_mask(sew)
@@ -1098,7 +1098,7 @@ where
                     vm,
                     sew,
                     |a, b, sew, vxrm, _vxsat| {
-                        let shamt = (b & u64::from(sew.bits_width() - 1)) as u32;
+                        let shamt = (b & u64::from(sew.bits_width() - 1)).truncate::<u32>();
                         let masked_a = a & zvexx_fixed_point_helpers::sew_mask(sew);
                         zvexx_fixed_point_helpers::rounded_srl(masked_a, shamt, vxrm)
                             & zvexx_fixed_point_helpers::sew_mask(sew)
@@ -1136,7 +1136,7 @@ where
                     sew.as_eew(),
                 )?;
                 // Immediate is unsigned 5-bit; mask to log2(SEW) here too
-                let shamt = (u64::from(imm) & u64::from(sew.bits_width() - 1)) as u32;
+                let shamt = (u64::from(imm) & u64::from(sew.bits_width() - 1)).truncate::<u32>();
                 zvexx_fixed_point_helpers::execute_fixed_point_op(
                     env,
                     vd,
@@ -1145,7 +1145,7 @@ where
                     vm,
                     sew,
                     |a, b, sew, vxrm, _vxsat| {
-                        let shamt = b as u32;
+                        let shamt = b.truncate::<u32>();
                         let masked_a = a & zvexx_fixed_point_helpers::sew_mask(sew);
                         zvexx_fixed_point_helpers::rounded_srl(masked_a, shamt, vxrm)
                             & zvexx_fixed_point_helpers::sew_mask(sew)
@@ -1197,7 +1197,7 @@ where
                     vm,
                     sew,
                     |a, b, sew, vxrm, _vxsat| {
-                        let shamt = (b & u64::from(sew.bits_width() - 1)) as u32;
+                        let shamt = (b & u64::from(sew.bits_width() - 1)).truncate::<u32>();
                         zvexx_fixed_point_helpers::rounded_sra(a, shamt, vxrm, sew)
                             & zvexx_fixed_point_helpers::sew_mask(sew)
                     },
@@ -1247,7 +1247,7 @@ where
                     vm,
                     sew,
                     |a, b, sew, vxrm, _vxsat| {
-                        let shamt = (b & u64::from(sew.bits_width() - 1)) as u32;
+                        let shamt = (b & u64::from(sew.bits_width() - 1)).truncate::<u32>();
                         zvexx_fixed_point_helpers::rounded_sra(a, shamt, vxrm, sew)
                             & zvexx_fixed_point_helpers::sew_mask(sew)
                     },
@@ -1283,7 +1283,7 @@ where
                     vs2,
                     sew.as_eew(),
                 )?;
-                let shamt = (u64::from(imm) & u64::from(sew.bits_width() - 1)) as u32;
+                let shamt = (u64::from(imm) & u64::from(sew.bits_width() - 1)).truncate::<u32>();
                 zvexx_fixed_point_helpers::execute_fixed_point_op(
                     env,
                     vd,
@@ -1292,7 +1292,7 @@ where
                     vm,
                     sew,
                     |a, b, sew, vxrm, _vxsat| {
-                        let shamt = b as u32;
+                        let shamt = b.truncate::<u32>();
                         zvexx_fixed_point_helpers::rounded_sra(a, shamt, vxrm, sew)
                             & zvexx_fixed_point_helpers::sew_mask(sew)
                     },

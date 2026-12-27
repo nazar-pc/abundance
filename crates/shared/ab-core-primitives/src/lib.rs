@@ -14,6 +14,8 @@
     gca_min_const_items,
     impl_restriction,
     inherent_associated_types,
+    integer_casts,
+    integer_widen_truncate,
     min_adt_const_params,
     mut_restriction,
     portable_simd,

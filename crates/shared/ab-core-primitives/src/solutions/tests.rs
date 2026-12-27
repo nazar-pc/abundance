@@ -57,7 +57,7 @@ impl TestSegment {
     fn new(shard_index: ShardIndex, local_segment_index: u64, seed: u8) -> Self {
         let record_roots = array::from_fn(|position| {
             let mut record_root = [seed; _];
-            record_root[0] = position as u8;
+            record_root[0] = u8::try_from(position).unwrap();
             record_root
         });
         let merkle_tree =
@@ -263,7 +263,7 @@ fn verify_piece() {
         Err(SolutionVerifyError::InvalidSeal)
     );
 
-    for segment_position in (0..segments.len() as u32).map(SegmentPosition::from) {
+    for segment_position in (0..u32::try_from(segments.len()).unwrap()).map(SegmentPosition::from) {
         let segment_index = PREVIOUS_MAX_SEGMENT_INDEX
             + SegmentIndex::ONE
             + SegmentIndex::from(u64::from(segment_position));
@@ -290,7 +290,7 @@ fn verify_piece() {
             );
 
             // A piece at the same position, but in a different segment of the same super segment
-            for other_segment_position in (0..segments.len() as u32)
+            for other_segment_position in (0..u32::try_from(segments.len()).unwrap())
                 .map(SegmentPosition::from)
                 .filter(|&other_segment_position| other_segment_position != segment_position)
             {

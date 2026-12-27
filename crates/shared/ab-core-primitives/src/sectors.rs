@@ -362,5 +362,5 @@ impl SBucket {
     /// S-bucket 0.
     pub const ZERO: SBucket = SBucket(0);
     /// Max s-bucket index
-    pub const MAX: SBucket = SBucket((Record::NUM_S_BUCKETS - 1) as u16);
+    pub const MAX: SBucket = SBucket((Record::NUM_S_BUCKETS - 1).strict_cast::<u16>());
 }

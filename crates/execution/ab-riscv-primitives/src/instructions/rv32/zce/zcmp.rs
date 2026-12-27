@@ -314,7 +314,7 @@ where
 {
     const OWN_ISA_EXTENSIONS: &'static [IsaExtension] = &[IsaExtension::new("zcmp", 1, 0)];
 
-    const ALIGNMENT: u8 = align_of::<u16>() as u8;
+    const ALIGNMENT: u8 = align_of::<u16>().strict_cast::<u8>();
 
     type Hart = Hart;
 
@@ -326,7 +326,7 @@ where
 
     #[inline(always)]
     fn size(&self) -> u8 {
-        size_of::<u16>() as u8
+        const { size_of::<u16>().strict_cast::<u8>() }
     }
 }
 
@@ -392,7 +392,7 @@ where
 {
     const OWN_ISA_EXTENSIONS: &'static [IsaExtension] = &[];
 
-    const ALIGNMENT: u8 = align_of::<u16>() as u8;
+    const ALIGNMENT: u8 = align_of::<u16>().strict_cast::<u8>();
 
     type Hart = Hart;
 
@@ -410,23 +410,23 @@ where
             }
         }
 
-        let inst = instruction as u16;
+        let inst = instruction.truncate::<u16>();
         let quadrant = inst & 0b11;
-        let funct3 = ((inst >> 13) & 0b111) as u8;
+        let funct3 = ((inst >> 13) & 0b111).truncate::<u8>();
 
         // All Zcmp instructions: Q10, funct3=101
         if quadrant != 0b10 || funct3 != 0b101 {
             None?;
         }
 
-        let funct2_12_11 = ((inst >> 11) & 0b11) as u8;
+        let funct2_12_11 = ((inst >> 11) & 0b11).truncate::<u8>();
 
         match funct2_12_11 {
             // CM.PUSH / CM.POP / CM.POPRETZ / CM.POPRET
             0b11 => {
-                let op_sel = ((inst >> 9) & 0b11) as u8;
-                let urlist = ZcmpUrlist::try_from_raw(((inst >> 4) & 0xf) as u8)?;
-                let spimm = ((inst >> 2) & 0b11) as u8;
+                let op_sel = ((inst >> 9) & 0b11).truncate::<u8>();
+                let urlist = ZcmpUrlist::try_from_raw(((inst >> 4) & 0xf).truncate::<u8>())?;
+                let spimm = ((inst >> 2) & 0b11).truncate::<u8>();
                 let stack_adj = urlist.stack_adj_base() + spimm * 16;
                 match op_sel {
                     0b00 => Some(Self::CmPush { urlist, stack_adj }),
@@ -442,9 +442,9 @@ where
                     None?;
                 }
 
-                let r1s_bits = ((inst >> 7) & 0b111) as u8;
-                let funct2 = ((inst >> 5) & 0b11) as u8;
-                let r2s_bits = ((inst >> 2) & 0b111) as u8;
+                let r1s_bits = ((inst >> 7) & 0b111).truncate::<u8>();
+                let funct2 = ((inst >> 5) & 0b11).truncate::<u8>();
+                let r2s_bits = ((inst >> 2) & 0b111).truncate::<u8>();
 
                 // Reg::from_bits returns None for registers inaccessible in the current ISA
                 // variant. Under RVE this covers field > 1 (i.e. r1sc/r2sc > 1 in the spec
@@ -473,7 +473,7 @@ where
 
     #[inline(always)]
     fn size(&self) -> u8 {
-        size_of::<u16>() as u8
+        const { size_of::<u16>().strict_cast::<u8>() }
     }
 }
 

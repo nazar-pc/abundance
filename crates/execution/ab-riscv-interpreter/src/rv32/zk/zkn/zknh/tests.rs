@@ -260,11 +260,14 @@ fn test_sha512sig0l_both_zero() {
 #[test]
 fn test_sha512sig0_consistent_with_u64() {
     let val: u64 = 0x1234_5678_90ab_cdef;
-    let lo = val as u32;
-    let hi = (val >> 32u8) as u32;
+    let lo = val.truncate::<u32>();
+    let hi = (val >> 32u8).truncate::<u32>();
     let u64_result = val.rotate_right(1) ^ val.rotate_right(8) ^ (val >> 7u8);
-    assert_eq!(ref_sha512sig0h(hi, lo), (u64_result >> 32u8) as u32);
-    assert_eq!(ref_sha512sig0l(lo, hi), u64_result as u32);
+    assert_eq!(
+        ref_sha512sig0h(hi, lo),
+        (u64_result >> 32u8).truncate::<u32>()
+    );
+    assert_eq!(ref_sha512sig0l(lo, hi), u64_result.truncate::<u32>());
 }
 
 // sha512sig1h  (rs1=HIGH, rs2=LOW)
@@ -365,11 +368,14 @@ fn test_sha512sig1l_both_zero() {
 #[test]
 fn test_sha512sig1_consistent_with_u64() {
     let val: u64 = 0xfedc_ba98_7654_3210;
-    let lo = val as u32;
-    let hi = (val >> 32u8) as u32;
+    let lo = val.truncate::<u32>();
+    let hi = (val >> 32u8).truncate::<u32>();
     let u64_result = val.rotate_right(19) ^ val.rotate_right(61) ^ (val >> 6u8);
-    assert_eq!(ref_sha512sig1h(hi, lo), (u64_result >> 32u8) as u32);
-    assert_eq!(ref_sha512sig1l(lo, hi), u64_result as u32);
+    assert_eq!(
+        ref_sha512sig1h(hi, lo),
+        (u64_result >> 32u8).truncate::<u32>()
+    );
+    assert_eq!(ref_sha512sig1l(lo, hi), u64_result.truncate::<u32>());
 }
 
 // sha512sum0r (rs1=LOW, rs2=HIGH)
@@ -400,9 +406,10 @@ fn test_sha512sum0r_simple() {
 fn test_sha512sum0r_consistent_with_u64() {
     // With rs1=lo (LOW) and rs2=hi (HIGH), input={rs2,rs1}={hi,lo}=val exactly
     let val: u64 = 0x1234_5678_90ab_cdef;
-    let lo = val as u32;
-    let hi = (val >> 32u8) as u32;
-    let expected_lo = (val.rotate_right(28) ^ val.rotate_right(34) ^ val.rotate_right(39)) as u32;
+    let lo = val.truncate::<u32>();
+    let hi = (val >> 32u8).truncate::<u32>();
+    let expected_lo =
+        (val.rotate_right(28) ^ val.rotate_right(34) ^ val.rotate_right(39)).truncate::<u32>();
     let mut state = initialize_state([Rv32ZknhInstruction::Sha512Sum0r {
         rd: Reg::A2,
         rs1: Reg::A0,
@@ -456,9 +463,10 @@ fn test_sha512sum1r_simple() {
 fn test_sha512sum1r_consistent_with_u64() {
     // With rs1=lo (LOW) and rs2=hi (HIGH), input={rs2,rs1}={hi,lo}=val exactly
     let val: u64 = 0x1234_5678_90ab_cdef;
-    let lo = val as u32;
-    let hi = (val >> 32u8) as u32;
-    let expected_lo = (val.rotate_right(14) ^ val.rotate_right(18) ^ val.rotate_right(41)) as u32;
+    let lo = val.truncate::<u32>();
+    let hi = (val >> 32u8).truncate::<u32>();
+    let expected_lo =
+        (val.rotate_right(14) ^ val.rotate_right(18) ^ val.rotate_right(41)).truncate::<u32>();
     let mut state = initialize_state([Rv32ZknhInstruction::Sha512Sum1r {
         rd: Reg::A2,
         rs1: Reg::A0,

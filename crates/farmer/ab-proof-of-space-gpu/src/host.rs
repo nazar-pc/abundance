@@ -322,8 +322,10 @@ impl RecordsEncoder for GpuRecordsEncoder {
                     if abort_early.load(Ordering::Relaxed) {
                         return None;
                     }
-                    let seed =
-                        sector_id.derive_evaluation_seed(PieceOffset::from(piece_offset as u16));
+                    let seed = sector_id.derive_evaluation_seed(PieceOffset::from(
+                        u16::try_from(piece_offset)
+                            .expect("Number of records was checked to fit into `u16` above; qed"),
+                    ));
                     let proof_hashes = match encoder_instance.create_proofs(&seed) {
                         Ok(proof_hashes) => proof_hashes,
                         Err(error) => {
@@ -384,7 +386,7 @@ fn encode_record(
         for (proof_offset, s_bucket) in s_buckets.into_iter().enumerate() {
             if num_used_proofs == Record::NUM_CHUNKS {
                 // Enough proofs collected, clear the rest of the bits
-                *record_chunks_used &= u8::MAX.unbounded_shr(u8::BITS - proof_offset as u32);
+                *record_chunks_used &= !(u8::MAX << proof_offset);
                 break;
             }
 
@@ -824,56 +826,56 @@ impl GpuRecordsEncoderInstance {
 
             cpass.set_bind_group(0, &self.bind_group_sort_buckets, &[]);
             cpass.set_pipeline(&self.compute_pipeline_sort_buckets);
-            cpass.dispatch_workgroups(NUM_BUCKETS as u32, 1, 1);
+            cpass.dispatch_workgroups(const { NUM_BUCKETS.strict_cast() }, 1, 1);
 
             cpass.set_bind_group(0, &self.bind_group_find_matches_and_compute_f2, &[]);
             cpass.set_pipeline(&self.compute_pipeline_find_matches_and_compute_f2);
-            cpass.dispatch_workgroups(NUM_MATCH_BUCKETS as u32, 1, 1);
+            cpass.dispatch_workgroups(const { NUM_MATCH_BUCKETS.strict_cast() }, 1, 1);
 
             cpass.set_bind_group(0, &self.bind_group_sort_buckets, &[]);
             cpass.set_pipeline(&self.compute_pipeline_sort_buckets);
-            cpass.dispatch_workgroups(NUM_BUCKETS as u32, 1, 1);
+            cpass.dispatch_workgroups(const { NUM_BUCKETS.strict_cast() }, 1, 1);
 
             cpass.set_bind_group(0, &self.bind_group_find_matches_and_compute_f3, &[]);
             cpass.set_pipeline(&self.compute_pipeline_find_matches_and_compute_f3);
-            cpass.dispatch_workgroups(NUM_MATCH_BUCKETS as u32, 1, 1);
+            cpass.dispatch_workgroups(const { NUM_MATCH_BUCKETS.strict_cast() }, 1, 1);
 
             cpass.set_bind_group(0, &self.bind_group_sort_buckets, &[]);
             cpass.set_pipeline(&self.compute_pipeline_sort_buckets);
-            cpass.dispatch_workgroups(NUM_BUCKETS as u32, 1, 1);
+            cpass.dispatch_workgroups(const { NUM_BUCKETS.strict_cast() }, 1, 1);
 
             cpass.set_bind_group(0, &self.bind_group_find_matches_and_compute_f4, &[]);
             cpass.set_pipeline(&self.compute_pipeline_find_matches_and_compute_f4);
-            cpass.dispatch_workgroups(NUM_MATCH_BUCKETS as u32, 1, 1);
+            cpass.dispatch_workgroups(const { NUM_MATCH_BUCKETS.strict_cast() }, 1, 1);
 
             cpass.set_bind_group(0, &self.bind_group_sort_buckets, &[]);
             cpass.set_pipeline(&self.compute_pipeline_sort_buckets);
-            cpass.dispatch_workgroups(NUM_BUCKETS as u32, 1, 1);
+            cpass.dispatch_workgroups(const { NUM_BUCKETS.strict_cast() }, 1, 1);
 
             cpass.set_bind_group(0, &self.bind_group_find_matches_and_compute_f5, &[]);
             cpass.set_pipeline(&self.compute_pipeline_find_matches_and_compute_f5);
-            cpass.dispatch_workgroups(NUM_MATCH_BUCKETS as u32, 1, 1);
+            cpass.dispatch_workgroups(const { NUM_MATCH_BUCKETS.strict_cast() }, 1, 1);
 
             cpass.set_bind_group(0, &self.bind_group_sort_buckets, &[]);
             cpass.set_pipeline(&self.compute_pipeline_sort_buckets);
-            cpass.dispatch_workgroups(NUM_BUCKETS as u32, 1, 1);
+            cpass.dispatch_workgroups(const { NUM_BUCKETS.strict_cast() }, 1, 1);
 
             cpass.set_bind_group(0, &self.bind_group_find_matches_and_compute_f6, &[]);
             cpass.set_pipeline(&self.compute_pipeline_find_matches_and_compute_f6);
-            cpass.dispatch_workgroups(NUM_MATCH_BUCKETS as u32, 1, 1);
+            cpass.dispatch_workgroups(const { NUM_MATCH_BUCKETS.strict_cast() }, 1, 1);
 
             cpass.set_bind_group(0, &self.bind_group_sort_buckets, &[]);
             cpass.set_pipeline(&self.compute_pipeline_sort_buckets);
-            cpass.dispatch_workgroups(NUM_BUCKETS as u32, 1, 1);
+            cpass.dispatch_workgroups(const { NUM_BUCKETS.strict_cast() }, 1, 1);
 
             cpass.set_bind_group(0, &self.bind_group_find_matches_and_compute_f7, &[]);
             cpass.set_pipeline(&self.compute_pipeline_find_matches_and_compute_f7);
-            cpass.dispatch_workgroups(NUM_MATCH_BUCKETS as u32, 1, 1);
+            cpass.dispatch_workgroups(const { NUM_MATCH_BUCKETS.strict_cast() }, 1, 1);
 
             cpass.set_bind_group(0, &self.bind_group_mark_found_proofs, &[]);
             cpass.set_pipeline(&self.compute_pipeline_mark_found_proofs);
             cpass.dispatch_workgroups(
-                NUM_S_BUCKETS as u32
+                const { NUM_S_BUCKETS.strict_cast::<u32>() }
                     / (mark_found_proofs::WORKGROUP_SIZE
                         * mark_found_proofs::S_BUCKETS_PER_INVOCATION),
                 1,
@@ -883,32 +885,40 @@ impl GpuRecordsEncoderInstance {
             cpass.set_bind_group(0, &self.bind_group_select_proof_targets, &[]);
             cpass.set_pipeline(&self.compute_pipeline_select_proof_targets);
             cpass.dispatch_workgroups(
-                NUM_S_BUCKETS as u32 / select_proof_targets::WORKGROUP_SIZE,
+                const { NUM_S_BUCKETS.strict_cast::<u32>() } / select_proof_targets::WORKGROUP_SIZE,
                 1,
                 1,
             );
 
             cpass.set_bind_group(0, &self.bind_group_find_proofs, &[]);
             cpass.set_pipeline(&self.compute_pipeline_find_proofs);
-            cpass.dispatch_workgroups(NUM_CHUNKS as u32 / find_proofs::WORKGROUP_SIZE, 1, 1);
+            cpass.dispatch_workgroups(
+                const { NUM_CHUNKS.strict_cast::<u32>() } / find_proofs::WORKGROUP_SIZE,
+                1,
+                1,
+            );
 
             cpass.set_bind_group(0, &self.bind_group_hash_proofs, &[]);
             cpass.set_pipeline(&self.compute_pipeline_hash_proofs);
-            cpass.dispatch_workgroups(NUM_CHUNKS as u32 / hash_proofs::WORKGROUP_SIZE, 1, 1);
+            cpass.dispatch_workgroups(
+                const { NUM_CHUNKS.strict_cast::<u32>() } / hash_proofs::WORKGROUP_SIZE,
+                1,
+                1,
+            );
         }
 
         encoder.copy_buffer_to_buffer(
             &self.found_proofs_gpu,
             0,
             &self.proof_hashes_host,
-            offset_of!(ProofHashes, found_proofs) as BufferAddress,
+            BufferAddress::cast_from(offset_of!(ProofHashes, found_proofs)),
             self.found_proofs_gpu.size(),
         );
         encoder.copy_buffer_to_buffer(
             &self.proof_hashes_gpu,
             0,
             &self.proof_hashes_host,
-            offset_of!(ProofHashes, hashes) as BufferAddress,
+            BufferAddress::cast_from(offset_of!(ProofHashes, hashes)),
             BufferAddress::cast_from(size_of::<[Blake3Hash; NUM_CHUNKS]>()),
         );
 

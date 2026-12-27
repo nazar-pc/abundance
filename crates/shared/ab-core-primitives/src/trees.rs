@@ -105,7 +105,7 @@ const {
 }
 
 /// Number of bits in [`Address`], which is the number of levels of state sparse Merkle Trees
-const ADDRESS_BITS: u8 = Address::SIZE as u8 * u8::BITS as u8;
+const ADDRESS_BITS: u8 = (Address::SIZE * u8::BITS).strict_cast::<u8>();
 /// Number of leaves of [`SealKeyCommitmentsMerkleTree`], one per seal key
 const SEAL_KEY_COMMITMENTS_LEAVES: usize = 2usize.pow(WotsPlusCSealKeyIndex::NUM_KEYS.ilog2());
 

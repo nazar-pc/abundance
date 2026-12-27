@@ -215,7 +215,7 @@ where
                 imm,
             } => {
                 let addr = rs1_value.wrapping_add(i32::from(imm).cast_unsigned());
-                memory.write(u64::from(addr), rs2_value as u8)?;
+                memory.write(u64::from(addr), rs2_value.truncate::<u8>())?;
                 ExecutionResult::ContinueNoWrite
             }
             Self::Sh {
@@ -224,7 +224,7 @@ where
                 imm,
             } => {
                 let addr = rs1_value.wrapping_add(i32::from(imm).cast_unsigned());
-                memory.write(u64::from(addr), rs2_value as u16)?;
+                memory.write(u64::from(addr), rs2_value.truncate::<u16>())?;
                 ExecutionResult::ContinueNoWrite
             }
             Self::Sw {
@@ -322,7 +322,7 @@ where
             },
 
             Self::Auipc { rd, imm } => {
-                let old_pc = program_counter.old_pc(size_of::<u32>() as u8);
+                let old_pc = program_counter.old_pc(const { size_of::<u32>().strict_cast::<u8>() });
                 ExecutionResult::Continue {
                     rd,
                     value: old_pc.wrapping_add(imm.to_i32().cast_unsigned()),
@@ -348,12 +348,15 @@ where
             }
 
             Self::Ecall => env.handle_ecall(regs, memory, program_counter),
-            Self::Ebreak => {
-                env.handle_ebreak(regs, memory, program_counter, size_of::<u32>() as u8)
-            }
+            Self::Ebreak => env.handle_ebreak(
+                regs,
+                memory,
+                program_counter,
+                const { size_of::<u32>().strict_cast::<u8>() },
+            ),
 
             Self::Unimp => {
-                let old_pc = program_counter.old_pc(size_of::<u32>() as u8);
+                let old_pc = program_counter.old_pc(const { size_of::<u32>().strict_cast::<u8>() });
                 ExecutionResult::Err(ExecutionError::IllegalInstruction {
                     address: PackedAddress::new(old_pc),
                 })

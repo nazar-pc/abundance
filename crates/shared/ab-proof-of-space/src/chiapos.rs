@@ -681,7 +681,8 @@ where
                     - (usize::from(K) + offset_in_bits % usize::cast_from(u8::BITS)));
             // Convert to the desired type and clear extra bits
             let x = X::from(
-                pre_x as u32 & (u32::MAX >> (usize::cast_from(u32::BITS) - usize::from(K))),
+                pre_x.truncate::<u32>()
+                    & (u32::MAX >> (usize::cast_from(u32::BITS) - usize::from(K))),
             );
 
             let y = compute_f1::<K>(x, seed);

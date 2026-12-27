@@ -59,7 +59,7 @@ impl VirtualMemory for TestMemory {
                 .data
                 .as_ptr()
                 .cast::<T>()
-                .byte_add(offset as usize)
+                .byte_add(usize::try_from(offset).unwrap())
                 .read_unaligned())
         }
     }
@@ -70,7 +70,7 @@ impl VirtualMemory for TestMemory {
     {
         // SAFETY: Guaranteed by function contract
         unsafe {
-            let offset = address.unchecked_sub(self.base_addr) as usize;
+            let offset = usize::try_from(address.unchecked_sub(self.base_addr)).unwrap();
             self.data
                 .as_ptr()
                 .cast::<T>()
@@ -89,7 +89,7 @@ impl VirtualMemory for TestMemory {
         }
 
         self.data
-            .get(offset as usize..)
+            .get(usize::try_from(offset).unwrap()..)
             .and_then(|data| data.get(..usize::cast_from(len)))
             .ok_or(VirtualMemoryError::OutOfBoundsRead { address })
     }
@@ -103,7 +103,10 @@ impl VirtualMemory for TestMemory {
             return &[];
         }
 
-        let remaining = self.data.get(offset as usize..).unwrap_or_default();
+        let remaining = self
+            .data
+            .get(usize::try_from(offset).unwrap()..)
+            .unwrap_or_default();
         remaining.get(..usize::cast_from(len)).unwrap_or(remaining)
     }
 
@@ -124,7 +127,7 @@ impl VirtualMemory for TestMemory {
             self.data
                 .as_mut_ptr()
                 .cast::<T>()
-                .byte_add(offset as usize)
+                .byte_add(usize::try_from(offset).unwrap())
                 .write_unaligned(value);
         }
 
@@ -142,7 +145,7 @@ impl VirtualMemory for TestMemory {
 
         let len = data.len();
         self.data
-            .get_mut(offset as usize..)
+            .get_mut(usize::try_from(offset).unwrap()..)
             .and_then(|data| data.get_mut(..len))
             .ok_or(VirtualMemoryError::OutOfBoundsWrite { address })?
             .copy_from_slice(data);
@@ -221,7 +224,7 @@ where
 
         let Some(&maybe_instruction) = self
             .instructions
-            .get((self.pc - self.base_address) as usize / size_of::<u16>())
+            .get(usize::try_from(self.pc - self.base_address).unwrap() / size_of::<u16>())
         else {
             return FetchInstructionResult::Break;
         };

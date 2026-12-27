@@ -32,7 +32,7 @@ fn file_with_bytes(len: usize) -> (tempfile::TempDir, DirectIoFile, Vec<u8>) {
     let tempdir = tempdir().unwrap();
     let file_path = tempdir.as_ref().join("file.bin");
     let bytes = (0..len)
-        .map(|index| (index % 251) as u8)
+        .map(|index| u8::try_from(index % 251).unwrap())
         .collect::<Vec<_>>();
     fs::write(&file_path, &bytes).unwrap();
 
@@ -67,7 +67,7 @@ fn read_at() {
         (page * 2, page),
     ] {
         let read = file
-            .read_at(buffer, len as u32, u64::cast_from(offset))
+            .read_at(buffer, u32::try_from(len).unwrap(), u64::cast_from(offset))
             .unwrap_or_else(|error| panic!("Offset {offset}, len {len}: {error}"));
         assert_eq!(read.as_slice(), &bytes[offset..][..len], "Offset {offset}");
         assert_eq!(
@@ -164,7 +164,7 @@ fn write_at() {
         (page + 3, page * 2 - 3),
     ] {
         let contents = (0..len)
-            .map(|index| (index % 239) as u8 ^ 0xff)
+            .map(|index| u8::try_from(index % 239).unwrap() ^ 0xff)
             .collect::<Vec<_>>();
         let buffer = file
             .write_at(buffer_at(&contents, offset), u64::cast_from(offset))
@@ -173,7 +173,7 @@ fn write_at() {
 
         bytes[offset..][..len].copy_from_slice(&contents);
         let read = file
-            .read_at(OwnedPages::EMPTY, bytes.len() as u32, 0)
+            .read_at(OwnedPages::EMPTY, u32::try_from(bytes.len()).unwrap(), 0)
             .unwrap();
         assert_eq!(
             read.as_slice(),
@@ -188,7 +188,7 @@ fn write_at() {
         .unwrap();
     file.write_at(read, u64::cast_from(page) + 5).unwrap();
     let read = file
-        .read_at(OwnedPages::EMPTY, bytes.len() as u32, 0)
+        .read_at(OwnedPages::EMPTY, u32::try_from(bytes.len()).unwrap(), 0)
         .unwrap();
     assert_eq!(read.as_slice(), bytes.as_slice());
 

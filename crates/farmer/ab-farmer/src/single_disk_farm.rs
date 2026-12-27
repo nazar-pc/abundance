@@ -107,8 +107,8 @@ const NEW_SEGMENT_PROCESSING_DELAY: Duration = Duration::from_mins(10);
 /// Maximum number of sector metadata entries read from the metadata file at once, about 1 MiB
 const SECTOR_METADATA_READ_BATCH: u16 = {
     let batch = 1024 * 1024 / SectorMetadataChecksummed::disk_size();
-    assert!(batch > 0 && batch <= usize::from(u16::MAX));
-    batch as u16
+    assert!(batch > 0);
+    batch.strict_cast::<u16>()
 };
 
 /// Size of an entry with metadata of one sector in the metadata file
@@ -720,7 +720,8 @@ impl AllocatedSpaceDistribution {
                 - fixed_space_usage
                 - plot_file_size
                 - (sector_metadata_size * target_sector_count);
-            (cache_space / u64::from(DiskPieceCache::element_size())) as u32
+            // Offsets in the cache are `u32`, so space past the last of them is not used
+            (cache_space / u64::from(DiskPieceCache::element_size())).saturating_truncate::<u32>()
         } else {
             0
         };

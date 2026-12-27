@@ -378,7 +378,7 @@ impl<'a> BlockHeaderConsensusParameters<'a> {
         // Next solution range
         + <SolutionRange as TrivialType>::SIZE
         // PoT parameters change
-        + size_of::<BlockHeaderPotParametersChange>() as u32;
+        + size_of::<BlockHeaderPotParametersChange>().strict_cast::<u32>();
     /// Bitmask for presence of `super_segment_root` field
     pub const SUPER_SEGMENT_ROOT_MASK: u8 = 0b0000_0001;
     /// Bitmask for presence of `next_solution_range` field

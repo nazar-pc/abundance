@@ -64,7 +64,7 @@ pub fn verify(
     iterations: NonZeroU32,
     checkpoints: &PotCheckpoints,
 ) -> Result<bool, PotError> {
-    let num_checkpoints = checkpoints.len() as u32;
+    let num_checkpoints = u32::from(PotCheckpoints::NUM_CHECKPOINTS.get());
     if !iterations.get().is_multiple_of(num_checkpoints * 2) {
         return Err(PotError::NotMultipleOfCheckpoints {
             iterations,

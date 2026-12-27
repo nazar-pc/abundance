@@ -71,6 +71,7 @@
     gca_macroless_args,
     gca_min_const_items,
     generic_const_items,
+    integer_casts,
     mut_restriction,
     ptr_as_uninit
 )]

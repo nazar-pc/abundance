@@ -445,18 +445,25 @@ fn extract_host_call_fn_offset(
         ));
     }
     let host_call_fn_offset = host_call_fn.offset;
-    input_file
-        .get(host_call_fn_offset as usize..)
-        .with_context(|| {
-            format!(
-                "Host call address {host_call_fn_offset} out of range of input file ({} bytes)",
-                input_file.len()
-            )
-        })?
-        .get(..host_call_fn.size as usize)
-        .context("Not enough bytes to get instructions of host call function")?;
+    file_range(input_file, host_call_fn_offset, host_call_fn.size)
+        .context("Failed to get instructions of host call function")?;
 
     Ok(host_call_fn_offset)
+}
+
+/// Get `size` bytes of the input file at `offset`
+fn file_range(input_file: &[u8], offset: u64, size: u64) -> anyhow::Result<&[u8]> {
+    // Offsets and sizes that don't fit into `usize` are out of range of the input file too
+    usize::try_from(offset)
+        .ok()
+        .zip(usize::try_from(size).ok())
+        .and_then(|(offset, size)| input_file.get(offset..)?.get(..size))
+        .with_context(|| {
+            format!(
+                "Offset {offset} with size {size} is out of range of input file ({} bytes)",
+                input_file.len()
+            )
+        })
 }
 
 fn parse_metadata_methods(
@@ -543,16 +550,8 @@ pub fn convert(input_file: &[u8]) -> anyhow::Result<Vec<u8>> {
         ));
     }
 
-    let metadata_bytes = input_file
-        .get(metadata_section_offset as usize..)
-        .with_context(|| {
-            format!(
-                "Metadata offset {metadata_section_offset} out of range of input file ({} bytes)",
-                input_file.len()
-            )
-        })?
-        .get(..metadata_section_size as usize)
-        .with_context(|| format!("Metadata size {metadata_section_size} is invalid"))?;
+    let metadata_bytes = file_range(input_file, metadata_section_offset, metadata_section_size)
+        .context("Failed to get metadata section")?;
 
     let metadata_methods = parse_metadata_methods(&mut parsed_exports, metadata_bytes)?;
 
@@ -626,29 +625,26 @@ pub fn convert(input_file: &[u8]) -> anyhow::Result<Vec<u8>> {
         output_file.extend_from_slice(contract_file_function_metadata.as_bytes());
     }
 
+    let rodata_bytes = file_range(input_file, rodata_section_offset, rodata_section_size)
+        .context("Failed to get `.rodata` section")?;
+    let code_bytes = file_range(input_file, code_section_offset, code_section_size)
+        .context("Failed to get `.text` section")?;
+    let metadata_rodata_padding = usize::try_from(metadata_rodata_padding)
+        .context("Padding between metadata and `.rodata` sections is too large")?;
+
     // Write `ab-contract-metadata` and `.rodata` sections with possible padding between them
     if metadata_section_offset < rodata_section_offset {
-        output_file.extend_from_slice(
-            &input_file[metadata_section_offset as usize..][..metadata_section_size as usize],
-        );
-        output_file.extend(iter::repeat_n(0, metadata_rodata_padding as usize));
-        output_file.extend_from_slice(
-            &input_file[rodata_section_offset as usize..][..rodata_section_size as usize],
-        );
+        output_file.extend_from_slice(metadata_bytes);
+        output_file.extend(iter::repeat_n(0, metadata_rodata_padding));
+        output_file.extend_from_slice(rodata_bytes);
     } else {
-        output_file.extend_from_slice(
-            &input_file[rodata_section_offset as usize..][..rodata_section_size as usize],
-        );
-        output_file.extend(iter::repeat_n(0, metadata_rodata_padding as usize));
-        output_file.extend_from_slice(
-            &input_file[metadata_section_offset as usize..][..metadata_section_size as usize],
-        );
+        output_file.extend_from_slice(rodata_bytes);
+        output_file.extend(iter::repeat_n(0, metadata_rodata_padding));
+        output_file.extend_from_slice(metadata_bytes);
     }
 
     // Write `.text` section
-    output_file.extend_from_slice(
-        &input_file[code_section_offset as usize..][..code_section_size as usize],
-    );
+    output_file.extend_from_slice(code_bytes);
 
     // TODO: Compress with zstd? If so, then read-only data can be expanded to the real size from
     //  the very beginning, such that after decompression it'll already have correct layout.
