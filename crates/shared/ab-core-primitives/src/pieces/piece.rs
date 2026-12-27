@@ -5,7 +5,6 @@ use crate::pieces::{InnerPiece, PieceHeader, Record};
 use ab_aligned_buffer::alignment::{Align1, Alignment};
 use ab_aligned_buffer::{OwnedAlignedBuffer, SharedAlignedBuffer};
 use ab_io_type::trivial_type::TrivialType;
-use cast_as::CastFrom;
 use core::fmt;
 use core::hash::{Hash, Hasher};
 use core::ops::{Deref, DerefMut};
@@ -282,10 +281,7 @@ impl Piece {
     /// Size of a piece (in bytes)
     pub const SIZE: usize = InnerPiece::SIZE;
     /// [`Self::SIZE`] as `u32`, the type of lengths of buffers
-    pub(super) const SIZE_U32: u32 = {
-        assert!(Self::SIZE <= usize::cast_from(u32::MAX));
-        Self::SIZE as u32
-    };
+    pub(super) const SIZE_U32: u32 = Self::SIZE.strict_cast::<u32>();
 
     /// Create a piece from its header and record.
     ///

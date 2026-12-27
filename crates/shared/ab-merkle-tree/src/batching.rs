@@ -1,6 +1,7 @@
 //! Helpers for hashing many pairs of nodes at once
 
 use crate::MerkleHasher;
+use cast_as::CastFrom;
 use core::mem::MaybeUninit;
 use core::{hint, mem};
 
@@ -25,6 +26,15 @@ pub(crate) const BUFFER_NUM_LEAVES<H: MerkleHasher>: usize = if PARALLEL_PAIRS::
 } else {
     PARALLEL_PAIRS::<H> * 8
 };
+
+/// Offset of the leaf with `leaf_index` in a buffer with `NUM_LEAVES` leaves, which is flushed
+/// every time it is filled to the end
+#[inline(always)]
+#[cfg_attr(feature = "no-panic", no_panic::no_panic)]
+pub(crate) fn buffer_offset<const NUM_LEAVES: usize>(leaf_index: u128) -> usize {
+    usize::try_from(leaf_index % u128::cast_from(NUM_LEAVES))
+        .expect("Remainder is smaller than the divisor, which is `usize`; qed")
+}
 
 // TODO: Combine `NUM_PAIRS` and `NUM_LEAVES` into a single generic parameter once compiler is
 //  smart enough to deal with it

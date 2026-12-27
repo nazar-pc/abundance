@@ -292,7 +292,7 @@ impl OwnedIntermediateShardBlockInfo {
                         + own_segments.map_or_default(|own_segments| {
                             LocalSegmentIndex::SIZE
                                 + u32::from(own_segments.num_segment_roots().get())
-                                    * SegmentRoot::SIZE as u32
+                                    * <SegmentRoot as TrivialType>::SIZE
                         }),
                 ),
                 |(num_leaf_shard_blocks_with_segments, capacity),
@@ -305,7 +305,7 @@ impl OwnedIntermediateShardBlockInfo {
                                 + ShardIndex::SIZE
                                 + LocalSegmentIndex::SIZE
                                 + u32::from(own_segments.num_segment_roots().get())
-                                    * SegmentRoot::SIZE as u32,
+                                    * <SegmentRoot as TrivialType>::SIZE,
                         )?,
                     ))
                 },
@@ -444,7 +444,8 @@ impl OwnedLeafShardBlockInfo {
             + <Blake3Hash as TrivialType>::SIZE
             + own_segments.map_or_default(|own_segments| {
                 LocalSegmentIndex::SIZE
-                    + u32::from(own_segments.num_segment_roots().get()) * SegmentRoot::SIZE as u32
+                    + u32::from(own_segments.num_segment_roots().get())
+                        * <SegmentRoot as TrivialType>::SIZE
             });
 
         let mut buffer = OwnedAlignedBuffer::with_capacity(capacity);
@@ -631,7 +632,7 @@ impl OwnedBeaconChainBody {
 
         // PoT checkpoints that don't fit into `u32` can't fit into a body either
         let pot_checkpoints_size = num_pot_checkpoints
-            .checked_mul(PotCheckpoints::SIZE as u32)
+            .checked_mul(<PotCheckpoints as TrivialType>::SIZE)
             .ok_or(OwnedBeaconChainBodyError::BlockBodyIsTooLarge)?;
         let fixed_size = (
             // Number of PoT checkpoints
@@ -641,7 +642,7 @@ impl OwnedBeaconChainBody {
                 // Local segment index of the first own segment root
                 + if num_own_segment_roots > 0 { LocalSegmentIndex::SIZE } else { 0 }
                 // Own segment roots
-                + u32::from(num_own_segment_roots) * SegmentRoot::SIZE as u32
+                + u32::from(num_own_segment_roots) * <SegmentRoot as TrivialType>::SIZE
                 // Number of intermediate shard blocks
                 + u16::SIZE
                 // Numbers of own segment roots, leaf shard blocks and leaf shard blocks with
@@ -952,7 +953,7 @@ impl OwnedIntermediateShardBody {
                     // Local segment index of the first own segment root
                     + if num_own_segment_roots > 0 { LocalSegmentIndex::SIZE } else { 0 }
                     // Own segment roots
-                    + u32::from(num_own_segment_roots) * SegmentRoot::SIZE as u32
+                    + u32::from(num_own_segment_roots) * <SegmentRoot as TrivialType>::SIZE
                     // Number of leaf shard blocks
                     + u16::SIZE
                     // Numbers of own segment roots of each block
@@ -1162,7 +1163,7 @@ impl OwnedLeafShardBody {
                         0
                     }
                     // Own segment roots
-                    + u32::from(num_own_segment_roots) * SegmentRoot::SIZE as u32
+                    + u32::from(num_own_segment_roots) * <SegmentRoot as TrivialType>::SIZE
                     // Number of transactions
                     + u32::SIZE
             )

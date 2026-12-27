@@ -26,7 +26,7 @@ impl MerkleHasher for TreeSizeHasher {
     fn hash_pair(&self, pair: &[[u8; 32]; 2]) -> [u8; 32] {
         let Self(num_leaves) = self;
         let [mut left, _right] = *pair;
-        left[0] ^= *num_leaves as u8;
+        left[0] ^= num_leaves.to_le_bytes()[0];
         left
     }
 }

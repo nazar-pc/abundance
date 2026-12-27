@@ -82,7 +82,7 @@ fn piece_reconstruction_works() {
     // The whole segment is reconstructed for each piece, so only do it for one source and one
     // parity piece
     for missing_position in [missing_positions.start, missing_positions.end - 1] {
-        let piece_position = PiecePosition::from(missing_position as u8);
+        let piece_position = PiecePosition::from(u8::try_from(missing_position).unwrap());
         let reconstructed_piece = reconstructor
             .reconstruct_piece(&maybe_pieces, piece_position)
             .unwrap();
@@ -146,7 +146,7 @@ fn piece_reconstruction_from_parity_pieces_works() {
         let reconstructed_piece = reconstructor
             .reconstruct_piece(
                 &maybe_pieces,
-                PiecePosition::from(missing_piece_position as u8),
+                PiecePosition::from(u8::try_from(missing_piece_position).unwrap()),
             )
             .unwrap();
 

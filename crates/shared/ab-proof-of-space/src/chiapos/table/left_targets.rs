@@ -102,8 +102,9 @@ impl LeftTargets {
             .zip(self.squares.as_chunks::<SIMD_FACTOR>().0)
             .enumerate()
         {
-            let ms = Simd::splat((index * SIMD_FACTOR) as u16)
-                + Simd::from_array(array::from_fn(|offset| offset as u16));
+            // Doesn't truncate, all indices are below `PARAM_M`
+            let ms = Simd::splat((index * SIMD_FACTOR).truncate::<u16>())
+                + Simd::from_array(array::from_fn(usize::truncate::<u16>));
 
             let target_c = Self::add_mod(c, ms, param_b);
             let target_d = Self::add_mod(d, Simd::from_array(*squares), param_c);
@@ -128,7 +129,8 @@ impl LeftTargets {
         let param_b = Simd::splat(PARAM_B);
         let param_c = Simd::splat(PARAM_C);
 
-        let ms = Simd::from_array(array::from_fn(|m| m as u16));
+        // Doesn't truncate, all indices are below `PARAM_M`
+        let ms = Simd::from_array(array::from_fn(usize::truncate::<u16>));
 
         let target_c = Self::add_mod(c, ms, param_b);
         let target_d = Self::add_mod(d, Simd::from_array(*self.squares), param_c);

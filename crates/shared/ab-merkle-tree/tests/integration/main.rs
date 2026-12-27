@@ -6,7 +6,8 @@
     derive_const,
     gca_const_items,
     gca_macroless_args,
-    gca_min_const_items
+    gca_min_const_items,
+    integer_casts
 )]
 
 mod balanced;

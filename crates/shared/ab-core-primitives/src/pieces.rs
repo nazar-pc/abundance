@@ -146,7 +146,8 @@ impl PieceIndex {
     /// Position of a piece in a segment
     #[inline]
     pub fn position(&self) -> PiecePosition {
-        PiecePosition::from((self.0 % u64::cast_from(RecordedHistorySegment::NUM_PIECES)) as u8)
+        let position = self.0 % u64::cast_from(RecordedHistorySegment::NUM_PIECES);
+        PiecePosition::from(u8::try_from(position).expect("There are 256 pieces in a segment; qed"))
     }
 }
 

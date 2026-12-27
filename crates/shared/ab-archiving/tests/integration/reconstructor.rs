@@ -15,6 +15,7 @@ use ab_core_primitives::segments::{
 use ab_core_primitives::shard::ShardIndex;
 use ab_erasure_coding::ErasureCoding;
 use ab_io_type::trivial_type::TrivialType;
+use cast_as::CastFrom;
 use chacha20::ChaCha8Rng;
 use chacha20::rand_core::{Rng, SeedableRng};
 use core::num::NonZeroU32;
@@ -617,7 +618,12 @@ fn blocks_completed_at_segment_end() {
         let expected_blocks = |block_numbers: &[usize]| {
             block_numbers
                 .iter()
-                .map(|&block_number| (block_number as u64, blocks[block_number].as_slice()))
+                .map(|&block_number| {
+                    (
+                        u64::cast_from(block_number),
+                        blocks[block_number].as_slice(),
+                    )
+                })
                 .collect::<Vec<_>>()
         };
         let pieces = pieces_to_option_of_pieces(&derived_segment.pieces);

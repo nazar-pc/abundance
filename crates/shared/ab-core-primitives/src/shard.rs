@@ -323,7 +323,10 @@ impl NumShards {
         leaf_shards_per_intermediate_shard: NonZeroU16,
     ) -> Option<Self> {
         if intermediate_shards.get()
-            > (*INTERMEDIATE_SHARDS_RANGE.end() - *INTERMEDIATE_SHARDS_RANGE.start() + 1) as u16
+            > const {
+                (*INTERMEDIATE_SHARDS_RANGE.end() - *INTERMEDIATE_SHARDS_RANGE.start() + 1)
+                    .strict_cast::<u16>()
+            }
         {
             return None;
         }

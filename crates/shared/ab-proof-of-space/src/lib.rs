@@ -12,6 +12,8 @@
     generic_const_items,
     impl_restriction,
     inherent_associated_types,
+    integer_casts,
+    integer_widen_truncate,
     mut_restriction,
     portable_simd,
     step_trait
@@ -107,7 +109,7 @@ impl PosProofs {
     ) -> Option<usize> {
         let bits_offset = usize::from(s_bucket);
         let found_proofs_byte_offset = bits_offset / usize::cast_from(u8::BITS);
-        let found_proofs_bit_offset = bits_offset as u32 % u8::BITS;
+        let found_proofs_bit_offset = u32::from(u16::from(s_bucket)) % u8::BITS;
         let (found_proofs_before, found_proofs_after) =
             found_proofs.split_at(found_proofs_byte_offset);
         if (found_proofs_after[0] & (1 << found_proofs_bit_offset)) == 0 {

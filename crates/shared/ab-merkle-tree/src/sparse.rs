@@ -5,7 +5,7 @@
 //! hashing function is customized and returns all zeroes when both left and right branch are all
 //! zeroes, otherwise inner nodes are hashed like in a Balanced Merkle Tree.
 
-use crate::batching::{BUFFER_NUM_LEAVES, PARALLEL_PAIRS, perfect_subtree_root};
+use crate::batching::{BUFFER_NUM_LEAVES, PARALLEL_PAIRS, buffer_offset, perfect_subtree_root};
 use crate::{MerkleHasher, SizeIndependentMerkleHasher};
 use cast_as::CastFrom;
 use core::marker::PhantomCovariant;
@@ -382,7 +382,7 @@ where
                     Leaf::Occupied { leaf } => *leaf,
                     Leaf::OccupiedOwned { leaf } => leaf,
                     Leaf::Empty { skip_count } => {
-                        let buffer_end = num_leaves as usize % BUFFER_NUM_LEAVES::<H>;
+                        let buffer_end = buffer_offset::<{ BUFFER_NUM_LEAVES::<H> }>(num_leaves);
                         if buffer_start != buffer_end {
                             // SAFETY: Leaves were written to the buffer from `buffer_start` up to
                             // the index of the current leaf
@@ -402,14 +402,12 @@ where
                         // after them
                         num_leaves =
                             Self::checked_skip(&mut processed_some, num_leaves, skip_count.get())?;
-                        // Truncation keeps the lowest bits, which are the index in the buffer
-                        buffer_start = num_leaves as usize % BUFFER_NUM_LEAVES::<H>;
+                        buffer_start = buffer_offset::<{ BUFFER_NUM_LEAVES::<H> }>(num_leaves);
                         return Some(());
                     }
                 };
 
-                // Truncation keeps the lowest bits, which are the index in the buffer
-                let buffer_index = num_leaves as usize % BUFFER_NUM_LEAVES::<H>;
+                let buffer_index = buffer_offset::<{ BUFFER_NUM_LEAVES::<H> }>(num_leaves);
                 buffer
                     .get_mut(buffer_index)
                     .expect("Index is a remainder of division by the buffer size; qed")
@@ -437,7 +435,7 @@ where
                 Some(())
             })?;
 
-            let buffer_end = num_leaves as usize % BUFFER_NUM_LEAVES::<H>;
+            let buffer_end = buffer_offset::<{ BUFFER_NUM_LEAVES::<H> }>(num_leaves);
             if buffer_start != buffer_end {
                 // SAFETY: Leaves were written to the buffer from `buffer_start` up to the index of
                 // the last leaf
@@ -523,9 +521,8 @@ where
         mut start: usize,
         end: usize,
     ) {
-        // Truncation keeps the lowest bits, which are the index in the buffer
         let buffer_first_leaf =
-            leaf_index - u128::cast_from(leaf_index as usize % BUFFER_NUM_LEAVES::<H>);
+            leaf_index - u128::cast_from(buffer_offset::<{ BUFFER_NUM_LEAVES::<H> }>(leaf_index));
 
         while start < end {
             // The largest subtree that starts at a multiple of its size and ends within the range

@@ -113,7 +113,6 @@ where
     [(); SUPPORTED_CAPACITY::<Element, CAPACITY>]:,
 {
     const ALIGNMENT: Alignment = Element::ALIGNMENT;
-    // Casting `CAPACITY` to `u32` is lossless, which is checked by the `SUPPORTED_CAPACITY` bound
     const METADATA: &[u8] = {
         #[inline(always)]
         const fn metadata(
@@ -128,7 +127,8 @@ where
         }
 
         // The reference extends the lifetime of metadata scratch to that of the constant
-        let (metadata_scratch, metadata_size) = &metadata(CAPACITY as u32, Element::METADATA);
+        let (metadata_scratch, metadata_size) =
+            &metadata(CAPACITY.strict_cast::<u32>(), Element::METADATA);
         metadata_scratch.split_at(*metadata_size).0
     };
 
@@ -147,9 +147,7 @@ where
         } else {
             u32::from_le_bytes(*bytes.first_chunk()?)
         };
-        // Casting `CAPACITY` to `u32` is lossless, which is checked by the `SUPPORTED_CAPACITY`
-        // bound
-        if len > CAPACITY as u32 {
+        if usize::cast_from(len) > CAPACITY {
             return None;
         }
         // SAFETY: If `ALIGNED`, `bytes` are aligned for `Self` (function contract), which has the

@@ -101,9 +101,9 @@ fn assert_pieces_valid(
                 position,
                 piece.is_valid(
                     &super_segment.header.root,
-                    super_segment.segment_roots.len() as u32,
+                    u32::try_from(super_segment.segment_roots.len()).unwrap(),
                     super_segment.header.max_segment_index.as_inner(),
-                    segment_index.first_piece_index() + PieceIndex::from(position as u64),
+                    segment_index.first_piece_index() + PieceIndex::from(u64::cast_from(position)),
                 ),
             )
         })
@@ -140,7 +140,7 @@ fn archiver() {
             },
             BlockObject {
                 hash: Blake3Hash::default(),
-                offset: RecordedHistorySegment::SIZE as u32 / 3,
+                offset: u32::try_from(RecordedHistorySegment::SIZE).unwrap() / 3,
             },
         ];
 
@@ -174,15 +174,15 @@ fn archiver() {
         let block_objects = vec![
             BlockObject {
                 hash: Blake3Hash::default(),
-                offset: RecordedHistorySegment::SIZE as u32 / 6,
+                offset: u32::try_from(RecordedHistorySegment::SIZE).unwrap() / 6,
             },
             BlockObject {
                 hash: Blake3Hash::default(),
-                offset: RecordedHistorySegment::SIZE as u32 / 5,
+                offset: u32::try_from(RecordedHistorySegment::SIZE).unwrap() / 5,
             },
             BlockObject {
                 hash: Blake3Hash::default(),
-                offset: RecordedHistorySegment::SIZE as u32 / 3 * 2 - 200,
+                offset: u32::try_from(RecordedHistorySegment::SIZE).unwrap() / 3 * 2 - 200,
             },
         ];
         (block.into_shared(), block_objects)
@@ -345,7 +345,9 @@ fn archiver() {
                 .map(
                     |(segment_position, archived_segment)| ShardSegmentRootWithPosition {
                         shard_index: TEST_SHARD_INDEX,
-                        segment_position: SegmentPosition::from(segment_position as u32),
+                        segment_position: SegmentPosition::from(
+                            u32::try_from(segment_position).unwrap(),
+                        ),
                         local_segment_index: archived_segment.segment_header.index.as_inner(),
                         segment_root: archived_segment.segment_header.root,
                     },
@@ -358,7 +360,7 @@ fn archiver() {
         let mut expected_segment_index = LocalSegmentIndex::ONE;
         let mut previous_segment_header_hash = first_segment_header.hash();
         for (segment_position, archived_segment) in archived_segments.iter().enumerate() {
-            let segment_position = SegmentPosition::from(segment_position as u32);
+            let segment_position = SegmentPosition::from(u32::try_from(segment_position).unwrap());
 
             assert_eq!(
                 archived_segment.pieces.len(),
@@ -619,7 +621,7 @@ fn reused_allocation_is_padded() {
     );
 
     let last_source_piece_position =
-        PiecePosition::from(RecordedHistorySegment::NUM_RAW_RECORDS as u8 - 1);
+        PiecePosition::from(u8::try_from(RecordedHistorySegment::NUM_RAW_RECORDS - 1).unwrap());
     let last_source_record = &archived_segments[0].pieces[last_source_piece_position].record;
     assert_eq!(
         last_source_record.as_flattened().last_chunk(),
@@ -633,7 +635,9 @@ fn object_on_the_edge_of_segment() {
     let mut rng = ChaCha8Rng::from_seed(Default::default());
     let erasure_coding = ErasureCoding::new();
     let mut archiver = TestArchiver::new(TEST_SHARD_INDEX, erasure_coding.clone());
-    let first_block = OwnedAlignedBuffer::zeroed(RecordedHistorySegment::SIZE as u32).into_shared();
+    let first_block =
+        OwnedAlignedBuffer::zeroed(u32::try_from(RecordedHistorySegment::SIZE).unwrap())
+            .into_shared();
     let block_1_outcome = archiver.add_block(&first_block, Vec::new());
     assert_eq!(block_1_outcome.archived_segments.len(), 1);
     assert_eq!(block_1_outcome.global_objects.len(), 0);
@@ -648,16 +652,21 @@ fn object_on_the_edge_of_segment() {
             .unwrap()
             .get();
 
-    let mut second_block = OwnedAlignedBuffer::zeroed(RecordedHistorySegment::SIZE as u32 * 2);
+    let mut second_block =
+        OwnedAlignedBuffer::zeroed(u32::try_from(RecordedHistorySegment::SIZE * 2).unwrap());
     let object_mapping = BlockObject {
         hash: Blake3Hash::default(),
         // Offset is designed to fall exactly on the edge of the segment
-        offset: (RecordedHistorySegment::SIZE
-            - PARENT_SEGMENT_HEADER_ITEM_SIZE
-            - BLOCK_CONTINUATION_ITEM_OVERHEAD
-            // Block continuation segment item bytes (that didn't fit into the very first segment)
-            - usize::cast_from(left_unarchived_from_first_block)
-            - BLOCK_ITEM_OVERHEAD) as u32,
+        offset: u32::try_from(
+            RecordedHistorySegment::SIZE
+                - PARENT_SEGMENT_HEADER_ITEM_SIZE
+                - BLOCK_CONTINUATION_ITEM_OVERHEAD
+                // Block continuation segment item bytes (that didn't fit into the very first
+                // segment)
+                - usize::cast_from(left_unarchived_from_first_block)
+                - BLOCK_ITEM_OVERHEAD,
+        )
+        .unwrap(),
     };
     let mut mapped_bytes = [0u8; 32];
     rng.fill_bytes(&mut mapped_bytes);
@@ -699,7 +708,7 @@ fn object_on_the_edge_of_segment() {
             RecordedHistorySegment::NUM_RAW_RECORDS - 1
         );
         assert_eq!(
-            block_2_outcome.global_objects[0].offset as usize,
+            usize::cast_from(block_2_outcome.global_objects[0].offset),
             Record::SIZE - 1
         );
     }
@@ -739,13 +748,16 @@ fn many_small_blocks() {
     // Second segment starts with parent segment header, so the last block doesn't fit into it
     for expected_last_archived_block in [
         LastArchivedBlock {
-            number: BlockNumber::from(BLOCKS_PER_SEGMENT as u64 - 1).into(),
+            number: BlockNumber::from(u64::cast_from(BLOCKS_PER_SEGMENT) - 1).into(),
             archived_progress: ArchivedBlockProgress::new_complete(),
         },
         LastArchivedBlock {
-            number: BlockNumber::from(BLOCKS_PER_SEGMENT as u64 * 2 - 1).into(),
+            number: BlockNumber::from(u64::cast_from(BLOCKS_PER_SEGMENT) * 2 - 1).into(),
             archived_progress: ArchivedBlockProgress::new_partial(
-                NonZeroU32::new((BLOCK_SIZE - PARENT_SEGMENT_HEADER_ITEM_SIZE) as u32).unwrap(),
+                NonZeroU32::new(
+                    u32::try_from(BLOCK_SIZE - PARENT_SEGMENT_HEADER_ITEM_SIZE).unwrap(),
+                )
+                .unwrap(),
             ),
         },
     ] {

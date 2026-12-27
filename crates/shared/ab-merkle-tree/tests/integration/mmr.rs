@@ -47,17 +47,17 @@ fn mmr_too_many_leaves() {
     const MAX_N: u64 = 3;
 
     let mut rng = ChaCha8Rng::from_seed(Default::default());
-    let leaves = random_leaves::<{ MAX_N as usize + 1 }>(&mut rng);
+    let leaves = random_leaves::<{ MAX_N.strict_cast::<usize>() + 1 }>(&mut rng);
 
     let mut mmr = MerkleMountainRange::<MAX_N>::new();
-    for leaf in leaves.iter().take(MAX_N as usize) {
+    for leaf in leaves.iter().take(usize::try_from(MAX_N).unwrap()) {
         assert!(mmr.add_leaf(leaf));
     }
     assert_eq!(mmr.num_leaves(), MAX_N);
     let root = mmr.root().unwrap();
 
     // Adding one leaf beyond the maximum must fail and leave the instance untouched
-    let extra_leaf = &leaves[MAX_N as usize];
+    let extra_leaf = &leaves[usize::try_from(MAX_N).unwrap()];
     {
         let mut mmr = mmr;
         assert!(!mmr.add_leaf(extra_leaf));
@@ -100,7 +100,7 @@ fn mmr_bytes_round_trip() {
     const MAX_N: u64 = 8;
 
     let mut rng = ChaCha8Rng::from_seed(Default::default());
-    let leaves = random_leaves::<{ MAX_N as usize }>(&mut rng);
+    let leaves = random_leaves::<{ MAX_N.strict_cast::<usize>() }>(&mut rng);
 
     // Round-trip the state for every possible number of leaves
     for num_leaves in 0..=leaves.len() {
@@ -140,7 +140,8 @@ fn mmr_bytes_round_trip_large() {
 
     let mut rng = ChaCha8Rng::from_seed(Default::default());
     // SAFETY: Data structure filled with zeroes is a valid invariant
-    let mut leaves = unsafe { Box::<[[u8; OUT_LEN]; MAX_N as usize]>::new_zeroed().assume_init() };
+    let mut leaves =
+        unsafe { Box::<[[u8; OUT_LEN]; MAX_N.strict_cast::<usize>()]>::new_zeroed().assume_init() };
     for leaf in &mut leaves {
         rng.fill_bytes(leaf);
     }
@@ -178,7 +179,7 @@ fn mmr_peak_merging_boundaries() {
     ];
 
     let mut rng = ChaCha8Rng::from_seed(Default::default());
-    let leaves = random_leaves::<{ MAX_N as usize }>(&mut rng);
+    let leaves = random_leaves::<{ MAX_N.strict_cast::<usize>() }>(&mut rng);
 
     let mmr_proof_buffer = &mut [MaybeUninit::uninit(); _];
     let unbalanced_proof_buffer = &mut [MaybeUninit::uninit(); _];
@@ -243,7 +244,7 @@ fn mmr_peaks_round_trip() {
     const MAX_N: u64 = 32;
 
     let mut rng = ChaCha8Rng::from_seed(Default::default());
-    let leaves = random_leaves::<{ MAX_N as usize }>(&mut rng);
+    let leaves = random_leaves::<{ MAX_N.strict_cast::<usize>() }>(&mut rng);
 
     for num_leaves in 0..=leaves.len() {
         let mut mmr = MerkleMountainRange::<MAX_N>::new();
@@ -304,7 +305,7 @@ fn mmr_hash_single_leaf() {
     type Unbalanced = unbalanced::UnbalancedMerkleTree<SingleLeafTestHasher>;
 
     let mut rng = ChaCha8Rng::from_seed(Default::default());
-    let leaves = random_leaves::<{ MAX_N as usize }>(&mut rng);
+    let leaves = random_leaves::<{ MAX_N.strict_cast::<usize>() }>(&mut rng);
     let [first_leaf, ..] = leaves;
 
     let mmr_proof_buffer = &mut [MaybeUninit::uninit(); _];
