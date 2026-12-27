@@ -575,6 +575,55 @@ fn early_segment_creation() {
     }
 }
 
+/// The allocation is reused for all segments, so space that is too small for another item contains
+/// bytes of the previous segment unless it is padded
+#[test]
+fn reused_allocation_is_padded() {
+    // The smallest segment item with block bytes needs one more byte
+    const PADDING_SIZE: usize = BLOCK_ITEM_OVERHEAD;
+
+    let mut rng = ChaCha8Rng::from_seed(Default::default());
+    let mut archiver = TestArchiver::new(TEST_SHARD_INDEX, ErasureCoding::new());
+
+    // Block that fills the first segment exactly
+    let block_0 = random_block(&mut rng, RecordedHistorySegment::SIZE - BLOCK_ITEM_OVERHEAD);
+    assert_eq!(
+        archiver
+            .add_block(&block_0, Vec::new())
+            .archived_segments
+            .len(),
+        1
+    );
+    drop(block_0);
+
+    // Block that fills the second segment except for padding. Each segment is derived in a new
+    // allocation, so its header doesn't match the one from the archiver if padding is different.
+    let block_1 = random_block(
+        &mut rng,
+        RecordedHistorySegment::SIZE
+            - PARENT_SEGMENT_HEADER_ITEM_SIZE
+            - BLOCK_ITEM_OVERHEAD
+            - PADDING_SIZE,
+    );
+    let archived_segments = archiver.add_block(&block_1, Vec::new()).archived_segments;
+    assert_eq!(archived_segments.len(), 1);
+    assert_eq!(
+        archived_segments[0]
+            .segment_header
+            .last_archived_block
+            .partial_archived(),
+        None
+    );
+
+    let last_source_piece_position =
+        PiecePosition::from(RecordedHistorySegment::NUM_RAW_RECORDS as u8 - 1);
+    let last_source_record = &archived_segments[0].pieces[last_source_piece_position].record;
+    assert_eq!(
+        last_source_record.as_flattened().last_chunk(),
+        Some(&[0; PADDING_SIZE])
+    );
+}
+
 #[test]
 fn object_on_the_edge_of_segment() {
     let mut rng = ChaCha8Rng::from_seed(Default::default());
