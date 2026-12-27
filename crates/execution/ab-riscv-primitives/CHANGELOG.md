@@ -3,6 +3,7 @@
 Breaking changes:
 
 * Newer nightly Rust is required, `nightly-2026-12-16` is guaranteed to work, later versions will likely work too
+* `Register` requires `Register::to_bits()`, which is the opposite of `Register::from_bits()`
 
 # 0.3.0
 

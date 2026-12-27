@@ -22,13 +22,13 @@ const impl<const ZEROSTORE: bool> RegisterFile<ContractRegister> for ContractReg
         }
 
         // SAFETY: register offset is always within bounds
-        *unsafe { self.regs.get_unchecked(usize::from(reg as u8)) }
+        *unsafe { self.regs.get_unchecked(usize::from(reg.to_bits())) }
     }
 
     #[inline(always)]
     fn write(&mut self, reg: ContractRegister, value: u64) {
         // SAFETY: register offset is always within bounds
-        *unsafe { self.regs.get_unchecked_mut(usize::from(reg as u8)) } = value;
+        *unsafe { self.regs.get_unchecked_mut(usize::from(reg.to_bits())) } = value;
 
         if ZEROSTORE {
             // SAFETY: The register file always has at least one slot
@@ -198,6 +198,12 @@ const impl Register for ContractRegister {
             31 => Some(Self::T6),
             _ => None,
         }
+    }
+
+    #[inline(always)]
+    #[expect(clippy::as_conversions, reason = "Discriminant of the enum")]
+    fn to_bits(self) -> u8 {
+        self as u8
     }
 }
 

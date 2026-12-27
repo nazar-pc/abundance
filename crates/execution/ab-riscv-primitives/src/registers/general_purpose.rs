@@ -152,6 +152,9 @@ pub const trait Register:
 
     /// Create a register from its bit representation
     fn from_bits(bits: u8) -> Option<Self>;
+
+    /// Convert the register to its bit representation, the inverse of [`Self::from_bits()`]
+    fn to_bits(self) -> u8;
 }
 
 /// RISC-V general purpose register for RV32E/RV64E.
@@ -270,6 +273,28 @@ const impl Register for EReg<u32> {
             _ => None,
         }
     }
+
+    #[inline(always)]
+    fn to_bits(self) -> u8 {
+        match self {
+            Self::Zero => 0,
+            Self::Ra => 1,
+            Self::Sp => 2,
+            Self::Gp => 3,
+            Self::Tp => 4,
+            Self::T0 => 5,
+            Self::T1 => 6,
+            Self::T2 => 7,
+            Self::S0 => 8,
+            Self::S1 => 9,
+            Self::A0 => 10,
+            Self::A1 => 11,
+            Self::A2 => 12,
+            Self::A3 => 13,
+            Self::A4 => 14,
+            Self::A5 => 15,
+        }
+    }
 }
 
 const impl Register for EReg<u64> {
@@ -301,6 +326,28 @@ const impl Register for EReg<u64> {
             14 => Some(Self::A4),
             15 => Some(Self::A5),
             _ => None,
+        }
+    }
+
+    #[inline(always)]
+    fn to_bits(self) -> u8 {
+        match self {
+            Self::Zero => 0,
+            Self::Ra => 1,
+            Self::Sp => 2,
+            Self::Gp => 3,
+            Self::Tp => 4,
+            Self::T0 => 5,
+            Self::T1 => 6,
+            Self::T2 => 7,
+            Self::S0 => 8,
+            Self::S1 => 9,
+            Self::A0 => 10,
+            Self::A1 => 11,
+            Self::A2 => 12,
+            Self::A3 => 13,
+            Self::A4 => 14,
+            Self::A5 => 15,
         }
     }
 }
@@ -509,6 +556,44 @@ const impl Register for Reg<u32> {
             _ => None,
         }
     }
+
+    #[inline(always)]
+    fn to_bits(self) -> u8 {
+        match self {
+            Self::Zero => 0,
+            Self::Ra => 1,
+            Self::Sp => 2,
+            Self::Gp => 3,
+            Self::Tp => 4,
+            Self::T0 => 5,
+            Self::T1 => 6,
+            Self::T2 => 7,
+            Self::S0 => 8,
+            Self::S1 => 9,
+            Self::A0 => 10,
+            Self::A1 => 11,
+            Self::A2 => 12,
+            Self::A3 => 13,
+            Self::A4 => 14,
+            Self::A5 => 15,
+            Self::A6 => 16,
+            Self::A7 => 17,
+            Self::S2 => 18,
+            Self::S3 => 19,
+            Self::S4 => 20,
+            Self::S5 => 21,
+            Self::S6 => 22,
+            Self::S7 => 23,
+            Self::S8 => 24,
+            Self::S9 => 25,
+            Self::S10 => 26,
+            Self::S11 => 27,
+            Self::T3 => 28,
+            Self::T4 => 29,
+            Self::T5 => 30,
+            Self::T6 => 31,
+        }
+    }
 }
 
 const impl Register for Reg<u64> {
@@ -556,6 +641,44 @@ const impl Register for Reg<u64> {
             30 => Some(Self::T5),
             31 => Some(Self::T6),
             _ => None,
+        }
+    }
+
+    #[inline(always)]
+    fn to_bits(self) -> u8 {
+        match self {
+            Self::Zero => 0,
+            Self::Ra => 1,
+            Self::Sp => 2,
+            Self::Gp => 3,
+            Self::Tp => 4,
+            Self::T0 => 5,
+            Self::T1 => 6,
+            Self::T2 => 7,
+            Self::S0 => 8,
+            Self::S1 => 9,
+            Self::A0 => 10,
+            Self::A1 => 11,
+            Self::A2 => 12,
+            Self::A3 => 13,
+            Self::A4 => 14,
+            Self::A5 => 15,
+            Self::A6 => 16,
+            Self::A7 => 17,
+            Self::S2 => 18,
+            Self::S3 => 19,
+            Self::S4 => 20,
+            Self::S5 => 21,
+            Self::S6 => 22,
+            Self::S7 => 23,
+            Self::S8 => 24,
+            Self::S9 => 25,
+            Self::S10 => 26,
+            Self::S11 => 27,
+            Self::T3 => 28,
+            Self::T4 => 29,
+            Self::T5 => 30,
+            Self::T6 => 31,
         }
     }
 }
