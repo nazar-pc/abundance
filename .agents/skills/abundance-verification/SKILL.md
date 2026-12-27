@@ -153,18 +153,21 @@ which `rust-toolchain.toml` doesn't install (`rustup component add llvm-tools` f
 target directory, since the flags invalidate the regular build cache:
 
 ```bash
-CARGO_TARGET_DIR=target/coverage RUSTFLAGS="-C instrument-coverage -Zcoverage-options=branch" \
-  LLVM_PROFILE_FILE=target/coverage/profiles/%p-%m.profraw cargo test --package ab-foo
+CARGO_TARGET_DIR=target/coverage LLVM_PROFILE_FILE="$PWD/target/coverage/profiles/%p-%m.profraw" \
+  cargo test --package ab-foo -Zprofile-rustflags \
+  --config 'profile.dev.package.ab-foo.rustflags=["-Cinstrument-coverage", "-Zcoverage-options=branch"]'
 TOOLS="$(rustc --print sysroot)/lib/rustlib/$(rustc --print host-tuple)/bin"
 "$TOOLS/llvm-profdata" merge -sparse target/coverage/profiles/*.profraw -o target/coverage/ab-foo.profdata
 "$TOOLS/llvm-cov" report <test binary> --instr-profile=target/coverage/ab-foo.profdata --show-branch-summary \
   --ignore-filename-regex='(tests?\.rs$|test_utils)' crates/<area>/ab-foo/src
 ```
 
-The test binary is the path cargo prints in its `Running unittests ...` line. Dependencies are instrumented too, so the
-source directory at the end limits the report to the crate itself. `llvm-cov export -format=lcov` with the same
-arguments gives per-line and per-branch data for comparing two runs. Coverage only shows what runs, not what is
-checked, so a new test is also checked by breaking the code it targets and seeing it fail.
+The test binary is the path cargo prints in its `Running unittests ...` line. Only the crate itself is instrumented,
+instrumented dependencies like hashing and erasure coding would make its tests many times slower. Its tests are
+instrumented too, so the arguments at the end limit the report to the sources of the library.
+`llvm-cov export -format=lcov` with the same arguments gives per-line and per-branch data for comparing two runs.
+Coverage only shows what runs, not what is checked, so a new test is also checked by breaking the code it targets and
+seeing it fail.
 
 ## When `no-panic` can't be proven
 
