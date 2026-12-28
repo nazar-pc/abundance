@@ -2137,9 +2137,6 @@ impl MethodDetails {
     }
 }
 
-/// Method of [`MethodDetails`] that processes an argument with one of the supported attributes
-pub(super) type ArgumentProcessor = fn(&mut MethodDetails, Span, &PatType) -> Result<(), Error>;
-
 /// Returns `lifetime` unless it is elided or `'_`.
 ///
 /// A method that gets `Env<'a>` can lend memory borrowed for `'a` to calls with

@@ -67,7 +67,6 @@ impl Nf {
     ///
     /// Always in `1..=8` range.
     #[inline(always)]
-    #[expect(clippy::as_conversions, reason = "Discriminant of the enum")]
     pub const fn fields_per_segment(&self) -> u8 {
         *self as u8
     }

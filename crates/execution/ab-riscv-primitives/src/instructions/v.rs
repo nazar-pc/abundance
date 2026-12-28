@@ -196,7 +196,6 @@ pub enum Elen {
 
 const impl From<Elen> for u32 {
     #[inline(always)]
-    #[expect(clippy::as_conversions, reason = "Discriminant of the enum")]
     fn from(value: Elen) -> Self {
         value as u32
     }
@@ -247,7 +246,6 @@ pub enum Vlen {
 
 const impl From<Vlen> for u32 {
     #[inline(always)]
-    #[expect(clippy::as_conversions, reason = "Discriminant of the enum")]
     fn from(value: Vlen) -> Self {
         value as u32
     }
@@ -293,7 +291,6 @@ impl VsStatus {
 
     /// Encode to a 2-bit field value
     #[inline(always)]
-    #[expect(clippy::as_conversions, reason = "Discriminant of the enum")]
     pub const fn to_bits(self) -> u8 {
         self as u8
     }
@@ -342,7 +339,6 @@ impl Vlmul {
 
     /// Encode to the 3-bit `vlmul` field
     #[inline(always)]
-    #[expect(clippy::as_conversions, reason = "Discriminant of the enum")]
     pub const fn to_bits(self) -> u8 {
         self as u8
     }
@@ -522,7 +518,6 @@ pub enum VRegGroupSize {
 impl VRegGroupSize {
     /// Number of registers in the group
     #[inline(always)]
-    #[expect(clippy::as_conversions, reason = "Discriminant of the enum")]
     pub const fn get(self) -> u8 {
         self as u8
     }
@@ -562,7 +557,6 @@ pub enum VsewFactor {
 impl VsewFactor {
     /// Return the numeric divisor used to scale down a [`Vsew`] bit-width
     #[inline(always)]
-    #[expect(clippy::as_conversions, reason = "Discriminant of the enum")]
     pub const fn factor(self) -> u8 {
         self as u8
     }
@@ -832,7 +826,6 @@ impl Vxrm {
 
     /// Encode to a 2-bit field
     #[inline(always)]
-    #[expect(clippy::as_conversions, reason = "Discriminant of the enum")]
     pub const fn to_bits(self) -> u8 {
         self as u8
     }

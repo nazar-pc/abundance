@@ -191,7 +191,6 @@ struct Env {
 }
 
 impl Csrs<Reg<u64>> for Env {
-    #[expect(clippy::as_conversions, reason = "Discriminant of the enum")]
     fn read_csr(&self, csr_index: u16) -> Result<u64, CsrError> {
         let csr =
             VectorCsr::from_csr_index(csr_index).ok_or(CsrError::IllegalRead { csr_index })?;
@@ -199,7 +198,6 @@ impl Csrs<Reg<u64>> for Env {
         Ok(self.csrs[csr as usize])
     }
 
-    #[expect(clippy::as_conversions, reason = "Discriminant of the enum")]
     fn write_csr(&mut self, csr_index: u16, value: u64) -> Result<(), CsrError> {
         let csr =
             VectorCsr::from_csr_index(csr_index).ok_or(CsrError::IllegalWrite { csr_index })?;
@@ -252,7 +250,6 @@ where
 
 impl Env {
     /// Create an environment with the vector state in its reset configuration
-    #[expect(clippy::as_conversions, reason = "Discriminant of the enum")]
     fn new() -> Self {
         let mut env = Self {
             csrs: [0; _],

@@ -1730,7 +1730,7 @@ fn fields_are_either_named_or_unnamed() {
 
 #[test]
 #[expect(
-    clippy::as_conversions,
+    clippy::cast_possible_truncation,
     reason = "Discriminants can be arbitrary expressions"
 )]
 fn enums_with_explicit_discriminants() {

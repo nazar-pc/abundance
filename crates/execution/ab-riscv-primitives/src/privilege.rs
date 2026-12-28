@@ -33,7 +33,6 @@ impl PrivilegeLevel {
     }
 
     /// Encode to a 2-bit field value
-    #[expect(clippy::as_conversions, reason = "Discriminant of the enum")]
     pub const fn to_bits(self) -> u8 {
         self as u8
     }

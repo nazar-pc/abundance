@@ -35,7 +35,6 @@ pub(crate) enum StorageItemVariant {
 
 const impl From<StorageItemVariant> for u8 {
     #[inline(always)]
-    #[expect(clippy::as_conversions, reason = "Discriminant of the enum")]
     fn from(value: StorageItemVariant) -> Self {
         value as u8
     }

@@ -700,27 +700,24 @@ async fn plotted_sectors_responder(
                     Some(&farm_details.farm_id_string),
                     Some(farm_details.farm_id_string.clone()),
                     |_request: ClusterFarmerPlottedSectorsRequest| async move {
-                        let stream: Pin<Box<dyn Stream<Item = _> + Send>> =
-                            match farm_details.plotted_sectors.get().await {
-                                Ok(plotted_sectors) => {
-                                    Box::pin(plotted_sectors.map(|maybe_plotted_sector| {
-                                        maybe_plotted_sector.map_err(|error| error.to_string())
-                                    }))
-                                }
-                                Err(error) => {
-                                    error!(
-                                        %error,
-                                        farm_id = %farm_details.farm_id,
-                                        "Failed to get plotted sectors"
-                                    );
+                        Some(match farm_details.plotted_sectors.get().await {
+                            Ok(plotted_sectors) => {
+                                Box::pin(plotted_sectors.map(|maybe_plotted_sector| {
+                                    maybe_plotted_sector.map_err(|error| error.to_string())
+                                })) as _
+                            }
+                            Err(error) => {
+                                error!(
+                                    %error,
+                                    farm_id = %farm_details.farm_id,
+                                    "Failed to get plotted sectors"
+                                );
 
-                                    Box::pin(stream::once(async move {
-                                        Err(format!("Failed to get plotted sectors: {error}"))
-                                    }))
-                                }
-                            };
-
-                        Some(stream)
+                                Box::pin(stream::once(async move {
+                                    Err(format!("Failed to get plotted sectors: {error}"))
+                                })) as _
+                            }
+                        })
                     },
                 )
                 .instrument(info_span!("", cache_id = %farm_details.farm_id))

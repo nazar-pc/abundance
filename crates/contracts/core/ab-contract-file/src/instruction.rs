@@ -201,7 +201,6 @@ const impl Register for ContractRegister {
     }
 
     #[inline(always)]
-    #[expect(clippy::as_conversions, reason = "Discriminant of the enum")]
     fn to_bits(self) -> u8 {
         self as u8
     }

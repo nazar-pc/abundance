@@ -96,7 +96,6 @@ impl MCsr {
 
     /// Convert machine CSR to its corresponding CSR index
     #[inline(always)]
-    #[expect(clippy::as_conversions, reason = "Discriminant of the enum")]
     pub const fn to_index(self) -> u16 {
         self as u16
     }
@@ -164,7 +163,6 @@ impl MCauseException {
     /// Convert this exception to its full raw `mcause` CSR value
     #[inline(always)]
     #[cfg_attr(feature = "no-panic", no_panic_const::no_panic)]
-    #[expect(clippy::as_conversions, reason = "Discriminant of the enum")]
     pub const fn to_raw<Reg>(self) -> Reg::Type
     where
         Reg: [const] Register,
@@ -220,7 +218,6 @@ impl MCauseInterrupt {
     /// Convert this interrupt to its full raw `mcause` CSR value
     #[inline(always)]
     #[cfg_attr(feature = "no-panic", no_panic_const::no_panic)]
-    #[expect(clippy::as_conversions, reason = "Discriminant of the enum")]
     pub const fn to_raw<Reg>(self) -> Reg::Type
     where
         Reg: [const] Register,
