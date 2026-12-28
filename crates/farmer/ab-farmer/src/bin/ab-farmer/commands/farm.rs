@@ -7,7 +7,7 @@ use ab_core_primitives::address::Address;
 use ab_data_retrieval::piece_getter::PieceGetter;
 use ab_erasure_coding::ErasureCoding;
 use ab_farmer::farm::plotted_pieces::PlottedPieces;
-use ab_farmer::farm::{PieceCache, PlotCache, PlottedSectors, SectorPlottingDetails, SectorUpdate};
+use ab_farmer::farm::{PlottedSectors, SectorPlottingDetails, SectorUpdate};
 use ab_farmer::farmer_cache::{FarmerCache, FarmerCaches};
 use ab_farmer::farmer_piece_getter::piece_validator::SegmentRootPieceValidator;
 use ab_farmer::farmer_piece_getter::{DsnCacheRetryPolicy, FarmerPieceGetter};
@@ -638,12 +638,12 @@ where
         .replace_backing_caches(
             farms
                 .iter()
-                .map(|farm| -> StdArc<dyn PieceCache> { StdArc::new(farm.piece_cache()) })
+                .map(|farm| StdArc::new(farm.piece_cache()) as StdArc<_>)
                 .collect(),
             if plot_cache {
                 farms
                     .iter()
-                    .map(|farm| -> StdArc<dyn PlotCache> { StdArc::new(farm.plot_cache()) })
+                    .map(|farm| StdArc::new(farm.plot_cache()) as StdArc<_>)
                     .collect()
             } else {
                 Vec::new()

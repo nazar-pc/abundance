@@ -56,9 +56,7 @@ impl KnownCaches {
                 known_cache
                     .piece_caches
                     .iter()
-                    .map(|piece_cache| -> Arc<dyn PieceCache> {
-                        Arc::<ClusterPieceCache>::clone(piece_cache)
-                    })
+                    .map(|piece_cache| Arc::clone(piece_cache) as Arc<_>)
             })
             .collect()
     }
@@ -109,8 +107,8 @@ pub async fn maintain_caches(
     let mut piece_caches_to_add = StreamMap::default();
 
     let mut scheduled_reinitialization_for = None;
-    let cache_reinitialization: Pin<Box<dyn Future<Output = ()>>> = Box::pin(ready(()));
-    let mut cache_reinitialization = cache_reinitialization.fuse();
+    let mut cache_reinitialization =
+        (Box::pin(ready(())) as Pin<Box<dyn Future<Output = ()>>>).fuse();
 
     let cache_identify_subscription = pin!(
         nats_client
@@ -164,9 +162,8 @@ pub async fn maintain_caches(
                 let _: Result<(), _> = sync_finish_receiver.await;
             };
 
-            let new_cache_reinitialization: Pin<Box<dyn Future<Output = ()>>> =
-                Box::pin(new_cache_reinitialization);
-            cache_reinitialization = new_cache_reinitialization.fuse();
+            cache_reinitialization =
+                (Box::pin(new_cache_reinitialization) as Pin<Box<dyn Future<Output = ()>>>).fuse();
         }
 
         select! {

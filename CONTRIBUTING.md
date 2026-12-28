@@ -83,10 +83,10 @@ and prefer obvious code to clever code.
   `T::from(value)` over `value.into()` so the resulting type is clear right away, unless naming the type would require a
   new dependency. Same for `T::try_from(value)`, with the error returned (or `expect()`ed if it can't fail). Use
   `NonZero*` types where zero is not a valid value.
-* `as` is only expected where there is no alternative, which is mostly discriminants of enums. Conversions in both
-  directions are symmetrical there: `From<T> for u8` goes with `TryFrom<u8> for T`, while `to_bits()` goes with
-  `from_bits()`. Floats can be created from `u32` and smaller integers with `f64::from(value)`. Trait objects and
-  function pointers don't need `as`, specify the type of the variable or the return type of the closure instead.
+* `as` is fine for trait objects and function pointers. For numbers, it is only expected where there is no alternative,
+  which is mostly discriminants of enums. Conversions in both directions are symmetrical there: `From<T> for u8` goes
+  with `TryFrom<u8> for T`, while `to_bits()` goes with `from_bits()`. Floats can be created from `u32` and smaller
+  integers with `f64::from(value)`.
 * Use `T::cast_from(value)` from the `cast-as` crate for lossless conversions of `usize` and `isize` that
   `T::from(value)` doesn't support, like `u32` to `usize` or `usize` to `u64`. `u64` to `usize` only compiles on 64-bit
   platforms, so crates that also support 32-bit ones need `usize::try_from(value)` for it.

@@ -41,7 +41,7 @@ async fn build_swarm(
 ) -> Swarm<RequestResponseFactoryBehaviour> {
     let configs = list
         .into_iter()
-        .map(|config| -> Box<dyn RequestHandler> { Box::new(MockRunner(config)) })
+        .map(|config| Box::new(MockRunner(config)) as Box<dyn RequestHandler>)
         .collect::<Vec<_>>();
     let behaviour = RequestResponseFactoryBehaviour::new(configs, 100).unwrap();
 

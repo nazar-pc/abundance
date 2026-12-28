@@ -315,8 +315,7 @@ where
                         info!("  Directory: {}", disk_farm.directory.display());
                     }
 
-                    let farm: Box<dyn Farm> = Box::new(farm);
-                    (farm_index, Ok(farm))
+                    (farm_index, Ok(Box::new(farm) as Box<dyn Farm>))
                 }
                 .instrument(info_span!("", %farm_index))
             })

@@ -170,7 +170,7 @@ impl PieceGetter for MockPieceGetter {
                     (piece_index, result)
                 })
                 .collect::<FuturesUnordered<_>>(),
-        ))
+        ) as Box<_>)
     }
 }
 
