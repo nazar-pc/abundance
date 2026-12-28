@@ -516,6 +516,8 @@ pub struct ClientDatabaseShardOptions<GBB> {
     /// The minimum size of the database instance depends on it (see the crate documentation).
     /// Clamped to the sizes of the smallest and the largest encodable block.
     pub max_block_size: u32,
+    // TODO: Shards start from beacon chain state, so their first block could probably be inserted
+    //  directly instead
     /// Genesis block builder of the shard, see [`ClientDatabaseOptions::genesis_block_builder`].
     ///
     /// Shards store no chain parameters, so nothing checks that the database instance of the shard
@@ -532,7 +534,14 @@ pub struct OpenedClientDatabase<StorageBackend> {
     /// Worker of all database instances on the storage backend, which the caller has to run with
     /// [`ClientDatabaseWorker::run()`]
     pub worker: ClientDatabaseWorker<StorageBackend>,
-    /// Shards with closed logs and no open database instance, the one written most recently first
+    /// Shards with closed logs and no open database instance, the one written most recently first.
+    ///
+    /// The order is approximate, it only changes when a shard starts writing to another page
+    /// group. A leaf shard may be listed without its intermediate shard, if page groups of the
+    /// latter were reused.
+    ///
+    /// Page groups of closed shards are reused in turn with other free page groups, so shards
+    /// whose data is still useful should be opened soon.
     pub closed_shards: Vec<ShardIndex>,
 }
 
@@ -1392,6 +1401,9 @@ where
             return Err(PersistBlockError::AlreadyKnown);
         }
 
+        // TODO: A database instance with blocks can only continue from them one by one. A shard
+        //  that is opened again after a long time needs a way to start over with Snap sync, since
+        //  other nodes don't have the blocks in between anymore
         if best_number == BlockNumber::ZERO && block_number != BlockNumber::ONE {
             // Special case when syncing on top of the fresh database
             state.insert_first_block(block, block_details);
@@ -1399,6 +1411,8 @@ where
             return Ok(PersistedBlockInfo { is_new_best: true });
         }
 
+        // TODO: The highest block number always wins here and in `ClientDatabase::open()`, change
+        //  it once the fork choice rule is decided
         if block_number == best_number + BlockNumber::ONE {
             let (maybe_new_base, blocks) =
                 state.insert_new_best_block(block, block_details, &self.inner.options)?;
@@ -1782,6 +1796,10 @@ where
     /// Returns an error if `shard_index` is not an intermediate shard, if the shard is already
     /// open, or if its database instance doesn't fit. If the returned future is dropped before it
     /// finishes, the shard stays closed.
+    ///
+    /// The shard stays open, and its space stays taken, until all handles of the returned database
+    /// instance are dropped, including the ones held by leaf shards that were opened from it. There
+    /// is no way to get a handle from a leaf shard, so keep one for as long as it is needed.
     pub async fn open_intermediate_shard<GBB>(
         &self,
         shard_index: ShardIndex,
