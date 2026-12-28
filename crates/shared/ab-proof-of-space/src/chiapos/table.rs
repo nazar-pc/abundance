@@ -1,13 +1,11 @@
 mod left_targets;
-#[cfg(any(feature = "alloc", test))]
+#[cfg(feature = "alloc")]
 mod rmap;
 #[cfg(test)]
 mod tests;
 pub(super) mod types;
 
 use crate::chiapos::Seed;
-#[cfg(feature = "alloc")]
-use crate::chiapos::constants::PARAM_M;
 use crate::chiapos::constants::{PARAM_BC, PARAM_EXT};
 use crate::chiapos::table::left_targets::LeftTargets;
 #[cfg(feature = "alloc")]
@@ -517,6 +515,15 @@ struct Match {
     right_position: Position,
 }
 
+/// Entry of the left bucket with bits of `m`s that have matches in the right bucket
+#[cfg(feature = "alloc")]
+#[derive(Debug, Copy, Clone)]
+struct MatchingEntry {
+    ms: u64,
+    left_offset: u16,
+    r: R,
+}
+
 /// `partial_y_offset` is in bits within `partial_y`
 #[cfg_attr(feature = "no-panic", no_panic::no_panic)]
 pub(super) fn compute_f1<const K: u8>(x: X, seed: &Seed) -> Y {
@@ -599,21 +606,25 @@ pub(super) fn compute_f1_simd<const K: u8>(
     <[Y; _]>::wrap(ys.to_array())
 }
 
+/// Find matches between a pair of adjacent buckets, ordered by the offset of the left entry, then
+/// by `m`.
+///
+/// There is about one match for each entry of the left bucket, but nothing predicts which of its
+/// targets it is. So all entries are checked for matches without branching on the result first, at
+/// which point it is known how many iterations it will take to collect them.
+///
 /// For verification use [`has_match`] instead.
 ///
 /// # Safety
 /// Left and right bucket positions must correspond to the parent table.
-// TODO: Try to reduce the `matches` size further by processing `left_bucket` in chunks (like halves
-//  for example)
 #[cfg(feature = "alloc")]
 #[cfg_attr(feature = "no-panic", no_panic::no_panic)]
 unsafe fn find_matches_in_buckets<'a>(
     left_bucket_index: u32,
     left_bucket: &[(Position, Y); REDUCED_BUCKET_SIZE],
     right_bucket: &[(Position, Y); REDUCED_BUCKET_SIZE],
-    // `PARAM_M * 2` corresponds to the upper bound number of matches a single `y` in the
-    // left bucket might have here
-    matches: &'a mut [MaybeUninit<Match>; REDUCED_MATCHES_COUNT + usize::from(PARAM_M) * 2],
+    // Matches are written in pairs, so there may be one more than necessary
+    matches: &'a mut [MaybeUninit<Match>; REDUCED_MATCHES_COUNT + 1],
 ) -> &'a [Match] {
     let left_base = left_bucket_index * u32::from(PARAM_BC);
     let right_base = left_base + u32::from(PARAM_BC);
@@ -633,44 +644,78 @@ unsafe fn find_matches_in_buckets<'a>(
     }
 
     let left_targets = LeftTargets::new(left_base % 2 == 1);
-    let mut next_match_index = 0;
 
-    for &(left_position, y) in left_bucket {
-        // `next_match_index >= REDUCED_MATCHES_COUNT` is crucial to make sure
-        if left_position == Position::SENTINEL || next_match_index >= REDUCED_MATCHES_COUNT {
-            // Sentinel values are padded to the end of the bucket
+    // One more element, such that there is always a place for the next entry
+    let mut matching_entries = [MatchingEntry {
+        ms: 0,
+        left_offset: 0,
+        r: R::from(0),
+    }; REDUCED_BUCKET_SIZE + 1];
+    let mut num_matching_entries = 0_usize;
+    let mut num_matching_ms = 0;
+
+    for (&(left_position, y), left_offset) in left_bucket.iter().zip(0_u16..) {
+        // Sentinel values are padded to the end of the bucket
+        if left_position == Position::SENTINEL {
             break;
         }
 
         // Doesn't truncate, `y` is in the left bucket, so the difference is below `PARAM_BC`
         let r = R::from((u32::from(y) - left_base).truncate::<u16>());
+        // SAFETY: `r` is within `0..PARAM_BC` range by definition
+        let ms = unsafe { rmap.matching_ms(&left_targets, r) };
 
-        for r_target in left_targets.calculate(r) {
-            // SAFETY: Targets are always limited to `PARAM_BC`
-            let [right_position_a, right_position_b] = unsafe { rmap.get(r_target) };
+        // SAFETY: At most one entry is added for each of `REDUCED_BUCKET_SIZE` entries of the
+        // bucket
+        *unsafe { matching_entries.get_unchecked_mut(num_matching_entries) } =
+            MatchingEntry { ms, left_offset, r };
+        // Entries without matches are overwritten by the next one
+        num_matching_entries += usize::from(ms != 0);
+        num_matching_ms += ms.count_ones();
+    }
 
-            if right_position_a != Position::SENTINEL {
-                // SAFETY: Iteration will stop before `REDUCED_MATCHES_COUNT + PARAM_M * 2`
-                // elements is inserted
-                unsafe { matches.get_unchecked_mut(next_match_index) }.write(Match {
-                    left_position,
-                    left_y: y,
-                    right_position: right_position_a,
-                });
-                next_match_index += 1;
+    let mut matching_entry_index = 0_usize;
+    let mut next_match_index = 0_usize;
 
-                if right_position_b != Position::SENTINEL {
-                    // SAFETY: Iteration will stop before
-                    // `REDUCED_MATCHES_COUNT + PARAM_M * 2` elements is inserted
-                    unsafe { matches.get_unchecked_mut(next_match_index) }.write(Match {
-                        left_position,
-                        left_y: y,
-                        right_position: right_position_b,
-                    });
-                    next_match_index += 1;
-                }
-            }
+    for _ in 0..num_matching_ms {
+        if next_match_index >= REDUCED_MATCHES_COUNT {
+            break;
         }
+
+        // SAFETY: Moves to the next entry only once all bits of the current one were processed, and
+        // the number of iterations is the number of bits in all entries
+        let matching_entry = unsafe { matching_entries.get_unchecked_mut(matching_entry_index) };
+        // Doesn't truncate, there is at least one bit set
+        let m = matching_entry.ms.trailing_zeros().truncate::<u16>();
+        // Clear the lowest set bit
+        matching_entry.ms &= matching_entry.ms.wrapping_sub(1);
+        matching_entry_index += usize::from(matching_entry.ms == 0);
+
+        // SAFETY: Offset within the same bucket was stored above
+        let &(left_position, left_y) =
+            unsafe { left_bucket.get_unchecked(usize::from(matching_entry.left_offset)) };
+        // SAFETY: `r` is within `0..PARAM_BC` range by definition, there is at least one bit set,
+        // so `m` is below `PARAM_M`. The bit is only set for targets that were added.
+        let [right_position_a, right_position_b] =
+            unsafe { rmap.get(left_targets.calculate_single(matching_entry.r, m)) };
+
+        // The second match is rare, so it is always written, but only counted if it exists
+        // SAFETY: `next_match_index` was checked to be below `REDUCED_MATCHES_COUNT` above
+        unsafe {
+            matches.get_unchecked_mut(next_match_index).write(Match {
+                left_position,
+                left_y,
+                right_position: right_position_a,
+            });
+            matches
+                .get_unchecked_mut(next_match_index + 1)
+                .write(Match {
+                    left_position,
+                    left_y,
+                    right_position: right_position_b,
+                });
+        }
+        next_match_index += 1 + usize::from(right_position_b != Position::SENTINEL);
     }
 
     // SAFETY: Initialized this many matches, which is also why the number of matches is within

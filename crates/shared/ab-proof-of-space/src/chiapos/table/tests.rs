@@ -6,8 +6,10 @@ use crate::chiapos::Seed;
 use crate::chiapos::constants::{NUM_TABLES, PARAM_M};
 use crate::chiapos::constants::{PARAM_B, PARAM_BC, PARAM_C, PARAM_EXT};
 #[cfg(feature = "alloc")]
-use crate::chiapos::table::types::Position;
+use crate::chiapos::table::left_targets::LeftTargets;
 use crate::chiapos::table::types::{Metadata, X, Y};
+#[cfg(feature = "alloc")]
+use crate::chiapos::table::types::{Position, R};
 #[cfg(feature = "alloc")]
 use crate::chiapos::table::{
     NUM_BUCKETS, REDUCED_BUCKET_SIZE, REDUCED_MATCHES_COUNT, Table, bucket_size_upper_bound,
@@ -239,6 +241,118 @@ fn test_matches() {
         total_matches < (1 << K) * 2,
         "total_matches {total_matches}"
     );
+}
+
+/// Straightforward version of [`find_matches_in_buckets`], returns positions of the left and right
+/// entry of each match
+#[cfg(feature = "alloc")]
+fn find_matches_in_buckets_reference(
+    left_bucket_index: u32,
+    left_bucket: &[(Position, Y); REDUCED_BUCKET_SIZE],
+    right_bucket: &[(Position, Y); REDUCED_BUCKET_SIZE],
+) -> Vec<(Position, Position)> {
+    let left_base = left_bucket_index * u32::from(PARAM_BC);
+    let right_base = left_base + u32::from(PARAM_BC);
+    let left_targets = LeftTargets::new(left_base % 2 == 1);
+
+    let entries = |bucket: &[(Position, Y); REDUCED_BUCKET_SIZE], base: u32| {
+        bucket
+            .iter()
+            .take_while(|(position, _y)| position != &Position::SENTINEL)
+            .map(|&(position, y)| {
+                (
+                    position,
+                    R::from(u16::try_from(u32::from(y) - base).unwrap()),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let mut right_positions = BTreeMap::<_, Vec<_>>::new();
+    for (right_position, r) in entries(right_bucket, right_base) {
+        right_positions.entry(r).or_default().push(right_position);
+    }
+
+    let mut matches = Vec::new();
+    for (left_position, r) in entries(left_bucket, left_base) {
+        for r_target in left_targets.calculate(r) {
+            // Only one duplicate is supported
+            matches.extend(
+                right_positions
+                    .get(&r_target)
+                    .into_iter()
+                    .flatten()
+                    .take(2)
+                    .map(|&right_position| (left_position, right_position)),
+            );
+        }
+    }
+    matches.truncate(REDUCED_MATCHES_COUNT);
+
+    matches
+}
+
+#[cfg(feature = "alloc")]
+#[test]
+fn test_find_matches_in_buckets() {
+    /// Every eighth entry shares `r` with two others
+    fn create_bucket(bucket_index: u32, num_entries: u32) -> [(Position, Y); REDUCED_BUCKET_SIZE] {
+        let mut bucket = [(Position::SENTINEL, Y::SENTINEL); _];
+        for (index, entry) in (0..num_entries).zip(&mut bucket) {
+            let unique_index = if index % 8 == 7 { index % 128 } else { index };
+            let r = (unique_index * 7919 + bucket_index * 104_729) % u32::from(PARAM_BC);
+
+            *entry = (
+                Position::from(bucket_index * 1000 + index),
+                Y::from(bucket_index * u32::from(PARAM_BC) + r),
+            );
+        }
+        bucket
+    }
+
+    let max_entries = u32::try_from(REDUCED_BUCKET_SIZE).unwrap();
+    // Full buckets take too long under Miri
+    let bucket_sizes: &[_] = if cfg!(miri) {
+        &[(8, max_entries)]
+    } else {
+        &[(max_entries, 0), (200, 200), (max_entries, max_entries)]
+    };
+    let mut has_all_matches = false;
+    let mut has_truncated_matches = false;
+
+    for left_bucket_index in [0, 4439] {
+        for &(num_left, num_right) in bucket_sizes {
+            let left_bucket = create_bucket(left_bucket_index, num_left);
+            let right_bucket = create_bucket(left_bucket_index + 1, num_right);
+            let expected_matches =
+                find_matches_in_buckets_reference(left_bucket_index, &left_bucket, &right_bucket);
+
+            let mut matches = [MaybeUninit::uninit(); _];
+            // SAFETY: Positions are only compared
+            let matches = unsafe {
+                find_matches_in_buckets(
+                    left_bucket_index,
+                    &left_bucket,
+                    &right_bucket,
+                    &mut matches,
+                )
+            };
+            let matches = matches
+                .iter()
+                .take(REDUCED_MATCHES_COUNT)
+                .map(|m| (m.left_position, m.right_position))
+                .collect::<Vec<_>>();
+
+            assert_eq!(
+                matches, expected_matches,
+                "left_bucket_index={left_bucket_index} num_left={num_left} num_right={num_right}"
+            );
+            has_all_matches |= (1..REDUCED_MATCHES_COUNT).contains(&matches.len());
+            has_truncated_matches |= matches.len() == REDUCED_MATCHES_COUNT;
+        }
+    }
+
+    // Make sure both cases are covered
+    assert!(has_all_matches && (has_truncated_matches || cfg!(miri)));
 }
 
 fn verify_fn<const K: u8, const TABLE_NUMBER: u8, const PARENT_TABLE_NUMBER: u8>(
