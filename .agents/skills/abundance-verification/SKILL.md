@@ -134,6 +134,10 @@ The Miri policy, test cost and 32-bit coverage are in the "Testing" section of `
   under Miri and compare the total with its base (`-- -Z unstable-options --report-time` gives per-test times), and
   skip slow tests of safe code there, like the existing ones in `ab-client-database`, keeping cheap tests that cover
   `unsafe` code.
+- Times of tests that already ran in CI don't need a local run. Lines of the log (`gh api
+  repos/nazar-pc/abundance/actions/jobs/<job id>/logs`) have timestamps, so the time of a test is the difference between
+  its `... ok` line and the previous one of the same binary. Output of several binaries is interleaved, so select the
+  lines by names of tests (`cargo test --package ab-foo -- --list`, from the same commit).
 - When Miri lacks support on a particular OS or architecture, gate narrowly with a `TODO` linking the Miri issue, see
   `crates/farmer/ab-farmer/src/utils/tests.rs` (`cfg(not(all(miri, target_os = "windows")))` and macOS) and
   `crates/execution/ab-riscv-interpreter/src/rv64/zk/zkn/zknd/tests.rs` (aarch64 intrinsics). Where a test needs to

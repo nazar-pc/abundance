@@ -640,7 +640,13 @@ impl Run {
             .await?;
         }
 
-        // Closed shards need nothing until the node runs shards
+        // TODO: Run shards:
+        //  * open shards of farms and, within limits set with CLI options, other closed shards, so
+        //    a crash of many nodes doesn't leave a shard without anyone to sync from
+        //  * join shards of the next rotation in advance if there is enough space
+        //  * keep shards that farms left open until their space is needed, farms may return to them
+        //  * warn if the database is too small for the limits or for joining in advance, and return
+        //    an error if a shard of a farm can't be opened
         let OpenedClientDatabase {
             beacon_chain: client_database,
             worker: client_database_worker,

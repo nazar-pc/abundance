@@ -194,6 +194,16 @@ the workspace level for practical reasons explained in the comments there. Revie
 * Take advantage of type inference to remove noise, but keep the code readable without an IDE displaying inferred types.
   In particular, prefer `let collection = iter.collect::<Vec<_>>()` over `let collection: Vec<Type> = iter.collect()`:
   same meaning, better formatting, and the type stays where it is created.
+* Separate groups of statements with blank lines by what they do, a function shouldn't be a wall of conditions and
+  assignments.
+* Store a long call in a variable before `let ... else` with `.await?`, `rustfmt` spreads it over too many lines
+  otherwise:
+  ```rust
+  let log_stream_fut = LogStream::new(storage_backend, database_parameters, shard_index, log_start);
+  let Some(log_stream) = log_stream_fut.await? else {
+      return Ok(None);
+  };
+  ```
 * A comment that is a single sentence has no `.` at the end, a comment with several sentences has one after each of
   them.
 * Comments are written on separate lines before the lines they comment on.

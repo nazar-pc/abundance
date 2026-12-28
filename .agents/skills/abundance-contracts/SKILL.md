@@ -41,6 +41,10 @@ The threat model for wallets: a payload that passed `authorize()` was signed by 
 malicious payload the user was tricked into signing is not something the wallet's execution has to defend against; the
 defense is clear signing (below).
 
+Contract state is not parsed before it is passed to a method, and `State::write()` accepts any bytes. Only the contract
+itself can write its state, so an invalid value can only come from unsound code in that contract. Checks for it were
+considered and rejected.
+
 ## Transactions: authorization, execution, clear signing
 
 Transactions go through `TxHandler::authorize()` and then `TxHandler::execute()`. Authorization can be parallelized
