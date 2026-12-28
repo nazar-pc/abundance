@@ -154,8 +154,13 @@ The book's `Consensus/Primitives/Proof_of_Space.md` explains how Proof-of-Space 
 - The plot format, proof fragments, chaining and plot filter of Chia's newer Proof-of-Space (CHIP-48). They make
   Proof-of-Space output cheap to store and look up on hard disks, while plots here store masked history and no proofs.
   A proof that is cheap to complete from a few stored bytes is what a masking function must not have (see
-  "Compressing plots" in `Consensus/Security.md`). Its tunable matching, where the right entry carries the match key
-  and a pairing test filters the candidates, is undecided, so don't treat it as rejected.
+  "Compressing plots" in `Consensus/Security.md`).
+- Tunable matching from CHIP-48, where the right entry carries a match key and a hash of each candidate pair has to
+  have some zero bits. Every key bit doubles the cost of building a table, while verification stays the same. In a
+  form that keeps buckets local, and the GPU design with them, it adds only hashing and lookups. Dedicated hardware
+  does those far more cheaply than a farmer's CPU, and the memory that building tables needs, which such hardware
+  can't shrink much, stays the same. Increasing `K` raises the memory too, so it is the lever for making tables more
+  expensive to build. Lowering `K` and compensating with matching would be weaker still.
 - Table building with hashes based on AES instructions, as in CHIP-48. The maintainer doesn't consider it a productive
   direction.
 
