@@ -10,6 +10,10 @@ use crate::chiapos::constants::{PARAM_BC, PARAM_EXT};
 use crate::chiapos::table::left_targets::LeftTargets;
 #[cfg(feature = "alloc")]
 use crate::chiapos::table::rmap::Rmap;
+#[cfg(all(feature = "alloc", target_arch = "x86_64"))]
+use crate::chiapos::table::rmap::presence::PresenceRows;
+#[cfg(feature = "alloc")]
+use crate::chiapos::table::rmap::presence::{Presence, PresenceBytes};
 #[cfg(feature = "alloc")]
 use crate::chiapos::table::types::Position;
 use crate::chiapos::table::types::{Metadata, R, X, Y};
@@ -609,10 +613,6 @@ pub(super) fn compute_f1_simd<const K: u8>(
 /// Find matches between a pair of adjacent buckets, ordered by the offset of the left entry, then
 /// by `m`.
 ///
-/// There is about one match for each entry of the left bucket, but nothing predicts which of its
-/// targets it is. So all entries are checked for matches without branching on the result first, at
-/// which point it is known how many iterations it will take to collect them.
-///
 /// For verification use [`has_match`] instead.
 ///
 /// # Safety
@@ -626,10 +626,111 @@ unsafe fn find_matches_in_buckets<'a>(
     // Matches are written in pairs, so there may be one more than necessary
     matches: &'a mut [MaybeUninit<Match>; REDUCED_MATCHES_COUNT + 1],
 ) -> &'a [Match] {
+    #[cfg(target_arch = "x86_64")]
+    {
+        cpufeatures::new!(
+            has_avx512, "avx512f", "avx512bw", "avx512dq", "avx512vl", "bmi1", "bmi2", "popcnt"
+        );
+        if has_avx512::get() {
+            // SAFETY: Checked CPU features, the rest is guaranteed by function contract
+            return unsafe {
+                find_matches_in_buckets_avx512(
+                    left_bucket_index,
+                    left_bucket,
+                    right_bucket,
+                    matches,
+                )
+            };
+        }
+
+        cpufeatures::new!(has_avx2, "avx2", "bmi1", "bmi2", "popcnt");
+        if has_avx2::get() {
+            // SAFETY: Checked CPU features, the rest is guaranteed by function contract
+            return unsafe {
+                find_matches_in_buckets_avx2(left_bucket_index, left_bucket, right_bucket, matches)
+            };
+        }
+    }
+
+    // SAFETY: Guaranteed by function contract
+    unsafe {
+        find_matches_in_buckets_generic::<PresenceBytes>(
+            left_bucket_index,
+            left_bucket,
+            right_bucket,
+            matches,
+        )
+    }
+}
+
+/// # Safety
+/// The same as [`find_matches_in_buckets()`]
+#[cfg(all(feature = "alloc", target_arch = "x86_64"))]
+#[target_feature(enable = "avx512f,avx512bw,avx512dq,avx512vl,bmi1,bmi2,popcnt")]
+#[cfg_attr(feature = "no-panic", no_panic::no_panic)]
+unsafe fn find_matches_in_buckets_avx512<'a>(
+    left_bucket_index: u32,
+    left_bucket: &[(Position, Y); REDUCED_BUCKET_SIZE],
+    right_bucket: &[(Position, Y); REDUCED_BUCKET_SIZE],
+    matches: &'a mut [MaybeUninit<Match>; REDUCED_MATCHES_COUNT + 1],
+) -> &'a [Match] {
+    // SAFETY: Guaranteed by function contract
+    unsafe {
+        find_matches_in_buckets_generic::<PresenceRows>(
+            left_bucket_index,
+            left_bucket,
+            right_bucket,
+            matches,
+        )
+    }
+}
+
+/// # Safety
+/// The same as [`find_matches_in_buckets()`]
+#[cfg(all(feature = "alloc", target_arch = "x86_64"))]
+#[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
+#[cfg_attr(feature = "no-panic", no_panic::no_panic)]
+unsafe fn find_matches_in_buckets_avx2<'a>(
+    left_bucket_index: u32,
+    left_bucket: &[(Position, Y); REDUCED_BUCKET_SIZE],
+    right_bucket: &[(Position, Y); REDUCED_BUCKET_SIZE],
+    matches: &'a mut [MaybeUninit<Match>; REDUCED_MATCHES_COUNT + 1],
+) -> &'a [Match] {
+    // SAFETY: Guaranteed by function contract
+    unsafe {
+        find_matches_in_buckets_generic::<PresenceRows>(
+            left_bucket_index,
+            left_bucket,
+            right_bucket,
+            matches,
+        )
+    }
+}
+
+/// There is about one match for each entry of the left bucket, but nothing predicts which of its
+/// targets it is. So all entries are checked for matches without branching on the result first, at
+/// which point it is known how many iterations it will take to collect them.
+///
+/// Must be inlined to be compiled with CPU features of the caller.
+///
+/// # Safety
+/// The same as [`find_matches_in_buckets()`]
+#[cfg(feature = "alloc")]
+#[inline(always)]
+#[cfg_attr(feature = "no-panic", no_panic::no_panic)]
+unsafe fn find_matches_in_buckets_generic<'a, RPresence>(
+    left_bucket_index: u32,
+    left_bucket: &[(Position, Y); REDUCED_BUCKET_SIZE],
+    right_bucket: &[(Position, Y); REDUCED_BUCKET_SIZE],
+    matches: &'a mut [MaybeUninit<Match>; REDUCED_MATCHES_COUNT + 1],
+) -> &'a [Match]
+where
+    RPresence: Presence,
+{
     let left_base = left_bucket_index * u32::from(PARAM_BC);
     let right_base = left_base + u32::from(PARAM_BC);
 
-    let mut rmap = Rmap::new();
+    let mut rmap = Rmap::<RPresence>::new();
     for &(right_position, y) in right_bucket {
         if right_position == Position::SENTINEL {
             break;
@@ -642,6 +743,7 @@ unsafe fn find_matches_in_buckets<'a>(
             rmap.add(r, right_position);
         }
     }
+    rmap.finish();
 
     let left_targets = LeftTargets::new(left_base % 2 == 1);
 

@@ -7,13 +7,15 @@ use crate::chiapos::constants::{NUM_TABLES, PARAM_M};
 use crate::chiapos::constants::{PARAM_B, PARAM_BC, PARAM_C, PARAM_EXT};
 #[cfg(feature = "alloc")]
 use crate::chiapos::table::left_targets::LeftTargets;
+#[cfg(feature = "alloc")]
+use crate::chiapos::table::rmap::presence::{PresenceBytes, PresenceRows};
 use crate::chiapos::table::types::{Metadata, X, Y};
 #[cfg(feature = "alloc")]
 use crate::chiapos::table::types::{Position, R};
 #[cfg(feature = "alloc")]
 use crate::chiapos::table::{
     NUM_BUCKETS, REDUCED_BUCKET_SIZE, REDUCED_MATCHES_COUNT, Table, bucket_size_upper_bound,
-    find_matches_in_buckets,
+    find_matches_in_buckets, find_matches_in_buckets_generic,
 };
 use crate::chiapos::table::{
     TABLE_1_YS_BATCH_SIMD, compute_f1, compute_f1_simd, compute_fn, compute_fn_simd, has_match,
@@ -326,28 +328,32 @@ fn test_find_matches_in_buckets() {
             let expected_matches =
                 find_matches_in_buckets_reference(left_bucket_index, &left_bucket, &right_bucket);
 
-            let mut matches = [MaybeUninit::uninit(); _];
-            // SAFETY: Positions are only compared
-            let matches = unsafe {
-                find_matches_in_buckets(
-                    left_bucket_index,
-                    &left_bucket,
-                    &right_bucket,
-                    &mut matches,
-                )
-            };
-            let matches = matches
-                .iter()
-                .take(REDUCED_MATCHES_COUNT)
-                .map(|m| (m.left_position, m.right_position))
-                .collect::<Vec<_>>();
+            // The first one is whatever is the best for the current CPU
+            for find_matches in [
+                find_matches_in_buckets,
+                find_matches_in_buckets_generic::<PresenceBytes>,
+                find_matches_in_buckets_generic::<PresenceRows>,
+            ] {
+                let mut matches = [MaybeUninit::uninit(); _];
+                // SAFETY: Positions are only compared
+                let matches = unsafe {
+                    find_matches(left_bucket_index, &left_bucket, &right_bucket, &mut matches)
+                };
+                let matches = matches
+                    .iter()
+                    .take(REDUCED_MATCHES_COUNT)
+                    .map(|m| (m.left_position, m.right_position))
+                    .collect::<Vec<_>>();
 
-            assert_eq!(
-                matches, expected_matches,
-                "left_bucket_index={left_bucket_index} num_left={num_left} num_right={num_right}"
-            );
-            has_all_matches |= (1..REDUCED_MATCHES_COUNT).contains(&matches.len());
-            has_truncated_matches |= matches.len() == REDUCED_MATCHES_COUNT;
+                assert_eq!(
+                    matches, expected_matches,
+                    "left_bucket_index={left_bucket_index} num_left={num_left} \
+                    num_right={num_right}"
+                );
+            }
+
+            has_all_matches |= (1..REDUCED_MATCHES_COUNT).contains(&expected_matches.len());
+            has_truncated_matches |= expected_matches.len() == REDUCED_MATCHES_COUNT;
         }
     }
 

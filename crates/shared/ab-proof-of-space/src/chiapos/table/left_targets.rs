@@ -119,6 +119,23 @@ impl LeftTargets {
         <[R; _]>::wrap(targets)
     }
 
+    /// Calculate `r_target % PARAM_C` for all [`PARAM_M`] targets of `r`, `LANES` at a time
+    #[cfg(all(feature = "alloc", any(target_arch = "x86_64", test)))]
+    #[inline(always)]
+    #[cfg_attr(feature = "no-panic", no_panic::no_panic)]
+    pub(super) fn calculate_d<const LANES: usize>(
+        &self,
+        r: R,
+    ) -> impl Iterator<Item = Simd<u16, LANES>> {
+        let d = Simd::splat(u16::from(r) % PARAM_C);
+
+        self.squares
+            .as_chunks::<LANES>()
+            .0
+            .iter()
+            .map(move |squares| Self::add_mod(d, Simd::from_array(*squares), Simd::splat(PARAM_C)))
+    }
+
     /// Calculate a single target of `r`, the same as element `m` of [`Self::calculate()`].
     ///
     /// # Safety

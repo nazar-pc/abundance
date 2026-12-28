@@ -1,11 +1,20 @@
 use crate::chiapos::constants::PARAM_BC;
 use crate::chiapos::table::left_targets::LeftTargets;
 use crate::chiapos::table::rmap::Rmap;
+use crate::chiapos::table::rmap::presence::{Presence, PresenceBytes, PresenceRows};
 use crate::chiapos::table::types::{Position, R};
 
 #[test]
 fn test_rmap_basic() {
-    let mut rmap = Rmap::new();
+    test_rmap_basic_impl::<PresenceBytes>();
+    test_rmap_basic_impl::<PresenceRows>();
+}
+
+fn test_rmap_basic_impl<RPresence>()
+where
+    RPresence: Presence,
+{
+    let mut rmap = Rmap::<RPresence>::new();
 
     // SAFETY: All `r` values are in `0..PARAM_BC` range and added before they are read
     unsafe {
@@ -38,7 +47,7 @@ fn test_rmap_basic() {
 
 #[test]
 fn test_rmap_zero_when_full() {
-    let mut rmap = Rmap::new();
+    let mut rmap = Rmap::<PresenceBytes>::new();
 
     // SAFETY: All `r` values are in `0..PARAM_BC` range and added before they are read
     unsafe {
@@ -55,13 +64,22 @@ fn test_rmap_zero_when_full() {
 
 #[test]
 fn test_rmap_matching_ms() {
+    test_rmap_matching_ms_impl::<PresenceBytes>();
+    test_rmap_matching_ms_impl::<PresenceRows>();
+}
+
+fn test_rmap_matching_ms_impl<RPresence>()
+where
+    RPresence: Presence,
+{
     for odd_parity in [false, true] {
         let left_targets = LeftTargets::new(odd_parity);
 
         for r in [0, 1, 126, 127, 7000, PARAM_BC - 1].map(R::from) {
             let targets = left_targets.calculate(r);
 
-            let mut rmap = Rmap::new();
+            let mut rmap = Rmap::<RPresence>::new();
+            rmap.finish();
             // SAFETY: `r` is in `0..PARAM_BC` range
             assert_eq!(unsafe { rmap.matching_ms(&left_targets, r) }, 0);
 
@@ -74,6 +92,7 @@ fn test_rmap_matching_ms() {
                     rmap.add(target, Position::from(u32::from(m)));
                 }
             }
+            rmap.finish();
 
             assert_eq!(
                 // SAFETY: `r` is in `0..PARAM_BC` range

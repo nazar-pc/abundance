@@ -33,6 +33,9 @@ seq-macro = { workspace = true, optional = true }
 sha2 = { workspace = true, optional = true }
 transparent-wrapper = { workspace = true }
 
+[target.'cfg(target_arch = "x86_64")'.dependencies]
+cpufeatures = { workspace = true }
+
 [dev-dependencies]
 criterion = { workspace = true }
 chacha20 = { workspace = true, features = ["cipher"] }
