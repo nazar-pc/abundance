@@ -21,7 +21,6 @@ pub enum MultihashCode {
 
 impl From<MultihashCode> for u64 {
     #[inline]
-    #[expect(clippy::as_conversions, reason = "Discriminant of the enum")]
     fn from(code: MultihashCode) -> Self {
         code as u64
     }

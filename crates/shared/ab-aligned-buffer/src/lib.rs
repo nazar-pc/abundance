@@ -16,13 +16,6 @@
 //! Does not require a standard library (`no_std`) but does require allocator and atomics.
 
 #![no_std]
-// TODO: Replace `as` with `cast-as` and `strict_cast()` once these features are stable:
-//  https://github.com/rust-lang/rust/issues/143874 (`const_trait_impl`)
-//  https://github.com/rust-lang/rust/issues/157388 (`integer_casts`)
-#![expect(
-    clippy::as_conversions,
-    reason = "Better alternatives are not available in `const fn` on stable Rust"
-)]
 
 pub mod alignment;
 pub mod reader;
@@ -60,6 +53,11 @@ const MIN_ALLOCATION_ALIGNMENT: usize = align_usize::<Align16>();
 /// The strictest supported alignment of allocations
 const MAX_ALIGNMENT: usize = align_usize::<Align4096>();
 /// See [`OwnedAlignedBuffer::MAX_CAPACITY`]
+// TODO: Use `strict_cast()` once it is stable: https://github.com/rust-lang/rust/issues/157388
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "Only converted on platforms where `usize` is smaller than `u64`"
+)]
 const MAX_CAPACITY: u32 = if usize::BITS < u64::BITS {
     // Space for the header is reserved in front of the contents, which is as large as the
     // alignment

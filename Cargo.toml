@@ -204,12 +204,12 @@ blanket_clippy_restriction_lints = "allow"
 # Allow those that are undesirable
 absolute_paths = "allow"
 arbitrary_source_item_ordering = "allow"
+as_conversions = "allow"
 as_ptr_cast_mut = "deny"
 as_underscore = "allow"
 # TODO: Unusable for now: https://github.com/rust-lang/rust-clippy/issues/17523
 assert_is_empty = "allow"
 big_endian_bytes = "allow"
-cast_precision_loss = "allow"
 cognitive_complexity = "allow"
 collapsible_else_if = "allow"
 create_dir = "allow"
@@ -297,9 +297,6 @@ unwrap_used = "allow"
 # TODO: It'd be nice to have this, but there is way too much code that uses it correctly that would be very unergonomic
 #  to change. Waiting for a brave soul to do something about it eventually.
 arithmetic_side_effects = "allow"
-# TODO: It'd be nice to have this, but there is way too much code that uses it correctly that would be very unergonomic
-#  to change. Waiting for a brave soul to do something about it eventually.
-cast_possible_truncation = "allow"
 indexing_slicing = "allow"
 missing_assert_message = "allow"
 missing_inline_in_public_items = "allow"

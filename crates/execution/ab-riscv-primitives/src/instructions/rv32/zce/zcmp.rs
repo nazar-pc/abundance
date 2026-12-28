@@ -196,7 +196,6 @@ where
 
     /// Convert to the raw `u8` discriminant (4..=15).
     #[inline(always)]
-    #[expect(clippy::as_conversions, reason = "Discriminant of the enum")]
     pub const fn as_u8(self) -> u8 {
         self.inner as u8
     }

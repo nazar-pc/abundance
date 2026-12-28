@@ -937,7 +937,7 @@ fn spare_capacity() {
     owned.append(b"abc").unwrap();
     let capacity = owned.capacity();
     let spare_capacity = owned.spare_capacity_mut();
-    assert_eq!(spare_capacity.len() as u32, capacity - 3);
+    assert_eq!(u32::try_from(spare_capacity.len()).unwrap(), capacity - 3);
     // TODO: Use `write_copy_of_slice()` once `rust-version` allows it
     for (dst, &src) in spare_capacity[..4].iter_mut().zip(b"defg") {
         dst.write(src);

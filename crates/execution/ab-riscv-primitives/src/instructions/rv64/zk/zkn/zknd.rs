@@ -59,7 +59,6 @@ impl Rv64ZkndKsRnum {
 
     /// Convert to raw bits, the inverse of [`Self::from_bits()`]
     #[inline(always)]
-    #[expect(clippy::as_conversions, reason = "Discriminant of the enum")]
     pub const fn to_bits(self) -> u8 {
         self as u8
     }

@@ -12,7 +12,7 @@
 //  https://github.com/rust-lang/rust/issues/154330 (`integer_widen_truncate`)
 //  https://github.com/rust-lang/rust/issues/157388 (`integer_casts`)
 #![expect(
-    clippy::as_conversions,
+    clippy::cast_possible_truncation,
     reason = "Better alternatives are not available in `const fn` on stable Rust"
 )]
 

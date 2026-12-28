@@ -28,7 +28,6 @@ pub(crate) enum AddressType {
 
 const impl From<AddressType> for u8 {
     #[inline(always)]
-    #[expect(clippy::as_conversions, reason = "Discriminant of the enum")]
     fn from(value: AddressType) -> Self {
         value as u8
     }
