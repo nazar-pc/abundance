@@ -1,7 +1,9 @@
+use crate::host::BoundComputePipeline;
 use crate::shader::compute_f1::cpu_tests::correct_compute_f1;
 use crate::shader::compute_f1::{ELEMENTS_PER_INVOCATION, WORKGROUP_SIZE};
 use crate::shader::constants::{MAX_BUCKET_SIZE, NUM_BUCKETS, TABLE_1_SIZE};
 use crate::shader::select_shader_features_limits;
+use crate::shader::test_utils::read_buffer;
 use crate::shader::types::{PositionR, X};
 use ab_chacha8::ChaCha8State;
 use ab_core_primitives::pos::PosProof;
@@ -10,12 +12,9 @@ use futures::executor::block_on;
 use std::slice;
 use wgpu::util::{BufferInitDescriptor, DeviceExt};
 use wgpu::{
-    Adapter, BackendOptions, Backends, BindGroupDescriptor, BindGroupEntry,
-    BindGroupLayoutDescriptor, BindGroupLayoutEntry, BindingType, BufferAddress, BufferBindingType,
-    BufferDescriptor, BufferUsages, CommandEncoderDescriptor, ComputePassDescriptor,
-    ComputePipelineDescriptor, DeviceDescriptor, Instance, InstanceDescriptor, InstanceFlags,
-    MapMode, MemoryBudgetThresholds, PipelineCompilationOptions, PipelineLayoutDescriptor,
-    PollType, ShaderStages,
+    Adapter, BackendOptions, Backends, BufferAddress, BufferDescriptor, BufferUsages,
+    CommandEncoderDescriptor, ComputePassDescriptor, DeviceDescriptor, Instance,
+    InstanceDescriptor, InstanceFlags, MapMode, MemoryBudgetThresholds, PollType,
 };
 
 #[test]
@@ -116,60 +115,6 @@ async fn compute_f1_adapter(
 
     let module = device.create_shader_module(shader);
 
-    let bind_group_layout = device.create_bind_group_layout(&BindGroupLayoutDescriptor {
-        label: None,
-        entries: &[
-            BindGroupLayoutEntry {
-                binding: 0,
-                count: None,
-                visibility: ShaderStages::COMPUTE,
-                ty: BindingType::Buffer {
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                    ty: BufferBindingType::Uniform,
-                },
-            },
-            BindGroupLayoutEntry {
-                binding: 1,
-                count: None,
-                visibility: ShaderStages::COMPUTE,
-                ty: BindingType::Buffer {
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                    ty: BufferBindingType::Storage { read_only: false },
-                },
-            },
-            BindGroupLayoutEntry {
-                binding: 2,
-                count: None,
-                visibility: ShaderStages::COMPUTE,
-                ty: BindingType::Buffer {
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                    ty: BufferBindingType::Storage { read_only: false },
-                },
-            },
-        ],
-    });
-
-    let pipeline_layout = device.create_pipeline_layout(&PipelineLayoutDescriptor {
-        label: None,
-        bind_group_layouts: &[Some(&bind_group_layout)],
-        immediate_size: 0,
-    });
-
-    let compute_pipeline = device.create_compute_pipeline(&ComputePipelineDescriptor {
-        compilation_options: PipelineCompilationOptions {
-            constants: &[],
-            zero_initialize_workgroup_memory: false,
-        },
-        cache: None,
-        label: None,
-        layout: Some(&pipeline_layout),
-        module: &module,
-        entry_point: Some("compute_f1"),
-    });
-
     let initial_state = initial_state.to_repr();
 
     let initial_state_gpu = device.create_buffer_init(&BufferInitDescriptor {
@@ -212,35 +157,21 @@ async fn compute_f1_adapter(
         mapped_at_creation: false,
     });
 
-    let bind_group = device.create_bind_group(&BindGroupDescriptor {
-        label: None,
-        layout: &bind_group_layout,
-        entries: &[
-            BindGroupEntry {
-                binding: 0,
-                resource: initial_state_gpu.as_entire_binding(),
-            },
-            BindGroupEntry {
-                binding: 1,
-                resource: bucket_sizes_gpu.as_entire_binding(),
-            },
-            BindGroupEntry {
-                binding: 2,
-                resource: buckets_gpu.as_entire_binding(),
-            },
-        ],
-    });
+    let compute_pipeline = BoundComputePipeline::new(
+        &device,
+        &module,
+        "compute_f1",
+        false,
+        &[&initial_state_gpu, &bucket_sizes_gpu, &buckets_gpu],
+    );
 
     let mut encoder = device.create_command_encoder(&CommandEncoderDescriptor { label: None });
 
     {
         let mut cpass = encoder.begin_compute_pass(&ComputePassDescriptor::default());
-        cpass.set_bind_group(0, &bind_group, &[]);
-        cpass.set_pipeline(&compute_pipeline);
-        cpass.dispatch_workgroups(
+        compute_pipeline.dispatch(
+            &mut cpass,
             TABLE_1_SIZE.div_ceil(WORKGROUP_SIZE * ELEMENTS_PER_INVOCATION),
-            1,
-            1,
         );
     }
 
@@ -260,39 +191,19 @@ async fn compute_f1_adapter(
 
     device.poll(PollType::wait_indefinitely()).unwrap();
 
-    let buckets = {
-        #[expect(
-            clippy::cast_ptr_alignment,
-            reason = "The pointer is to correctly initialized and aligned memory"
-        )]
-        let bucket_sizes_host_ptr = bucket_sizes_host
-            .get_mapped_range(..)
-            .unwrap()
-            .as_ptr()
-            .cast::<[u32; NUM_BUCKETS]>();
-        // SAFETY: The pointer is to correctly initialized and aligned memory
-        let bucket_sizes = unsafe { &*bucket_sizes_host_ptr };
-
-        #[expect(
-            clippy::cast_ptr_alignment,
-            reason = "The pointer is to correctly initialized and aligned memory"
-        )]
-        let buckets_host_ptr = buckets_host
-            .get_mapped_range(..)
-            .unwrap()
-            .as_ptr()
-            .cast::<[[PositionR; MAX_BUCKET_SIZE]; NUM_BUCKETS]>();
-        // SAFETY: The pointer is to correctly initialized and aligned memory
-        let buckets = unsafe { &*buckets_host_ptr };
-
-        buckets
-            .iter()
-            .zip(bucket_sizes)
-            .map(|(bucket, &bucket_count)| bucket[..usize::cast_from(bucket_count)].to_vec())
-            .collect()
+    // SAFETY: Contents consists of integers, for which any bytes are valid
+    let (bucket_sizes, buckets) = unsafe {
+        (
+            read_buffer::<[u32; NUM_BUCKETS]>(&bucket_sizes_host),
+            read_buffer::<[[PositionR; MAX_BUCKET_SIZE]; NUM_BUCKETS]>(&buckets_host),
+        )
     };
-    bucket_sizes_host.unmap();
-    buckets_host.unmap();
+
+    let buckets = buckets
+        .iter()
+        .zip(bucket_sizes.iter())
+        .map(|(bucket, &bucket_count)| bucket[..usize::cast_from(bucket_count)].to_vec())
+        .collect();
 
     Some(buckets)
 }

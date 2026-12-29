@@ -14,6 +14,8 @@ pub mod select_proof_targets;
 #[cfg(not(target_arch = "spirv"))]
 mod shader_bytes;
 pub mod sort_buckets;
+#[cfg(all(test, not(miri), not(target_arch = "spirv")))]
+mod test_utils;
 // TODO: Reuse types from `ab-proof-of-space` once it compiles with `rust-gpu`
 pub mod types;
 mod u32n;

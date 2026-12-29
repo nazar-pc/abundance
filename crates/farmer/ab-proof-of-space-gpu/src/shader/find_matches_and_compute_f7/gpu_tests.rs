@@ -1,3 +1,4 @@
+use crate::host::BoundComputePipeline;
 use crate::shader::compute_fn::cpu_tests::random_metadata;
 use crate::shader::constants::{
     MAX_BUCKET_SIZE, NUM_BUCKETS, NUM_MATCH_BUCKETS, NUM_S_BUCKETS, PARAM_BC, REDUCED_BUCKET_SIZE,
@@ -8,6 +9,7 @@ use crate::shader::find_matches_and_compute_f7::{
     NUM_ELEMENTS_PER_S_BUCKET, PARENT_TABLE_NUMBER, ProofTargets,
 };
 use crate::shader::select_shader_features_limits;
+use crate::shader::test_utils::read_buffer;
 use crate::shader::types::{CompactMetadata, Position, PositionExt, PositionR, Y};
 use cast_as::CastFrom;
 use chacha20::ChaCha8Rng;
@@ -17,12 +19,9 @@ use std::mem::MaybeUninit;
 use std::{iter, slice};
 use wgpu::util::{BufferInitDescriptor, DeviceExt};
 use wgpu::{
-    Adapter, BackendOptions, Backends, BindGroupDescriptor, BindGroupEntry,
-    BindGroupLayoutDescriptor, BindGroupLayoutEntry, BindingType, BufferAddress, BufferBindingType,
-    BufferDescriptor, BufferUsages, CommandEncoderDescriptor, ComputePassDescriptor,
-    ComputePipelineDescriptor, DeviceDescriptor, Instance, InstanceDescriptor, InstanceFlags,
-    MapMode, MemoryBudgetThresholds, PipelineCompilationOptions, PipelineLayoutDescriptor,
-    PollType, ShaderStages,
+    Adapter, BackendOptions, Backends, BufferAddress, BufferDescriptor, BufferUsages,
+    CommandEncoderDescriptor, ComputePassDescriptor, DeviceDescriptor, Instance,
+    InstanceDescriptor, InstanceFlags, MapMode, MemoryBudgetThresholds, PollType,
 };
 
 #[test]
@@ -213,70 +212,6 @@ async fn find_matches_and_compute_f7_adapter(
 
     let module = device.create_shader_module(shader);
 
-    let bind_group_layout = device.create_bind_group_layout(&BindGroupLayoutDescriptor {
-        label: None,
-        entries: &[
-            BindGroupLayoutEntry {
-                binding: 0,
-                count: None,
-                visibility: ShaderStages::COMPUTE,
-                ty: BindingType::Buffer {
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                    ty: BufferBindingType::Storage { read_only: true },
-                },
-            },
-            BindGroupLayoutEntry {
-                binding: 1,
-                count: None,
-                visibility: ShaderStages::COMPUTE,
-                ty: BindingType::Buffer {
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                    ty: BufferBindingType::Storage { read_only: true },
-                },
-            },
-            BindGroupLayoutEntry {
-                binding: 2,
-                count: None,
-                visibility: ShaderStages::COMPUTE,
-                ty: BindingType::Buffer {
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                    ty: BufferBindingType::Storage { read_only: false },
-                },
-            },
-            BindGroupLayoutEntry {
-                binding: 3,
-                count: None,
-                visibility: ShaderStages::COMPUTE,
-                ty: BindingType::Buffer {
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                    ty: BufferBindingType::Storage { read_only: false },
-                },
-            },
-        ],
-    });
-
-    let pipeline_layout = device.create_pipeline_layout(&PipelineLayoutDescriptor {
-        label: None,
-        bind_group_layouts: &[Some(&bind_group_layout)],
-        immediate_size: 0,
-    });
-
-    let compute_pipeline = device.create_compute_pipeline(&ComputePipelineDescriptor {
-        compilation_options: PipelineCompilationOptions {
-            constants: &[],
-            zero_initialize_workgroup_memory: true,
-        },
-        cache: None,
-        label: None,
-        layout: Some(&pipeline_layout),
-        module: &module,
-        entry_point: Some("find_matches_and_compute_f7"),
-    });
-
     let parent_buckets_gpu = device.create_buffer_init(&BufferInitDescriptor {
         label: None,
         // SAFETY: Initialized bytes of the correct length
@@ -331,36 +266,24 @@ async fn find_matches_and_compute_f7_adapter(
         mapped_at_creation: false,
     });
 
-    let bind_group = device.create_bind_group(&BindGroupDescriptor {
-        label: None,
-        layout: &bind_group_layout,
-        entries: &[
-            BindGroupEntry {
-                binding: 0,
-                resource: parent_buckets_gpu.as_entire_binding(),
-            },
-            BindGroupEntry {
-                binding: 1,
-                resource: parent_metadatas_gpu.as_entire_binding(),
-            },
-            BindGroupEntry {
-                binding: 2,
-                resource: table_6_proof_targets_sizes_gpu.as_entire_binding(),
-            },
-            BindGroupEntry {
-                binding: 3,
-                resource: table_6_proof_targets_gpu.as_entire_binding(),
-            },
+    let compute_pipeline = BoundComputePipeline::new(
+        &device,
+        &module,
+        "find_matches_and_compute_f7",
+        true,
+        &[
+            &parent_buckets_gpu,
+            &parent_metadatas_gpu,
+            &table_6_proof_targets_sizes_gpu,
+            &table_6_proof_targets_gpu,
         ],
-    });
+    );
 
     let mut encoder = device.create_command_encoder(&CommandEncoderDescriptor { label: None });
 
     {
         let mut cpass = encoder.begin_compute_pass(&ComputePassDescriptor::default());
-        cpass.set_bind_group(0, &bind_group, &[]);
-        cpass.set_pipeline(&compute_pipeline);
-        cpass.dispatch_workgroups(u32::try_from(NUM_MATCH_BUCKETS).unwrap(), 1, 1);
+        compute_pipeline.dispatch(&mut cpass, u32::try_from(NUM_MATCH_BUCKETS).unwrap());
     }
 
     encoder.copy_buffer_to_buffer(
@@ -389,56 +312,11 @@ async fn find_matches_and_compute_f7_adapter(
 
     device.poll(PollType::wait_indefinitely()).unwrap();
 
-    let table_6_proof_targets_sizes = {
-        #[expect(
-            clippy::cast_ptr_alignment,
-            reason = "The pointer is to correctly initialized and aligned memory"
-        )]
-        let table_6_proof_targets_sizes_host_ptr = table_6_proof_targets_sizes_host
-            .get_mapped_range(..)
-            .unwrap()
-            .as_ptr()
-            .cast::<[u32; NUM_S_BUCKETS]>();
-        // SAFETY: The pointer points to correctly initialized and aligned memory
-        let table_6_proof_targets_sizes_ref = unsafe { &*table_6_proof_targets_sizes_host_ptr };
-
-        // SAFETY: Contents is `MaybeUninit`
-        let mut table_6_proof_targets_sizes =
-            unsafe { Box::<[MaybeUninit<u32>; NUM_S_BUCKETS]>::new_uninit().assume_init() };
-        table_6_proof_targets_sizes.write_copy_of_slice(table_6_proof_targets_sizes_ref);
-        // SAFETY: Just initialized
-        unsafe {
-            let ptr = Box::into_raw(table_6_proof_targets_sizes);
-            Box::from_raw(ptr.cast::<[u32; NUM_S_BUCKETS]>())
-        }
-    };
-    let table_6_proof_targets = {
-        #[expect(
-            clippy::cast_ptr_alignment,
-            reason = "The pointer is to correctly initialized and aligned memory"
-        )]
-        let buckets_host_ptr = table_6_proof_targets_host
-            .get_mapped_range(..)
-            .unwrap()
-            .as_ptr()
-            .cast::<[[ProofTargets; NUM_ELEMENTS_PER_S_BUCKET]; NUM_S_BUCKETS]>();
-        // SAFETY: The pointer points to correctly initialized and aligned memory
-        let buckets_ref = unsafe { &*buckets_host_ptr };
-
-        // SAFETY: Contents is `MaybeUninit`
-        let mut table_6_proof_targets = unsafe {
-            Box::<[MaybeUninit<[ProofTargets; NUM_ELEMENTS_PER_S_BUCKET]>; NUM_S_BUCKETS]>::new_uninit()
-                .assume_init()
-        };
-        table_6_proof_targets.write_copy_of_slice(buckets_ref);
-        // SAFETY: Just initialized
-        unsafe {
-            let ptr = Box::into_raw(table_6_proof_targets);
-            Box::from_raw(ptr.cast::<[[ProofTargets; NUM_ELEMENTS_PER_S_BUCKET]; NUM_S_BUCKETS]>())
-        }
-    };
-    table_6_proof_targets_sizes_host.unmap();
-    table_6_proof_targets_host.unmap();
-
-    Some((table_6_proof_targets_sizes, table_6_proof_targets))
+    // SAFETY: Contents consists of integers, for which any bytes are valid
+    unsafe {
+        Some((
+            read_buffer(&table_6_proof_targets_sizes_host),
+            read_buffer(&table_6_proof_targets_host),
+        ))
+    }
 }

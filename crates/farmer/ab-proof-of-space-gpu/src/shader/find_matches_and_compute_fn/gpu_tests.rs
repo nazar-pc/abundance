@@ -1,3 +1,4 @@
+use crate::host::BoundComputePipeline;
 use crate::shader::compute_fn::cpu_tests::random_metadata;
 use crate::shader::constants::{
     MAX_BUCKET_SIZE, NUM_BUCKETS, NUM_MATCH_BUCKETS, PARAM_BC, REDUCED_BUCKET_SIZE,
@@ -5,6 +6,7 @@ use crate::shader::constants::{
 };
 use crate::shader::find_matches_and_compute_fn::cpu_tests::find_matches_and_compute_fn_correct;
 use crate::shader::select_shader_features_limits;
+use crate::shader::test_utils::read_buffer;
 use crate::shader::types::{CompactMetadata, Metadata, Position, PositionExt, PositionR, Y};
 use cast_as::CastFrom;
 use chacha20::ChaCha8Rng;
@@ -14,12 +16,9 @@ use std::mem::MaybeUninit;
 use std::{array, iter, slice};
 use wgpu::util::{BufferInitDescriptor, DeviceExt};
 use wgpu::{
-    Adapter, BackendOptions, Backends, BindGroupDescriptor, BindGroupEntry,
-    BindGroupLayoutDescriptor, BindGroupLayoutEntry, BindingType, BufferAddress, BufferBindingType,
-    BufferDescriptor, BufferUsages, CommandEncoderDescriptor, ComputePassDescriptor,
-    ComputePipelineDescriptor, DeviceDescriptor, Instance, InstanceDescriptor, InstanceFlags,
-    MapMode, MemoryBudgetThresholds, PipelineCompilationOptions, PipelineLayoutDescriptor,
-    PollType, ShaderStages,
+    Adapter, BackendOptions, Backends, BufferAddress, BufferDescriptor, BufferUsages,
+    CommandEncoderDescriptor, ComputePassDescriptor, DeviceDescriptor, Instance,
+    InstanceDescriptor, InstanceFlags, MapMode, MemoryBudgetThresholds, PollType,
 };
 
 #[test]
@@ -295,90 +294,6 @@ where
 
     let module = device.create_shader_module(shader);
 
-    let bind_group_layout = device.create_bind_group_layout(&BindGroupLayoutDescriptor {
-        label: None,
-        entries: &[
-            BindGroupLayoutEntry {
-                binding: 0,
-                count: None,
-                visibility: ShaderStages::COMPUTE,
-                ty: BindingType::Buffer {
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                    ty: BufferBindingType::Storage { read_only: true },
-                },
-            },
-            BindGroupLayoutEntry {
-                binding: 1,
-                count: None,
-                visibility: ShaderStages::COMPUTE,
-                ty: BindingType::Buffer {
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                    ty: BufferBindingType::Storage { read_only: true },
-                },
-            },
-            BindGroupLayoutEntry {
-                binding: 2,
-                count: None,
-                visibility: ShaderStages::COMPUTE,
-                ty: BindingType::Buffer {
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                    ty: BufferBindingType::Storage { read_only: false },
-                },
-            },
-            BindGroupLayoutEntry {
-                binding: 3,
-                count: None,
-                visibility: ShaderStages::COMPUTE,
-                ty: BindingType::Buffer {
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                    ty: BufferBindingType::Storage { read_only: false },
-                },
-            },
-            BindGroupLayoutEntry {
-                binding: 4,
-                count: None,
-                visibility: ShaderStages::COMPUTE,
-                ty: BindingType::Buffer {
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                    ty: BufferBindingType::Storage { read_only: false },
-                },
-            },
-            BindGroupLayoutEntry {
-                binding: 5,
-                count: None,
-                visibility: ShaderStages::COMPUTE,
-                ty: BindingType::Buffer {
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                    ty: BufferBindingType::Storage { read_only: false },
-                },
-            },
-        ],
-    });
-
-    let pipeline_layout = device.create_pipeline_layout(&PipelineLayoutDescriptor {
-        label: None,
-        bind_group_layouts: &[Some(&bind_group_layout)],
-        immediate_size: 0,
-    });
-
-    let compute_pipeline = device.create_compute_pipeline(&ComputePipelineDescriptor {
-        compilation_options: PipelineCompilationOptions {
-            constants: &[],
-            zero_initialize_workgroup_memory: true,
-        },
-        cache: None,
-        label: None,
-        layout: Some(&pipeline_layout),
-        module: &module,
-        entry_point: Some(&format!("find_matches_and_compute_f{TABLE_NUMBER}")),
-    });
-
     let parent_buckets_gpu = device.create_buffer_init(&BufferInitDescriptor {
         label: None,
         // SAFETY: Initialized bytes of the correct length
@@ -463,44 +378,26 @@ where
         mapped_at_creation: false,
     });
 
-    let bind_group = device.create_bind_group(&BindGroupDescriptor {
-        label: None,
-        layout: &bind_group_layout,
-        entries: &[
-            BindGroupEntry {
-                binding: 0,
-                resource: parent_buckets_gpu.as_entire_binding(),
-            },
-            BindGroupEntry {
-                binding: 1,
-                resource: parent_metadatas_gpu.as_entire_binding(),
-            },
-            BindGroupEntry {
-                binding: 2,
-                resource: bucket_sizes_gpu.as_entire_binding(),
-            },
-            BindGroupEntry {
-                binding: 3,
-                resource: buckets_gpu.as_entire_binding(),
-            },
-            BindGroupEntry {
-                binding: 4,
-                resource: positions_gpu.as_entire_binding(),
-            },
-            BindGroupEntry {
-                binding: 5,
-                resource: metadatas_gpu.as_entire_binding(),
-            },
+    let compute_pipeline = BoundComputePipeline::new(
+        &device,
+        &module,
+        &format!("find_matches_and_compute_f{TABLE_NUMBER}"),
+        true,
+        &[
+            &parent_buckets_gpu,
+            &parent_metadatas_gpu,
+            &bucket_sizes_gpu,
+            &buckets_gpu,
+            &positions_gpu,
+            &metadatas_gpu,
         ],
-    });
+    );
 
     let mut encoder = device.create_command_encoder(&CommandEncoderDescriptor { label: None });
 
     {
         let mut cpass = encoder.begin_compute_pass(&ComputePassDescriptor::default());
-        cpass.set_bind_group(0, &bind_group, &[]);
-        cpass.set_pipeline(&compute_pipeline);
-        cpass.dispatch_workgroups(u32::try_from(NUM_MATCH_BUCKETS).unwrap(), 1, 1);
+        compute_pipeline.dispatch(&mut cpass, u32::try_from(NUM_MATCH_BUCKETS).unwrap());
     }
 
     encoder.copy_buffer_to_buffer(
@@ -523,107 +420,14 @@ where
 
     device.poll(PollType::wait_indefinitely()).unwrap();
 
-    let bucket_sizes = {
-        #[expect(
-            clippy::cast_ptr_alignment,
-            reason = "The pointer is to correctly initialized and aligned memory"
-        )]
-        let bucket_sizes_host_ptr = bucket_sizes_host
-            .get_mapped_range(..)
-            .unwrap()
-            .as_ptr()
-            .cast::<[u32; NUM_BUCKETS]>();
-        // SAFETY: The pointer points to correctly initialized and aligned memory
-        let bucket_sizes_ref = unsafe { &*bucket_sizes_host_ptr };
-
-        // SAFETY: Contents is `MaybeUninit`
-        let mut bucket_sizes =
-            unsafe { Box::<[MaybeUninit<u32>; NUM_BUCKETS]>::new_uninit().assume_init() };
-        bucket_sizes.write_copy_of_slice(bucket_sizes_ref);
-        // SAFETY: Just initialized
-        unsafe {
-            let ptr = Box::into_raw(bucket_sizes);
-            Box::from_raw(ptr.cast::<[u32; NUM_BUCKETS]>())
-        }
-    };
-    let buckets = {
-        #[expect(
-            clippy::cast_ptr_alignment,
-            reason = "The pointer is to correctly initialized and aligned memory"
-        )]
-        let buckets_host_ptr = buckets_host
-            .get_mapped_range(..)
-            .unwrap()
-            .as_ptr()
-            .cast::<[[PositionR; MAX_BUCKET_SIZE]; NUM_BUCKETS]>();
-        // SAFETY: The pointer points to correctly initialized and aligned memory
-        let buckets_ref = unsafe { &*buckets_host_ptr };
-
-        // SAFETY: Contents is `MaybeUninit`
-        let mut buckets = unsafe {
-            Box::<[MaybeUninit<[PositionR; MAX_BUCKET_SIZE]>; NUM_BUCKETS]>::new_uninit()
-                .assume_init()
-        };
-        buckets.write_copy_of_slice(buckets_ref);
-        // SAFETY: Just initialized
-        unsafe {
-            let ptr = Box::into_raw(buckets);
-            Box::from_raw(ptr.cast::<[[PositionR; MAX_BUCKET_SIZE]; NUM_BUCKETS]>())
-        }
-    };
-    let positions = {
-        #[expect(
-            clippy::cast_ptr_alignment,
-            reason = "The pointer is to correctly initialized and aligned memory"
-        )]
-        let positions_host_ptr = positions_host
-            .get_mapped_range(..)
-            .unwrap()
-            .as_ptr()
-            .cast::<[[[Position; 2]; REDUCED_MATCHES_COUNT]; NUM_MATCH_BUCKETS]>();
-        // SAFETY: The pointer points to correctly initialized and aligned memory
-        let positions_ref = unsafe { &*positions_host_ptr };
-
-        // SAFETY: Contents is `MaybeUninit`
-        let mut positions = unsafe {
-            Box::<[MaybeUninit<[[Position;2]; REDUCED_MATCHES_COUNT]>; NUM_MATCH_BUCKETS]>::new_uninit()
-                .assume_init()
-        };
-        positions.write_copy_of_slice(positions_ref);
-        // SAFETY: Just initialized
-        unsafe {
-            let ptr = Box::into_raw(positions);
-            Box::from_raw(ptr.cast::<[[[Position; 2]; REDUCED_MATCHES_COUNT]; NUM_MATCH_BUCKETS]>())
-        }
-    };
-    let metadatas = {
-        let metadatas_host_ptr = metadatas_host
-            .get_mapped_range(..)
-            .unwrap()
-            .as_ptr()
-            .cast::<[[OutputMetadata; REDUCED_MATCHES_COUNT]; NUM_MATCH_BUCKETS]>(
-        );
-        // SAFETY: The pointer points to correctly initialized and aligned memory
-        let metadatas_ref = unsafe { &*metadatas_host_ptr };
-
-        // SAFETY: Contents is `MaybeUninit`
-        let mut metadatas = unsafe {
-            Box::<[MaybeUninit<[OutputMetadata; REDUCED_MATCHES_COUNT]>; NUM_MATCH_BUCKETS]>::new_uninit()
-                .assume_init()
-        };
-        metadatas.write_copy_of_slice(metadatas_ref);
-        // SAFETY: Just initialized
-        unsafe {
-            let ptr = Box::into_raw(metadatas);
-            Box::from_raw(
-                ptr.cast::<[[OutputMetadata; REDUCED_MATCHES_COUNT]; NUM_MATCH_BUCKETS]>(),
-            )
-        }
-    };
-    bucket_sizes_host.unmap();
-    buckets_host.unmap();
-    positions_host.unmap();
-    metadatas_host.unmap();
-
-    Some((bucket_sizes, buckets, positions, metadatas))
+    // SAFETY: Contents consists of integers, for which any bytes are valid, including both kinds of
+    // metadata used as `OutputMetadata`
+    unsafe {
+        Some((
+            read_buffer(&bucket_sizes_host),
+            read_buffer(&buckets_host),
+            read_buffer(&positions_host),
+            read_buffer(&metadatas_host),
+        ))
+    }
 }
