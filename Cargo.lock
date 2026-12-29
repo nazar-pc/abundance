@@ -730,6 +730,7 @@ dependencies = [
  "blake3",
  "cast-as",
  "chacha20",
+ "cpufeatures 0.3.2",
  "criterion",
  "derive_more",
  "no-panic",

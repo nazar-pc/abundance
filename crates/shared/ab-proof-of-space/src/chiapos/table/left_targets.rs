@@ -1,6 +1,10 @@
+#[cfg(feature = "alloc")]
+use crate::chiapos::constants::PARAM_BC;
 use crate::chiapos::constants::{PARAM_B, PARAM_C, PARAM_M};
 use crate::chiapos::table::types::R;
 use core::array;
+#[cfg(feature = "alloc")]
+use core::hint;
 use core::ops::{Add, Sub};
 use core::simd::prelude::*;
 use core::simd::{Mask, Simd, SimdElement};
@@ -113,6 +117,51 @@ impl LeftTargets {
         }
 
         <[R; _]>::wrap(targets)
+    }
+
+    /// Calculate `r_target % PARAM_C` for all [`PARAM_M`] targets of `r`, `LANES` at a time
+    #[cfg(all(feature = "alloc", any(target_arch = "x86_64", test)))]
+    #[inline(always)]
+    #[cfg_attr(feature = "no-panic", no_panic::no_panic)]
+    pub(super) fn calculate_d<const LANES: usize>(
+        &self,
+        r: R,
+    ) -> impl Iterator<Item = Simd<u16, LANES>> {
+        let d = Simd::splat(u16::from(r) % PARAM_C);
+
+        self.squares
+            .as_chunks::<LANES>()
+            .0
+            .iter()
+            .map(move |squares| Self::add_mod(d, Simd::from_array(*squares), Simd::splat(PARAM_C)))
+    }
+
+    /// Calculate a single target of `r`, the same as element `m` of [`Self::calculate()`].
+    ///
+    /// # Safety
+    /// `r` must be in the range `0..PARAM_BC` and `m` must be in the range `0..PARAM_M`
+    #[cfg(feature = "alloc")]
+    #[inline(always)]
+    #[cfg_attr(feature = "no-panic", no_panic::no_panic)]
+    pub(super) unsafe fn calculate_single(&self, r: R, m: u16) -> R {
+        let r = u16::from(r);
+        // SAFETY: Guaranteed by function contract. This allows the compiler to replace modulo
+        // operations below with conditional subtractions.
+        unsafe {
+            hint::assert_unchecked(r < PARAM_BC);
+            hint::assert_unchecked(m < PARAM_M);
+        }
+
+        let square = self.squares[usize::from(m)];
+        // SAFETY: Squares are stored modulo `PARAM_C`
+        unsafe {
+            hint::assert_unchecked(square < PARAM_C);
+        }
+
+        let target_c = (r / PARAM_C + m) % PARAM_B;
+        let target_d = (r % PARAM_C + square) % PARAM_C;
+
+        R::from(target_c * PARAM_C + target_d)
     }
 
     /// Calculate all [`PARAM_M`] targets of `r` at once and check whether `r_target` is one of
