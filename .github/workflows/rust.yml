@@ -213,13 +213,40 @@ jobs:
           echo "RUSTFLAGS=${RUSTFLAGS} ${LINKER_FLAGS}" >> $GITHUB_ENV
         if: runner.os == 'Linux'
 
+      - &install-mold-linker-step
+        name: Install mold
+        uses: *install-action
+        with:
+          tool: mold
+        if: runner.os == 'macOS' || matrix.platform.name == 'windows-x86_64'
+
+      # Use mold linker for shorter build times
+      - &mold-linker-step
+        name: Use mold linker on macOS and Windows
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == "macOS" ]]; then
+            LINKER_FLAGS="-C link-arg=-fuse-ld=mold"
+            # TODO: Remove workarounds below once https://github.com/rust-lang/rust/issues/168306 is resolved. rustc
+            #  ignores some warnings from Apple's linker, but not from mold, so they are avoided here instead:
+            #  * the same library is often linked by several crates
+            #  * `cc` crate targets the version of the SDK by default, which is newer than the default of rustc (11.0)
+            LINKER_FLAGS="${LINKER_FLAGS} -C link-arg=-Wl,-no_warn_duplicate_libraries"
+            echo "MACOSX_DEPLOYMENT_TARGET=11.0" >> $GITHUB_ENV
+          else
+            LINKER_FLAGS="-C linker=mold-link.exe"
+          fi
+          echo "RUSTFLAGS=${RUSTFLAGS} ${LINKER_FLAGS}" >> $GITHUB_ENV
+        if: runner.os == 'macOS' || matrix.platform.name == 'windows-x86_64'
+
       # Use LLD linker for shorter build times
+      # TODO: mold 3.1.0 doesn't support `aarch64` on Windows, use it there too once a newer version is released
       - &lld-linker-step
         name: Use LLD linker on Windows
         shell: bash
         run: |
           echo "RUSTFLAGS=${RUSTFLAGS} -C linker=rust-lld" >> $GITHUB_ENV
-        if: runner.os == 'Windows'
+        if: matrix.platform.name == 'windows-aarch64'
 
       # Clang compiles C code for all RISC-V targets. They are linked with Wild like all Linux
       # targets, see `Use Wild linker on Linux`.
@@ -488,6 +515,8 @@ jobs:
       - *install-kache-step
       - *install-wild-linker-step
       - *wild-linker-step
+      - *install-mold-linker-step
+      - *mold-linker-step
       - *lld-linker-step
       - *riscv-support-step
       - *target-setup-step
@@ -956,6 +985,8 @@ jobs:
       - *install-kache-step
       - *install-wild-linker-step
       - *wild-linker-step
+      - *install-mold-linker-step
+      - *mold-linker-step
       - *lld-linker-step
       - *riscv-support-step
       - *target-setup-step
