@@ -50,12 +50,8 @@ l2: "Leaf shard"
 l3: "Leaf shard"
 l4: "Leaf shard"
 
-beacon -> i1
-beacon -> i2
-i1 -> l1
-i1 -> l2
-i2 -> l3
-i2 -> l4
+beacon -> i1 -> [l1; l2]
+beacon -> i2 -> [l3; l4]
 ```
 
 - **Leaf shards** process user transactions. All throughput comes from them.

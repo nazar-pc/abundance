@@ -67,7 +67,6 @@ starts `shard_rotation_delay` blocks after it. For rotation 3, with the planned 
 ...@src/prelude
 
 grid-rows: 1
-grid-gap: 60
 
 source: "Block 1080\nprovides the entropy"
 start: "Block 1280\nrotation 3 starts"
