@@ -447,7 +447,7 @@ impl GpuRecordsEncoder {
 }
 
 /// Compute pipeline together with the buffers it is used with
-struct BoundComputePipeline {
+pub(crate) struct BoundComputePipeline {
     compute_pipeline: ComputePipeline,
     bind_group: BindGroup,
 }
@@ -457,7 +457,7 @@ impl BoundComputePipeline {
     ///
     /// `buffers` are in the order of bindings in the entry point, whose signature also determines
     /// the layout of the bind group.
-    fn new(
+    pub(crate) fn new(
         device: &wgpu::Device,
         module: &ShaderModule,
         entry_point: &str,
@@ -496,7 +496,7 @@ impl BoundComputePipeline {
         }
     }
 
-    fn dispatch(&self, cpass: &mut ComputePass<'_>, num_workgroups: u32) {
+    pub(crate) fn dispatch(&self, cpass: &mut ComputePass<'_>, num_workgroups: u32) {
         cpass.set_bind_group(0, &self.bind_group, &[]);
         cpass.set_pipeline(&self.compute_pipeline);
         cpass.dispatch_workgroups(num_workgroups, 1, 1);

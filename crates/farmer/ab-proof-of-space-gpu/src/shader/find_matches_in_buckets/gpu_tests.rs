@@ -1,3 +1,4 @@
+use crate::host::BoundComputePipeline;
 use crate::shader::constants::{
     MAX_BUCKET_SIZE, NUM_MATCH_BUCKETS, PARAM_BC, PARAM_M, REDUCED_BUCKET_SIZE,
     REDUCED_MATCHES_COUNT,
@@ -14,12 +15,9 @@ use std::mem::MaybeUninit;
 use std::{iter, slice};
 use wgpu::util::{BufferInitDescriptor, DeviceExt};
 use wgpu::{
-    Adapter, BackendOptions, Backends, BindGroupDescriptor, BindGroupEntry,
-    BindGroupLayoutDescriptor, BindGroupLayoutEntry, BindingType, BufferAddress, BufferBindingType,
-    BufferDescriptor, BufferUsages, CommandEncoderDescriptor, ComputePassDescriptor,
-    ComputePipelineDescriptor, DeviceDescriptor, Instance, InstanceDescriptor, InstanceFlags,
-    MapMode, MemoryBudgetThresholds, PipelineCompilationOptions, PipelineLayoutDescriptor,
-    PollType, ShaderStages,
+    Adapter, BackendOptions, Backends, BufferAddress, BufferDescriptor, BufferUsages,
+    CommandEncoderDescriptor, ComputePassDescriptor, DeviceDescriptor, Instance,
+    InstanceDescriptor, InstanceFlags, MapMode, MemoryBudgetThresholds, PollType,
 };
 
 const NUM_BUCKETS: usize = 3;
@@ -173,60 +171,6 @@ async fn find_matches_in_buckets_adapter(
 
     let module = device.create_shader_module(shader);
 
-    let bind_group_layout = device.create_bind_group_layout(&BindGroupLayoutDescriptor {
-        label: None,
-        entries: &[
-            BindGroupLayoutEntry {
-                binding: 0,
-                count: None,
-                visibility: ShaderStages::COMPUTE,
-                ty: BindingType::Buffer {
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                    ty: BufferBindingType::Storage { read_only: true },
-                },
-            },
-            BindGroupLayoutEntry {
-                binding: 1,
-                count: None,
-                visibility: ShaderStages::COMPUTE,
-                ty: BindingType::Buffer {
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                    ty: BufferBindingType::Storage { read_only: false },
-                },
-            },
-            BindGroupLayoutEntry {
-                binding: 2,
-                count: None,
-                visibility: ShaderStages::COMPUTE,
-                ty: BindingType::Buffer {
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                    ty: BufferBindingType::Storage { read_only: false },
-                },
-            },
-        ],
-    });
-
-    let pipeline_layout = device.create_pipeline_layout(&PipelineLayoutDescriptor {
-        label: None,
-        bind_group_layouts: &[Some(&bind_group_layout)],
-        immediate_size: 0,
-    });
-
-    let compute_pipeline = device.create_compute_pipeline(&ComputePipelineDescriptor {
-        compilation_options: PipelineCompilationOptions {
-            constants: &[],
-            zero_initialize_workgroup_memory: true,
-        },
-        cache: None,
-        label: None,
-        layout: Some(&pipeline_layout),
-        module: &module,
-        entry_point: Some("find_matches_in_buckets"),
-    });
-
     let buckets_gpu = device.create_buffer_init(&BufferInitDescriptor {
         label: None,
         // SAFETY: Initialized bytes of the correct length
@@ -266,32 +210,19 @@ async fn find_matches_in_buckets_adapter(
         mapped_at_creation: false,
     });
 
-    let bind_group = device.create_bind_group(&BindGroupDescriptor {
-        label: None,
-        layout: &bind_group_layout,
-        entries: &[
-            BindGroupEntry {
-                binding: 0,
-                resource: buckets_gpu.as_entire_binding(),
-            },
-            BindGroupEntry {
-                binding: 1,
-                resource: matches_gpu.as_entire_binding(),
-            },
-            BindGroupEntry {
-                binding: 2,
-                resource: matches_counts_gpu.as_entire_binding(),
-            },
-        ],
-    });
+    let compute_pipeline = BoundComputePipeline::new(
+        &device,
+        &module,
+        "find_matches_in_buckets",
+        true,
+        &[&buckets_gpu, &matches_gpu, &matches_counts_gpu],
+    );
 
     let mut encoder = device.create_command_encoder(&CommandEncoderDescriptor { label: None });
 
     {
         let mut cpass = encoder.begin_compute_pass(&ComputePassDescriptor::default());
-        cpass.set_bind_group(0, &bind_group, &[]);
-        cpass.set_pipeline(&compute_pipeline);
-        cpass.dispatch_workgroups(u32::try_from(NUM_MATCH_BUCKETS).unwrap(), 1, 1);
+        compute_pipeline.dispatch(&mut cpass, u32::try_from(NUM_MATCH_BUCKETS).unwrap());
     }
 
     encoder.copy_buffer_to_buffer(&matches_gpu, 0, &matches_host, 0, matches_host.size());

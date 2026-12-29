@@ -1,3 +1,4 @@
+use crate::host::BoundComputePipeline;
 use crate::shader::constants::NUM_CHUNKS;
 use crate::shader::hash_proofs::WORKGROUP_SIZE;
 use crate::shader::select_shader_features_limits;
@@ -10,12 +11,9 @@ use rand::prelude::*;
 use std::slice;
 use wgpu::util::{BufferInitDescriptor, DeviceExt};
 use wgpu::{
-    Adapter, BackendOptions, Backends, BindGroupDescriptor, BindGroupEntry,
-    BindGroupLayoutDescriptor, BindGroupLayoutEntry, BindingType, BufferAddress, BufferBindingType,
-    BufferDescriptor, BufferUsages, CommandEncoderDescriptor, ComputePassDescriptor,
-    ComputePipelineDescriptor, DeviceDescriptor, Instance, InstanceDescriptor, InstanceFlags,
-    MapMode, MemoryBudgetThresholds, PipelineCompilationOptions, PipelineLayoutDescriptor,
-    PollType, ShaderStages,
+    Adapter, BackendOptions, Backends, BufferAddress, BufferDescriptor, BufferUsages,
+    CommandEncoderDescriptor, ComputePassDescriptor, DeviceDescriptor, Instance,
+    InstanceDescriptor, InstanceFlags, MapMode, MemoryBudgetThresholds, PollType,
 };
 
 #[test]
@@ -85,50 +83,6 @@ async fn hash_proofs_adapter(proofs: &[PosProof], adapter: Adapter) -> Option<Ve
 
     let module = device.create_shader_module(shader);
 
-    let bind_group_layout = device.create_bind_group_layout(&BindGroupLayoutDescriptor {
-        label: None,
-        entries: &[
-            BindGroupLayoutEntry {
-                binding: 0,
-                count: None,
-                visibility: ShaderStages::COMPUTE,
-                ty: BindingType::Buffer {
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                    ty: BufferBindingType::Storage { read_only: true },
-                },
-            },
-            BindGroupLayoutEntry {
-                binding: 1,
-                count: None,
-                visibility: ShaderStages::COMPUTE,
-                ty: BindingType::Buffer {
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                    ty: BufferBindingType::Storage { read_only: false },
-                },
-            },
-        ],
-    });
-
-    let pipeline_layout = device.create_pipeline_layout(&PipelineLayoutDescriptor {
-        label: None,
-        bind_group_layouts: &[Some(&bind_group_layout)],
-        immediate_size: 0,
-    });
-
-    let compute_pipeline = device.create_compute_pipeline(&ComputePipelineDescriptor {
-        compilation_options: PipelineCompilationOptions {
-            constants: &[],
-            zero_initialize_workgroup_memory: false,
-        },
-        cache: None,
-        label: None,
-        layout: Some(&pipeline_layout),
-        module: &module,
-        entry_point: Some("hash_proofs"),
-    });
-
     let proofs_gpu = device.create_buffer_init(&BufferInitDescriptor {
         label: None,
         // SAFETY: Initialized bytes of the correct length
@@ -152,28 +106,22 @@ async fn hash_proofs_adapter(proofs: &[PosProof], adapter: Adapter) -> Option<Ve
         mapped_at_creation: false,
     });
 
-    let bind_group = device.create_bind_group(&BindGroupDescriptor {
-        label: None,
-        layout: &bind_group_layout,
-        entries: &[
-            BindGroupEntry {
-                binding: 0,
-                resource: proofs_gpu.as_entire_binding(),
-            },
-            BindGroupEntry {
-                binding: 1,
-                resource: proof_hashes_gpu.as_entire_binding(),
-            },
-        ],
-    });
+    let compute_pipeline = BoundComputePipeline::new(
+        &device,
+        &module,
+        "hash_proofs",
+        false,
+        &[&proofs_gpu, &proof_hashes_gpu],
+    );
 
     let mut encoder = device.create_command_encoder(&CommandEncoderDescriptor { label: None });
 
     {
         let mut cpass = encoder.begin_compute_pass(&ComputePassDescriptor::default());
-        cpass.set_bind_group(0, &bind_group, &[]);
-        cpass.set_pipeline(&compute_pipeline);
-        cpass.dispatch_workgroups(u32::try_from(NUM_CHUNKS).unwrap() / WORKGROUP_SIZE, 1, 1);
+        compute_pipeline.dispatch(
+            &mut cpass,
+            u32::try_from(NUM_CHUNKS).unwrap() / WORKGROUP_SIZE,
+        );
     }
 
     encoder.copy_buffer_to_buffer(
