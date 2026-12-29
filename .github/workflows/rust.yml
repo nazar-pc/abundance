@@ -179,9 +179,9 @@ jobs:
       # either.
       - &install-kache-step
         name: Install kache
-        uses: kunobi-ninja/kache-action@66f8e9fa2c4dc1d4e3e1b2018a2cd8161ae41288
+        uses: kunobi-ninja/kache-action@a4e048218bb20d769640f2620a28987cc2361edd
         with:
-          version: v2.6.0
+          version: v2.6.1
           cache-c-cpp: 'true'
           cache-dir: ${{ runner.temp }}/kache
           github-cache: 'false'
