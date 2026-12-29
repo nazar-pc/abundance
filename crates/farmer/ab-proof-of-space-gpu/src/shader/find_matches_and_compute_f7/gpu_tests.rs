@@ -9,6 +9,7 @@ use crate::shader::find_matches_and_compute_f7::{
     NUM_ELEMENTS_PER_S_BUCKET, PARENT_TABLE_NUMBER, ProofTargets,
 };
 use crate::shader::select_shader_features_limits;
+use crate::shader::test_utils::read_buffer;
 use crate::shader::types::{CompactMetadata, Position, PositionExt, PositionR, Y};
 use cast_as::CastFrom;
 use chacha20::ChaCha8Rng;
@@ -311,56 +312,11 @@ async fn find_matches_and_compute_f7_adapter(
 
     device.poll(PollType::wait_indefinitely()).unwrap();
 
-    let table_6_proof_targets_sizes = {
-        #[expect(
-            clippy::cast_ptr_alignment,
-            reason = "The pointer is to correctly initialized and aligned memory"
-        )]
-        let table_6_proof_targets_sizes_host_ptr = table_6_proof_targets_sizes_host
-            .get_mapped_range(..)
-            .unwrap()
-            .as_ptr()
-            .cast::<[u32; NUM_S_BUCKETS]>();
-        // SAFETY: The pointer points to correctly initialized and aligned memory
-        let table_6_proof_targets_sizes_ref = unsafe { &*table_6_proof_targets_sizes_host_ptr };
-
-        // SAFETY: Contents is `MaybeUninit`
-        let mut table_6_proof_targets_sizes =
-            unsafe { Box::<[MaybeUninit<u32>; NUM_S_BUCKETS]>::new_uninit().assume_init() };
-        table_6_proof_targets_sizes.write_copy_of_slice(table_6_proof_targets_sizes_ref);
-        // SAFETY: Just initialized
-        unsafe {
-            let ptr = Box::into_raw(table_6_proof_targets_sizes);
-            Box::from_raw(ptr.cast::<[u32; NUM_S_BUCKETS]>())
-        }
-    };
-    let table_6_proof_targets = {
-        #[expect(
-            clippy::cast_ptr_alignment,
-            reason = "The pointer is to correctly initialized and aligned memory"
-        )]
-        let buckets_host_ptr = table_6_proof_targets_host
-            .get_mapped_range(..)
-            .unwrap()
-            .as_ptr()
-            .cast::<[[ProofTargets; NUM_ELEMENTS_PER_S_BUCKET]; NUM_S_BUCKETS]>();
-        // SAFETY: The pointer points to correctly initialized and aligned memory
-        let buckets_ref = unsafe { &*buckets_host_ptr };
-
-        // SAFETY: Contents is `MaybeUninit`
-        let mut table_6_proof_targets = unsafe {
-            Box::<[MaybeUninit<[ProofTargets; NUM_ELEMENTS_PER_S_BUCKET]>; NUM_S_BUCKETS]>::new_uninit()
-                .assume_init()
-        };
-        table_6_proof_targets.write_copy_of_slice(buckets_ref);
-        // SAFETY: Just initialized
-        unsafe {
-            let ptr = Box::into_raw(table_6_proof_targets);
-            Box::from_raw(ptr.cast::<[[ProofTargets; NUM_ELEMENTS_PER_S_BUCKET]; NUM_S_BUCKETS]>())
-        }
-    };
-    table_6_proof_targets_sizes_host.unmap();
-    table_6_proof_targets_host.unmap();
-
-    Some((table_6_proof_targets_sizes, table_6_proof_targets))
+    // SAFETY: Contents consists of integers, for which any bytes are valid
+    unsafe {
+        Some((
+            read_buffer(&table_6_proof_targets_sizes_host),
+            read_buffer(&table_6_proof_targets_host),
+        ))
+    }
 }

@@ -5,6 +5,7 @@ use crate::shader::constants::{
 use crate::shader::find_proofs::WORKGROUP_SIZE;
 use crate::shader::find_proofs::cpu_tests::find_proofs_correct;
 use crate::shader::select_shader_features_limits;
+use crate::shader::test_utils::read_buffer;
 use crate::shader::types::Position;
 use ab_core_primitives::pos::PosProof;
 use cast_as::CastFrom;
@@ -286,26 +287,6 @@ async fn find_proofs_adapter(
 
     device.poll(PollType::wait_indefinitely()).unwrap();
 
-    let proofs = {
-        let proofs_host_ptr = proofs_host
-            .get_mapped_range(..)
-            .unwrap()
-            .as_ptr()
-            .cast::<[PosProof; NUM_CHUNKS]>();
-        // SAFETY: The pointer points to correctly initialized and aligned memory
-        let proofs_ref = unsafe { &*proofs_host_ptr };
-
-        // SAFETY: Contents is `MaybeUninit`
-        let mut proofs =
-            unsafe { Box::<[MaybeUninit<PosProof>; NUM_CHUNKS]>::new_uninit().assume_init() };
-        proofs.write_copy_of_slice(proofs_ref);
-        // SAFETY: Just initialized
-        unsafe {
-            let ptr = Box::into_raw(proofs);
-            Box::from_raw(ptr.cast::<[PosProof; NUM_CHUNKS]>())
-        }
-    };
-    proofs_host.unmap();
-
-    Some(proofs)
+    // SAFETY: Contents consists of integers, for which any bytes are valid
+    Some(unsafe { read_buffer(&proofs_host) })
 }

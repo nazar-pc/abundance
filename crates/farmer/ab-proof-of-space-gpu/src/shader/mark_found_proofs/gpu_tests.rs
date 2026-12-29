@@ -2,6 +2,7 @@ use crate::host::BoundComputePipeline;
 use crate::shader::constants::NUM_S_BUCKETS;
 use crate::shader::mark_found_proofs::{S_BUCKETS_PER_INVOCATION, WORKGROUP_SIZE};
 use crate::shader::select_shader_features_limits;
+use crate::shader::test_utils::read_buffer;
 use cast_as::CastFrom;
 use chacha20::ChaCha8Rng;
 use futures::executor::block_on;
@@ -147,16 +148,6 @@ async fn mark_found_proofs_adapter(
 
     device.poll(PollType::wait_indefinitely()).unwrap();
 
-    let found_proofs = {
-        let found_proofs_host_ptr = found_proofs_host
-            .get_mapped_range(..)
-            .unwrap()
-            .as_ptr()
-            .cast::<[u8; NUM_S_BUCKETS / usize::cast_from(u8::BITS)]>();
-        // SAFETY: The pointer points to correctly initialized and aligned memory
-        Box::new(unsafe { *found_proofs_host_ptr })
-    };
-    found_proofs_host.unmap();
-
-    Some(found_proofs)
+    // SAFETY: Contents consists of integers, for which any bytes are valid
+    Some(unsafe { read_buffer(&found_proofs_host) })
 }

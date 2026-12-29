@@ -5,6 +5,7 @@ use crate::shader::constants::{
 use crate::shader::find_matches_and_compute_f7::{NUM_ELEMENTS_PER_S_BUCKET, ProofTargets};
 use crate::shader::select_proof_targets::WORKGROUP_SIZE;
 use crate::shader::select_shader_features_limits;
+use crate::shader::test_utils::read_buffer;
 use crate::shader::types::Position;
 use cast_as::CastFrom;
 use chacha20::ChaCha8Rng;
@@ -269,35 +270,13 @@ async fn select_proof_targets_adapter(
 
     device.poll(PollType::wait_indefinitely()).unwrap();
 
-    let bucket_sizes = {
-        #[expect(
-            clippy::cast_ptr_alignment,
-            reason = "The pointer is to correctly initialized and aligned memory"
-        )]
-        let bucket_sizes_host_ptr = bucket_sizes_host
-            .get_mapped_range(..)
-            .unwrap()
-            .as_ptr()
-            .cast::<[u32; NUM_S_BUCKETS]>();
-        // SAFETY: The pointer points to correctly initialized and aligned memory
-        unsafe { &*bucket_sizes_host_ptr }.to_vec()
+    // SAFETY: Contents consists of integers, for which any bytes are valid
+    let (bucket_sizes, proof_targets) = unsafe {
+        (
+            read_buffer::<[u32; NUM_S_BUCKETS]>(&bucket_sizes_host),
+            read_buffer::<[[Position; 2]; NUM_CHUNKS]>(&proof_targets_host),
+        )
     };
-    bucket_sizes_host.unmap();
 
-    let proof_targets = {
-        #[expect(
-            clippy::cast_ptr_alignment,
-            reason = "The pointer is to correctly initialized and aligned memory"
-        )]
-        let proof_targets_host_ptr = proof_targets_host
-            .get_mapped_range(..)
-            .unwrap()
-            .as_ptr()
-            .cast::<[[Position; 2]; NUM_CHUNKS]>();
-        // SAFETY: The pointer points to correctly initialized and aligned memory
-        unsafe { &*proof_targets_host_ptr }.to_vec()
-    };
-    proof_targets_host.unmap();
-
-    Some((bucket_sizes, proof_targets))
+    Some((bucket_sizes.to_vec(), proof_targets.to_vec()))
 }

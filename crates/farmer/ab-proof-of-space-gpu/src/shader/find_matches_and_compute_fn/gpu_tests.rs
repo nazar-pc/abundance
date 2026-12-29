@@ -6,6 +6,7 @@ use crate::shader::constants::{
 };
 use crate::shader::find_matches_and_compute_fn::cpu_tests::find_matches_and_compute_fn_correct;
 use crate::shader::select_shader_features_limits;
+use crate::shader::test_utils::read_buffer;
 use crate::shader::types::{CompactMetadata, Metadata, Position, PositionExt, PositionR, Y};
 use cast_as::CastFrom;
 use chacha20::ChaCha8Rng;
@@ -419,107 +420,14 @@ where
 
     device.poll(PollType::wait_indefinitely()).unwrap();
 
-    let bucket_sizes = {
-        #[expect(
-            clippy::cast_ptr_alignment,
-            reason = "The pointer is to correctly initialized and aligned memory"
-        )]
-        let bucket_sizes_host_ptr = bucket_sizes_host
-            .get_mapped_range(..)
-            .unwrap()
-            .as_ptr()
-            .cast::<[u32; NUM_BUCKETS]>();
-        // SAFETY: The pointer points to correctly initialized and aligned memory
-        let bucket_sizes_ref = unsafe { &*bucket_sizes_host_ptr };
-
-        // SAFETY: Contents is `MaybeUninit`
-        let mut bucket_sizes =
-            unsafe { Box::<[MaybeUninit<u32>; NUM_BUCKETS]>::new_uninit().assume_init() };
-        bucket_sizes.write_copy_of_slice(bucket_sizes_ref);
-        // SAFETY: Just initialized
-        unsafe {
-            let ptr = Box::into_raw(bucket_sizes);
-            Box::from_raw(ptr.cast::<[u32; NUM_BUCKETS]>())
-        }
-    };
-    let buckets = {
-        #[expect(
-            clippy::cast_ptr_alignment,
-            reason = "The pointer is to correctly initialized and aligned memory"
-        )]
-        let buckets_host_ptr = buckets_host
-            .get_mapped_range(..)
-            .unwrap()
-            .as_ptr()
-            .cast::<[[PositionR; MAX_BUCKET_SIZE]; NUM_BUCKETS]>();
-        // SAFETY: The pointer points to correctly initialized and aligned memory
-        let buckets_ref = unsafe { &*buckets_host_ptr };
-
-        // SAFETY: Contents is `MaybeUninit`
-        let mut buckets = unsafe {
-            Box::<[MaybeUninit<[PositionR; MAX_BUCKET_SIZE]>; NUM_BUCKETS]>::new_uninit()
-                .assume_init()
-        };
-        buckets.write_copy_of_slice(buckets_ref);
-        // SAFETY: Just initialized
-        unsafe {
-            let ptr = Box::into_raw(buckets);
-            Box::from_raw(ptr.cast::<[[PositionR; MAX_BUCKET_SIZE]; NUM_BUCKETS]>())
-        }
-    };
-    let positions = {
-        #[expect(
-            clippy::cast_ptr_alignment,
-            reason = "The pointer is to correctly initialized and aligned memory"
-        )]
-        let positions_host_ptr = positions_host
-            .get_mapped_range(..)
-            .unwrap()
-            .as_ptr()
-            .cast::<[[[Position; 2]; REDUCED_MATCHES_COUNT]; NUM_MATCH_BUCKETS]>();
-        // SAFETY: The pointer points to correctly initialized and aligned memory
-        let positions_ref = unsafe { &*positions_host_ptr };
-
-        // SAFETY: Contents is `MaybeUninit`
-        let mut positions = unsafe {
-            Box::<[MaybeUninit<[[Position;2]; REDUCED_MATCHES_COUNT]>; NUM_MATCH_BUCKETS]>::new_uninit()
-                .assume_init()
-        };
-        positions.write_copy_of_slice(positions_ref);
-        // SAFETY: Just initialized
-        unsafe {
-            let ptr = Box::into_raw(positions);
-            Box::from_raw(ptr.cast::<[[[Position; 2]; REDUCED_MATCHES_COUNT]; NUM_MATCH_BUCKETS]>())
-        }
-    };
-    let metadatas = {
-        let metadatas_host_ptr = metadatas_host
-            .get_mapped_range(..)
-            .unwrap()
-            .as_ptr()
-            .cast::<[[OutputMetadata; REDUCED_MATCHES_COUNT]; NUM_MATCH_BUCKETS]>(
-        );
-        // SAFETY: The pointer points to correctly initialized and aligned memory
-        let metadatas_ref = unsafe { &*metadatas_host_ptr };
-
-        // SAFETY: Contents is `MaybeUninit`
-        let mut metadatas = unsafe {
-            Box::<[MaybeUninit<[OutputMetadata; REDUCED_MATCHES_COUNT]>; NUM_MATCH_BUCKETS]>::new_uninit()
-                .assume_init()
-        };
-        metadatas.write_copy_of_slice(metadatas_ref);
-        // SAFETY: Just initialized
-        unsafe {
-            let ptr = Box::into_raw(metadatas);
-            Box::from_raw(
-                ptr.cast::<[[OutputMetadata; REDUCED_MATCHES_COUNT]; NUM_MATCH_BUCKETS]>(),
-            )
-        }
-    };
-    bucket_sizes_host.unmap();
-    buckets_host.unmap();
-    positions_host.unmap();
-    metadatas_host.unmap();
-
-    Some((bucket_sizes, buckets, positions, metadatas))
+    // SAFETY: Contents consists of integers, for which any bytes are valid, including both kinds of
+    // metadata used as `OutputMetadata`
+    unsafe {
+        Some((
+            read_buffer(&bucket_sizes_host),
+            read_buffer(&buckets_host),
+            read_buffer(&positions_host),
+            read_buffer(&metadatas_host),
+        ))
+    }
 }

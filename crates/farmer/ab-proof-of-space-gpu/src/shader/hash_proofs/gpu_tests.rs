@@ -2,6 +2,7 @@ use crate::host::BoundComputePipeline;
 use crate::shader::constants::NUM_CHUNKS;
 use crate::shader::hash_proofs::WORKGROUP_SIZE;
 use crate::shader::select_shader_features_limits;
+use crate::shader::test_utils::read_buffer;
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pos::PosProof;
 use cast_as::CastFrom;
@@ -137,16 +138,8 @@ async fn hash_proofs_adapter(proofs: &[PosProof], adapter: Adapter) -> Option<Ve
 
     device.poll(PollType::wait_indefinitely()).unwrap();
 
-    let proof_hashes = {
-        let proof_hashes_host_ptr = proof_hashes_host
-            .get_mapped_range(..)
-            .unwrap()
-            .as_ptr()
-            .cast::<[Blake3Hash; NUM_CHUNKS]>();
-        // SAFETY: The pointer points to correctly initialized and aligned memory
-        unsafe { &*proof_hashes_host_ptr }.to_vec()
-    };
-    proof_hashes_host.unmap();
+    // SAFETY: Contents consists of integers, for which any bytes are valid
+    let proof_hashes = unsafe { read_buffer::<[Blake3Hash; NUM_CHUNKS]>(&proof_hashes_host) };
 
-    Some(proof_hashes)
+    Some(proof_hashes.to_vec())
 }

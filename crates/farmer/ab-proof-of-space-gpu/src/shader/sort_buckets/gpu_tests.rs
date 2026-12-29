@@ -2,12 +2,12 @@ use crate::host::BoundComputePipeline;
 use crate::shader::constants::{K, MAX_BUCKET_SIZE, NUM_BUCKETS, REDUCED_BUCKET_SIZE, y_size_bits};
 use crate::shader::select_shader_features_limits;
 use crate::shader::sort_buckets::SORTED_BUCKET_SIZE;
+use crate::shader::test_utils::read_buffer;
 use crate::shader::types::{Position, PositionExt, PositionR, Y};
 use cast_as::CastFrom;
 use chacha20::ChaCha8Rng;
 use futures::executor::block_on;
 use rand::prelude::*;
-use std::mem::MaybeUninit;
 use std::slice;
 use wgpu::util::{BufferInitDescriptor, DeviceExt};
 use wgpu::{
@@ -204,32 +204,6 @@ async fn sort_buckets_adapter(
 
     device.poll(PollType::wait_indefinitely()).unwrap();
 
-    let buckets = {
-        #[expect(
-            clippy::cast_ptr_alignment,
-            reason = "The pointer is to correctly initialized and aligned memory"
-        )]
-        let buckets_host_ptr = buckets_host
-            .get_mapped_range(..)
-            .unwrap()
-            .as_ptr()
-            .cast::<[[PositionR; MAX_BUCKET_SIZE]; NUM_BUCKETS]>();
-        // SAFETY: The pointer points to correctly initialized and aligned memory
-        let buckets_ref = unsafe { &*buckets_host_ptr };
-
-        // SAFETY: Contents is `MaybeUninit`
-        let mut buckets = unsafe {
-            Box::<[MaybeUninit<[PositionR; MAX_BUCKET_SIZE]>; NUM_BUCKETS]>::new_uninit()
-                .assume_init()
-        };
-        buckets.write_copy_of_slice(buckets_ref);
-        // SAFETY: Just initialized
-        unsafe {
-            let ptr = Box::into_raw(buckets);
-            Box::from_raw(ptr.cast::<[[PositionR; MAX_BUCKET_SIZE]; NUM_BUCKETS]>())
-        }
-    };
-    buckets_host.unmap();
-
-    Some(buckets)
+    // SAFETY: Contents consists of integers, for which any bytes are valid
+    Some(unsafe { read_buffer(&buckets_host) })
 }

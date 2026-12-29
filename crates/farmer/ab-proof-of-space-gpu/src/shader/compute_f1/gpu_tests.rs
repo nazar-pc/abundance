@@ -3,6 +3,7 @@ use crate::shader::compute_f1::cpu_tests::correct_compute_f1;
 use crate::shader::compute_f1::{ELEMENTS_PER_INVOCATION, WORKGROUP_SIZE};
 use crate::shader::constants::{MAX_BUCKET_SIZE, NUM_BUCKETS, TABLE_1_SIZE};
 use crate::shader::select_shader_features_limits;
+use crate::shader::test_utils::read_buffer;
 use crate::shader::types::{PositionR, X};
 use ab_chacha8::ChaCha8State;
 use ab_core_primitives::pos::PosProof;
@@ -190,39 +191,19 @@ async fn compute_f1_adapter(
 
     device.poll(PollType::wait_indefinitely()).unwrap();
 
-    let buckets = {
-        #[expect(
-            clippy::cast_ptr_alignment,
-            reason = "The pointer is to correctly initialized and aligned memory"
-        )]
-        let bucket_sizes_host_ptr = bucket_sizes_host
-            .get_mapped_range(..)
-            .unwrap()
-            .as_ptr()
-            .cast::<[u32; NUM_BUCKETS]>();
-        // SAFETY: The pointer is to correctly initialized and aligned memory
-        let bucket_sizes = unsafe { &*bucket_sizes_host_ptr };
-
-        #[expect(
-            clippy::cast_ptr_alignment,
-            reason = "The pointer is to correctly initialized and aligned memory"
-        )]
-        let buckets_host_ptr = buckets_host
-            .get_mapped_range(..)
-            .unwrap()
-            .as_ptr()
-            .cast::<[[PositionR; MAX_BUCKET_SIZE]; NUM_BUCKETS]>();
-        // SAFETY: The pointer is to correctly initialized and aligned memory
-        let buckets = unsafe { &*buckets_host_ptr };
-
-        buckets
-            .iter()
-            .zip(bucket_sizes)
-            .map(|(bucket, &bucket_count)| bucket[..usize::cast_from(bucket_count)].to_vec())
-            .collect()
+    // SAFETY: Contents consists of integers, for which any bytes are valid
+    let (bucket_sizes, buckets) = unsafe {
+        (
+            read_buffer::<[u32; NUM_BUCKETS]>(&bucket_sizes_host),
+            read_buffer::<[[PositionR; MAX_BUCKET_SIZE]; NUM_BUCKETS]>(&buckets_host),
+        )
     };
-    bucket_sizes_host.unmap();
-    buckets_host.unmap();
+
+    let buckets = buckets
+        .iter()
+        .zip(bucket_sizes.iter())
+        .map(|(bucket, &bucket_count)| bucket[..usize::cast_from(bucket_count)].to_vec())
+        .collect();
 
     Some(buckets)
 }
