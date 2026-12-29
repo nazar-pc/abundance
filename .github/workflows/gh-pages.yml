@@ -23,7 +23,7 @@ jobs:
           submodules: 'true'
 
       - name: Install mdbook with extra preprocessors
-        uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # 2.91.6
+        uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # 2.91.12
         with:
           tool: d2@0.12.0,mdbook@0.5,mdbook-d2@0.3.11
 
