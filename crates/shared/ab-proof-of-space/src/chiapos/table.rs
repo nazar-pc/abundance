@@ -1563,7 +1563,6 @@ where
             Vec::from_raw_parts(ys.cast(), initialized_elements, ys_len)
         };
 
-        // TODO: Try to group buckets in the process of collecting `y`s
         let buckets = group_by_buckets::<K>(&ys);
 
         let table = Self::Other {

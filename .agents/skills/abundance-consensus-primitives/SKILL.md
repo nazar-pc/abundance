@@ -164,6 +164,15 @@ The book's `Consensus/Primitives/Proof_of_Space.md` explains how Proof-of-Space 
 - Table building with hashes based on AES instructions, as in CHIP-48. The maintainer doesn't consider it a productive
   direction.
 
+Optimizations of the GPU implementation that were tried in the CPU one (`ab-proof-of-space`) and didn't make it faster:
+
+- Writing `y`s into buckets right after they are computed in the single-threaded `Table::create()`, instead of
+  collecting all of them first. It was slower on Zen 4.
+- Writing proofs in words instead of bytes.
+- Deriving metadata of the second table from positions instead of storing it. Metadata is packed into 5 bytes on CPU,
+  so reading 8 bytes of positions instead costs as much as not writing metadata saves.
+- A different distance between buckets. It is not a power of two on CPU already.
+
 ## Archiving and sync
 
 - Archiver code in `ab-archiving` and `ab-client-archiving` derives from single-chain Subspace. Conditions that only

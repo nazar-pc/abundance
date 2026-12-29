@@ -631,7 +631,6 @@ where
                     << (usize::cast_from(u32::BITS)
                         - (usize::from(K) + x_offset_in_bits % usize::cast_from(u8::BITS)));
 
-                // TODO: Store proofs in words, like GPU version does
                 // Copy `x` bits into proof
                 x_shifted
                     .to_be_bytes()
