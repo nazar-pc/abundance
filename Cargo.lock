@@ -140,17 +140,25 @@ dependencies = [
 name = "ab-client-block-verification"
 version = "0.0.1"
 dependencies = [
+ "ab-aligned-buffer",
  "ab-client-api",
+ "ab-client-block-builder",
  "ab-client-consensus-common",
  "ab-client-proof-of-time",
  "ab-core-primitives",
+ "ab-erasure-coding",
+ "ab-farmer-components",
+ "ab-merkle-tree",
  "ab-proof-of-space",
  "anyhow",
+ "async-lock",
  "cast-as",
+ "futures",
  "rand 0.10.5",
  "rayon",
  "thiserror 2.0.24",
  "tracing",
+ "triomphe",
 ]
 
 [[package]]

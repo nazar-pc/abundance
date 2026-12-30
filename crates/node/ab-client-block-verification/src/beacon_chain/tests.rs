@@ -1,3 +1,7 @@
+// Plotting takes too long under Miri
+#[cfg(not(miri))]
+mod whole_blocks;
+
 use crate::BlockVerificationError;
 use crate::beacon_chain::check_proof_of_time;
 #[cfg(not(miri))]
