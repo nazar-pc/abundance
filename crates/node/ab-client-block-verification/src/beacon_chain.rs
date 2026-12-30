@@ -1,7 +1,10 @@
 #[cfg(test)]
 mod tests;
 
-use crate::shared::{BlockSlots, check_block_size, derive_block_slots, is_below_archiving_point};
+use crate::shared::{
+    BlockSlots, check_block_size, check_header_prefix, check_own_segments, derive_block_slots,
+    is_below_archiving_point,
+};
 use crate::{BlockVerification, BlockVerificationError, GenericHeader};
 use ab_client_api::{BeaconChainInfo, BlockOrigin, ChainSyncStatus};
 use ab_client_consensus_common::ConsensusConstants;
@@ -13,11 +16,9 @@ use ab_client_consensus_common::consensus_parameters::{
 use ab_client_proof_of_time::PotNextSlotInput;
 use ab_client_proof_of_time::verifier::PotVerifier;
 use ab_core_primitives::block::body::{IntermediateShardBlocksInfo, OwnSegments};
-use ab_core_primitives::block::header::{
-    BeaconChainHeader, BlockHeaderPrefix, OwnedBlockHeaderConsensusParameters,
-};
+use ab_core_primitives::block::header::{BeaconChainHeader, OwnedBlockHeaderConsensusParameters};
 use ab_core_primitives::block::owned::OwnedBeaconChainBlock;
-use ab_core_primitives::block::{BlockNumber, BlockRoot, BlockTimestamp};
+use ab_core_primitives::block::{BlockNumber, BlockRoot};
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pot::{PotCheckpoints, PotOutput, PotParametersChange, SlotNumber};
 use ab_core_primitives::sectors::SectorId;
@@ -34,7 +35,6 @@ use rayon::prelude::*;
 use std::future::ready;
 use std::iter;
 use std::marker::PhantomData;
-use std::time::SystemTime;
 use tracing::{debug, trace};
 
 /// Errors for [`BeaconChainBlockVerification`]
@@ -359,37 +359,6 @@ where
         n < sample_size
     }
 
-    fn check_header_prefix(
-        &self,
-        parent_header_prefix: &BlockHeaderPrefix,
-        parent_block_mmr_root: &Blake3Hash,
-        header_prefix: &BlockHeaderPrefix,
-    ) -> Result<(), BlockVerificationError> {
-        let basic_valid = header_prefix.number == parent_header_prefix.number + BlockNumber::ONE
-            && header_prefix.shard_index == parent_header_prefix.shard_index
-            && &header_prefix.mmr_root == parent_block_mmr_root
-            && header_prefix.timestamp > parent_header_prefix.timestamp;
-
-        if !basic_valid {
-            return Err(BlockVerificationError::InvalidHeaderPrefix);
-        }
-
-        let timestamp_now = SystemTime::now()
-            .duration_since(SystemTime::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_millis();
-        let timestamp_now =
-            BlockTimestamp::from_millis(u64::try_from(timestamp_now).unwrap_or(u64::MAX));
-
-        if header_prefix.timestamp
-            > timestamp_now.saturating_add(self.consensus_constants.max_block_timestamp_drift)
-        {
-            return Err(BlockVerificationError::TimestampTooFarInTheFuture);
-        }
-
-        Ok(())
-    }
-
     fn check_consensus_parameters_concurrent<BCI>(
         &self,
         parent_block_root: &BlockRoot,
@@ -439,35 +408,10 @@ where
         own_segments: Option<OwnSegments<'_>>,
         intermediate_shard_blocks: &IntermediateShardBlocksInfo<'_>,
     ) -> Result<(), BlockVerificationError> {
-        let expected_segment_headers = self.chain_info.segment_headers_for_block(block_number);
-        let expected_first_local_segment_index = expected_segment_headers
-            .first()
-            .map(|segment_header| segment_header.index.as_inner());
-        let correct_first_local_segment_index = expected_first_local_segment_index
-            == own_segments
-                .as_ref()
-                .map(|own_segments| own_segments.first_local_segment_index);
-        let correct_segment_roots = expected_segment_headers
-            .iter()
-            .map(|segment_header| &segment_header.root)
-            .eq(own_segments
-                .as_ref()
-                .map_or_default(|own_segments| own_segments.segment_roots));
-        if !(correct_first_local_segment_index && correct_segment_roots) {
-            return Err(BlockVerificationError::InvalidOwnSegments {
-                expected_first_local_segment_index,
-                expected_segment_roots: expected_segment_headers
-                    .iter()
-                    .map(|segment_header| segment_header.root)
-                    .collect(),
-                actual_first_local_segment_index: own_segments
-                    .as_ref()
-                    .map(|own_segments| own_segments.first_local_segment_index),
-                actual_segment_roots: own_segments
-                    .as_ref()
-                    .map_or_default(|own_segments| own_segments.segment_roots.to_vec()),
-            });
-        }
+        check_own_segments(
+            &self.chain_info.segment_headers_for_block(block_number),
+            own_segments,
+        )?;
 
         // TODO: Check headers of intermediate shard blocks included in the body, like continuity of
         //  their block numbers and parent links
@@ -538,7 +482,12 @@ where
             return Err(BlockVerificationError::BelowArchivingPoint);
         }
 
-        self.check_header_prefix(parent_header.prefix, parent_block_mmr_root, header.prefix)?;
+        check_header_prefix(
+            parent_header.prefix,
+            parent_block_mmr_root,
+            header.prefix,
+            self.consensus_constants.max_block_timestamp_drift,
+        )?;
 
         self.check_consensus_parameters_concurrent(
             &parent_block_root,
