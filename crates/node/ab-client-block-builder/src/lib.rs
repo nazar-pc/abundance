@@ -3,6 +3,7 @@
 #![feature(async_fn_traits, unboxed_closures)]
 
 pub mod beacon_chain;
+mod shared;
 
 use ab_client_api::BlockDetails;
 use ab_core_primitives::block::BlockRoot;
