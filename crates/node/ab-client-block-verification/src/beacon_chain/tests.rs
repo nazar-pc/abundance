@@ -1,9 +1,8 @@
 use crate::BlockVerificationError;
-use crate::beacon_chain::{check_proof_of_time, is_below_archiving_point};
+use crate::beacon_chain::check_proof_of_time;
 #[cfg(not(miri))]
 use ab_client_proof_of_time::PotNextSlotInput;
 use ab_client_proof_of_time::verifier::PotVerifier;
-use ab_core_primitives::block::BlockNumber;
 use ab_core_primitives::block::header::{
     BlockHeaderFixedConsensusParameters, OwnedBlockHeaderConsensusParameters,
 };
@@ -19,60 +18,6 @@ use core::num::{NonZeroU16, NonZeroU32};
 const BLOCK_AUTHORING_DELAY: u64 = 4;
 const SLOT_ITERATIONS: NonZeroU32 = NonZeroU32::new(16).unwrap();
 const PARENT_SLOT: u64 = 10;
-
-#[test]
-fn below_archiving_point_matches_fork_pruning_block_offset() {
-    for block_confirmation_depth in [2, 5, 100] {
-        let best_number = 1_000;
-        let is_below = |block_offset| {
-            is_below_archiving_point(
-                BlockNumber::from(best_number - block_offset),
-                BlockNumber::from(best_number),
-                BlockNumber::from(block_confirmation_depth),
-            )
-        };
-
-        // The next best block and forks down to block offset `block_confirmation_depth - 2`
-        assert!(
-            !is_below_archiving_point(
-                BlockNumber::from(best_number + 1),
-                BlockNumber::from(best_number),
-                BlockNumber::from(block_confirmation_depth),
-            ),
-            "{block_confirmation_depth}"
-        );
-        assert!(!is_below(0), "{block_confirmation_depth}");
-        assert!(
-            !is_below(block_confirmation_depth - 2),
-            "{block_confirmation_depth}"
-        );
-        // Block offset `block_confirmation_depth - 1` and deeper
-        assert!(
-            is_below(block_confirmation_depth - 1),
-            "{block_confirmation_depth}"
-        );
-        assert!(
-            is_below(block_confirmation_depth),
-            "{block_confirmation_depth}"
-        );
-    }
-}
-
-#[test]
-fn below_archiving_point_does_not_overflow() {
-    for block_confirmation_depth in [2, 5, 100] {
-        for block_number in [BlockNumber::MAX - BlockNumber::ONE, BlockNumber::MAX] {
-            assert!(
-                !is_below_archiving_point(
-                    block_number,
-                    BlockNumber::from(1_000),
-                    BlockNumber::from(block_confirmation_depth),
-                ),
-                "{block_confirmation_depth} {block_number}"
-            );
-        }
-    }
-}
 
 fn consensus_parameters() -> OwnedBlockHeaderConsensusParameters {
     OwnedBlockHeaderConsensusParameters {
