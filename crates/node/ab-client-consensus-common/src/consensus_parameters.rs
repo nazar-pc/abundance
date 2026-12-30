@@ -5,8 +5,8 @@ use crate::{ConsensusConstants, PotConsensusConstants};
 use ab_client_api::{BeaconChainInfo, ChainInfo, ShardSegmentRoot, ShardSegmentRootsError};
 use ab_core_primitives::block::body::OwnSegments;
 use ab_core_primitives::block::header::{
-    BlockHeaderConsensusInfo, BlockHeaderConsensusParameters, BlockHeaderFixedConsensusParameters,
-    BlockHeaderPotParametersChange,
+    BeaconChainHeader, BlockHeaderConsensusInfo, BlockHeaderConsensusParameters,
+    BlockHeaderFixedConsensusParameters, BlockHeaderPotParametersChange,
 };
 use ab_core_primitives::block::owned::OwnedBeaconChainBlock;
 use ab_core_primitives::block::{BlockNumber, BlockRoot};
@@ -17,7 +17,7 @@ use ab_core_primitives::segments::{
     LocalSegmentIndex, SegmentIndex, SegmentPosition, SegmentRoot, ShardSegmentRootWithPosition,
     SuperSegment, SuperSegmentHeader, SuperSegmentIndex, SuperSegmentRoot,
 };
-use ab_core_primitives::shard::ShardIndex;
+use ab_core_primitives::shard::{NumShards, ShardIndex};
 use ab_core_primitives::solutions::{ShardMembershipEntropy, ShardRotationIndex, SolutionRange};
 use cast_as::CastFrom;
 use std::collections::HashMap;
@@ -296,7 +296,7 @@ where
     })
 }
 
-/// Chain info for [`shard_membership_entropy_source()`].
+/// Chain info for [`derive_solution_parameters()`].
 ///
 /// Must have access to enough parent blocks.
 pub trait ShardMembershipEntropySourceChainInfo: Send + Sync {
@@ -328,7 +328,7 @@ where
     }
 }
 
-/// Error for [`shard_membership_entropy_source`]
+/// Error for [`derive_solution_parameters()`]
 #[derive(Debug, thiserror::Error)]
 pub enum ShardMembershipEntropySourceError {
     /// Failed to find a beacon chain block with the shard membership entropy source
@@ -347,7 +347,7 @@ pub enum ShardMembershipEntropySourceError {
 /// The entropy source block of the rotation is looked up among the ancestors of
 /// `parent_block_root`, on the chain that the block being built or verified extends. The rotation
 /// of a beacon chain block is [`ShardRotationIndex::from_block_number()`].
-pub fn shard_membership_entropy_source<BCI>(
+fn shard_membership_entropy_source<BCI>(
     shard_rotation_index: ShardRotationIndex,
     parent_block_root: &BlockRoot,
     shard_rotation_interval: BlockNumber,
@@ -368,6 +368,56 @@ where
         )?;
 
     Ok(proof_of_time.shard_membership_entropy())
+}
+
+/// Parameters a solution depends on in addition to the slot and its proof of time, see
+/// [`derive_solution_parameters()`]
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+pub struct SolutionParameters {
+    /// Solution range of the beacon chain
+    pub solution_range: SolutionRange,
+    /// Number of shards in the network
+    pub num_shards: NumShards,
+    /// Shard rotation
+    pub shard_rotation_index: ShardRotationIndex,
+    /// Shard membership entropy of the shard rotation
+    pub shard_membership_entropy: ShardMembershipEntropy,
+}
+
+/// Derive parameters of solutions for the child of the beacon chain block with `parent_header`.
+///
+/// Blocks of intermediate and leaf shards that reference the beacon chain block use the same
+/// parameters.
+pub fn derive_solution_parameters<BCI>(
+    consensus_constants: &ConsensusConstants,
+    beacon_chain_info: &BCI,
+    parent_header: &BeaconChainHeader<'_>,
+) -> Result<SolutionParameters, ShardMembershipEntropySourceError>
+where
+    BCI: ShardMembershipEntropySourceChainInfo,
+{
+    let parent_consensus_parameters = parent_header.consensus_parameters();
+
+    let shard_rotation_index = ShardRotationIndex::from_block_number(
+        parent_header.prefix.number + BlockNumber::ONE,
+        consensus_constants.shard_rotation_interval,
+        consensus_constants.shard_rotation_delay,
+    );
+    let shard_membership_entropy = shard_membership_entropy_source(
+        shard_rotation_index,
+        &parent_header.root(),
+        consensus_constants.shard_rotation_interval,
+        beacon_chain_info,
+    )?;
+
+    Ok(SolutionParameters {
+        solution_range: parent_consensus_parameters
+            .next_solution_range
+            .unwrap_or(parent_consensus_parameters.fixed_parameters.solution_range),
+        num_shards: parent_consensus_parameters.fixed_parameters.num_shards,
+        shard_rotation_index,
+        shard_membership_entropy,
+    })
 }
 
 /// Error for [`derive_super_segment_for_block()`]

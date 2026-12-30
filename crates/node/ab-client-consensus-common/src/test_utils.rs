@@ -25,10 +25,11 @@ use triomphe::Arc;
 
 /// Minimal beacon chain header, `proof_of_time` makes headers with the same number and parent
 /// unique
-fn beacon_chain_header(
+pub(crate) fn beacon_chain_header(
     number: BlockNumber,
     parent_root: BlockRoot,
     proof_of_time: PotOutput,
+    next_solution_range: Option<SolutionRange>,
 ) -> OwnedBeaconChainHeader {
     OwnedBeaconChainHeader::from_parts(
         &BlockHeaderPrefix {
@@ -57,7 +58,7 @@ fn beacon_chain_header(
                 num_shards: NumShards::new(NonZeroU16::MIN, NonZeroU16::MIN).unwrap(),
             },
             super_segment_root: None,
-            next_solution_range: None,
+            next_solution_range,
             pot_parameters_change: None,
         },
     )
@@ -216,6 +217,7 @@ impl MockBeaconChain {
             BlockNumber::ZERO,
             BlockRoot::default(),
             PotOutput::default(),
+            None,
         );
         let genesis_root = *genesis_header.root();
         let genesis_block = MockBlock {
@@ -247,8 +249,12 @@ impl MockBeaconChain {
             .number;
         let mut proof_of_time = PotOutput::default();
         proof_of_time[..8].copy_from_slice(&u64::cast_from(self.blocks.len()).to_le_bytes());
-        let header =
-            beacon_chain_header(parent_number + BlockNumber::ONE, parent_root, proof_of_time);
+        let header = beacon_chain_header(
+            parent_number + BlockNumber::ONE,
+            parent_root,
+            proof_of_time,
+            None,
+        );
         let block_root = *header.root();
 
         self.blocks.insert(

@@ -4,7 +4,9 @@
 use crate::{BlockProducer, ClaimedSlot};
 use ab_client_api::{BeaconChainInfo, ChainSyncStatus};
 use ab_client_consensus_common::ConsensusConstants;
-use ab_client_consensus_common::consensus_parameters::shard_membership_entropy_source;
+use ab_client_consensus_common::consensus_parameters::{
+    SolutionParameters, derive_solution_parameters,
+};
 use ab_client_proof_of_time::PotNextSlotInput;
 use ab_client_proof_of_time::source::{PotSlotInfo, PotSlotInfoStream};
 use ab_client_proof_of_time::verifier::PotVerifier;
@@ -17,7 +19,7 @@ use ab_core_primitives::pot::{PotCheckpoints, PotOutput, PotParametersChange, Sl
 use ab_core_primitives::segments::HistorySize;
 use ab_core_primitives::shard::NumShards;
 use ab_core_primitives::solutions::{
-    ShardMembershipCommitment, ShardMembershipEntropy, ShardRotationIndex, Solution, SolutionRange,
+    ShardMembershipCommitment, ShardRotationIndex, Solution, SolutionRange,
 };
 use ab_proof_of_space::Table;
 use cast_as::CastFrom;
@@ -49,16 +51,6 @@ pub struct NewSlotInfo {
     pub num_shards: NumShards,
     /// History size of the block at this slot
     pub history_size: HistorySize,
-}
-
-/// Parameters a solution depends on in addition to the slot and its proof of time, derived from the
-/// parent block of the block the solution is for
-#[derive(Debug, Copy, Clone, Eq, PartialEq)]
-struct SolutionParameters {
-    solution_range: SolutionRange,
-    shard_rotation_index: ShardRotationIndex,
-    shard_membership_entropy: ShardMembershipEntropy,
-    num_shards: NumShards,
 }
 
 /// New slot notification with slot information and sender for a solution for the slot.
@@ -217,33 +209,15 @@ where
             // once it is created. Solution parameters for its child may then be different (for
             // example, at the shard rotation or solution range retarget boundary), in which case
             // the slot will not be claimed, but it should not happen often.
-            let shard_rotation_index = ShardRotationIndex::from_block_number(
-                best_beacon_chain_header.prefix.number + BlockNumber::ONE,
-                self.consensus_constants.shard_rotation_interval,
-                self.consensus_constants.shard_rotation_delay,
-            );
-            let shard_membership_entropy = match shard_membership_entropy_source(
-                shard_rotation_index,
-                &best_beacon_chain_header.root(),
-                self.consensus_constants.shard_rotation_interval,
+            let solution_parameters = match derive_solution_parameters(
+                &self.consensus_constants,
                 &self.beacon_chain_info,
+                best_beacon_chain_header,
             ) {
-                Ok(shard_membership_entropy) => shard_membership_entropy,
+                Ok(solution_parameters) => solution_parameters,
                 Err(error) => {
-                    error!(%error, "Failed to find shard membership entropy");
+                    error!(%error, "Failed to derive solution parameters");
                     break;
-                }
-            };
-            let solution_parameters = {
-                let consensus_parameters = best_beacon_chain_header.consensus_parameters();
-
-                SolutionParameters {
-                    solution_range: consensus_parameters
-                        .next_solution_range
-                        .unwrap_or(consensus_parameters.fixed_parameters.solution_range),
-                    shard_rotation_index,
-                    shard_membership_entropy,
-                    num_shards: consensus_parameters.fixed_parameters.num_shards,
                 }
             };
 

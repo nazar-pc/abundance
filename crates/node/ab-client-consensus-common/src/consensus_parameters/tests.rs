@@ -1,22 +1,23 @@
-use crate::PotConsensusConstants;
 use crate::consensus_parameters::{
     CheckShardSegmentsError, DeriveConsensusParametersChainInfo,
-    DeriveConsensusParametersConsensusInfo, derive_pot_info, derive_solution_ranges,
+    DeriveConsensusParametersConsensusInfo, ShardMembershipEntropySourceChainInfo,
+    SolutionParameters, derive_pot_info, derive_solution_parameters, derive_solution_ranges,
     derive_super_segment_for_block, shard_membership_entropy_source,
 };
-use crate::test_utils::MockBeaconChain;
+use crate::test_utils::{MockBeaconChain, beacon_chain_header};
+use crate::{ConsensusConstants, PotConsensusConstants};
 use ab_client_api::{ChainInfo, ShardSegmentRoot};
 use ab_core_primitives::block::body::OwnSegments;
-use ab_core_primitives::block::{BlockNumber, BlockRoot};
+use ab_core_primitives::block::{BlockNumber, BlockRoot, BlockTimestamp};
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pieces::RecordChunk;
-use ab_core_primitives::pot::{PotOutput, PotParametersChange, SlotNumber};
-use ab_core_primitives::segments::{LocalSegmentIndex, SegmentRoot, SuperSegmentRoot};
+use ab_core_primitives::pot::{PotOutput, PotParametersChange, SlotDuration, SlotNumber};
+use ab_core_primitives::segments::{HistorySize, LocalSegmentIndex, SegmentRoot, SuperSegmentRoot};
 use ab_core_primitives::shard::ShardIndex;
 use ab_core_primitives::solutions::{ShardRotationIndex, SolutionRange};
 use cast_as::CastFrom;
 use std::iter;
-use std::num::{NonZeroU8, NonZeroU32};
+use std::num::{NonZeroU8, NonZeroU16, NonZeroU32};
 use std::ops::Range;
 
 const BLOCK_CONFIRMATION_DEPTH: u64 = 5;
@@ -364,6 +365,80 @@ fn shard_membership_entropy_is_taken_from_own_ancestry() {
         chain.proof_of_time(&a8).shard_membership_entropy(),
         chain.proof_of_time(&c8).shard_membership_entropy()
     );
+}
+
+#[test]
+fn solution_parameters_are_for_child_block() {
+    /// Proof of time of each block is its block number
+    struct ChainInfo;
+
+    impl ShardMembershipEntropySourceChainInfo for ChainInfo {
+        fn ancestor_header_proof_of_time(
+            &self,
+            ancestor_block_number: BlockNumber,
+            _descendant_block_root: &BlockRoot,
+        ) -> Option<PotOutput> {
+            Some(proof_of_time(ancestor_block_number))
+        }
+    }
+
+    fn proof_of_time(block_number: BlockNumber) -> PotOutput {
+        let mut proof_of_time = PotOutput::default();
+        proof_of_time[..8].copy_from_slice(&u64::from(block_number).to_le_bytes());
+        proof_of_time
+    }
+
+    // Rotation 1 starts at block 14 with entropy from block 10
+    let consensus_constants = ConsensusConstants {
+        block_confirmation_depth: BlockNumber::from(BLOCK_CONFIRMATION_DEPTH),
+        shard_confirmation_depth: BlockNumber::from(SHARD_CONFIRMATION_DEPTH),
+        block_authoring_delay: SlotNumber::from(4),
+        pot: PotConsensusConstants {
+            entropy_injection_interval: BlockNumber::from(100),
+            entropy_injection_lookback_depth: NonZeroU8::MIN,
+            entropy_injection_delay: SlotNumber::from(15),
+        },
+        retarget_interval: BlockNumber::from(100),
+        slot_probability: (1, 2),
+        slot_duration: SlotDuration::from_millis(1000),
+        recent_segments: HistorySize::ONE,
+        recent_history_fraction: (HistorySize::ONE, HistorySize::ONE),
+        max_pieces_in_sector: NonZeroU16::MIN,
+        max_block_timestamp_drift: BlockTimestamp::default(),
+        shard_rotation_interval: BlockNumber::from(10),
+        shard_rotation_delay: BlockNumber::from(4),
+    };
+    let next_solution_range = SolutionRange::from(1000);
+
+    let cases = [
+        (12, None, SolutionRange::MAX, 0, 0),
+        (13, None, SolutionRange::MAX, 1, 10),
+        (13, Some(next_solution_range), next_solution_range, 1, 10),
+    ];
+    for (parent_number, next_solution_range, solution_range, rotation, entropy_block) in cases {
+        let parent_header = beacon_chain_header(
+            BlockNumber::from(parent_number),
+            BlockRoot::default(),
+            PotOutput::default(),
+            next_solution_range,
+        );
+        let parent_header = parent_header.header();
+
+        assert_eq!(
+            derive_solution_parameters(&consensus_constants, &ChainInfo, parent_header).unwrap(),
+            SolutionParameters {
+                solution_range,
+                num_shards: parent_header
+                    .consensus_parameters()
+                    .fixed_parameters
+                    .num_shards,
+                shard_rotation_index: ShardRotationIndex::from(rotation),
+                shard_membership_entropy: proof_of_time(BlockNumber::from(entropy_block))
+                    .shard_membership_entropy(),
+            },
+            "{parent_number}"
+        );
+    }
 }
 
 #[test]

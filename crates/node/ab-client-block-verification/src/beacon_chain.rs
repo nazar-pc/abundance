@@ -10,8 +10,9 @@ use ab_client_api::{BeaconChainInfo, BlockOrigin, ChainSyncStatus};
 use ab_client_consensus_common::ConsensusConstants;
 use ab_client_consensus_common::consensus_parameters::{
     CheckShardSegmentsError, DeriveConsensusParametersChainInfo, DeriveConsensusParametersError,
-    DeriveSuperSegmentForBlockError, ShardMembershipEntropySourceChainInfo, check_shard_segments,
-    derive_consensus_parameters, derive_super_segment_for_block, shard_membership_entropy_source,
+    DeriveSuperSegmentForBlockError, ShardMembershipEntropySourceChainInfo, SolutionParameters,
+    check_shard_segments, derive_consensus_parameters, derive_solution_parameters,
+    derive_super_segment_for_block,
 };
 use ab_client_proof_of_time::PotNextSlotInput;
 use ab_client_proof_of_time::verifier::PotVerifier;
@@ -461,7 +462,6 @@ where
 
         let block_number = header.prefix.number;
         let consensus_info = header.consensus_info;
-        let consensus_parameters = header.consensus_parameters();
         let slot = consensus_info.slot;
 
         let best_header = self.chain_info.best_header();
@@ -496,17 +496,15 @@ where
             beacon_chain_info,
         )?;
 
-        // Find shard membership entropy for the slot
-        let shard_rotation_index = ShardRotationIndex::from_block_number(
-            block_number,
-            self.consensus_constants.shard_rotation_interval,
-            self.consensus_constants.shard_rotation_delay,
-        );
-        let shard_membership_entropy = shard_membership_entropy_source(
+        let SolutionParameters {
+            solution_range,
+            num_shards,
             shard_rotation_index,
-            &parent_block_root,
-            self.consensus_constants.shard_rotation_interval,
+            shard_membership_entropy,
+        } = derive_solution_parameters(
+            &self.consensus_constants,
             beacon_chain_info,
+            parent_header,
         )?;
 
         // Verify that the solution is valid (stateless half)
@@ -521,9 +519,9 @@ where
                 &SolutionVerifyStatelessParams {
                     shard_index: ShardIndex::BEACON_CHAIN,
                     proof_of_time: consensus_info.proof_of_time,
-                    solution_range: consensus_parameters.fixed_parameters.solution_range,
+                    solution_range,
                     shard_membership_entropy,
-                    num_shards: consensus_parameters.fixed_parameters.num_shards,
+                    num_shards,
                 },
             )
             .map_err(BeaconChainBlockVerificationError::from)?;
