@@ -279,10 +279,10 @@ always have a valid one.
 
 ## Attacks with forks
 
-The arguments in this section assume a fork choice rule that prefers the chain that took more plotted space to build.
+The best chain is the one that took the most plotted space to build (see [Fork choice]). All arguments in this section
+rely on it.
 
-<!-- TODO: link the fork choice rule once it is decided, these arguments assume that it prefers the chain that took more
-     plotted space to build, which counting blocks doesn't do once forks retarget to different solution ranges -->
+[Fork choice]: Blocks/Confirmation.md#fork-choice
 
 ### Simulating many forks
 

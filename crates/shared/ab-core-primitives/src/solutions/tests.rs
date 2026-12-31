@@ -7,6 +7,7 @@ use crate::farm_commitments::{
 };
 use crate::hashes::Blake3Hash;
 use crate::pieces::{PieceIndex, PieceOffset, PiecePosition, RecordProof, RecordRoot};
+use crate::pot::SlotNumber;
 use crate::replot_schedule::{ReplotPeriodIndex, ReplotPositionKey, SectorValidityError};
 use crate::sectors::SectorIndex;
 use crate::segments::{
@@ -17,7 +18,7 @@ use crate::segments::{
 use crate::shard::ShardIndex;
 use crate::solutions::{
     FarmCommitmentsRoot, ShardMembershipCommitment, ShardMembershipCommitmentProof,
-    ShardRotationIndex, Solution, SolutionVerifyError, SolutionVerifyPieceParams,
+    ShardRotationIndex, Solution, SolutionRange, SolutionVerifyError, SolutionVerifyPieceParams,
 };
 use crate::trees::{SealKeyCommitmentsMerkleTree, ShardMembershipCommitmentsMerkleTree};
 use crate::wots_plus_c_seal::{
@@ -662,5 +663,19 @@ fn farm_commitments_root() {
             &pre_seal_hash
         ),
         None
+    );
+}
+
+#[test]
+fn next_solution_range_is_never_zero() {
+    // Blocks in every slot rather than in one of 12 narrow the range by the maximum factor of 4,
+    // which rounds down to zero
+    assert_eq!(
+        SolutionRange::new(3).unwrap().derive_next(
+            SlotNumber::from(180),
+            (1, 12),
+            BlockNumber::from(180)
+        ),
+        SolutionRange::MIN
     );
 }

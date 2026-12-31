@@ -13,7 +13,45 @@ at a fixed depth below the tip of its chain, `block_confirmation_depth` ([`Conse
 > Confirmation at a fixed depth comes from Subspace, where blocks are archived `confirmation_depth_k` blocks deep and
 > can't be replaced after that.
 
-<!-- TODO: describe the fork choice rule once it is decided -->
+## Fork choice
+
+When two nodes extend the same block at about the same time, the chain forks. Each node decides on its own which fork to
+follow. Nodes can disagree for a short time, but eventually all of them have to end up on the same fork. The fork that a
+node follows is its best chain. The last block of the best chain is the best block, which the node extends when it
+produces a block.
+
+The best chain is the one whose blocks have the highest total weight. The weight of a block only depends on its solution
+range ([`BlockWeight::from_solution_range()`]):
+
+```text
+weight = SolutionRange::MAX / solution_range
+```
+
+[`BlockWeight::from_solution_range()`]: /rust-docs/ab_core_primitives/block/struct.BlockWeight.html#method.from_solution_range
+
+A solution of a higher quality doesn't make a block heavier. The solution range only changes at retargets, so forks
+without a retarget since they split have blocks of the same weight. The best chain among them is simply the longest one.
+
+After a retarget, the weights of blocks on different forks can differ. The solution range is inversely proportional to
+plotted space (see [The solution range]), so the total weight of a chain measures the space that it took to build it.
+The number of blocks doesn't: a fork with little space has less frequent blocks at first, but at its next retarget it
+gets a wider solution range to compensate. That leads to the same block production rate, but each block weighs less than
+on a chain with more space.
+
+[The solution range]: ../Farming/Auditing.md#the-solution-range
+
+Only totals are compared, never individual blocks. For example, 10 blocks with a weight of 100 have a total of 1000,
+more than the 960 of 12 blocks with a weight of 80 on another fork. With one more block, the other fork has a total of
+1040 and becomes the best chain, although each of its blocks is lighter.
+
+If several chains have the same total weight, a node stays on the one it saw first. Other nodes may have seen another
+one first. They all agree again once a new block makes one of the chains heavier.
+
+> [!TIP]
+> **With shards**
+>
+> The rule is the same on all chains. A parent shard also applies it to the block headers of its child shards, so it
+> agrees with the nodes of a child shard on the best chain there.
 
 ## The confirmation depth
 
@@ -58,17 +96,14 @@ and replaces blocks `n - 3` to `n`. So the largest possible reorg is `block_conf
 ## Why a fixed depth is safe
 
 Bitcoin has no confirmed blocks: any block can be replaced by a fork with more work, and users decide how many blocks
-are enough. The same reasoning gives a fixed depth here, with a fork choice rule that also prefers the chain that took
-more resources to build. Here the resource is plotted space over time. To replace blocks, a fork has to win more of the
+are enough. The same reasoning gives a fixed depth here, because the best chain is also the one that took more
+resources to build. Here the resource is plotted space over time. To replace blocks, a fork has to win more of the
 same slots than the chain, and Proof-of-Time stops anyone from creating slots faster. So a fork needs more plotted space
 than the farms that built the chain had during those slots. With less space, the chance of a fork shrinks exponentially
 with its depth, and `block_confirmation_depth` makes a fork that deep very rare for an attacker with up to 30% of all
 space (see [How much space has to be honest]).
 
 [How much space has to be honest]: ../Security.md#how-much-space-has-to-be-honest
-
-<!-- TODO: link the fork choice rule once it is decided, this argument assumes that it prefers the chain that took more
-     plotted space to build, which counting blocks doesn't do once forks retarget to different solution ranges -->
 
 A fork can't be built later from far back either. Its first blocks can claim slots whose challenges are already public,
 but only until the fork has a Proof-of-Time chain of its own. That happens at its first injection block, unless this

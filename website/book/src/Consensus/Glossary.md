@@ -7,7 +7,8 @@ A short definition of each term, with a link to the page that explains it.
 - **Archiving point:** the block number that the next best block confirms. Other blocks at or below it are rejected
   ([Confirmation]).
 - **Beacon chain:** the chain at the top of the hierarchy, the shard with index 0 ([Shard hierarchy]).
-- **Best block:** the block a node builds on ([Overview]).
+- **Best block:** the last block of the best chain, which a node extends ([Fork choice]).
+- **Best chain:** the chain with the highest total weight of its blocks ([Fork choice]).
 - **Block number:** the height of a block in its chain ([Overview]).
 - **Block root:** the identifier of a block, the root of a Merkle tree over the parts of its header ([The block root]).
 - **Body root:** the root that commits to the body of a block ([The body]).
@@ -18,6 +19,7 @@ A short definition of each term, with a link to the page that explains it.
 - **State root:** the root that commits to the state of contracts ([The state root]).
 
 [Shard hierarchy]: Sharding/Shard_hierarchy.md
+[Fork choice]: Blocks/Confirmation.md#fork-choice
 [Overview]: Overview.md#terms
 [The block root]: Blocks.md#the-block-root
 [The body]: Blocks.md#the-body

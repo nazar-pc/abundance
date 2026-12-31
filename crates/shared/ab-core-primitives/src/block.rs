@@ -758,12 +758,9 @@ impl BlockWeight {
 
     /// Derive block weight from provided solution range
     pub const fn from_solution_range(solution_range: SolutionRange) -> Self {
-        // Solution range of zero has the same weight as the smallest non-zero one
-        let weight = u64::from(SolutionRange::MAX)
-            .checked_div(u64::from(solution_range))
-            .unwrap_or(u64::MAX);
-
-        Self::from(u128::from(weight))
+        Self::from(u128::from(
+            u64::from(SolutionRange::MAX) / u64::from(solution_range),
+        ))
     }
 }
 

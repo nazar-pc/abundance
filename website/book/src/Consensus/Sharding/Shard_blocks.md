@@ -49,8 +49,8 @@ Forks of the beacon chain can have different parameters and different Proof-of-T
 the block root and not only the block number: the root says which fork the shard block belongs to.
 
 <!-- TODO: describe which beacon chain blocks a shard block can reference (how recent, how it relates to the reference
-     of the parent block), what happens to shard blocks when the referenced beacon chain block is replaced, and which
-     fork a shard prefers, once it is decided -->
+     of the parent block) and what happens to shard blocks when the referenced beacon chain block is replaced, once it
+     is decided -->
 
 The slot and the Proof-of-Time outputs are in the shard block header itself, like in beacon chain block headers. The
 checkpoints are only in beacon chain block bodies.

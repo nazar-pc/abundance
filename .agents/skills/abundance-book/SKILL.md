@@ -65,6 +65,8 @@ are the reference for tone and depth, read the ones next to the page you work on
 - "Confirmed", never "final" or "finalized". "Higher quality" for a solution with a smaller distance, never "better".
   Segments and child shard blocks are "included" in blocks, never "listed" or "due".
 - Plots and sectors are farmed. Blocks are produced on chains and shards, which are not farmed.
+- Nodes follow chains, extend them and produce blocks. A farm only stores, audits and proves, and seals blocks. Farmers
+  manage farms and connect to nodes.
 - A farm's shard is "assigned" or "derived", not "drawn". The beacon chain orders the history of individual shards into
   global history, it doesn't "put it in one order".
 - Name the kind of a header wherever more than one could be meant: block header, segment header, super segment header,

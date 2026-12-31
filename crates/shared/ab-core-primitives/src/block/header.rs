@@ -215,8 +215,8 @@ impl BlockHeaderFixedConsensusParameters {
     #[inline]
     pub fn try_from_bytes(mut bytes: &[u8]) -> Option<(Self, &[u8])> {
         let solution_range;
-        (solution_range, bytes) = bytes.split_first_chunk::<{ size_of::<SolutionRange>() }>()?;
-        let solution_range = SolutionRange::from_le_bytes(*solution_range);
+        (solution_range, bytes) = Unaligned::<SolutionRange>::try_from_bytes(bytes)?;
+        let solution_range = solution_range.as_inner();
 
         let slot_iterations;
         (slot_iterations, bytes) = bytes.split_first_chunk::<{ size_of::<u32>() }>()?;
@@ -435,11 +435,9 @@ impl<'a> BlockHeaderConsensusParameters<'a> {
         let next_solution_range = if bitflags & Self::NEXT_SOLUTION_RANGE_MASK != 0 {
             let next_solution_range;
             (next_solution_range, remainder) =
-                remainder.split_first_chunk::<{ size_of::<SolutionRange>() }>()?;
-            // Not guaranteed to be aligned
-            let next_solution_range = SolutionRange::from_le_bytes(*next_solution_range);
+                Unaligned::<SolutionRange>::try_from_bytes(remainder)?;
 
-            Some(next_solution_range)
+            Some(next_solution_range.as_inner())
         } else {
             None
         };
