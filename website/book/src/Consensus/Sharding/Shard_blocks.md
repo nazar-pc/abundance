@@ -34,29 +34,83 @@ A shard block header doesn't have the consensus parameters that a beacon chain b
 and the block root of a beacon chain block instead ([`BlockHeaderBeaconChainInfo`]). A shard block is checked with the
 values that apply to the beacon chain block right after the referenced one:
 
-- the solution range and the number of shards;
-- the Proof-of-Time chain and its slot iterations;
+- the number of shards, and the solution range of the beacon chain, which is multiplied by the number of shards (see
+  [Farming on many chains]);
 - the shard rotation and its entropy (see [Shard assignment]);
 - the history size, against which the solution is checked.
 
-These are the values that a farm uses for its next solution. So one solution can be valid for a beacon chain block, an
-intermediate shard block and a leaf shard block in the same slot.
-
 [`BlockHeaderBeaconChainInfo`]: /rust-docs/ab_core_primitives/block/header/struct.BlockHeaderBeaconChainInfo.html
+[Farming on many chains]: Farming_on_many_chains.md
 [Shard assignment]: Shard_assignment.md
+
+Beacon chain blocks and shard blocks in the same slot almost always use the same values, except for the wider solution
+range on shards. So a solution that is valid for a beacon chain block can also be valid for an intermediate shard block
+and a leaf shard block.
+
+The Proof-of-Time outputs of a shard block don't depend on the referenced block. They have to be the ones of the beacon
+chain's Proof-of-Time chain at the same slots.
 
 Forks of the beacon chain can have different parameters and different Proof-of-Time outputs. This is why the header has
 the block root and not only the block number: the root says which fork the shard block belongs to.
 
-<!-- TODO: describe which beacon chain blocks a shard block can reference (how recent, how it relates to the reference
-     of the parent block) and what happens to shard blocks when the referenced beacon chain block is replaced, once it
-     is decided -->
+### Which block is referenced
 
-The slot and the Proof-of-Time outputs are in the shard block header itself, like in beacon chain block headers. The
-checkpoints are only in beacon chain block bodies.
+The slot of a shard block decides which beacon chain blocks it can reference. Counting starts at the last beacon chain
+block with a slot below the slot of the shard block, which has depth 0. Its parent has depth 1, and so on. The depth of
+the referenced block must be at least `min_beacon_chain_reference_depth` and at most `max_beacon_chain_reference_depth`,
+planned to be 2 and 8. For a shard block at slot 100:
 
-<!-- TODO: describe how the Proof-of-Time outputs of a shard block are checked when its slots are not covered by
-     checkpoints of a beacon chain block yet, once it is decided -->
+```d2
+...@src/prelude
+
+allowed: "Can be referenced" {
+  grid-rows: 1
+  b8: "depth 8"
+  b3: "…"
+  b2: "depth 2\nslot 71"
+}
+recent: "Too recent" {
+  grid-rows: 1
+  b1: "depth 1\nslot 84"
+  b0: "depth 0\nslot 97"
+}
+
+allowed -> recent
+```
+
+A shard block also can't reference an older block than its parent does.
+
+Both limits have a reason:
+
+- **Not too recent.** The last beacon chain blocks are replaced from time to time, and shard blocks that reference them
+  are lost with them. References can't go back, so one shard block with a more recent reference would put the shard
+  blocks after it at risk too.
+- **Not too old.** The reference decides the rotation. Without a limit, a farmer could continue on a shard after the
+  rotation has ended.
+
+The depth of a reference can change in both directions after the shard block was produced, so producers reference the
+block at depth 3 rather than at one of the limits:
+
+- **It increases** when a beacon chain block with an earlier slot than the shard block is published late.
+- **It decreases** when the beacon chain switches to a heavier fork that has fewer blocks before the slot of the shard
+  block. For example, blocks at slots 84 and 97 are replaced by blocks at slots 95, 101 and 104. For a shard block at
+  slot 100, there is one block less to count.
+
+The time between beacon chain blocks varies a lot, so the depth is counted in blocks. A limit in slots would have to be
+long enough for the longest gaps between blocks. The rest of the time, it would allow references to much older blocks.
+[Beacon chain forks and shards] shows how the limits were chosen.
+
+[Beacon chain forks and shards]: ../Security.md#beacon-chain-forks-and-shards
+
+### When beacon chain blocks are replaced
+
+A shard doesn't wait until the beacon chain blocks it references are confirmed. So a fork of the beacon chain also forks
+its shards. When a node switches to another beacon chain fork, it checks its shard blocks again. A shard block is still
+valid if the new fork also contains the referenced block at an allowed depth, and has the same Proof-of-Time outputs.
+The first shard block that isn't valid anymore is discarded together with all blocks after it. The shard continues from
+the block before it, so the block number of its best block can decrease.
+
+## The block root
 
 The block root is the root of a tree over the header parts, like on the beacon chain. The leaves are in this order:
 prefix, result, consensus info, seal, beacon chain reference. An intermediate shard block header has the root of the
@@ -138,8 +192,8 @@ When a shard switches to another fork, later blocks of the parent include the bl
 that were already included before. The earlier blocks remain in the parent's history, but they no longer belong to the
 shard.
 
-<!-- TODO: describe which child shard blocks can be included (minimum depth, continuity of block numbers and parent
-     links, solutions and seals of included headers) once it is decided -->
+<!-- TODO: describe which child shard blocks can be included (a delay in slots after the slot of the child shard block,
+     continuity of block numbers and parent links, solutions and seals of included headers) once it is decided -->
 
 ## Proving data of any shard
 

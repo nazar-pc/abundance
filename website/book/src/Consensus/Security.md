@@ -334,6 +334,60 @@ however it was built (see [Why a fixed depth is safe]).
 
 <!-- TODO: describe how a node that joins the network tells the chain from a long-range fork once sync is decided -->
 
+### Beacon chain forks and shards
+
+**Threat:** an attacker replaces the last beacon chain blocks, and with them the shard blocks that reference them.
+
+The newest beacon chain blocks are replaced most often, so shard blocks can't reference them (see
+[Which block is referenced]). The table shows how often a referenced block is replaced later, on its own and with an
+attacker that has 30% of all space and publishes its beacon chain blocks late to replace honest ones:
+
+[Which block is referenced]: Sharding/Shard_blocks.md#which-block-is-referenced
+
+| Depth of the reference | Without an attacker | With an attacker |
+|------------------------|---------------------|------------------|
+| 0                      | 3% to 10%           | 12% to 15%       |
+| 1                      | 0.1% to 1.1%        | 1.2% to 2.7%     |
+| 2                      | up to 0.13%         | 0.1% to 0.6%     |
+| 3                      | up to 0.01%         | 0.02% to 0.15%   |
+
+**Threat:** an attacker publishes beacon chain blocks late, so that references of earlier shard blocks become too old.
+
+Producers reference depth 3, and every late beacon chain block with an earlier slot than the shard block makes the
+reference deeper. With a limit of 6, the attacker from above makes about 2% of all shard blocks invalid this way. With a
+limit of 7 it is about 0.9%, and with a limit of 8 up to 0.4%. Without an attacker, practically no shard blocks are
+affected. A higher limit lets farmers continue on a shard for longer after the rotation has ended. With the planned
+limit of 8, that is about 2% of a rotation.
+
+The lower limit is 2 because the depth can also decrease in a beacon chain reorg (see [Which block is referenced]). With
+a lower limit of 3, 0.03% to 0.2% of all shard blocks would become invalid this way without any attacker. With 2, it
+practically never happens.
+
+<details>
+<summary>How the shares were computed</summary>
+
+The numbers come from a simulation of 24 nodes with the same space, `slot_probability` of 1/12 and
+`block_authoring_delay` of 4 slots. A block takes a random time to reach each other node, 1 s, 2 s or 3 s on average and
+at most twice as long. The ranges cover these delays. Every number is the average of four runs with 300,000 slots each.
+
+1. **Honest nodes** extend the best block they know and publish blocks right away. As in
+   [How much space has to be honest], they win more often than `slot_probability`, to make up for blocks wasted because
+   of the delay.
+2. **The attacker** knows all blocks at once, and its blocks reach everyone without delay. It extends a fork of its own
+   in secret. When the honest chain is about to catch up, it publishes just enough blocks to replace it (selfish mining,
+   see [Eyal and Sirer]). It gives up the fork when it falls behind.
+3. **Shard blocks** are made by honest nodes every three slots, with a reference at each depth on the best chain that
+   the node knows at that moment.
+4. **At the end**, each reference is compared with the resulting beacon chain: whether the referenced block is on it,
+   and at which depth.
+
+This attacker wants to win more beacon chain blocks than its share of space. One that gives up beacon chain blocks to
+harm shards could do more.
+
+[Eyal and Sirer]: https://arxiv.org/abs/1311.0243
+
+</details>
+
 ## How much space has to be honest
 
 The protocol is designed for at least 70% of all plotted space being honest. A simple majority isn't enough, for three

@@ -82,8 +82,8 @@ extended agree on the assignments. And nodes of farms have time to join the shar
 Rotation 0 has no such delay. Its entropy comes from the genesis block, and it lasts until rotation 1 starts,
 `shard_rotation_interval + shard_rotation_delay` blocks.
 
-Blocks of all chains use the same rotation. A shard block uses the one that applies to the beacon chain block right
-after the block it references (see [The beacon chain reference]).
+A shard block uses the rotation that applies to the beacon chain block right after the block it references
+(see [The beacon chain reference]).
 
 [The beacon chain reference]: Shard_blocks.md#the-beacon-chain-reference
 

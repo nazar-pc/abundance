@@ -57,14 +57,17 @@ life of a chain. Times assume a block every 12 s.
 
 ### Shards
 
-| Constant                   | Value                         | What it sets                                                        | See               |
-|----------------------------|-------------------------------|---------------------------------------------------------------------|-------------------|
-| `shard_rotation_interval`  | 360 blocks, about 72 min      | How long a farm stays on a shard                                    | [Rotations]       |
-| `shard_rotation_delay`     | 200 blocks, about 40 min      | Blocks between the entropy of a rotation and its start              | [Rotations]       |
-| `shard_confirmation_depth` | 1080 blocks, about 3 h 36 min | How long the beacon chain waits for a shard to replace its segments | [Sharded history] |
+| Constant                           | Value                         | What it sets                                                           | See                      |
+|------------------------------------|-------------------------------|------------------------------------------------------------------------|--------------------------|
+| `shard_rotation_interval`          | 360 blocks, about 72 min      | How long a farm stays on a shard                                       | [Rotations]              |
+| `shard_rotation_delay`             | 200 blocks, about 40 min      | Blocks between the entropy of a rotation and its start                 | [Rotations]              |
+| `shard_confirmation_depth`         | 1080 blocks, about 3 h 36 min | How long the beacon chain waits for a shard to replace its segments    | [Sharded history]        |
+| `min_beacon_chain_reference_depth` | 2 blocks                      | How recent the beacon chain block that a shard block references can be | [Beacon chain reference] |
+| `max_beacon_chain_reference_depth` | 8 blocks                      | How old the beacon chain block that a shard block references can be    | [Beacon chain reference] |
 
 [Rotations]: Sharding/Shard_assignment.md#rotations
 [Sharded history]: Sharding/Sharded_history.md
+[Beacon chain reference]: Sharding/Shard_blocks.md#which-block-is-referenced
 
 ### How the constants depend on each other
 
