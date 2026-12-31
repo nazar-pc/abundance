@@ -166,36 +166,44 @@ pub trait FarmerRpcApi {
     ) -> Result<(), FarmerRpcApiError>;
 }
 
+/// Senders of seals for blocks that wait for them, by pre-seal hash.
+///
+/// A solution can be used for blocks on several chains, so several blocks may wait at the same
+/// time.
 #[derive(Debug, Default)]
-struct BlockSignatureSenders {
-    current_pre_seal_hash: Blake3Hash,
-    senders: Vec<oneshot::Sender<OwnedBlockHeaderSeal>>,
+struct BlockSealSenders {
+    senders: HashMap<Blake3Hash, oneshot::Sender<OwnedBlockHeaderSeal>>,
 }
 
-impl BlockSignatureSenders {
-    /// Send a seal for the current pre-seal hash to one of the senders.
+impl BlockSealSenders {
+    /// Add a sender for the seal of `pre_seal_hash` and remove those nothing waits for anymore
+    fn add(
+        &mut self,
+        pre_seal_hash: Blake3Hash,
+        seal_sender: oneshot::Sender<OwnedBlockHeaderSeal>,
+    ) {
+        self.senders
+            .retain(|_pre_seal_hash, seal_sender| !seal_sender.is_canceled());
+        self.senders.insert(pre_seal_hash, seal_sender);
+    }
+
+    /// Send a seal to the block that waits for it.
     ///
-    /// Seals for other pre-seal hashes are ignored with a warning. The seal itself is not checked,
-    /// block import verifies it.
+    /// Seals for unknown pre-seal hashes are ignored with a warning. The seal itself is not
+    /// checked, block import verifies it.
     fn submit_seal(&mut self, block_seal: &BlockSealResponse) {
         let &BlockSealResponse {
             pre_seal_hash,
             seal,
         } = block_seal;
 
-        if self.current_pre_seal_hash != pre_seal_hash {
-            warn!(
-                %pre_seal_hash,
-                current_pre_seal_hash = %self.current_pre_seal_hash,
-                "Received block seal for unexpected pre-seal hash"
-            );
+        let Some(seal_sender) = self.senders.remove(&pre_seal_hash) else {
+            warn!(%pre_seal_hash, "Received block seal for unexpected pre-seal hash");
 
             return;
-        }
+        };
 
-        if let Some(sender) = self.senders.pop() {
-            let _: Result<(), _> = sender.send(seal);
-        }
+        let _: Result<(), _> = seal_sender.send(seal);
     }
 }
 
@@ -325,7 +333,7 @@ where
     block_sealing_notification_receiver: mpsc::Receiver<BlockSealNotification>,
     new_super_segment_notification_receiver: mpsc::Receiver<SuperSegment>,
     solution_response_senders: Arc<Mutex<LruMap<SlotNumber, mpsc::Sender<FarmerSolution>>>>,
-    block_sealing_senders: Arc<Mutex<BlockSignatureSenders>>,
+    block_sealing_senders: Arc<Mutex<BlockSealSenders>>,
     slot_info_subscriptions: Arc<Mutex<Vec<SubscriptionSink>>>,
     block_sealing_subscriptions: Arc<Mutex<Vec<SubscriptionSink>>>,
     new_super_segment_header_subscriptions: Arc<Mutex<Vec<SubscriptionSink>>>,
@@ -516,17 +524,10 @@ where
             seal_sender,
         } = block_sealing_notification;
 
-        // Store signature sender so that we can retrieve it when a solution comes from the farmer
-        {
-            let mut block_sealing_senders = self.block_sealing_senders.lock();
-
-            if block_sealing_senders.current_pre_seal_hash != pre_seal_hash {
-                block_sealing_senders.current_pre_seal_hash = pre_seal_hash;
-                block_sealing_senders.senders.clear();
-            }
-
-            block_sealing_senders.senders.push(seal_sender);
-        }
+        // Store the sender so that we can retrieve it when the seal comes from the farmer
+        self.block_sealing_senders
+            .lock()
+            .add(pre_seal_hash, seal_sender);
 
         // This will be sent to the farmer
         let block_seal_info = BlockSealInfo {
@@ -602,7 +603,7 @@ where
 {
     genesis_root: BlockRoot,
     solution_response_senders: Arc<Mutex<LruMap<SlotNumber, mpsc::Sender<FarmerSolution>>>>,
-    block_sealing_senders: Arc<Mutex<BlockSignatureSenders>>,
+    block_sealing_senders: Arc<Mutex<BlockSealSenders>>,
     dsn_bootstrap_nodes: Vec<Multiaddr>,
     beacon_chain_info: BCI,
     chain_sync_status: CSS,
