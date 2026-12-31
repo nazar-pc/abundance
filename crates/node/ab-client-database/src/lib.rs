@@ -392,7 +392,7 @@ pub struct ClientDatabaseOptions<GBB, StorageBackend> {
     pub shard_confirmation_depth: BlockNumber,
     /// Solution range retarget interval, the value of `ConsensusConstants::retarget_interval`.
     ///
-    /// Beacon chain consensus looks up headers that far back, so beacon chain blocks within that
+    /// Beacon chain consensus looks up headers two intervals back, so beacon chain blocks within that
     /// depth are kept.
     pub retarget_interval: BlockNumber,
     /// Entropy injection interval, the value of
@@ -999,7 +999,7 @@ impl ClientDatabaseInnerOptions {
     /// ```text
     /// headers:
     ///     block_confirmation_depth - 2 + max(
-    ///         retarget_interval,
+    ///         2 * retarget_interval,
     ///         entropy_injection_interval * entropy_injection_lookback_depth,
     ///         shard_rotation_delay + shard_rotation_interval - 1,
     ///     )
@@ -1023,6 +1023,7 @@ impl ClientDatabaseInnerOptions {
             .expect("Block confirmation depth is checked to be at least 2 in `Self::new()`; qed");
         let header_lookback_depth = fork_parent_block_offset.saturating_add(
             u64::from(self.retarget_interval)
+                .saturating_mul(2)
                 .max(
                     u64::from(self.entropy_injection_interval)
                         .saturating_mul(u64::from(self.entropy_injection_lookback_depth.get())),
@@ -1411,8 +1412,9 @@ where
             return Ok(PersistedBlockInfo { is_new_best: true });
         }
 
-        // TODO: The highest block number always wins here and in `ClientDatabase::open()`, change
-        //  it once the fork choice rule is decided
+        // The heaviest chain is the best one, and the first one of the same weight stays the best
+        // one. The solution range only depends on confirmed blocks, so for forks that are accepted
+        // here the heaviest chain is the longest one, and there is no need to know the weight.
         if block_number == best_number + BlockNumber::ONE {
             let (maybe_new_base, blocks) =
                 state.insert_new_best_block(block, block_details, &self.inner.options)?;

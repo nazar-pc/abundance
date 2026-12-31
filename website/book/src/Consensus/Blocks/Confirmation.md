@@ -29,14 +29,11 @@ weight = SolutionRange::MAX / solution_range
 
 [`BlockWeight::from_solution_range()`]: /rust-docs/ab_core_primitives/block/struct.BlockWeight.html#method.from_solution_range
 
-A solution of a higher quality doesn't make a block heavier. The solution range only changes at retargets, so forks
-without a retarget since they split have blocks of the same weight. The best chain among them is simply the longest one.
-
-After a retarget, the weights of blocks on different forks can differ. The solution range is inversely proportional to
-plotted space (see [The solution range]), so the total weight of a chain measures the space that it took to build it.
-The number of blocks doesn't: a fork with little space has less frequent blocks at first, but at its next retarget it
-gets a wider solution range to compensate. That leads to the same block production rate, but each block weighs less than
-on a chain with more space.
+A solution of a higher quality doesn't make a block heavier. The solution range is inversely proportional to plotted
+space (see [The solution range]), so the total weight of a chain measures the space that it took to build it. The number
+of blocks doesn't: a fork with little space has less frequent blocks at first, but later retargets give it a wider
+solution range to compensate. That leads to the same block production rate, but each block weighs less than on a chain
+with more space.
 
 [The solution range]: ../Farming/Auditing.md#the-solution-range
 
@@ -47,11 +44,22 @@ more than the 960 of 12 blocks with a weight of 80 on another fork. With one mor
 If several chains have the same total weight, a node stays on the one it saw first. Other nodes may have seen another
 one first. They all agree again once a new block makes one of the chains heavier.
 
+> [!NOTE]
+> **Implementation detail**
+>
+> In practice, the heaviest chain is the longest one for nodes that follow the chain, so they don't need to calculate
+> weights. They only accept forks that share all confirmed blocks with their chain, and a retarget only depends on
+> confirmed blocks. So retargets are the same on all of these forks, and a longer fork is also a heavier one. On
+> intermediate and leaf shards, a few blocks around a retarget can be an exception, which only matters if two forks have
+> almost the same weight.
+
 > [!TIP]
 > **With shards**
 >
 > The rule is the same on all chains. A parent shard also applies it to the block headers of its child shards, so it
-> agrees with the nodes of a child shard on the best chain there.
+> agrees with the nodes of a child shard on the best chain there. It can see much deeper forks than these nodes accept,
+> because the beacon chain waits `shard_confirmation_depth` blocks for a shard to replace its blocks. On forks that deep,
+> blocks with the same block number can have different weights, so the longest chain may not be the heaviest one.
 
 ## The confirmation depth
 

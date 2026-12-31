@@ -290,12 +290,12 @@ rely on it.
 keeps whichever turns out best.
 
 Challenges come from Proof-of-Time. So on forks with the same Proof-of-Time chain, a farm audits its sectors against the
-same challenges, and extending many forks gives it the same chances as extending one, apart from differences between
-their solution ranges. A fork gets challenges of its own only once its Proof-of-Time chain differs. That happens at its
-first injection block whose slot differs from the chain's, and at the latest once its injected entropy comes from its
-own blocks (see [Why a fixed depth is safe]). From then on, each fork needs its own Proof-of-Time chain, computed one
-slot after another in real time. Simulating forks with different challenges costs one timekeeper per fork, and the
-challenges of forks can split only at injection blocks, every `entropy_injection_interval` blocks.
+same challenges, and extending many forks gives it the same chances as extending one. A fork gets challenges of its own
+only once its Proof-of-Time chain differs. That happens at its first injection block whose slot differs from the
+chain's, and at the latest once its injected entropy comes from its own blocks (see [Why a fixed depth is safe]). From
+then on, each fork needs its own Proof-of-Time chain, computed one slot after another in real time. Simulating forks
+with different challenges costs one timekeeper per fork, and the challenges of forks can split only at injection blocks,
+every `entropy_injection_interval` blocks.
 
 [Why a fixed depth is safe]: Blocks/Confirmation.md#why-a-fixed-depth-is-safe
 

@@ -68,7 +68,11 @@ pub struct ConsensusConstants {
     /// Proof-of-time consensus constants
     pub pot: PotConsensusConstants,
     // TODO: Non-zero block number would be nice
-    /// Period of time in blocks after which the solution range is adjusted
+    /// Period of time in blocks after which the solution range is adjusted.
+    ///
+    /// Each adjustment is based on the interval before the last one. It must be at least
+    /// `block_confirmation_depth`, such that this interval is confirmed and all chains that can
+    /// still be extended have the same solution range at the same block number.
     pub retarget_interval: BlockNumber,
     /// Slot probability
     pub slot_probability: (u64, u64),

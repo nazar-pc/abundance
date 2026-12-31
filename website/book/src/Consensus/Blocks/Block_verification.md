@@ -64,8 +64,9 @@ earlier ancestors. The header must carry exactly those values ([`derive_consensu
 
 - **Solution range.** The parent's next solution range if the parent carries one, otherwise the parent's solution
   range.
-- **Next solution range.** Present only in blocks whose block number is a multiple of `retarget_interval`. Its value
-  follows from the slots of the last `retarget_interval` blocks (see [The solution range]).
+- **Next solution range.** Present only in blocks whose block number is a multiple of `retarget_interval`, starting with
+  block `2 · retarget_interval`. Its value follows from the retarget interval before the last one (see
+  [The solution range]).
 - **Slot iterations.** The number of iterations that applies right after the parent's slot. It is the parent's value,
   unless a Proof-of-Time parameters change in the parent takes effect by then.
 - **Proof-of-Time parameters change.** The parent's pending change until it takes effect, or a new change in an

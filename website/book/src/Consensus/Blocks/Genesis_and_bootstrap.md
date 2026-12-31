@@ -84,14 +84,14 @@ history size 1 and finds a solution in it. Three things about block 1 are specia
 
 ## The first periodic events
 
-Retargets and entropy injections repeat every fixed number of blocks. With the planned values, the first retarget is at
-block 180 and the first entropy injection at block 300.
+Retargets and entropy injections repeat every fixed number of blocks. With the planned values, the first entropy
+injection is at block 300 and the first retarget at block 400.
 
-**Solution range retarget.** Every block whose block number is a multiple of `retarget_interval` (currently 180) carries
-the next solution range. The first is block 180. It measures the slots from the genesis block, at slot 0, to its own
-slot, and the new range applies from block 181 on (see [The solution range]). These slots include the time before block
-1, when the first sectors were still being plotted, so the first retarget sets a wider range than the plotted space
-alone would.
+**Solution range retarget.** A retarget measures the retarget interval before the last one, so the first block with a
+next solution range is block `2 · retarget_interval`, planned to be block 400. It measures the slots from the genesis
+block, at slot 0, to block 200, and the new range applies from block 401 on (see [The solution range]). These slots
+include the time before block 1, when the first sectors were still being plotted, so the first retarget sets a wider
+range than the plotted space alone would.
 
 [The solution range]: ../Farming/Auditing.md#the-solution-range
 
@@ -112,9 +112,9 @@ The value sets how fast blocks come while farms plot from zero:
 - If it assumed far more space, blocks would be rare until that much space is plotted. Retargets would be rare too,
   because they come every `retarget_interval` blocks.
 
-Once more than about 1 TiB is plotted, blocks come in more than `slot_probability` of slots. A retarget over blocks
-that came faster narrows the range by up to a factor of 4. The range for 1024 times as much space, 1 PiB, is at least
-five retargets away (\\( 4^5 = 1024 \\)).
+Once more than about 1 TiB is plotted, blocks come in more than `slot_probability` of slots. The new range is up to 4
+times narrower than the one of the measured interval, two intervals earlier. So the range for 1024 times as much space,
+1 PiB, takes at least ten intervals, 2000 blocks (\\( 4^5 = 1024 \\)).
 
 > [!TIP]
 > **With shards**

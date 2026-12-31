@@ -2601,8 +2601,8 @@ fn retention_depth_covers_lookups_of_consensus_and_reopen_slack() {
     ) in [
         // `2 * 5 + 0 - 2` for shard segment roots
         ((0, 0, 1, 0, 0, 0, 0), 8, 4),
-        // `5 - 2 + 7` for the retarget interval
-        ((7, 0, 1, 0, 0, 0, 0), 10, 4),
+        // `5 - 2 + 2 * 4` for the retarget interval
+        ((4, 0, 1, 0, 0, 0, 0), 11, 4),
         // `5 - 2 + 3 * 3` for entropy injection
         ((0, 3, 3, 0, 0, 0, 0), 12, 4),
         // `5 - 2 + 6 + 5 - 1` for shard rotation
@@ -5762,7 +5762,7 @@ fn retention_horizon_holds_until_blocks_between_both_writing_depths_are_written(
         StorageBackend: Clone,
     {
         DatabaseOptions {
-            retarget_interval: BlockNumber::from(20),
+            retarget_interval: BlockNumber::from(10),
             ..database_options(storage_backend)
         }
     }
