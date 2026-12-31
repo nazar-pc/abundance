@@ -26,5 +26,15 @@ rayon = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }
 
+[dev-dependencies]
+ab-aligned-buffer = { workspace = true }
+ab-client-block-builder = { workspace = true }
+ab-erasure-coding = { workspace = true }
+ab-farmer-components = { workspace = true }
+ab-merkle-tree = { workspace = true, features = ["alloc", "blake3"] }
+async-lock = { workspace = true, features = ["std"] }
+futures = { workspace = true, features = ["executor"] }
+triomphe = { workspace = true, features = ["std"] }
+
 [lints]
 workspace = true

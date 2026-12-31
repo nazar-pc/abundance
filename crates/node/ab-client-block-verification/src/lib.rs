@@ -1,5 +1,10 @@
+#![cfg_attr(all(test, not(miri)), feature(const_convert, const_trait_impl))]
+
 pub mod beacon_chain;
 mod shared;
+// Plotting takes too long under Miri
+#[cfg(all(test, not(miri)))]
+mod test_utils;
 
 use ab_client_api::BlockOrigin;
 use ab_client_consensus_common::consensus_parameters::{
