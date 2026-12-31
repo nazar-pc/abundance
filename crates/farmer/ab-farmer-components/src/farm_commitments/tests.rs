@@ -71,7 +71,7 @@ fn farmer_and_verifier_compute_the_same_farm_commitments_root() {
                 chain_end,
             )
             .unwrap(),
-            shard_membership_commitments_root,
+            *shard_membership_commitments_root,
             "Shard rotation index {shard_rotation_index}"
         );
         assert_eq!(
@@ -100,7 +100,7 @@ fn farmer_and_verifier_compute_the_same_farm_commitments_root() {
                 other_chain_end,
             )
             .unwrap(),
-            shard_membership_commitments_root,
+            *shard_membership_commitments_root,
             "Shard rotation index {shard_rotation_index}"
         );
 

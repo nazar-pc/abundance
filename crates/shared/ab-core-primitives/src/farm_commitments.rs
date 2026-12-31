@@ -47,7 +47,10 @@ mod tests;
 
 use crate::block::BlockRoot;
 use crate::sectors::SectorId;
-use crate::solutions::{FarmCommitmentsRoot, ShardMembershipCommitment, ShardRotationIndex};
+use crate::solutions::{
+    FarmCommitmentsRoot, ShardMembershipCommitment, ShardMembershipCommitmentsRoot,
+    ShardRotationIndex,
+};
 use crate::wots_plus_c_seal::WotsPlusCSealPublicSeed;
 use ab_blake3::{KEY_LEN, OUT_LEN, single_block_derive_key, single_block_keyed_hash};
 use ab_io_type::trivial_type::TrivialType;
@@ -182,13 +185,14 @@ impl SealKeyHashingKeys {
     #[inline]
     pub fn derive(
         genesis_root: &BlockRoot,
-        shard_membership_commitments_root: &[u8; ShardMembershipCommitment::SIZE],
+        shard_membership_commitments_root: &ShardMembershipCommitmentsRoot,
     ) -> Self {
-        let mut key_material = [0; BlockRoot::SIZE + ShardMembershipCommitment::SIZE];
+        let mut key_material = [0; BlockRoot::SIZE + ShardMembershipCommitmentsRoot::SIZE];
         let (genesis_root_bytes, shard_membership_commitments_root_bytes) =
             key_material.split_at_mut(BlockRoot::SIZE);
         genesis_root_bytes.copy_from_slice(genesis_root.as_bytes());
-        shard_membership_commitments_root_bytes.copy_from_slice(shard_membership_commitments_root);
+        shard_membership_commitments_root_bytes
+            .copy_from_slice(shard_membership_commitments_root.as_bytes());
         let key_material = &key_material;
 
         Self {

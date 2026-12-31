@@ -4,12 +4,16 @@ use crate::farm_commitments::{
     SealKeyHashingKeys, ShardMembershipCommitmentChain, ShardMembershipCommitmentsSeed,
 };
 use crate::hashes::Blake3Hash;
-use crate::solutions::{FarmCommitmentsRoot, ShardMembershipCommitment, ShardRotationIndex};
+use crate::solutions::{
+    FarmCommitmentsRoot, ShardMembershipCommitment, ShardMembershipCommitmentsRoot,
+    ShardRotationIndex,
+};
 use crate::wots_plus_c_seal::WotsPlusCSealPublicKey;
 
 const SHARD_MEMBERSHIP_COMMITMENTS_SEED: ShardMembershipCommitmentsSeed =
     ShardMembershipCommitmentsSeed::new([1; _]);
-const SHARD_MEMBERSHIP_COMMITMENTS_ROOT: [u8; ShardMembershipCommitment::SIZE] = [2; _];
+const SHARD_MEMBERSHIP_COMMITMENTS_ROOT: ShardMembershipCommitmentsRoot =
+    ShardMembershipCommitmentsRoot::new([2; _]);
 const GENESIS_ROOT: BlockRoot = BlockRoot::new(Blake3Hash::new([6; _]));
 const CHAIN_LENGTH: usize = usize::from(ShardMembershipCommitment::CHAIN_LENGTH);
 
@@ -25,11 +29,12 @@ fn shard_rotation_index(chain_index: u8, value_index: u16) -> ShardRotationIndex
 fn farm_commitments_root() {
     // The farm commitments root is the keyed hash of both roots followed by the seal type byte,
     // which is zero for WOTS+C
-    let shard_membership_commitments_root = [3; ShardMembershipCommitment::SIZE];
+    let shard_membership_commitments_root = ShardMembershipCommitmentsRoot::new([3; _]);
     let seal_key_commitments_root = [4; WotsPlusCSealPublicKey::SIZE];
-    let mut input = [0; ShardMembershipCommitment::SIZE + WotsPlusCSealPublicKey::SIZE + 1];
-    input[..ShardMembershipCommitment::SIZE].copy_from_slice(&shard_membership_commitments_root);
-    input[ShardMembershipCommitment::SIZE..][..WotsPlusCSealPublicKey::SIZE]
+    let mut input = [0; ShardMembershipCommitmentsRoot::SIZE + WotsPlusCSealPublicKey::SIZE + 1];
+    input[..ShardMembershipCommitmentsRoot::SIZE]
+        .copy_from_slice(shard_membership_commitments_root.as_bytes());
+    input[ShardMembershipCommitmentsRoot::SIZE..][..WotsPlusCSealPublicKey::SIZE]
         .copy_from_slice(&seal_key_commitments_root);
     assert_eq!(
         FarmCommitmentsRoot::derive(
@@ -51,7 +56,7 @@ fn seal_key_hashing_keys() {
     // commitments root
     let mut key_material = [0; 48];
     key_material[..32].copy_from_slice(GENESIS_ROOT.as_bytes());
-    key_material[32..].copy_from_slice(&SHARD_MEMBERSHIP_COMMITMENTS_ROOT);
+    key_material[32..].copy_from_slice(SHARD_MEMBERSHIP_COMMITMENTS_ROOT.as_bytes());
     let key_material = &key_material;
     assert_eq!(
         hashing_keys.wots_public_seed.as_bytes(),
@@ -80,7 +85,7 @@ fn seal_key_hashing_keys() {
     // Different for different farms and genesis roots
     for (other_hashing_keys, description) in [
         (
-            SealKeyHashingKeys::derive(&GENESIS_ROOT, &[3; ShardMembershipCommitment::SIZE]),
+            SealKeyHashingKeys::derive(&GENESIS_ROOT, &ShardMembershipCommitmentsRoot::new([3; _])),
             "Shard membership commitments root",
         ),
         (

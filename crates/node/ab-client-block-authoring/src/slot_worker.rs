@@ -1,7 +1,7 @@
 //! Slot worker drives block production based on slots produced in
 //! [`ab_client_proof_of_time`].
 
-use crate::{BlockProducer, ClaimedSlot};
+use crate::{BlockProducer, ClaimedSlot, FarmerSolution};
 use ab_client_api::{BeaconChainInfo, ChainSyncStatus};
 use ab_client_consensus_common::ConsensusConstants;
 use ab_client_consensus_common::consensus_parameters::{
@@ -11,15 +11,13 @@ use ab_client_proof_of_time::PotNextSlotInput;
 use ab_client_proof_of_time::source::{PotSlotInfo, PotSlotInfoStream};
 use ab_client_proof_of_time::verifier::PotVerifier;
 use ab_core_primitives::block::BlockNumber;
-use ab_core_primitives::block::header::{
-    BeaconChainHeader, BlockHeaderConsensusInfo, OwnedBlockHeaderSeal,
-};
+use ab_core_primitives::block::header::{BeaconChainHeader, OwnedBlockHeaderSeal};
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pot::{PotCheckpoints, PotOutput, PotParametersChange, SlotNumber};
 use ab_core_primitives::segments::HistorySize;
 use ab_core_primitives::shard::NumShards;
 use ab_core_primitives::solutions::{
-    ShardMembershipCommitment, ShardRotationIndex, Solution, SolutionRange,
+    ShardMembershipCommitmentsRoot, ShardRotationIndex, SolutionRange,
 };
 use ab_proof_of_space::Table;
 use cast_as::CastFrom;
@@ -31,6 +29,7 @@ use std::marker::PhantomData;
 use std::time::Duration;
 use tokio::sync::broadcast;
 use tracing::{debug, error, info, trace, warn};
+use triomphe::Arc;
 
 /// Large enough size for any practical purposes, there shouldn't be even this many solutions.
 const PENDING_SOLUTIONS_CHANNEL_CAPACITY: usize = 10;
@@ -59,7 +58,7 @@ pub struct NewSlotNotification {
     /// New slot information.
     pub new_slot_info: NewSlotInfo,
     /// Sender that can be used to send solutions for the slot.
-    pub solution_sender: mpsc::Sender<Solution>,
+    pub solution_sender: mpsc::Sender<FarmerSolution>,
 }
 /// Notification with a pre-seal hash that needs to be sealed (signed) to create a block and receive
 /// a block reward
@@ -67,9 +66,8 @@ pub struct NewSlotNotification {
 pub struct BlockSealNotification {
     /// Hash to be signed.
     pub pre_seal_hash: Blake3Hash,
-    /// Root of the shard membership commitments tree of the farm that should create the seal,
-    /// which identifies the farm, see [`Solution::shard_membership_commitments_root()`]
-    pub shard_membership_commitments_root: [u8; ShardMembershipCommitment::SIZE],
+    /// Shard membership commitments root of the farm that should create the seal
+    pub shard_membership_commitments_root: ShardMembershipCommitmentsRoot,
     /// Sender that can be used to send the seal
     pub seal_sender: oneshot::Sender<OwnedBlockHeaderSeal>,
 }
@@ -106,7 +104,7 @@ pub struct SlotWorker<PosTable, BP, BCI, CSS> {
     block_sealing_notification_sender: mpsc::Sender<BlockSealNotification>,
     /// Parameters of challenges that were sent to farmers and receivers for solutions that are
     /// expected to be received eventually
-    pending_solutions: BTreeMap<SlotNumber, (SolutionParameters, mpsc::Receiver<Solution>)>,
+    pending_solutions: BTreeMap<SlotNumber, (SolutionParameters, mpsc::Receiver<FarmerSolution>)>,
     /// Collection of PoT slots that can be retrieved later if needed by block production
     pot_checkpoints: BTreeMap<SlotNumber, PotCheckpoints>,
     consensus_constants: ConsensusConstants,
@@ -284,18 +282,14 @@ where
             };
 
             debug!(
-                slot = %claimed_slot.consensus_info.slot,
+                slot = %claimed_slot.slot,
                 "Starting block authorship"
             );
 
             let seal_block = {
-                let shard_membership_commitments_root = claimed_slot
-                    .consensus_info
-                    .solution
-                    .shard_membership_commitments_root(solution_parameters.shard_rotation_index);
                 let block_sealing_notification_sender = &mut self.block_sealing_notification_sender;
 
-                move |pre_seal_hash| async move {
+                move |shard_membership_commitments_root, pre_seal_hash| async move {
                     let (seal_sender, seal_receiver) = oneshot::channel::<OwnedBlockHeaderSeal>();
 
                     if let Err(error) =
@@ -444,29 +438,21 @@ where
         // Time is out, we will not accept any more solutions
         solution_receiver.close();
 
-        let mut maybe_consensus_info = None;
+        let solutions = solution_receiver.collect::<Vec<_>>().await;
 
-        while let Some(solution) = solution_receiver.next().await {
-            if maybe_consensus_info.is_none() {
-                debug!(%slot, "🚜 Claimed slot");
-                maybe_consensus_info.replace(BlockHeaderConsensusInfo {
-                    slot,
-                    proof_of_time,
-                    future_proof_of_time,
-                    solution,
-                });
-            } else {
-                debug!(
-                    %slot,
-                    "Skipping a solution that has quality sufficient for block because \
-                    slot has already been claimed",
-                );
-            }
+        if solutions.is_empty() {
+            return None;
         }
 
-        maybe_consensus_info.map(|consensus_info| ClaimedSlot {
-            consensus_info,
-            checkpoints,
+        debug!(%slot, num_solutions = %solutions.len(), "🚜 Claimed slot");
+
+        Some(ClaimedSlot {
+            slot,
+            proof_of_time,
+            future_proof_of_time,
+            solution_parameters,
+            solutions: Arc::from(solutions),
+            checkpoints: Arc::from(checkpoints),
         })
     }
 }

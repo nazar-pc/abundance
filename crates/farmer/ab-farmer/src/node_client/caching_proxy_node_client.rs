@@ -19,13 +19,16 @@ use futures::{FutureExt, Stream, StreamExt, select};
 use std::pin::Pin;
 use std::sync::Arc as StdArc;
 use std::time::{Duration, Instant};
-use tokio::sync::watch;
-use tokio_stream::wrappers::WatchStream;
+use tokio::sync::{broadcast, watch};
+use tokio_stream::wrappers::errors::BroadcastStreamRecvError;
+use tokio_stream::wrappers::{BroadcastStream, WatchStream};
 use tracing::{debug, info, trace, warn};
 use triomphe::Arc;
 
 const SEGMENT_HEADERS_SYNC_INTERVAL: Duration = Duration::from_secs(1);
 const FARMER_APP_INFO_DEDUPLICATION_WINDOW: Duration = Duration::from_secs(1);
+/// Large enough for any practical purposes, there are at most a few blocks to seal per slot
+const BLOCK_SEALING_CHANNEL_CAPACITY: usize = 10;
 
 #[derive(Debug, Default)]
 struct SuperSegmentHeaders {
@@ -168,7 +171,8 @@ pub struct CachingProxyNodeClient<NC> {
     inner: NC,
     slot_info_receiver: watch::Receiver<Option<SlotInfo>>,
     new_super_segment_headers_receiver: watch::Receiver<Option<SuperSegmentHeader>>,
-    block_sealing_receiver: watch::Receiver<Option<BlockSealInfo>>,
+    /// Only used to create receivers for subscriptions
+    block_sealing_receiver: Arc<broadcast::Receiver<BlockSealInfo>>,
     super_segment_headers: StdArc<AsyncRwLock<SuperSegmentHeaders>>,
     last_farmer_app_info: Arc<AsyncMutex<(FarmerAppInfo, Instant)>>,
     _background_task: Arc<AsyncJoinOnDrop<()>>,
@@ -296,13 +300,16 @@ where
             }
         };
 
-        let (block_sealing_sender, block_sealing_receiver) = watch::channel(None::<BlockSealInfo>);
+        // Every block needs its own seal, so unlike with slots, older notifications are not
+        // replaced with newer ones
+        let (block_sealing_sender, block_sealing_receiver) =
+            broadcast::channel(BLOCK_SEALING_CHANNEL_CAPACITY);
         let block_sealing_proxy_fut = {
             let mut block_sealing_subscription = client.subscribe_block_sealing().await?;
 
             async move {
                 while let Some(block_sealing_info) = block_sealing_subscription.next().await {
-                    if let Err(error) = block_sealing_sender.send(Some(block_sealing_info)) {
+                    if let Err(error) = block_sealing_sender.send(block_sealing_info) {
                         warn!(%error, "Failed to proxy block sealing notification");
                         return;
                     }
@@ -328,7 +335,7 @@ where
             inner: client,
             slot_info_receiver,
             new_super_segment_headers_receiver,
-            block_sealing_receiver,
+            block_sealing_receiver: Arc::new(block_sealing_receiver),
             super_segment_headers,
             last_farmer_app_info,
             _background_task: Arc::new(AsyncJoinOnDrop::new(background_task, true)),
@@ -408,8 +415,20 @@ where
         &self,
     ) -> anyhow::Result<Pin<Box<dyn Stream<Item = BlockSealInfo> + Send + 'static>>> {
         Ok(Box::pin(
-            WatchStream::new(self.block_sealing_receiver.clone())
-                .filter_map(|maybe_block_sealing_info| async move { maybe_block_sealing_info }),
+            BroadcastStream::new(self.block_sealing_receiver.resubscribe()).filter_map(
+                |block_sealing_info_result| async move {
+                    match block_sealing_info_result {
+                        Ok(block_sealing_info) => Some(block_sealing_info),
+                        Err(BroadcastStreamRecvError::Lagged(skipped_notifications)) => {
+                            warn!(
+                                %skipped_notifications,
+                                "Too slow to seal blocks, some notifications were skipped"
+                            );
+                            None
+                        }
+                    }
+                },
+            ),
         ))
     }
 

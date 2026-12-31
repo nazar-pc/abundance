@@ -9,6 +9,7 @@ use ab_core_primitives::block::BlockRoot;
 use ab_core_primitives::block::header::BlockHeaderWotsPlusCSeal;
 use ab_core_primitives::farm_commitments::SealKeyHashingKeys;
 use ab_core_primitives::hashes::Blake3Hash;
+use ab_core_primitives::solutions::ShardMembershipCommitmentsRoot;
 use ab_core_primitives::trees::SealKeyCommitmentsMerkleTree;
 use ab_core_primitives::wots_plus_c_seal::{
     WotsPlusCSealKeyIndex, WotsPlusCSealPublicKey, WotsPlusCSealSecretSeed,
@@ -20,7 +21,8 @@ use futures::executor::block_on;
 use futures::join;
 use std::{array, io, thread};
 
-const SHARD_MEMBERSHIP_COMMITMENTS_ROOT: [u8; 16] = [2; _];
+const SHARD_MEMBERSHIP_COMMITMENTS_ROOT: ShardMembershipCommitmentsRoot =
+    ShardMembershipCommitmentsRoot::new([2; _]);
 const GENESIS_ROOT: BlockRoot = BlockRoot::new(Blake3Hash::new([6; _]));
 const SECRET_SEED: WotsPlusCSealSecretSeed = WotsPlusCSealSecretSeed::new([3; _]);
 const PRE_SEAL_HASH: Blake3Hash = Blake3Hash::new([4; _]);
@@ -369,7 +371,10 @@ fn seal_key_commitments_storage() {
     assert!(
         read_seal_key_commitments(
             &storage,
-            &SealKeyHashingKeys::derive(&GENESIS_ROOT, &[5; _]),
+            &SealKeyHashingKeys::derive(
+                &GENESIS_ROOT,
+                &ShardMembershipCommitmentsRoot::new([5; _])
+            ),
             RealSealKeySubtrees::ALL
         )
         .unwrap()

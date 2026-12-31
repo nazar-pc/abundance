@@ -17,7 +17,7 @@ use crate::hashes::Blake3Hash;
 use crate::pot::{PotOutput, PotParametersChange, SlotNumber};
 use crate::segments::SuperSegmentRoot;
 use crate::shard::{NumShards, NumShardsUnchecked, RealShardKind, ShardIndex, ShardKind};
-use crate::solutions::{Solution, SolutionRange};
+use crate::solutions::{ShardMembershipCommitmentsRoot, Solution, SolutionRange};
 use crate::trees::SealKeyCommitmentsMerkleTree;
 use crate::wots_plus_c_seal::{
     WotsPlusCSealKeyIndex, WotsPlusCSealPublicKey, WotsPlusCSealSecretSeed,
@@ -392,7 +392,10 @@ fn check_seal_covers_bytes_before_it<Header>(
 #[cfg_attr(miri, ignore = "Generates keys and signs, too slow under Miri")]
 fn seals_are_signatures_of_pre_seal_hashes() {
     let secret_seed = WotsPlusCSealSecretSeed::new([1; _]);
-    let hashing_keys = SealKeyHashingKeys::derive(&BlockRoot::default(), &[0; _]);
+    let hashing_keys = SealKeyHashingKeys::derive(
+        &BlockRoot::default(),
+        &ShardMembershipCommitmentsRoot::default(),
+    );
     let key_index = WotsPlusCSealKeyIndex::new(1).unwrap();
     // Siblings of the public key are arbitrary
     let path = SealKeyCommitmentProof::default();

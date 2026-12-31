@@ -140,9 +140,11 @@ details. On top of that:
   `Consensus/Primitives/One_time_signatures.md` explains the scheme and why it is used the way it is. Its parameters and
   BLAKE3 hasher are fixed and private, so callers only see seal-specific types. Hash layouts are consensus, pinned by
   known-answer tests.
-- Block production doesn't verify solutions again, block import does that, and so does every other node. The slot
-  worker in `ab-client-block-authoring` uses the first solution for a slot, more than one per slot is assumed too rare
-  to be worth handling.
+- Block production doesn't verify solutions again, block import does that, and so does every other node. The slot worker
+  in `ab-client-block-authoring` hands all solutions for a slot to `BlockProducer`, which only checks which shards a
+  solution can be used on and uses the first one. More than one for the same shard is assumed too rare to be worth
+  handling. Producers for several kinds of shards are to be combined in a `BlockProducer` as well, the slot worker
+  doesn't choose between shards.
 - The farmer trusts its node by design: it signs the pre-seal hash its node sends without checking what it commits to,
   so the lack of such checks on the farmer side is not a bug.
 

@@ -10,7 +10,7 @@ use ab_core_primitives::farm_commitments::{
 };
 use ab_core_primitives::solutions::{
     FarmCommitmentsRoot, ShardMembershipCommitment, ShardMembershipCommitmentProof,
-    ShardRotationIndex,
+    ShardMembershipCommitmentsRoot, ShardRotationIndex,
 };
 use ab_core_primitives::trees::ShardMembershipCommitmentsMerkleTree;
 use ab_core_primitives::wots_plus_c_seal::WotsPlusCSealPublicKey;
@@ -26,7 +26,7 @@ pub struct ShardMembershipCommitments {
     seed: ShardMembershipCommitmentsSeed,
     genesis_root: BlockRoot,
     chain_ends: [[u8; ShardMembershipCommitment::SIZE]; ShardMembershipCommitment::NUM_CHAINS],
-    root: [u8; ShardMembershipCommitment::SIZE],
+    root: ShardMembershipCommitmentsRoot,
 }
 
 impl ShardMembershipCommitments {
@@ -47,12 +47,12 @@ impl ShardMembershipCommitments {
             seed: *seed,
             genesis_root: *genesis_root,
             chain_ends,
-            root,
+            root: ShardMembershipCommitmentsRoot::new(root),
         }
     }
 
     /// Root of the shard membership commitments tree, which identifies the farm
-    pub fn root(&self) -> [u8; ShardMembershipCommitment::SIZE] {
+    pub fn root(&self) -> ShardMembershipCommitmentsRoot {
         self.root
     }
 
@@ -128,7 +128,7 @@ impl FarmCommitments {
     }
 
     /// Root of the shard membership commitments tree, which identifies the farm
-    pub fn shard_membership_commitments_root(&self) -> [u8; ShardMembershipCommitment::SIZE] {
+    pub fn shard_membership_commitments_root(&self) -> ShardMembershipCommitmentsRoot {
         self.shard_membership_commitments.root
     }
 

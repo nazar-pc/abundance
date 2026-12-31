@@ -245,7 +245,8 @@ where
     // TODO: Reuse global table generator (this comment is in many files)
     let table_generator = PosTable::generator();
     let span = Span::current();
-    let replot_position_key = ReplotPositionKey::derive(&farm_commitments.farm_commitments_root());
+    let farm_commitments_root = farm_commitments.farm_commitments_root();
+    let replot_position_key = ReplotPositionKey::derive(&farm_commitments_root);
 
     let mut non_fatal_errors = 0;
 
@@ -388,6 +389,7 @@ where
 
                     let response = SolutionResponse {
                         slot_number: slot,
+                        farm_commitments_root,
                         solution,
                     };
 

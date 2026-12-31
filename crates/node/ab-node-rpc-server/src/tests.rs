@@ -1,4 +1,4 @@
-use crate::{BlockSignatureSenders, CachedSuperSegments};
+use crate::{BlockSealSenders, CachedSuperSegments};
 use ab_core_primitives::block::BlockNumber;
 use ab_core_primitives::block::header::{BlockHeaderWotsPlusCSeal, OwnedBlockHeaderSeal};
 use ab_core_primitives::hashes::Blake3Hash;
@@ -17,49 +17,55 @@ fn seal() -> OwnedBlockHeaderSeal {
     OwnedBlockHeaderSeal::WotsPlusC(BlockHeaderWotsPlusCSeal::default())
 }
 
-/// Senders waiting for a seal for `pre_seal_hash`
-fn waiting_senders(
-    pre_seal_hash: Blake3Hash,
-) -> (
-    BlockSignatureSenders,
-    oneshot::Receiver<OwnedBlockHeaderSeal>,
-) {
-    let (seal_sender, seal_receiver) = oneshot::channel();
-    let senders = BlockSignatureSenders {
-        current_pre_seal_hash: pre_seal_hash,
-        senders: vec![seal_sender],
-    };
-
-    (senders, seal_receiver)
-}
-
 #[test]
-fn seal_is_delivered() {
-    let pre_seal_hash = Blake3Hash::new([2; _]);
-    let (mut senders, mut seal_receiver) = waiting_senders(pre_seal_hash);
+fn seals_are_delivered_to_blocks_that_wait_for_them() {
+    let pre_seal_hashes = [2, 3].map(|byte| Blake3Hash::new([byte; _]));
+    let mut senders = BlockSealSenders::default();
+    let [mut first_seal_receiver, mut second_seal_receiver] =
+        pre_seal_hashes.map(|pre_seal_hash| {
+            let (seal_sender, seal_receiver) = oneshot::channel();
+            senders.add(pre_seal_hash, seal_sender);
+            seal_receiver
+        });
     let seal = seal();
 
+    // No block waits for this one
     senders.submit_seal(&BlockSealResponse {
-        pre_seal_hash,
+        pre_seal_hash: Blake3Hash::new([4; _]),
         seal,
     });
+    assert_matches!(first_seal_receiver.try_recv(), Ok(None));
+    assert_matches!(second_seal_receiver.try_recv(), Ok(None));
 
-    let received_seal = seal_receiver.try_recv().unwrap().unwrap();
-    assert_eq!(received_seal.as_ref().hash(), seal.as_ref().hash());
+    // The order doesn't matter
+    senders.submit_seal(&BlockSealResponse {
+        pre_seal_hash: pre_seal_hashes[1],
+        seal,
+    });
+    assert_matches!(first_seal_receiver.try_recv(), Ok(None));
+    assert_matches!(second_seal_receiver.try_recv(), Ok(Some(_)));
+
+    senders.submit_seal(&BlockSealResponse {
+        pre_seal_hash: pre_seal_hashes[0],
+        seal,
+    });
+    assert_matches!(first_seal_receiver.try_recv(), Ok(Some(_)));
     assert!(senders.senders.is_empty());
 }
 
 #[test]
-fn seal_for_another_pre_seal_hash_is_ignored() {
-    let pre_seal_hash = Blake3Hash::new([2; _]);
-    let (mut senders, mut seal_receiver) = waiting_senders(pre_seal_hash);
+fn seal_senders_nothing_waits_for_are_removed() {
+    let mut senders = BlockSealSenders::default();
+    let (seal_sender, seal_receiver) = oneshot::channel();
+    senders.add(Blake3Hash::new([2; _]), seal_sender);
+    drop(seal_receiver);
 
-    senders.submit_seal(&BlockSealResponse {
-        pre_seal_hash: Blake3Hash::new([3; _]),
-        seal: seal(),
-    });
-    assert_eq!(senders.senders.len(), 1);
-    assert_matches!(seal_receiver.try_recv(), Ok(None));
+    let (seal_sender, _seal_receiver) = oneshot::channel();
+    senders.add(Blake3Hash::new([3; _]), seal_sender);
+    assert_eq!(
+        senders.senders.keys().collect::<Vec<_>>(),
+        [&Blake3Hash::new([3; _])]
+    );
 }
 
 /// Super segment with beacon chain segments `segment_indices`, which are also global segment
