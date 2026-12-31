@@ -72,5 +72,13 @@ EiB of plotted space is enough for \\( 1024 / 35 \approx 29 \\) leaf shards.
 
 [How much space a leaf shard needs]: ../Security.md#how-much-space-a-leaf-shard-needs
 
-<!-- TODO: describe how an increase of the number of shards gets into beacon chain headers, and how new shards start,
-     once it is decided -->
+<!-- TODO: describe how an increase of the number of shards gets into beacon chain headers, once it is decided -->
+
+## The first block of a shard
+
+Every node computes block 0 of a shard itself, from the shard index and the beacon chain block that created the shard.
+Like the genesis block of the beacon chain, no farm produces it and it isn't verified like other blocks. The beacon
+chain genesis block creates the shards that exist from the start.
+
+<!-- TODO: describe the contents of block 0, and which beacon chain block creates a shard that is added later, once it
+     is decided -->
