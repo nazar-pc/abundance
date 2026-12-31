@@ -45,8 +45,8 @@ the `no-panic` build, or trigger CI on a branch in your fork.
 ## What CI runs and how to reproduce a slice
 
 Environment shared by all jobs: `CARGO_BUILD_WARNINGS=deny` (set it locally to get the same failure on warnings) and
-`MIRIFLAGS=-Zmiri-disable-isolation` (tests touch the file system). `-Zgitoxide -Zgit` in the workflow only speed up
-fetching and can be dropped locally.
+`MIRIFLAGS=-Zmiri-disable-isolation` (tests touch the file system). `CARGO_UNSTABLE_GIT=shallow-deps` in the workflow
+only speeds up fetching and isn't needed locally.
 
 `cargo-clippy` runs on every platform and target with three types: the workspace `together`, each crate
 `individually`, and `features`, where every crate under `crates/{execution,farmer,node,shared}` having one of the
