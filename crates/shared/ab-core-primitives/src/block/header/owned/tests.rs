@@ -780,7 +780,7 @@ fn fixed_consensus_parameters_from_unaligned_bytes() {
     // shards at an odd address
     let bytes = [
         &[0][..],
-        &fixed_parameters.solution_range.to_le_bytes(),
+        fixed_parameters.solution_range.as_bytes(),
         &fixed_parameters.slot_iterations.get().to_le_bytes(),
         NumShardsUnchecked::from(fixed_parameters.num_shards).as_bytes(),
         &[1],
@@ -798,7 +798,7 @@ fn fixed_consensus_parameters_from_unaligned_bytes() {
 fn invalid_consensus_parameters_are_rejected() {
     let fixed_parameters_bytes = |slot_iterations: u32, num_shards: NumShardsUnchecked| {
         [
-            &SolutionRange::MAX.to_le_bytes()[..],
+            &SolutionRange::MAX.as_bytes()[..],
             &slot_iterations.to_le_bytes(),
             num_shards.as_bytes(),
         ]
@@ -853,6 +853,14 @@ fn invalid_consensus_parameters_are_rejected() {
             "{slot_iterations} slot iterations, {num_shards:?}"
         );
     }
+    {
+        let mut bytes = fixed_parameters_bytes(1, num_shards);
+        bytes[..SolutionRange::SIZE].fill(0);
+        assert!(
+            BlockHeaderFixedConsensusParameters::try_from_bytes(&bytes).is_none(),
+            "Zero solution range"
+        );
+    }
 
     let pot_parameters_change_bytes = |slot_iterations: u32| {
         [
@@ -882,7 +890,7 @@ fn invalid_consensus_parameters_are_rejected() {
     // rejected
     let optional_parameters_bytes = [
         SuperSegmentRoot::from([3; _]).as_ref(),
-        &SolutionRange::from(4).to_le_bytes(),
+        SolutionRange::new(4).unwrap().as_bytes(),
         &valid_pot_parameters_change_bytes,
     ]
     .concat();
@@ -903,6 +911,17 @@ fn invalid_consensus_parameters_are_rejected() {
             "Bitflags {bitflags:#010b}"
         );
     }
+
+    let bytes = [
+        fixed_parameters_bytes(1, num_shards).as_slice(),
+        &[BlockHeaderConsensusParameters::NEXT_SOLUTION_RANGE_MASK],
+        &[0; SolutionRange::SIZE],
+    ]
+    .concat();
+    assert!(
+        BlockHeaderConsensusParameters::try_from_bytes(&bytes).is_none(),
+        "Zero next solution range"
+    );
 }
 
 /// `to_owned()` of a parsed header copies the bytes it was parsed from, which are the bytes
@@ -963,7 +982,7 @@ fn to_owned_of_headers_returns_the_bytes_written_from_parts() {
 
     // Beacon chain headers with and without each optional consensus parameter
     for super_segment_root in [None, Some(super_segment_root)] {
-        for next_solution_range in [None, Some(SolutionRange::from(6))] {
+        for next_solution_range in [None, Some(SolutionRange::new(6).unwrap())] {
             for pot_parameters_change in [None, Some(pot_parameters_change)] {
                 let consensus_parameters = OwnedBlockHeaderConsensusParameters {
                     super_segment_root,

@@ -25,11 +25,9 @@ use blake3::{Hash, OUT_LEN};
 use cast_as::CastFrom;
 use core::fmt;
 use core::simd::Simd;
-use derive_more::{
-    Add, AddAssign, AsMut, AsRef, Deref, DerefMut, Display, From, Into, Sub, SubAssign,
-};
+use derive_more::{AsMut, AsRef, Deref, DerefMut, Display, From, Into};
 #[cfg(feature = "scale-codec")]
-use parity_scale_codec::{Decode, Encode, MaxEncodedLen};
+use parity_scale_codec::{Decode, Encode, Input, MaxEncodedLen};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 #[cfg(feature = "serde")]
@@ -69,20 +67,15 @@ impl SolutionDistance {
     ) -> Self {
         let audit_chunk = single_block_keyed_hash(sector_slot_challenge, chunk)
             .expect("Less than a single block worth of bytes; qed");
-        let audit_chunk_as_solution_range = SolutionRange::from_le_bytes([
-            audit_chunk[0],
-            audit_chunk[1],
-            audit_chunk[2],
-            audit_chunk[3],
-            audit_chunk[4],
-            audit_chunk[5],
-            audit_chunk[6],
-            audit_chunk[7],
-        ]);
-        let global_challenge_as_solution_range =
-            SolutionRange::from_le_bytes(global_challenge.as_chunks().0[0]);
+        let audit_chunk = u64::from_le_bytes(audit_chunk.as_chunks().0[0]);
+        let global_challenge = u64::from_le_bytes(global_challenge.as_chunks().0[0]);
 
-        global_challenge_as_solution_range.bidirectional_distance(audit_chunk_as_solution_range)
+        // The smaller one of the distances in both directions
+        Self(
+            global_challenge
+                .wrapping_sub(audit_chunk)
+                .min(audit_chunk.wrapping_sub(global_challenge)),
+        )
     }
 
     /// Check if solution distance is within the provided solution range
@@ -91,33 +84,38 @@ impl SolutionDistance {
     }
 }
 
-/// Solution range
-#[derive(
-    Debug,
-    Display,
-    Default,
-    Copy,
-    Clone,
-    Ord,
-    PartialOrd,
-    Eq,
-    PartialEq,
-    Hash,
-    Add,
-    AddAssign,
-    Sub,
-    SubAssign,
-    TrivialType,
-)]
-#[cfg_attr(feature = "scale-codec", derive(Encode, Decode, MaxEncodedLen))]
-#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+/// Solution range, at least [`Self::MIN`].
+///
+/// Parsing, SCALE decoding and deserialization reject smaller values.
+#[derive(Debug, Display, Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, TrivialType)]
+#[cfg_attr(feature = "scale-codec", derive(Encode, MaxEncodedLen))]
+#[cfg_attr(feature = "serde", derive(Serialize))]
 #[repr(C)]
+#[trivial_type(validate = Self::is_valid)]
 pub struct SolutionRange(u64);
 
-const impl From<u64> for SolutionRange {
-    #[inline(always)]
-    fn from(value: u64) -> Self {
-        Self(value)
+#[cfg(feature = "scale-codec")]
+impl Decode for SolutionRange {
+    fn decode<I>(input: &mut I) -> Result<Self, parity_scale_codec::Error>
+    where
+        I: Input,
+    {
+        let solution_range = Decode::decode(input)
+            .map_err(|error| error.chain("Could not decode `SolutionRange`"))?;
+
+        Self::new(solution_range).ok_or_else(|| "Invalid `SolutionRange`".into())
+    }
+}
+
+#[cfg(feature = "serde")]
+impl<'de> Deserialize<'de> for SolutionRange {
+    #[inline]
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        Self::new(u64::deserialize(deserializer)?)
+            .ok_or_else(|| serde::de::Error::custom("Invalid `SolutionRange`"))
     }
 }
 
@@ -132,26 +130,39 @@ impl SolutionRange {
     /// Size in bytes
     pub const SIZE: usize = size_of::<u64>();
     /// Minimum value
-    pub const MIN: Self = Self(u64::MIN);
+    pub const MIN: Self = Self(1);
     /// Maximum value
     pub const MAX: Self = Self(u64::MAX);
 
-    /// Convert to little-endian bytes
+    /// Create a new instance, returns `None` if `solution_range` is below [`Self::MIN`]
     #[inline(always)]
-    pub fn to_le_bytes(self) -> [u8; 8] {
-        self.0.to_le_bytes()
+    pub const fn new(solution_range: u64) -> Option<Self> {
+        let solution_range = Self(solution_range);
+        if solution_range.is_valid() {
+            Some(solution_range)
+        } else {
+            None
+        }
     }
 
-    /// Create a new instance from little-endian bytes
+    #[cfg_attr(
+        target_pointer_width = "64",
+        expect(
+            clippy::trivially_copy_pass_by_ref,
+            reason = "`validate` functions take a reference"
+        )
+    )]
     #[inline(always)]
-    pub fn from_le_bytes(bytes: [u8; 8]) -> Self {
-        Self(u64::from_le_bytes(bytes))
+    const fn is_valid(&self) -> bool {
+        self.0 >= Self::MIN.0
     }
 
     /// Computes the following:
     /// ```text
     /// MAX * slot_probability / chunks * s_buckets / pieces
     /// ```
+    ///
+    /// The result is at least [`Self::MIN`]
     #[inline]
     pub const fn from_pieces(pieces: u64, slot_probability: (u64, u64)) -> Self {
         let solution_range = u64::MAX
@@ -162,7 +173,7 @@ impl SolutionRange {
             * u64::cast_from(Record::NUM_S_BUCKETS);
 
         // Take the number of pieces into account
-        Self(solution_range / pieces)
+        Self::new(solution_range / pieces).unwrap_or(Self::MIN)
     }
 
     /// Computes the following:
@@ -204,18 +215,7 @@ impl SolutionRange {
         )
     }
 
-    /// Bidirectional distance between two solution ranges
-    #[inline]
-    pub const fn bidirectional_distance(self, other: Self) -> SolutionDistance {
-        let a = self.0;
-        let b = other.0;
-        let diff = a.wrapping_sub(b);
-        let diff2 = b.wrapping_sub(a);
-        // Find smaller diff between 2 directions
-        SolutionDistance::from_u64(if diff < diff2 { diff } else { diff2 })
-    }
-
-    /// Derives next solution range
+    /// Derives next solution range, which is at least [`Self::MIN`]
     #[inline]
     pub fn derive_next(
         self,
@@ -247,10 +247,12 @@ impl SolutionRange {
                 / u128::from(slot_probability.1),
         );
 
-        Self(next_solution_range.unwrap_or(u64::MAX).clamp(
+        let next_solution_range = next_solution_range.unwrap_or(u64::MAX).clamp(
             current_solution_range / 4,
             current_solution_range.saturating_mul(4),
-        ))
+        );
+
+        Self::new(next_solution_range).unwrap_or(Self::MIN)
     }
 }
 
@@ -259,6 +261,8 @@ const {
     assert!(SolutionRange::from_pieces(1, (1, 6)).to_pieces((1, 6)) == 1);
     assert!(SolutionRange::from_pieces(3, (1, 6)).to_pieces((1, 6)) == 3);
     assert!(SolutionRange::from_pieces(5, (1, 6)).to_pieces((1, 6)) == 5);
+    // So much space that the result would be zero otherwise
+    assert!(u64::from(SolutionRange::from_pieces(u64::MAX, (1, 6))) == 1);
 }
 
 /// Proof for chunk contained within a record.

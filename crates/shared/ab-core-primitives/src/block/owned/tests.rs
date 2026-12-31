@@ -751,7 +751,7 @@ fn block_encodings_are_canonical() {
                 num_shards: NumShards::new(NonZeroU16::MIN, NonZeroU16::MIN).unwrap(),
             },
             super_segment_root: Some(SuperSegmentRoot::from([6; _])),
-            next_solution_range: Some(SolutionRange::from(7)),
+            next_solution_range: Some(SolutionRange::new(7).unwrap()),
             pot_parameters_change: Some(BlockHeaderPotParametersChange::from(
                 PotParametersChange {
                     slot: SlotNumber::from(8),

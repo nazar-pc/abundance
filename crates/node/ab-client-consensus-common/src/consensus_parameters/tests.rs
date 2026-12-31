@@ -408,7 +408,7 @@ fn solution_parameters_are_for_child_block() {
         shard_rotation_interval: BlockNumber::from(10),
         shard_rotation_delay: BlockNumber::from(4),
     };
-    let next_solution_range = SolutionRange::from(1000);
+    let next_solution_range = SolutionRange::new(1000).unwrap();
 
     let cases = [
         (12, None, SolutionRange::MAX, 0, 0),
@@ -833,7 +833,7 @@ impl DeriveConsensusParametersChainInfo for EvenlySpacedChain {
 fn first_retarget_is_at_retarget_interval() {
     let retarget_interval = BlockNumber::from(180);
     let slot_probability = (1, 10);
-    let solution_range = SolutionRange::from(1 << 40);
+    let solution_range = SolutionRange::new(1 << 40).unwrap();
     let derive = |block_number: u64, slot: u64| {
         derive_solution_ranges(
             retarget_interval,
