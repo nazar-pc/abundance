@@ -43,9 +43,9 @@ use async_lock::{Mutex as AsyncMutex, Semaphore};
 use futures::executor::block_on;
 use futures::join;
 use std::num::{NonZeroU16, NonZeroU64};
-use std::slice;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
+use std::{assert_matches, slice};
 
 const PIECES_IN_SECTOR: u16 = 1;
 const GENESIS_ROOT: BlockRoot = BlockRoot::new(Blake3Hash::new([6; _]));
@@ -464,4 +464,99 @@ fn proven_solution_passes_full_verification() {
         verify(shard_rotation_index, seal, &PRE_SEAL_HASH, &params),
         Err(SolutionVerifyError::SegmentNotInSuperSegment)
     );
+}
+
+#[test]
+fn solution_is_only_used_on_shards_it_qualifies_for() {
+    let erasure_coding = &ErasureCoding::new();
+    let table_generator = &ShimTable::generator();
+    let (_seal, farm_commitments) = &seal_and_farm_commitments(&SECRET_SEED);
+    let farm_commitments_root = &farm_commitments.farm_commitments_root();
+    let (sector, plotted_sector, _super_segment_root) =
+        plot_test_sector(erasure_coding, table_generator, farm_commitments_root);
+    let slot = find_slot(farm_commitments_root, &plotted_sector.sector_metadata);
+    let solution = audit_test_sector(
+        farm_commitments,
+        ShardRotationIndex::ZERO,
+        &sector,
+        &plotted_sector.sector_metadata,
+        &PotOutput::default().derive_global_challenge(slot),
+    )
+    .solution_candidates
+    .into_solutions(erasure_coding, |seed: &PosSeed| {
+        table_generator.create_proofs(seed)
+    })
+    .unwrap()
+    .next()
+    .unwrap()
+    .unwrap();
+
+    let num_shards =
+        NumShards::new(NonZeroU16::new(4).unwrap(), NonZeroU16::new(8).unwrap()).unwrap();
+    let shard_membership_entropy = ShardMembershipEntropy::default();
+    let check = |shard_index, solution_range| {
+        solution.check_shard_and_solution_range(
+            farm_commitments_root,
+            slot,
+            &SolutionVerifyStatelessParams {
+                shard_index,
+                proof_of_time: PotOutput::default(),
+                solution_range,
+                shard_membership_entropy,
+                num_shards,
+            },
+        )
+    };
+    let leaf_shard = num_shards.derive_shard_index(
+        farm_commitments_root,
+        &solution.shard_membership_commitment,
+        &shard_membership_entropy,
+    );
+    let intermediate_shard = leaf_shard.parent_shard().unwrap();
+
+    // The narrowest solution range of the beacon chain that the solution is within
+    let Err(SolutionVerifyError::OutsideSolutionRange {
+        solution_range: _,
+        solution_distance,
+    }) = check(ShardIndex::BEACON_CHAIN, SolutionRange::MIN)
+    else {
+        panic!("Solution distance is not zero");
+    };
+    let solution_range = u64::from(solution_distance) * 2;
+    let is_accepted = |shard_index, divisor| match check(
+        shard_index,
+        SolutionRange::new(solution_range / divisor).unwrap(),
+    ) {
+        Ok(()) => true,
+        Err(SolutionVerifyError::OutsideSolutionRange {
+            solution_range: _,
+            solution_distance: _,
+        }) => false,
+        Err(error) => panic!("Unexpected error {error}"),
+    };
+
+    // Solution ranges of shards are wider by the number of shards of that kind, 4 and 32 here
+    assert!(is_accepted(ShardIndex::BEACON_CHAIN, 1));
+    assert!(!is_accepted(ShardIndex::BEACON_CHAIN, 2));
+    assert!(is_accepted(intermediate_shard, 3));
+    assert!(!is_accepted(intermediate_shard, 5));
+    assert!(is_accepted(leaf_shard, 31));
+    assert!(!is_accepted(leaf_shard, 33));
+
+    // Other shards don't accept the solution regardless of the solution range
+    for shard_index in num_shards
+        .iter_intermediate_shards()
+        .chain(num_shards.iter_leaf_shards())
+        .filter(|&shard_index| shard_index != intermediate_shard && shard_index != leaf_shard)
+    {
+        assert_matches!(
+            check(shard_index, SolutionRange::MAX),
+            Err(SolutionVerifyError::InvalidSolutionShard {
+                solution_shard_index: _,
+                solution_parent_shard_index: _,
+                expected_shard_index: _,
+                expected_shard_kind: _,
+            })
+        );
+    }
 }

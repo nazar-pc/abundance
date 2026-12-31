@@ -152,11 +152,10 @@ block, the genesis root of the chain, and super segment headers. The checks run 
    commitments root from the revealed shard membership commitment, its proof and the seal. Only a seal from which no
    seal key commitments root can be recovered fails here. Derive the sector ID from the farm commitments root, the
    sector index and the history size.
-2. **Proof-of-Space.** Derive the global challenge, the sector slot challenge and the audited s-bucket as described in
-   [Auditing]. The Proof-of-Space proof must be valid for the seed of the sector ID and the piece offset, at that
-   s-bucket.
-3. **Distance.** XOR the chunk with the hash of the proof. The distance of this encoded chunk must be within the
-   solution range, as described in [Auditing].
+2. **Distance.** Derive the global challenge and the sector slot challenge as described in [Auditing]. XOR the chunk with
+   the hash of the Proof-of-Space proof. The distance of this encoded chunk must be within the solution range.
+3. **Proof-of-Space.** The Proof-of-Space proof must be valid for the seed of the sector ID and the piece offset, at the
+   s-bucket that is audited with the sector slot challenge.
 4. **Chunk proof.** The chunk proof must prove the chunk against the record root, at the position of the audited
    s-bucket.
 5. **History size.** The history size of the sector must not be larger than the current history size (see

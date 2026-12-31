@@ -93,7 +93,7 @@ here.
 ### Solution
 
 The first half of the solution check follows: steps 1 to 4 of [How a solution is checked]
-([`Solution::verify_stateless()`]). They check the seal and the sector ID, the Proof-of-Space proof, the distance and
+([`Solution::verify_stateless()`]). They check the seal and the sector ID, the distance, the Proof-of-Space proof and
 the chunk proof.
 
 [How a solution is checked]: ../Farming/Proving.md#how-a-solution-is-checked

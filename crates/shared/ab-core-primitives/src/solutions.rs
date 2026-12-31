@@ -1280,19 +1280,41 @@ impl Solution {
         self.verify_stateless_inner::<PosVerifier>(&sector_id, &farm_commitments_root, slot, params)
     }
 
-    fn verify_stateless_inner<PosVerifier>(
+    /// Check that the solution can be used for a block of the shard in `params`: its farm is
+    /// assigned to the shard, and the solution is within the solution range of the shard.
+    ///
+    /// This is the part of [`Self::verify_stateless()`] that differs between shards. It doesn't
+    /// need the seal of the block, but the caller has to know the farm commitments root, and proofs
+    /// in the solution are not checked.
+    pub fn check_shard_and_solution_range(
         &self,
-        sector_id: &SectorId,
         farm_commitments_root: &FarmCommitmentsRoot,
         slot: SlotNumber,
         params: &SolutionVerifyStatelessParams,
-    ) -> Result<(), SolutionVerifyError>
-    where
-        PosVerifier: SolutionPosVerifier,
-    {
+    ) -> Result<(), SolutionVerifyError> {
+        let global_challenge = params.proof_of_time.derive_global_challenge(slot);
+        let sector_slot_challenge = self
+            .sector_id(farm_commitments_root)
+            .derive_sector_slot_challenge(&global_challenge);
+
+        self.check_shard_and_solution_range_inner(
+            farm_commitments_root,
+            &global_challenge,
+            &sector_slot_challenge,
+            params,
+        )
+    }
+
+    fn check_shard_and_solution_range_inner(
+        &self,
+        farm_commitments_root: &FarmCommitmentsRoot,
+        global_challenge: &Blake3Hash,
+        sector_slot_challenge: &SectorSlotChallenge,
+        params: &SolutionVerifyStatelessParams,
+    ) -> Result<(), SolutionVerifyError> {
         let SolutionVerifyStatelessParams {
             shard_index,
-            proof_of_time,
+            proof_of_time: _,
             solution_range,
             shard_membership_entropy,
             num_shards,
@@ -1341,9 +1363,42 @@ impl Solution {
             }
         };
 
-        let global_challenge = proof_of_time.derive_global_challenge(slot);
+        let masked_chunk =
+            (Simd::from(*self.chunk) ^ Simd::from(*self.proof_of_space.hash())).to_array();
+
+        let solution_distance =
+            SolutionDistance::calculate(global_challenge, &masked_chunk, sector_slot_challenge);
+
+        if !solution_distance.is_within(solution_range) {
+            return Err(SolutionVerifyError::OutsideSolutionRange {
+                solution_range,
+                solution_distance,
+            });
+        }
+
+        Ok(())
+    }
+
+    fn verify_stateless_inner<PosVerifier>(
+        &self,
+        sector_id: &SectorId,
+        farm_commitments_root: &FarmCommitmentsRoot,
+        slot: SlotNumber,
+        params: &SolutionVerifyStatelessParams,
+    ) -> Result<(), SolutionVerifyError>
+    where
+        PosVerifier: SolutionPosVerifier,
+    {
+        let global_challenge = params.proof_of_time.derive_global_challenge(slot);
         let sector_slot_challenge = sector_id.derive_sector_slot_challenge(&global_challenge);
         let s_bucket_audit_index = sector_slot_challenge.s_bucket_audit_index();
+
+        self.check_shard_and_solution_range_inner(
+            farm_commitments_root,
+            &global_challenge,
+            &sector_slot_challenge,
+            params,
+        )?;
 
         // Check that proof of space is valid
         if !PosVerifier::is_proof_valid(
@@ -1352,19 +1407,6 @@ impl Solution {
             &self.proof_of_space,
         ) {
             return Err(SolutionVerifyError::InvalidProofOfSpace);
-        }
-
-        let masked_chunk =
-            (Simd::from(*self.chunk) ^ Simd::from(*self.proof_of_space.hash())).to_array();
-
-        let solution_distance =
-            SolutionDistance::calculate(&global_challenge, &masked_chunk, &sector_slot_challenge);
-
-        if !solution_distance.is_within(solution_range) {
-            return Err(SolutionVerifyError::OutsideSolutionRange {
-                solution_range,
-                solution_distance,
-            });
         }
 
         // Check that chunk belongs to the record
