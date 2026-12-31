@@ -16,8 +16,9 @@ at a fixed depth below the tip of its chain, `block_confirmation_depth` ([`Conse
 ## Fork choice
 
 When two nodes extend the same block at about the same time, the chain forks. Each node decides on its own which fork to
-follow, and all nodes have to end up on the same one. The fork that a node follows is its best chain. The last block of
-the best chain is the best block, which the node extends when it produces a block.
+follow. Nodes can disagree for a short time, but eventually all of them have to end up on the same fork. The fork that a
+node follows is its best chain. The last block of the best chain is the best block, which the node extends when it
+produces a block.
 
 The best chain is the one whose blocks have the highest total weight. The weight of a block only depends on its solution
 range ([`BlockWeight::from_solution_range()`]):
@@ -43,7 +44,8 @@ Only totals are compared, never individual blocks. For example, 10 blocks with a
 more than the 960 of 12 blocks with a weight of 80 on another fork. With one more block, the other fork has a total of
 1040 and becomes the best chain, although each of its blocks is lighter.
 
-If several chains have the same total weight, a node stays on the one it saw first.
+If several chains have the same total weight, a node stays on the one it saw first. Other nodes may have seen another
+one first. They all agree again once a new block makes one of the chains heavier.
 
 > [!TIP]
 > **With shards**
