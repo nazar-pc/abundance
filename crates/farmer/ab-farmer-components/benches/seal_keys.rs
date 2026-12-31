@@ -1,6 +1,7 @@
 use ab_core_primitives::block::BlockRoot;
 use ab_core_primitives::farm_commitments::SealKeyHashingKeys;
 use ab_core_primitives::hashes::Blake3Hash;
+use ab_core_primitives::solutions::ShardMembershipCommitmentsRoot;
 use ab_core_primitives::wots_plus_c_seal::WotsPlusCSealSecretSeed;
 use ab_farmer_components::seal_keys::{MemorySealKeysStorage, RealSealKeySubtrees, SealKeys};
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
@@ -10,7 +11,10 @@ use std::thread;
 
 pub fn criterion_benchmark(c: &mut Criterion) {
     let secret_seed = &WotsPlusCSealSecretSeed::new([1; _]);
-    let hashing_keys = &SealKeyHashingKeys::derive(&BlockRoot::default(), &[2; _]);
+    let hashing_keys = &SealKeyHashingKeys::derive(
+        &BlockRoot::default(),
+        &ShardMembershipCommitmentsRoot::new([2; _]),
+    );
     let pre_seal_hash = &Blake3Hash::new([3; _]);
 
     let storage = MemorySealKeysStorage::default();

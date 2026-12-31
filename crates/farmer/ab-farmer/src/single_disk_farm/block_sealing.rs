@@ -1,6 +1,6 @@
 use crate::node_client::NodeClient;
 use ab_core_primitives::block::header::OwnedBlockHeaderSeal;
-use ab_core_primitives::solutions::ShardMembershipCommitment;
+use ab_core_primitives::solutions::ShardMembershipCommitmentsRoot;
 use ab_core_primitives::wots_plus_c_seal::WotsPlusCSealKeyIndex;
 use ab_farmer_components::seal_keys::SealKeys;
 use ab_farmer_rpc_primitives::{BlockSealInfo, BlockSealResponse};
@@ -10,7 +10,7 @@ use tracing::{info, warn};
 
 pub(super) async fn block_sealing<NC>(
     node_client: NC,
-    own_shard_membership_commitments_root: [u8; ShardMembershipCommitment::SIZE],
+    own_shard_membership_commitments_root: ShardMembershipCommitmentsRoot,
     mut seal_keys: SealKeys,
 ) -> anyhow::Result<impl Future<Output = ()>>
 where

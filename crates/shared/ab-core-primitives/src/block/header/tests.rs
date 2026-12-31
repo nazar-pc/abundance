@@ -2,6 +2,7 @@ use crate::block::BlockRoot;
 use crate::block::header::{BlockHeaderSeal, BlockHeaderWotsPlusCSeal, SealKeyCommitmentProof};
 use crate::farm_commitments::SealKeyHashingKeys;
 use crate::hashes::Blake3Hash;
+use crate::solutions::ShardMembershipCommitmentsRoot;
 use crate::trees::SealKeyCommitmentsMerkleTree;
 use crate::wots_plus_c_seal::{
     WotsPlusCSealKeyIndex, WotsPlusCSealPublicKey, WotsPlusCSealSecretSeed, WotsPlusCSealSignature,
@@ -18,7 +19,7 @@ const PRE_SEAL_HASH: Blake3Hash = Blake3Hash::new([2; _]);
 fn derive_hashing_keys(shard_membership_commitments_root: u8) -> SealKeyHashingKeys {
     SealKeyHashingKeys::derive(
         &BlockRoot::default(),
-        &[shard_membership_commitments_root; _],
+        &ShardMembershipCommitmentsRoot::new([shard_membership_commitments_root; _]),
     )
 }
 

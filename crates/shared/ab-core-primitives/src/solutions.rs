@@ -736,18 +736,19 @@ impl FarmCommitmentsRoot {
     /// can't be opened with seals of two different types.
     #[inline]
     pub fn derive(
-        shard_membership_commitments_root: &[u8; ShardMembershipCommitment::SIZE],
+        shard_membership_commitments_root: &ShardMembershipCommitmentsRoot,
         seal_key_commitments_root: &[u8; WotsPlusCSealPublicKey::SIZE],
         seal_type: BlockHeaderSealType,
     ) -> Self {
-        let mut input = [0; ShardMembershipCommitment::SIZE
+        let mut input = [0; ShardMembershipCommitmentsRoot::SIZE
             + WotsPlusCSealPublicKey::SIZE
             + size_of::<BlockHeaderSealType>()];
         let (shard_membership_commitments_root_bytes, input_rest) =
-            input.split_at_mut(ShardMembershipCommitment::SIZE);
+            input.split_at_mut(ShardMembershipCommitmentsRoot::SIZE);
         let (seal_key_commitments_root_bytes, seal_type_bytes) =
             input_rest.split_at_mut(WotsPlusCSealPublicKey::SIZE);
-        shard_membership_commitments_root_bytes.copy_from_slice(shard_membership_commitments_root);
+        shard_membership_commitments_root_bytes
+            .copy_from_slice(shard_membership_commitments_root.as_bytes());
         seal_key_commitments_root_bytes.copy_from_slice(seal_key_commitments_root);
         seal_type_bytes.copy_from_slice(seal_type.as_bytes());
 
@@ -881,6 +882,106 @@ impl ShardMembershipCommitment {
     #[inline(always)]
     pub const fn new(bytes: [u8; Self::SIZE]) -> Self {
         Self(bytes)
+    }
+
+    /// Get internal representation
+    #[inline(always)]
+    pub const fn as_bytes(&self) -> &[u8; Self::SIZE] {
+        &self.0
+    }
+}
+
+/// Root of the shard membership commitments tree of a farm.
+///
+/// Identifies the farm, and the keys of its seal key commitments are derived from it, see
+/// [`SealKeyHashingKeys`].
+#[derive(
+    Default,
+    Copy,
+    Clone,
+    Eq,
+    PartialEq,
+    Ord,
+    PartialOrd,
+    Hash,
+    From,
+    Into,
+    AsRef,
+    Deref,
+    TrivialType,
+)]
+#[cfg_attr(feature = "scale-codec", derive(Encode, Decode, MaxEncodedLen))]
+#[repr(C)]
+pub struct ShardMembershipCommitmentsRoot([u8; ShardMembershipCommitmentsRoot::SIZE]);
+
+impl fmt::Display for ShardMembershipCommitmentsRoot {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for byte in self.0 {
+            write!(f, "{byte:02x}")?;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(feature = "serde")]
+#[derive(Serialize, Deserialize)]
+#[serde(transparent)]
+struct ShardMembershipCommitmentsRootBinary([u8; ShardMembershipCommitmentsRoot::SIZE]);
+
+#[cfg(feature = "serde")]
+#[derive(Serialize, Deserialize)]
+#[serde(transparent)]
+struct ShardMembershipCommitmentsRootHex(
+    #[serde(with = "hex")] [u8; ShardMembershipCommitmentsRoot::SIZE],
+);
+
+#[cfg(feature = "serde")]
+impl Serialize for ShardMembershipCommitmentsRoot {
+    #[inline]
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        if serializer.is_human_readable() {
+            ShardMembershipCommitmentsRootHex(self.0).serialize(serializer)
+        } else {
+            ShardMembershipCommitmentsRootBinary(self.0).serialize(serializer)
+        }
+    }
+}
+
+#[cfg(feature = "serde")]
+impl<'de> Deserialize<'de> for ShardMembershipCommitmentsRoot {
+    #[inline]
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        Ok(Self(if deserializer.is_human_readable() {
+            ShardMembershipCommitmentsRootHex::deserialize(deserializer)?.0
+        } else {
+            ShardMembershipCommitmentsRootBinary::deserialize(deserializer)?.0
+        }))
+    }
+}
+
+impl fmt::Debug for ShardMembershipCommitmentsRoot {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for byte in self.0 {
+            write!(f, "{byte:02x}")?;
+        }
+        Ok(())
+    }
+}
+
+impl ShardMembershipCommitmentsRoot {
+    /// Size in bytes
+    pub const SIZE: usize = ShardMembershipCommitment::SIZE;
+
+    /// Create a new instance
+    #[inline(always)]
+    pub const fn new(root: [u8; Self::SIZE]) -> Self {
+        Self(root)
     }
 
     /// Get internal representation
@@ -1163,26 +1264,27 @@ impl Solution {
     /// `shard_rotation_index`.
     ///
     /// Recomputed from the shard membership commitment and its proof. It identifies the farm that
-    /// created the solution, and the keys of its seal key commitments are derived from it, see
-    /// [`SealKeyHashingKeys`].
+    /// created the solution.
     #[inline]
     pub fn shard_membership_commitments_root(
         &self,
         shard_rotation_index: ShardRotationIndex,
-    ) -> [u8; ShardMembershipCommitment::SIZE] {
+    ) -> ShardMembershipCommitmentsRoot {
         let chain_end = ShardMembershipCommitmentChain::from_revealed(
             self.shard_membership_commitment,
             shard_rotation_index,
         )
         .chain_end();
 
-        ShardMembershipCommitmentsMerkleTree::root_from_proof(
+        let root = ShardMembershipCommitmentsMerkleTree::root_from_proof(
             (),
             &self.shard_membership_commitment_proof,
             usize::from(shard_rotation_index.shard_membership_commitment_chain_index()),
             chain_end,
         )
-        .expect("Chain index is below the number of chains, which is the number of leaves; qed")
+        .expect("Chain index is below the number of chains, which is the number of leaves; qed");
+
+        ShardMembershipCommitmentsRoot::new(root)
     }
 
     /// Farm commitments root the solution commits to on the chain with `genesis_root` in

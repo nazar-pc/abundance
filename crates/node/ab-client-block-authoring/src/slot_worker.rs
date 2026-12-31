@@ -19,7 +19,7 @@ use ab_core_primitives::pot::{PotCheckpoints, PotOutput, PotParametersChange, Sl
 use ab_core_primitives::segments::HistorySize;
 use ab_core_primitives::shard::NumShards;
 use ab_core_primitives::solutions::{
-    ShardMembershipCommitment, ShardRotationIndex, Solution, SolutionRange,
+    ShardMembershipCommitmentsRoot, ShardRotationIndex, Solution, SolutionRange,
 };
 use ab_proof_of_space::Table;
 use cast_as::CastFrom;
@@ -67,9 +67,8 @@ pub struct NewSlotNotification {
 pub struct BlockSealNotification {
     /// Hash to be signed.
     pub pre_seal_hash: Blake3Hash,
-    /// Root of the shard membership commitments tree of the farm that should create the seal,
-    /// which identifies the farm, see [`Solution::shard_membership_commitments_root()`]
-    pub shard_membership_commitments_root: [u8; ShardMembershipCommitment::SIZE],
+    /// Shard membership commitments root of the farm that should create the seal
+    pub shard_membership_commitments_root: ShardMembershipCommitmentsRoot,
     /// Sender that can be used to send the seal
     pub seal_sender: oneshot::Sender<OwnedBlockHeaderSeal>,
 }

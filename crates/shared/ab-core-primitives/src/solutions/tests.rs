@@ -18,7 +18,8 @@ use crate::segments::{
 use crate::shard::ShardIndex;
 use crate::solutions::{
     FarmCommitmentsRoot, ShardMembershipCommitment, ShardMembershipCommitmentProof,
-    ShardRotationIndex, Solution, SolutionRange, SolutionVerifyError, SolutionVerifyPieceParams,
+    ShardMembershipCommitmentsRoot, ShardRotationIndex, Solution, SolutionRange,
+    SolutionVerifyError, SolutionVerifyPieceParams,
 };
 use crate::trees::{SealKeyCommitmentsMerkleTree, ShardMembershipCommitmentsMerkleTree};
 use crate::wots_plus_c_seal::{
@@ -106,7 +107,7 @@ fn new_super_segment(
 /// Seal with a seal key of the farm with `shard_membership_commitments_root`, whose seal key
 /// commitments root is returned too, the siblings of the public key of the seal key are arbitrary
 fn seal(
-    shard_membership_commitments_root: &[u8; ShardMembershipCommitment::SIZE],
+    shard_membership_commitments_root: &ShardMembershipCommitmentsRoot,
     pre_seal_hash: &Blake3Hash,
 ) -> (BlockHeaderWotsPlusCSeal, [u8; WotsPlusCSealPublicKey::SIZE]) {
     let hashing_keys = SealKeyHashingKeys::derive(&GENESIS_ROOT, shard_membership_commitments_root);
@@ -560,10 +561,12 @@ fn farm_commitments_root() {
         tree.all_proofs().nth(usize::from(chain_index)).unwrap(),
     );
     let pre_seal_hash = Blake3Hash::new([4; _]);
-    let (wots_plus_c_seal, seal_key_commitments_root) = seal(&tree.root(), &pre_seal_hash);
+    let shard_membership_commitments_root = ShardMembershipCommitmentsRoot::new(tree.root());
+    let (wots_plus_c_seal, seal_key_commitments_root) =
+        seal(&shard_membership_commitments_root, &pre_seal_hash);
     let seal = BlockHeaderSeal::WotsPlusC(&wots_plus_c_seal);
     let expected_farm_commitments_root = Some(FarmCommitmentsRoot::derive(
-        &tree.root(),
+        &shard_membership_commitments_root,
         &seal_key_commitments_root,
         BlockHeaderSealType::WotsPlusC,
     ));
@@ -575,7 +578,7 @@ fn farm_commitments_root() {
     };
     assert_eq!(
         solution.shard_membership_commitments_root(shard_rotation_index),
-        tree.root()
+        shard_membership_commitments_root
     );
     assert_eq!(
         solution.farm_commitments_root(&GENESIS_ROOT, shard_rotation_index, seal, &pre_seal_hash),
