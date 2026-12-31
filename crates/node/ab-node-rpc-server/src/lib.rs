@@ -8,6 +8,7 @@ use ab_client_api::{BeaconChainInfo, ChainSyncStatus, ReadBlockError};
 use ab_client_archiving::recreate::{
     RecreateSegmentError, recreate_genesis_segment, recreate_segment,
 };
+use ab_client_block_authoring::FarmerSolution;
 use ab_client_block_authoring::slot_worker::{
     BlockSealNotification, NewSlotInfo, NewSlotNotification,
 };
@@ -22,7 +23,6 @@ use ab_core_primitives::segments::{
     SuperSegmentIndex,
 };
 use ab_core_primitives::shard::ShardIndex;
-use ab_core_primitives::solutions::Solution;
 use ab_erasure_coding::ErasureCoding;
 use ab_farmer_components::FarmerProtocolInfo;
 use ab_farmer_rpc_primitives::{
@@ -324,7 +324,7 @@ where
     new_slot_notification_receiver: mpsc::Receiver<NewSlotNotification>,
     block_sealing_notification_receiver: mpsc::Receiver<BlockSealNotification>,
     new_super_segment_notification_receiver: mpsc::Receiver<SuperSegment>,
-    solution_response_senders: Arc<Mutex<LruMap<SlotNumber, mpsc::Sender<Solution>>>>,
+    solution_response_senders: Arc<Mutex<LruMap<SlotNumber, mpsc::Sender<FarmerSolution>>>>,
     block_sealing_senders: Arc<Mutex<BlockSignatureSenders>>,
     slot_info_subscriptions: Arc<Mutex<Vec<SubscriptionSink>>>,
     block_sealing_subscriptions: Arc<Mutex<Vec<SubscriptionSink>>>,
@@ -601,7 +601,7 @@ where
     CSS: ChainSyncStatus,
 {
     genesis_root: BlockRoot,
-    solution_response_senders: Arc<Mutex<LruMap<SlotNumber, mpsc::Sender<Solution>>>>,
+    solution_response_senders: Arc<Mutex<LruMap<SlotNumber, mpsc::Sender<FarmerSolution>>>>,
     block_sealing_senders: Arc<Mutex<BlockSignatureSenders>>,
     dsn_bootstrap_nodes: Vec<Multiaddr>,
     beacon_chain_info: BCI,
@@ -660,13 +660,24 @@ where
         &self,
         solution_response: SolutionResponse,
     ) -> Result<(), FarmerRpcApiError> {
-        let slot = solution_response.slot_number;
-        let sector_index = solution_response.solution.sector_index;
+        let SolutionResponse {
+            slot_number: slot,
+            farm_commitments_root,
+            solution,
+        } = solution_response;
+        let sector_index = solution.sector_index;
         let mut solution_response_senders = self.solution_response_senders.lock();
 
         let success = solution_response_senders
             .peek_mut(&slot)
-            .and_then(|sender| sender.try_send(solution_response.solution).ok())
+            .and_then(|sender| {
+                sender
+                    .try_send(FarmerSolution {
+                        farm_commitments_root,
+                        solution,
+                    })
+                    .ok()
+            })
             .is_some();
 
         if !success {

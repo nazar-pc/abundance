@@ -7,7 +7,8 @@ use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pot::SlotNumber;
 use ab_core_primitives::segments::HistorySize;
 use ab_core_primitives::solutions::{
-    ShardMembershipCommitmentsRoot, ShardRotationIndex, Solution, SolutionRange,
+    FarmCommitmentsRoot, ShardMembershipCommitmentsRoot, ShardRotationIndex, Solution,
+    SolutionRange,
 };
 use ab_core_primitives::wots_plus_c_seal::WotsPlusCSealPublicKey;
 use ab_farmer_components::FarmerProtocolInfo;
@@ -133,6 +134,8 @@ pub struct SlotInfo {
 pub struct SolutionResponse {
     /// Slot number.
     pub slot_number: SlotNumber,
+    /// Farm commitments root of the farm, which decides the shards the solution can be used on
+    pub farm_commitments_root: FarmCommitmentsRoot,
     /// Solution farmer has for the challenge.
     ///
     /// Corresponds to `slot_number` above.

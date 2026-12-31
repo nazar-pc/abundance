@@ -101,6 +101,7 @@ dependencies = [
  "send-future",
  "tokio",
  "tracing",
+ "triomphe",
 ]
 
 [[package]]
