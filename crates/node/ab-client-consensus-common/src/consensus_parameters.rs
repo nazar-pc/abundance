@@ -5,8 +5,8 @@ use crate::{ConsensusConstants, PotConsensusConstants};
 use ab_client_api::{BeaconChainInfo, ChainInfo, ShardSegmentRoot, ShardSegmentRootsError};
 use ab_core_primitives::block::body::OwnSegments;
 use ab_core_primitives::block::header::{
-    BeaconChainHeader, BlockHeaderConsensusInfo, BlockHeaderConsensusParameters,
-    BlockHeaderFixedConsensusParameters, BlockHeaderPotParametersChange,
+    BeaconChainHeader, BlockHeaderConsensusParameters, BlockHeaderFixedConsensusParameters,
+    BlockHeaderPotParametersChange,
 };
 use ab_core_primitives::block::owned::OwnedBeaconChainBlock;
 use ab_core_primitives::block::{BlockNumber, BlockRoot};
@@ -57,7 +57,8 @@ pub enum DeriveConsensusParametersError {
     GetAncestorHeader,
 }
 
-/// A limited subset of [`BlockHeaderConsensusInfo`] for [`derive_consensus_parameters()`]
+/// A limited subset of consensus information in [`BeaconChainHeader`] for
+/// [`derive_consensus_parameters()`]
 #[derive(Debug, Clone, Copy)]
 pub struct DeriveConsensusParametersConsensusInfo {
     /// Slot number
@@ -66,14 +67,22 @@ pub struct DeriveConsensusParametersConsensusInfo {
     pub proof_of_time: PotOutput,
     /// Record chunk used in a solution
     pub solution_record_chunk: RecordChunk,
+    /// Solution range of the block
+    pub solution_range: SolutionRange,
 }
 
 impl DeriveConsensusParametersConsensusInfo {
-    pub fn from_consensus_info(consensus_info: &BlockHeaderConsensusInfo) -> Self {
+    pub fn from_header(header: &BeaconChainHeader<'_>) -> Self {
+        let consensus_info = header.consensus_info;
+
         Self {
             slot: consensus_info.slot,
             proof_of_time: consensus_info.proof_of_time,
             solution_record_chunk: consensus_info.solution.chunk,
+            solution_range: header
+                .consensus_parameters()
+                .fixed_parameters
+                .solution_range,
         }
     }
 }
@@ -106,8 +115,8 @@ where
     ) -> Option<DeriveConsensusParametersConsensusInfo> {
         let header = self.ancestor_header(ancestor_block_number, descendant_block_root)?;
 
-        Some(DeriveConsensusParametersConsensusInfo::from_consensus_info(
-            header.header().consensus_info,
+        Some(DeriveConsensusParametersConsensusInfo::from_header(
+            header.header(),
         ))
     }
 }
@@ -132,7 +141,6 @@ where
         parent_consensus_parameters.fixed_parameters.solution_range,
         parent_consensus_parameters.next_solution_range,
         block_number,
-        slot,
     )?;
     let pot_info = derive_pot_info(
         &consensus_constants.pot,
@@ -161,10 +169,18 @@ where
     })
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Explicit minimal input for better testability"
-)]
+/// Every block whose block number is a multiple of `retarget_interval` measures the retarget
+/// interval before the last one, which ends `retarget_interval` blocks before it, starting with the
+/// first block that has two whole intervals behind it.
+///
+/// The end of the measured interval is confirmed, since `retarget_interval` is at least
+/// `block_confirmation_depth`. So blocks with the same block number have the same solution range on
+/// all chains that can still be extended, and the longest of them is also the one that took the
+/// most space to build.
+///
+/// What is adjusted is the solution range that applied during the measured interval. Adjusting the
+/// current one would correct twice for the same change of space, and the solution range would
+/// swing back and forth.
 fn derive_solution_ranges<BCI>(
     retarget_interval: BlockNumber,
     slot_probability: (u64, u64),
@@ -173,7 +189,6 @@ fn derive_solution_ranges<BCI>(
     solution_range: SolutionRange,
     next_solution_range: Option<SolutionRange>,
     block_number: BlockNumber,
-    slot: SlotNumber,
 ) -> Result<SolutionRanges, DeriveConsensusParametersError>
 where
     BCI: DeriveConsensusParametersChainInfo,
@@ -185,22 +200,28 @@ where
         });
     }
 
-    let next_solution_range =
-        if u64::from(block_number).is_multiple_of(u64::from(retarget_interval)) {
-            let interval_start_block = block_number.saturating_sub(retarget_interval);
-            let interval_start_slot = beacon_chain_info
-                .ancestor_header_consensus_info(interval_start_block, parent_block_root)
-                .ok_or(DeriveConsensusParametersError::GetAncestorHeader)?
-                .slot;
+    let next_solution_range = if u64::from(block_number)
+        .is_multiple_of(u64::from(retarget_interval))
+        && let Some(interval_end_block) = block_number.checked_sub(retarget_interval)
+        && let Some(interval_start_block) = interval_end_block.checked_sub(retarget_interval)
+    {
+        let interval_start = beacon_chain_info
+            .ancestor_header_consensus_info(interval_start_block, parent_block_root)
+            .ok_or(DeriveConsensusParametersError::GetAncestorHeader)?;
+        let interval_end = beacon_chain_info
+            .ancestor_header_consensus_info(interval_end_block, parent_block_root)
+            .ok_or(DeriveConsensusParametersError::GetAncestorHeader)?;
 
-            Some(solution_range.derive_next(
-                slot.saturating_sub(interval_start_slot),
-                slot_probability,
-                retarget_interval,
-            ))
-        } else {
-            None
-        };
+        // The solution range only changes after the last block of an interval, so all blocks of the
+        // measured interval have the solution range of its last block
+        Some(interval_end.solution_range.derive_next(
+            interval_end.slot.saturating_sub(interval_start.slot),
+            slot_probability,
+            retarget_interval,
+        ))
+    } else {
+        None
+    };
 
     Ok(SolutionRanges {
         current: solution_range,

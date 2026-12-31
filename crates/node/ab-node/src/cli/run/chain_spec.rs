@@ -31,7 +31,9 @@ const CONSENSUS_CONSTANTS: ConsensusConstants = ConsensusConstants {
         entropy_injection_lookback_depth: NonZeroU8::new(1).expect("Not zero; qed"),
         entropy_injection_delay: SlotNumber::from(15),
     },
-    retarget_interval: BlockNumber::from(180),
+    // TODO: Reduced values just for testing to hit potential bugs sooner
+    // retarget_interval: BlockNumber::from(200),
+    retarget_interval: BlockNumber::from(90),
     // TODO: Increased value just for testing, more frequent blocks hit potential bugs sooner
     // slot_probability: (1, 12),
     slot_probability: (1, 2),
@@ -80,6 +82,12 @@ const {
                     .entropy_injection_lookback_depth
                     .get()
             )
+            >= u64::from(CONSENSUS_CONSTANTS.block_confirmation_depth)
+    );
+    // The interval that the solution range is derived from must be confirmed, such that all chains
+    // that can still be extended have the same solution range at the same block number
+    assert!(
+        u64::from(CONSENSUS_CONSTANTS.retarget_interval)
             >= u64::from(CONSENSUS_CONSTANTS.block_confirmation_depth)
     );
     // Zero disables solution range adjustment

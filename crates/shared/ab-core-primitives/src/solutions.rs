@@ -215,41 +215,42 @@ impl SolutionRange {
         )
     }
 
-    /// Derives next solution range, which is at least [`Self::MIN`]
+    /// Derives a future solution range from a retarget interval that took `slots_in_interval` slots
+    /// with this solution range, the result is at least [`Self::MIN`]
     #[inline]
     pub fn derive_next(
         self,
-        slots_in_last_interval: SlotNumber,
+        slots_in_interval: SlotNumber,
         slot_probability: (u64, u64),
         retarget_interval: BlockNumber,
     ) -> Self {
         // The idea here is to keep block production at the same pace while space pledged on the
-        // network changes. For this, we adjust the previous solution range according to actual and
-        // expected number of blocks per retarget interval.
+        // network changes. For this, we adjust the solution range of the interval according to
+        // actual and expected number of blocks per retarget interval.
         //
         // Below is code analogous to the following, but without using floats:
         // ```rust
-        // let actual_slots_per_block = slots_in_last_interval as f64 / retarget_interval as f64;
+        // let actual_slots_per_block = slots_in_interval as f64 / retarget_interval as f64;
         // let expected_slots_per_block =
         //     slot_probability.1 as f64 / slot_probability.0 as f64;
         // let adjustment_factor =
         //     (actual_slots_per_block / expected_slots_per_block).clamp(0.25, 4.0);
         //
         // next_solution_range =
-        //     (solution_ranges.current as f64 * adjustment_factor).round() as u64;
+        //     (interval_solution_range as f64 * adjustment_factor).round() as u64;
         // ```
-        let current_solution_range = self.0;
+        let interval_solution_range = self.0;
         let next_solution_range = u64::try_from(
-            u128::from(current_solution_range)
-                .saturating_mul(u128::from(slots_in_last_interval))
+            u128::from(interval_solution_range)
+                .saturating_mul(u128::from(slots_in_interval))
                 .saturating_mul(u128::from(slot_probability.0))
                 / u128::from(u64::from(retarget_interval))
                 / u128::from(slot_probability.1),
         );
 
         let next_solution_range = next_solution_range.unwrap_or(u64::MAX).clamp(
-            current_solution_range / 4,
-            current_solution_range.saturating_mul(4),
+            interval_solution_range / 4,
+            interval_solution_range.saturating_mul(4),
         );
 
         Self::new(next_solution_range).unwrap_or(Self::MIN)

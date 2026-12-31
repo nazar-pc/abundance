@@ -76,8 +76,8 @@ where
     ) -> Option<DeriveConsensusParametersConsensusInfo> {
         let header = self.ancestor_header(ancestor_block_number, descendant_block_root)?;
 
-        Some(DeriveConsensusParametersConsensusInfo::from_consensus_info(
-            header.header().consensus_info,
+        Some(DeriveConsensusParametersConsensusInfo::from_header(
+            header.header(),
         ))
     }
 }

@@ -127,17 +127,29 @@ the range halves, and the rate of blocks stays the same.
 [`SolutionRange::to_pieces()`]: /rust-docs/ab_core_primitives/solutions/struct.SolutionRange.html#method.to_pieces
 
 The chain can't measure plotted space directly. It measures how many slots its blocks take: with more space, blocks come
-faster, and the range has to be narrower. Every `retarget_interval` blocks (currently 180), the beacon chain block
-header carries the next solution range, which applies from the next block on ([`SolutionRange::derive_next()`]):
+faster, and the range has to be narrower. Every `retarget_interval` blocks (planned to be 200), the beacon chain block
+header carries the next solution range, which applies from the next block on. It is based on the interval before the
+last one ([`SolutionRange::derive_next()`]):
 
-`next_solution_range = solution_range · slots / (retarget_interval / slot_probability)`
+`next_solution_range = interval_solution_range · interval_slots / (retarget_interval / slot_probability)`
 
-`slots` is the number of slots that the last `retarget_interval` blocks took, and it is divided by the number they were
-expected to take. A retarget changes the range by at most a factor of 4 in either direction. The genesis block sets the
-initial solution range (see [Genesis and bootstrap]).
+For block `n`, this interval has the blocks after block `n - 2 · retarget_interval` up to block `n - retarget_interval`.
+`interval_solution_range` is the solution range of these blocks, and `interval_slots` is the number of slots they took,
+which is divided by the number they were expected to take. The result is at most 4 times wider or narrower than
+`interval_solution_range`. The genesis block sets the initial solution range (see [Genesis and bootstrap]).
+
+The last interval isn't used because its blocks can still be replaced. `retarget_interval` is at least
+`block_confirmation_depth`, so the interval before it is confirmed (see [Confirmation]). Forks can then never have
+different solution ranges for the same block number, which keeps the [fork choice] simple.
+
+A change of space takes two intervals to have an effect. The current solution range may already include part of the
+change by then, so it isn't what the formula adjusts. Correcting it again would overshoot, and the pace of blocks would
+swing back and forth.
 
 [`SolutionRange::derive_next()`]: /rust-docs/ab_core_primitives/solutions/struct.SolutionRange.html#method.derive_next
 [Genesis and bootstrap]: ../Blocks/Genesis_and_bootstrap.md
+[Confirmation]: ../Blocks/Confirmation.md
+[fork choice]: ../Blocks/Confirmation.md#fork-choice
 
 <!-- TODO: describe the cost of storage once it is implemented. The chain knows the supply of space from the solution
 range and the demand from the size of global history, so it knows how much space is spare and can price it without

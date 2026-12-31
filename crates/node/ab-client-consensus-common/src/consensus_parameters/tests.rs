@@ -825,49 +825,135 @@ impl DeriveConsensusParametersChainInfo for EvenlySpacedChain {
             slot: SlotNumber::from(u64::from(ancestor_block_number) * Self::SLOTS_PER_BLOCK),
             proof_of_time: PotOutput::default(),
             solution_record_chunk: RecordChunk::default(),
+            solution_range: SolutionRange::MAX,
+        })
+    }
+}
+
+/// Chain with the slot and the solution range of each block, the block number is the position in
+/// the list
+struct ChainWithSolutionRanges(Vec<(SlotNumber, SolutionRange)>);
+
+impl DeriveConsensusParametersChainInfo for ChainWithSolutionRanges {
+    fn ancestor_header_consensus_info(
+        &self,
+        ancestor_block_number: BlockNumber,
+        _descendant_block_root: &BlockRoot,
+    ) -> Option<DeriveConsensusParametersConsensusInfo> {
+        let &(slot, solution_range) = self
+            .0
+            .get(usize::cast_from(u64::from(ancestor_block_number)))?;
+
+        Some(DeriveConsensusParametersConsensusInfo {
+            slot,
+            proof_of_time: PotOutput::default(),
+            solution_record_chunk: RecordChunk::default(),
+            solution_range,
         })
     }
 }
 
 #[test]
-fn first_retarget_is_at_retarget_interval() {
-    let retarget_interval = BlockNumber::from(180);
+fn retarget_measures_the_interval_before_the_last_one() {
+    // Retarget interval of 3 blocks and an expected 10 slots per block:
+    //
+    // block number    0   1   2   3 |  4   5   6 |  7   8 |  9
+    // slot            0  10  20  30 | 45  60  75 | 76  77 | 78
+    // solution range  r   r   r   r |  s   s   s |  t   t |  t
+    let retarget_interval = BlockNumber::from(3);
     let slot_probability = (1, 10);
-    let solution_range = SolutionRange::new(1 << 40).unwrap();
-    let derive = |block_number: u64, slot: u64| {
-        derive_solution_ranges(
+    let r = SolutionRange::new(1000).unwrap();
+    let s = SolutionRange::new(2000).unwrap();
+    let t = SolutionRange::new(4000).unwrap();
+    let chain = ChainWithSolutionRanges(
+        [
+            (0, r),
+            (10, r),
+            (20, r),
+            (30, r),
+            (45, s),
+            (60, s),
+            (75, s),
+            (76, t),
+            (77, t),
+        ]
+        .map(|(slot, solution_range)| (SlotNumber::from(slot), solution_range))
+        .to_vec(),
+    );
+    let derive = |block_number: u64, solution_range: SolutionRange, parent_next: Option<_>| {
+        let solution_ranges = derive_solution_ranges(
             retarget_interval,
             slot_probability,
-            &EvenlySpacedChain,
+            &chain,
             &BlockRoot::default(),
             solution_range,
-            None,
+            parent_next,
             BlockNumber::from(block_number),
-            SlotNumber::from(slot),
         )
-        .unwrap()
-        .next
+        .unwrap();
+
+        (solution_ranges.current, solution_ranges.next)
     };
 
-    assert_eq!(derive(179, 1790), None);
-    // The first interval starts at the genesis block, at slot 0
+    // There is no interval before the last one yet
+    assert_eq!(derive(3, r, None), (r, None));
+    assert_eq!(derive(5, s, None), (s, None));
+    // Blocks 1 to 3 took the expected 30 slots with range `r`, it doesn't matter that the current
+    // range is `s` and that blocks 4 to 6 were slower
+    assert_eq!(derive(6, s, None), (s, Some(r)));
+    // The next block applies it
+    assert_eq!(derive(7, s, Some(t)), (t, None));
+    assert_eq!(derive(8, t, None), (t, None));
+    // Blocks 4 to 6 took 45 slots instead of 30 with range `s`, it doesn't matter that blocks after
+    // them were much faster
     assert_eq!(
-        derive(180, 900),
-        Some(solution_range.derive_next(
-            SlotNumber::from(900),
-            slot_probability,
-            retarget_interval
-        ))
+        derive(9, t, None),
+        (t, Some(SolutionRange::new(3000).unwrap()))
     );
-    assert_eq!(derive(181, 1810), None);
-    assert_eq!(
-        derive(360, 3600),
-        Some(solution_range.derive_next(
-            SlotNumber::from(3600 - 1800),
+}
+
+#[test]
+fn solution_range_settles_after_a_change_of_space() {
+    // Blocks take exactly as many slots as expected for the solution range and the space. The space
+    // doubles in the middle.
+    const RETARGET_INTERVAL: u64 = 100;
+    let slot_probability = (1, 10);
+    let solution_range = SolutionRange::new(1 << 40).unwrap();
+    let half_solution_range = SolutionRange::new(1 << 39).unwrap();
+    let mut chain = ChainWithSolutionRanges(vec![(SlotNumber::ZERO, solution_range)]);
+    let mut slot = 0;
+    let mut current = solution_range;
+    let mut next = None;
+
+    let mut interval_solution_ranges = Vec::new();
+    for block_number in 1..=12 * RETARGET_INTERVAL {
+        let solution_ranges = derive_solution_ranges(
+            BlockNumber::from(RETARGET_INTERVAL),
             slot_probability,
-            retarget_interval
-        ))
-    );
+            &chain,
+            &BlockRoot::default(),
+            current,
+            next,
+            BlockNumber::from(block_number),
+        )
+        .unwrap();
+        current = solution_ranges.current;
+        next = solution_ranges.next;
+        let space = if block_number <= 4 * RETARGET_INTERVAL {
+            1
+        } else {
+            2
+        };
+        slot += 10 * u64::from(solution_range) / u64::from(current) / space;
+        chain.0.push((SlotNumber::from(slot), current));
+        if block_number % RETARGET_INTERVAL == 0 {
+            interval_solution_ranges.push(current);
+        }
+    }
+
+    // It takes two intervals to react, then the solution range stays the same
+    assert_eq!(interval_solution_ranges[..6], [solution_range; 6]);
+    assert_eq!(interval_solution_ranges[6..], [half_solution_range; 6]);
 }
 
 #[test]

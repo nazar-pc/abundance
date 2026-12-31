@@ -23,7 +23,7 @@ checked against super segment roots, and the archiver continues from the last se
 
 Of the blocks themselves, a node keeps only recent ones:
 
-- The blocks that consensus rules look back to, for example the block headers of the last `retarget_interval` blocks.
+- The blocks that consensus rules look back to, for example the block headers of the last two retarget intervals.
 - The blocks from the end of the last complete segment on. The archiver needs them to continue the segment that isn't
   complete yet, for example after a restart.
 - The blocks of a few recent complete segments. The pieces of a segment are complete only once a super segment

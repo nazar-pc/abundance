@@ -22,7 +22,7 @@ life of a chain. Times assume a block every 12 s.
 | `slot_duration`             | 1 s                      | How long a slot is meant to take                              | [Slot iterations]  |
 | `slot_probability`          | 1/12                     | Share of slots with a block, so a block about every 12 s      | [Solution range]   |
 | `block_authoring_delay`     | 4 slots                  | Time to create a solution before a block can be produced      | [Slot numbers]     |
-| `retarget_interval`         | 180 blocks, about 36 min | How often the solution range is adjusted                      | [Solution range]   |
+| `retarget_interval`         | 200 blocks, about 40 min | How often the solution range is adjusted                      | [Solution range]   |
 | `max_block_timestamp_drift` | 30 s                     | How far a block timestamp can be ahead of the verifier's time | [Block timestamps] |
 
 [Slot iterations]: Slots.md#slot-iterations
@@ -75,6 +75,8 @@ Constants can't be chosen one by one. These relations must hold, and they are ch
 
 - `entropy_injection_interval · entropy_injection_lookback_depth` is at least `block_confirmation_depth`, so that the
   block that provides injected entropy is confirmed (see [Why the lookback]).
+- `retarget_interval` is at least `block_confirmation_depth`, so that the blocks that a solution range is derived from
+  are confirmed (see [Solution range]).
 - `shard_rotation_delay` is at least `block_confirmation_depth`, so that the block that provides the entropy of a
   rotation is confirmed (see [Rotations]).
 - `shard_confirmation_depth` is larger than `shard_rotation_interval`, so that farms of several rotations can replace a
@@ -129,7 +131,7 @@ above:
 |--------------------------|---------------------------------------------------------------------------|-------------------|------------------------------------|
 | Global challenge         | Proof-of-Time output of slot `s`, and `s`                                 | none              | [The Proof-of-Time chain]          |
 | Solution range           | Block `n - 1`                                                             | 1 block           | [Solution range]                   |
-| Next solution range      | Slots of blocks `n - retarget_interval` and `n`                           | 180 blocks        | [Solution range]                   |
+| Next solution range      | Blocks `n - 2 · retarget_interval` and `n - retarget_interval`            | 400 blocks        | [Solution range]                   |
 | Slot iterations          | Block `n - 1`                                                             | 1 block           | [Slot iterations]                  |
 | Injected entropy         | Block `n - entropy_injection_interval · entropy_injection_lookback_depth` | 200 blocks        | [Entropy injection]                |
 | History size             | Super segments created by blocks up to `n - 1`                            | 1 block or more   | [History size]                     |

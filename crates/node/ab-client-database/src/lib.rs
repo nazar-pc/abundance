@@ -392,7 +392,7 @@ pub struct ClientDatabaseOptions<GBB, StorageBackend> {
     pub shard_confirmation_depth: BlockNumber,
     /// Solution range retarget interval, the value of `ConsensusConstants::retarget_interval`.
     ///
-    /// Beacon chain consensus looks up headers that far back, so beacon chain blocks within that
+    /// Beacon chain consensus looks up headers two intervals back, so beacon chain blocks within that
     /// depth are kept.
     pub retarget_interval: BlockNumber,
     /// Entropy injection interval, the value of
@@ -999,7 +999,7 @@ impl ClientDatabaseInnerOptions {
     /// ```text
     /// headers:
     ///     block_confirmation_depth - 2 + max(
-    ///         retarget_interval,
+    ///         2 * retarget_interval,
     ///         entropy_injection_interval * entropy_injection_lookback_depth,
     ///         shard_rotation_delay + shard_rotation_interval - 1,
     ///     )
@@ -1023,6 +1023,7 @@ impl ClientDatabaseInnerOptions {
             .expect("Block confirmation depth is checked to be at least 2 in `Self::new()`; qed");
         let header_lookback_depth = fork_parent_block_offset.saturating_add(
             u64::from(self.retarget_interval)
+                .saturating_mul(2)
                 .max(
                     u64::from(self.entropy_injection_interval)
                         .saturating_mul(u64::from(self.entropy_injection_lookback_depth.get())),
