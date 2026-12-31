@@ -16,6 +16,9 @@ env:
   CARGO_INCREMENTAL: 0
   CARGO_TERM_COLOR: always
   CARGO_BUILD_WARNINGS: deny
+  # Fetch git dependencies without history. `-Zgit=shallow-deps` argument is not equivalent, it doesn't apply to nested
+  # Cargo invocations, which is how `cargo clippy`, `cargo nextest` and `cargo miri` work.
+  CARGO_UNSTABLE_GIT: shallow-deps
   # Build smaller artifacts to avoid running out of space in CI and make it a bit faster.
   RUSTFLAGS: -C strip=symbols
   # Stripping above removes debuginfo only at link time, this avoids generating it in the first place. Unlike
@@ -104,7 +107,7 @@ jobs:
     runs-on: ${{ matrix.platform.runner }}
     env:
       command: >-
-        cargo -Zgitoxide -Zgit clippy
+        cargo clippy
         ${{ matrix.platform.target != '' && format('-Zjson-target-spec --target {0}', matrix.platform.target) || '' }}
       # Tests, benchmarks and examples need `std`, which targets without OS (`none` in the name) don't have
       target_selection: ${{ contains(matrix.platform.target, '-none') && '--lib' || '--all-targets' }}
@@ -617,12 +620,12 @@ jobs:
                 ($skip != "" and (.name | test($skip)))
               ) | "--exclude \(.name)"' \
             | tr -d '\r')
-          cargo -Zgitoxide -Zgit ${{ env.command }} --locked ${excluded:+--workspace $excluded}
+          cargo ${{ env.command }} --locked ${excluded:+--workspace $excluded}
         if: matrix.platform.miri == false && matrix.type == 'together'
 
       - name: cargo ${{ env.doc_test_command }} (together)
         run: |
-          cargo -Zgitoxide -Zgit ${{ env.doc_test_command }} --locked
+          cargo ${{ env.doc_test_command }} --locked
         if: matrix.platform.miri == false && env.doc_test_command != '' && matrix.type == 'together'
 
       # The whole app is only needed on Windows since it doesn't support shebang
@@ -834,26 +837,26 @@ jobs:
               | tr -d '\r' \
               | while IFS= read -r crate; do
                   echo "${action} \`${feature}\` in \`${crate}\`" >> "${{ runner.temp }}/queue"
-                  echo "cargo -Zgitoxide -Zgit $command --package \"${crate}\" --features \"${crate}/${feature}\"" >> "${{ runner.temp }}/queue"
+                  echo "cargo $command --package \"${crate}\" --features \"${crate}/${feature}\"" >> "${{ runner.temp }}/queue"
                   if [[ -n "$doc_test_command" ]]; then
                     echo "Testing doc tests of \`${feature}\` in \`${crate}\`" >> "${{ runner.temp }}/queue"
-                    echo "cargo -Zgitoxide -Zgit $doc_test_command --package \"${crate}\" --features \"${crate}/${feature}\"" >> "${{ runner.temp }}/queue"
+                    echo "cargo $doc_test_command --package \"${crate}\" --features \"${crate}/${feature}\"" >> "${{ runner.temp }}/queue"
                   fi
                 done
           done
 
           echo "${action} \`executor\` in \`ab-contracts-common\`" >> "${{ runner.temp }}/queue"
-          echo "cargo -Zgitoxide -Zgit $command --package ab-contracts-common --features ab-contracts-common/executor" >> "${{ runner.temp }}/queue"
+          echo "cargo $command --package ab-contracts-common --features ab-contracts-common/executor" >> "${{ runner.temp }}/queue"
           if [[ -n "$doc_test_command" ]]; then
             echo "Testing doc tests of \`executor\` in \`ab-contracts-common\`" >> "${{ runner.temp }}/queue"
-            echo "cargo -Zgitoxide -Zgit $doc_test_command --package ab-contracts-common --features ab-contracts-common/executor" >> "${{ runner.temp }}/queue"
+            echo "cargo $doc_test_command --package ab-contracts-common --features ab-contracts-common/executor" >> "${{ runner.temp }}/queue"
           fi
 
           echo "${action} \`payload-builder\` in \`ab-system-contract-simple-wallet-base\`" >> "${{ runner.temp }}/queue"
-          echo "cargo -Zgitoxide -Zgit $command --package ab-system-contract-simple-wallet-base --features ab-system-contract-simple-wallet-base/payload-builder" >> "${{ runner.temp }}/queue"
+          echo "cargo $command --package ab-system-contract-simple-wallet-base --features ab-system-contract-simple-wallet-base/payload-builder" >> "${{ runner.temp }}/queue"
           if [[ -n "$doc_test_command" ]]; then
             echo "Testing doc tests of \`payload-builder\` in \`ab-system-contract-simple-wallet-base\`" >> "${{ runner.temp }}/queue"
-            echo "cargo -Zgitoxide -Zgit $doc_test_command --package ab-system-contract-simple-wallet-base --features ab-system-contract-simple-wallet-base/payload-builder" >> "${{ runner.temp }}/queue"
+            echo "cargo $doc_test_command --package ab-system-contract-simple-wallet-base --features ab-system-contract-simple-wallet-base/payload-builder" >> "${{ runner.temp }}/queue"
           fi
         if: matrix.type == 'features'
 
@@ -870,10 +873,10 @@ jobs:
             | tr -d '\r' \
             | while IFS= read -r crate; do
                 echo "${action} \`guest\` in \`${crate}\`" >> "${{ runner.temp }}/queue"
-                echo "cargo -Zgitoxide -Zgit $command --package \"${crate}\" --features \"${crate}/guest\"" >> "${{ runner.temp }}/queue"
+                echo "cargo $command --package \"${crate}\" --features \"${crate}/guest\"" >> "${{ runner.temp }}/queue"
                 if [[ -n "$doc_test_command" ]]; then
                   echo "Testing doc tests of \`guest\` in \`${crate}\`" >> "${{ runner.temp }}/queue"
-                  echo "cargo -Zgitoxide -Zgit $doc_test_command --package \"${crate}\" --features \"${crate}/guest\"" >> "${{ runner.temp }}/queue"
+                  echo "cargo $doc_test_command --package \"${crate}\" --features \"${crate}/guest\"" >> "${{ runner.temp }}/queue"
                 fi
               done
 
@@ -885,10 +888,10 @@ jobs:
             | tr -d '\r' \
             | while IFS= read -r crate; do
                 echo "${action} \`guest\` in \`${crate}\`" >> "${{ runner.temp }}/queue"
-                echo "cargo -Zgitoxide -Zgit $command --package \"${crate}\" --features \"${crate}/guest\"" >> "${{ runner.temp }}/queue"
+                echo "cargo $command --package \"${crate}\" --features \"${crate}/guest\"" >> "${{ runner.temp }}/queue"
                 if [[ -n "$doc_test_command" ]]; then
                   echo "Testing doc tests of \`guest\` in \`${crate}\`" >> "${{ runner.temp }}/queue"
-                  echo "cargo -Zgitoxide -Zgit $doc_test_command --package \"${crate}\" --features \"${crate}/guest\"" >> "${{ runner.temp }}/queue"
+                  echo "cargo $doc_test_command --package \"${crate}\" --features \"${crate}/guest\"" >> "${{ runner.temp }}/queue"
                 fi
               done
         if: matrix.type == 'guest-feature' && runner.os == 'Linux'
@@ -975,7 +978,7 @@ jobs:
     runs-on: ${{ matrix.platform.runner }}
     env:
       command: >-
-        cargo -Zgitoxide -Zgit build
+        cargo build
         ${{ matrix.platform.target != '' && format('-Zjson-target-spec --target {0}', matrix.platform.target) || '' }}
 
     steps:
