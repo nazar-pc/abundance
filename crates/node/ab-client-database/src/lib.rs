@@ -1412,8 +1412,9 @@ where
             return Ok(PersistedBlockInfo { is_new_best: true });
         }
 
-        // TODO: The highest block number always wins here and in `ClientDatabase::open()`, change
-        //  it once the fork choice rule is decided
+        // The heaviest chain is the best one, and the first one of the same weight stays the best
+        // one. The solution range only depends on confirmed blocks, so for forks that are accepted
+        // here the heaviest chain is the longest one, and there is no need to know the weight.
         if block_number == best_number + BlockNumber::ONE {
             let (maybe_new_base, blocks) =
                 state.insert_new_best_block(block, block_details, &self.inner.options)?;
