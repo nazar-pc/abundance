@@ -1,6 +1,9 @@
 use crate::BlockVerificationError;
-use crate::shared::{BlockSlots, check_block_size, derive_block_slots};
-use ab_core_primitives::block::body::IntermediateShardBlockInfo;
+use crate::shared::{
+    BlockSlots, check_block_size, check_header_prefix, check_own_segments, derive_block_slots,
+    is_below_archiving_point,
+};
+use ab_core_primitives::block::body::{IntermediateShardBlockInfo, OwnSegments};
 use ab_core_primitives::block::header::{
     BlockHeaderConsensusInfo, BlockHeaderFixedConsensusParameters, BlockHeaderPrefix,
     BlockHeaderSeal, BlockHeaderWotsPlusCSeal, OwnedBlockHeaderConsensusParameters,
@@ -11,12 +14,16 @@ use ab_core_primitives::block::{
 };
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pot::{PotOutput, SlotNumber};
+use ab_core_primitives::segments::{
+    ArchivedBlockProgress, LastArchivedBlock, LocalSegmentIndex, SegmentHeader, SegmentRoot,
+};
 use ab_core_primitives::shard::{NumShards, ShardIndex};
 use ab_core_primitives::solutions::{Solution, SolutionRange};
-use core::iter;
 use core::num::{NonZeroU16, NonZeroU32};
+use core::{assert_matches, iter};
 
 const BLOCK_AUTHORING_DELAY: u64 = 4;
+const PARENT_BLOCK_MMR_ROOT: Blake3Hash = Blake3Hash::new([1; _]);
 
 fn assert_invalid_slot(parent_slot: u64, slot: u64) {
     let result = derive_block_slots(
@@ -94,6 +101,189 @@ fn future_slot_overflow() {
         for slot in [u64::MAX - BLOCK_AUTHORING_DELAY + 1, u64::MAX] {
             assert_invalid_slot(parent_slot, slot);
         }
+    }
+}
+
+#[test]
+fn below_archiving_point_matches_fork_pruning_block_offset() {
+    for block_confirmation_depth in [2, 5, 100] {
+        let best_number = 1_000;
+        let is_below = |block_offset| {
+            is_below_archiving_point(
+                BlockNumber::from(best_number - block_offset),
+                BlockNumber::from(best_number),
+                BlockNumber::from(block_confirmation_depth),
+            )
+        };
+
+        // The next best block and forks down to block offset `block_confirmation_depth - 2`
+        assert!(
+            !is_below_archiving_point(
+                BlockNumber::from(best_number + 1),
+                BlockNumber::from(best_number),
+                BlockNumber::from(block_confirmation_depth),
+            ),
+            "{block_confirmation_depth}"
+        );
+        assert!(!is_below(0), "{block_confirmation_depth}");
+        assert!(
+            !is_below(block_confirmation_depth - 2),
+            "{block_confirmation_depth}"
+        );
+        // Block offset `block_confirmation_depth - 1` and deeper
+        assert!(
+            is_below(block_confirmation_depth - 1),
+            "{block_confirmation_depth}"
+        );
+        assert!(
+            is_below(block_confirmation_depth),
+            "{block_confirmation_depth}"
+        );
+    }
+}
+
+#[test]
+fn below_archiving_point_does_not_overflow() {
+    for block_confirmation_depth in [2, 5, 100] {
+        for block_number in [BlockNumber::MAX - BlockNumber::ONE, BlockNumber::MAX] {
+            assert!(
+                !is_below_archiving_point(
+                    block_number,
+                    BlockNumber::from(1_000),
+                    BlockNumber::from(block_confirmation_depth),
+                ),
+                "{block_confirmation_depth} {block_number}"
+            );
+        }
+    }
+}
+
+/// Header prefixes of a block of an intermediate shard and its child block
+fn header_prefixes() -> (BlockHeaderPrefix, BlockHeaderPrefix) {
+    let parent_header_prefix = BlockHeaderPrefix {
+        number: BlockNumber::from(10),
+        shard_index: ShardIndex::new(1).unwrap(),
+        padding_0: [0; _],
+        timestamp: BlockTimestamp::from_millis(1_000),
+        parent_root: BlockRoot::default(),
+        mmr_root: Blake3Hash::default(),
+    };
+    let header_prefix = BlockHeaderPrefix {
+        number: BlockNumber::from(11),
+        timestamp: BlockTimestamp::from_millis(1_001),
+        mmr_root: PARENT_BLOCK_MMR_ROOT,
+        ..parent_header_prefix
+    };
+
+    (parent_header_prefix, header_prefix)
+}
+
+#[test]
+fn header_prefix_continues_parent() {
+    let (parent_header_prefix, valid) = header_prefixes();
+    let check = |header_prefix: &BlockHeaderPrefix| {
+        check_header_prefix(
+            &parent_header_prefix,
+            &PARENT_BLOCK_MMR_ROOT,
+            header_prefix,
+            BlockTimestamp::default(),
+        )
+    };
+
+    check(&valid).unwrap();
+
+    let invalid_header_prefixes = [
+        BlockHeaderPrefix {
+            number: BlockNumber::from(10),
+            ..valid
+        },
+        BlockHeaderPrefix {
+            number: BlockNumber::from(12),
+            ..valid
+        },
+        BlockHeaderPrefix {
+            shard_index: ShardIndex::new(2).unwrap(),
+            ..valid
+        },
+        BlockHeaderPrefix {
+            timestamp: parent_header_prefix.timestamp,
+            ..valid
+        },
+        BlockHeaderPrefix {
+            mmr_root: Blake3Hash::default(),
+            ..valid
+        },
+    ];
+    for header_prefix in invalid_header_prefixes {
+        assert_matches!(
+            check(&header_prefix),
+            Err(BlockVerificationError::InvalidHeaderPrefix),
+            "{header_prefix:?}"
+        );
+    }
+}
+
+#[test]
+fn timestamp_too_far_in_the_future() {
+    let (parent_header_prefix, header_prefix) = header_prefixes();
+    let header_prefix = BlockHeaderPrefix {
+        timestamp: BlockTimestamp::from_millis(u64::MAX),
+        ..header_prefix
+    };
+    let check = |max_block_timestamp_drift| {
+        check_header_prefix(
+            &parent_header_prefix,
+            &PARENT_BLOCK_MMR_ROOT,
+            &header_prefix,
+            BlockTimestamp::from_millis(max_block_timestamp_drift),
+        )
+    };
+
+    check(u64::MAX).unwrap();
+    assert_matches!(
+        check(30_000),
+        Err(BlockVerificationError::TimestampTooFarInTheFuture)
+    );
+}
+
+#[test]
+fn own_segments_match_segment_headers() {
+    let segment_roots = [SegmentRoot::from([1; _]), SegmentRoot::from([2; _])];
+    let segment_headers =
+        [(5, segment_roots[0]), (6, segment_roots[1])].map(|(index, root)| SegmentHeader {
+            index: LocalSegmentIndex::from(index).into(),
+            root,
+            prev_segment_header_hash: Blake3Hash::default(),
+            last_archived_block: LastArchivedBlock {
+                number: BlockNumber::ZERO.into(),
+                archived_progress: ArchivedBlockProgress::new_complete(),
+            },
+        });
+    let own_segments = |first_local_segment_index, segment_roots| {
+        OwnSegments::new(
+            LocalSegmentIndex::from(first_local_segment_index),
+            segment_roots,
+        )
+    };
+
+    check_own_segments(&[], None).unwrap();
+    check_own_segments(&segment_headers, own_segments(5, &segment_roots)).unwrap();
+
+    let invalid_own_segments = [
+        // Missing and unexpected segments
+        (segment_headers.as_slice(), None),
+        (&[], own_segments(5, &segment_roots)),
+        (&segment_headers, own_segments(5, &segment_roots[..1])),
+        (&segment_headers[..1], own_segments(5, &segment_roots)),
+        // Different local segment index or root
+        (&segment_headers, own_segments(6, &segment_roots)),
+        (&segment_headers[..1], own_segments(5, &segment_roots[1..])),
+    ];
+    for (expected_segment_headers, own_segments) in invalid_own_segments {
+        assert!(
+            check_own_segments(expected_segment_headers, own_segments).is_err(),
+            "{expected_segment_headers:?} {own_segments:?}"
+        );
     }
 }
 

@@ -1,23 +1,25 @@
 #[cfg(test)]
 mod tests;
 
-use crate::shared::{BlockSlots, check_block_size, derive_block_slots};
+use crate::shared::{
+    BlockSlots, check_block_size, check_header_prefix, check_own_segments, derive_block_slots,
+    is_below_archiving_point,
+};
 use crate::{BlockVerification, BlockVerificationError, GenericHeader};
 use ab_client_api::{BeaconChainInfo, BlockOrigin, ChainSyncStatus};
 use ab_client_consensus_common::ConsensusConstants;
 use ab_client_consensus_common::consensus_parameters::{
     CheckShardSegmentsError, DeriveConsensusParametersChainInfo, DeriveConsensusParametersError,
-    DeriveSuperSegmentForBlockError, ShardMembershipEntropySourceChainInfo, check_shard_segments,
-    derive_consensus_parameters, derive_super_segment_for_block, shard_membership_entropy_source,
+    DeriveSuperSegmentForBlockError, ShardMembershipEntropySourceChainInfo, SolutionParameters,
+    check_shard_segments, derive_consensus_parameters, derive_solution_parameters,
+    derive_super_segment_for_block,
 };
 use ab_client_proof_of_time::PotNextSlotInput;
 use ab_client_proof_of_time::verifier::PotVerifier;
 use ab_core_primitives::block::body::{IntermediateShardBlocksInfo, OwnSegments};
-use ab_core_primitives::block::header::{
-    BeaconChainHeader, BlockHeaderPrefix, OwnedBlockHeaderConsensusParameters,
-};
+use ab_core_primitives::block::header::{BeaconChainHeader, OwnedBlockHeaderConsensusParameters};
 use ab_core_primitives::block::owned::OwnedBeaconChainBlock;
-use ab_core_primitives::block::{BlockNumber, BlockRoot, BlockTimestamp};
+use ab_core_primitives::block::{BlockNumber, BlockRoot};
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pot::{PotCheckpoints, PotOutput, PotParametersChange, SlotNumber};
 use ab_core_primitives::sectors::SectorId;
@@ -34,7 +36,6 @@ use rayon::prelude::*;
 use std::future::ready;
 use std::iter;
 use std::marker::PhantomData;
-use std::time::SystemTime;
 use tracing::{debug, trace};
 
 /// Errors for [`BeaconChainBlockVerification`]
@@ -111,34 +112,6 @@ impl From<BeaconChainBlockVerificationError> for BlockVerificationError {
             error: error.into(),
         }
     }
-}
-
-/// Whether a block with `block_number` can't become a part of the best chain anymore.
-///
-/// Importing the next best block (block number `best_number + 1`) confirms the block at
-/// `best_number + 1 - block_confirmation_depth` (see
-/// [`ConsensusConstants::block_confirmation_depth`]). A block being verified at or below that block
-/// number would compete with a block that can't change anymore, the database refuses the same
-/// blocks (see the block lifecycle on `ClientDatabaseOptions` in `ab-client-database`).
-///
-/// With `block_confirmation_depth = 5`:
-///
-/// ```text
-/// block number of the block being verified
-/// best_number + 1                             accepted, the next best block
-/// best_number - 3 ..= best_number             accepted, forks
-/// best_number - 4 and below                   rejected
-/// ```
-fn is_below_archiving_point(
-    block_number: BlockNumber,
-    best_number: BlockNumber,
-    block_confirmation_depth: BlockNumber,
-) -> bool {
-    // The block number of a block being verified is not checked yet, a sum that overflows is
-    // above any best block number
-    block_number
-        .checked_add(block_confirmation_depth)
-        .is_some_and(|sum| sum <= best_number + BlockNumber::ONE)
 }
 
 // TODO: This is a blocking function, but ideally wouldn't be block an executor
@@ -387,37 +360,6 @@ where
         n < sample_size
     }
 
-    fn check_header_prefix(
-        &self,
-        parent_header_prefix: &BlockHeaderPrefix,
-        parent_block_mmr_root: &Blake3Hash,
-        header_prefix: &BlockHeaderPrefix,
-    ) -> Result<(), BlockVerificationError> {
-        let basic_valid = header_prefix.number == parent_header_prefix.number + BlockNumber::ONE
-            && header_prefix.shard_index == parent_header_prefix.shard_index
-            && &header_prefix.mmr_root == parent_block_mmr_root
-            && header_prefix.timestamp > parent_header_prefix.timestamp;
-
-        if !basic_valid {
-            return Err(BlockVerificationError::InvalidHeaderPrefix);
-        }
-
-        let timestamp_now = SystemTime::now()
-            .duration_since(SystemTime::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_millis();
-        let timestamp_now =
-            BlockTimestamp::from_millis(u64::try_from(timestamp_now).unwrap_or(u64::MAX));
-
-        if header_prefix.timestamp
-            > timestamp_now.saturating_add(self.consensus_constants.max_block_timestamp_drift)
-        {
-            return Err(BlockVerificationError::TimestampTooFarInTheFuture);
-        }
-
-        Ok(())
-    }
-
     fn check_consensus_parameters_concurrent<BCI>(
         &self,
         parent_block_root: &BlockRoot,
@@ -467,35 +409,10 @@ where
         own_segments: Option<OwnSegments<'_>>,
         intermediate_shard_blocks: &IntermediateShardBlocksInfo<'_>,
     ) -> Result<(), BlockVerificationError> {
-        let expected_segment_headers = self.chain_info.segment_headers_for_block(block_number);
-        let expected_first_local_segment_index = expected_segment_headers
-            .first()
-            .map(|segment_header| segment_header.index.as_inner());
-        let correct_first_local_segment_index = expected_first_local_segment_index
-            == own_segments
-                .as_ref()
-                .map(|own_segments| own_segments.first_local_segment_index);
-        let correct_segment_roots = expected_segment_headers
-            .iter()
-            .map(|segment_header| &segment_header.root)
-            .eq(own_segments
-                .as_ref()
-                .map_or_default(|own_segments| own_segments.segment_roots));
-        if !(correct_first_local_segment_index && correct_segment_roots) {
-            return Err(BlockVerificationError::InvalidOwnSegments {
-                expected_first_local_segment_index,
-                expected_segment_roots: expected_segment_headers
-                    .iter()
-                    .map(|segment_header| segment_header.root)
-                    .collect(),
-                actual_first_local_segment_index: own_segments
-                    .as_ref()
-                    .map(|own_segments| own_segments.first_local_segment_index),
-                actual_segment_roots: own_segments
-                    .as_ref()
-                    .map_or_default(|own_segments| own_segments.segment_roots.to_vec()),
-            });
-        }
+        check_own_segments(
+            &self.chain_info.segment_headers_for_block(block_number),
+            own_segments,
+        )?;
 
         // TODO: Check headers of intermediate shard blocks included in the body, like continuity of
         //  their block numbers and parent links
@@ -545,7 +462,6 @@ where
 
         let block_number = header.prefix.number;
         let consensus_info = header.consensus_info;
-        let consensus_parameters = header.consensus_parameters();
         let slot = consensus_info.slot;
 
         let best_header = self.chain_info.best_header();
@@ -566,7 +482,12 @@ where
             return Err(BlockVerificationError::BelowArchivingPoint);
         }
 
-        self.check_header_prefix(parent_header.prefix, parent_block_mmr_root, header.prefix)?;
+        check_header_prefix(
+            parent_header.prefix,
+            parent_block_mmr_root,
+            header.prefix,
+            self.consensus_constants.max_block_timestamp_drift,
+        )?;
 
         self.check_consensus_parameters_concurrent(
             &parent_block_root,
@@ -575,17 +496,15 @@ where
             beacon_chain_info,
         )?;
 
-        // Find shard membership entropy for the slot
-        let shard_rotation_index = ShardRotationIndex::from_block_number(
-            block_number,
-            self.consensus_constants.shard_rotation_interval,
-            self.consensus_constants.shard_rotation_delay,
-        );
-        let shard_membership_entropy = shard_membership_entropy_source(
+        let SolutionParameters {
+            solution_range,
+            num_shards,
             shard_rotation_index,
-            &parent_block_root,
-            self.consensus_constants.shard_rotation_interval,
+            shard_membership_entropy,
+        } = derive_solution_parameters(
+            &self.consensus_constants,
             beacon_chain_info,
+            parent_header,
         )?;
 
         // Verify that the solution is valid (stateless half)
@@ -600,9 +519,9 @@ where
                 &SolutionVerifyStatelessParams {
                     shard_index: ShardIndex::BEACON_CHAIN,
                     proof_of_time: consensus_info.proof_of_time,
-                    solution_range: consensus_parameters.fixed_parameters.solution_range,
+                    solution_range,
                     shard_membership_entropy,
-                    num_shards: consensus_parameters.fixed_parameters.num_shards,
+                    num_shards,
                 },
             )
             .map_err(BeaconChainBlockVerificationError::from)?;

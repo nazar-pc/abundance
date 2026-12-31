@@ -1,5 +1,6 @@
 //! Block building for the beacon chain
 
+use crate::shared::create_header_prefix;
 use crate::{BlockBuilder, BlockBuilderError, BlockBuilderResult};
 use ab_client_api::{BeaconChainInfo, BlockDetails, ContractSlotState};
 use ab_client_consensus_common::ConsensusConstants;
@@ -11,18 +12,15 @@ use ab_client_consensus_common::state::GlobalState;
 use ab_core_primitives::block::body::owned::OwnedBeaconChainBodyError;
 use ab_core_primitives::block::header::owned::{GenericOwnedBlockHeader, OwnedBeaconChainHeader};
 use ab_core_primitives::block::header::{
-    BeaconChainHeader, BlockHeaderConsensusInfo, BlockHeaderPrefix,
-    OwnedBlockHeaderConsensusParameters, OwnedBlockHeaderSeal,
+    BeaconChainHeader, BlockHeaderConsensusInfo, OwnedBlockHeaderConsensusParameters,
+    OwnedBlockHeaderSeal,
 };
 use ab_core_primitives::block::owned::OwnedBeaconChainBlock;
-use ab_core_primitives::block::{BlockNumber, BlockRoot, BlockTimestamp};
+use ab_core_primitives::block::{BlockNumber, BlockRoot};
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pot::{PotCheckpoints, SlotNumber};
 use ab_core_primitives::segments::SuperSegmentRoot;
-use ab_core_primitives::shard::ShardIndex;
-use ab_core_primitives::trees::BlockMerkleMountainRange;
 use std::iter;
-use std::time::SystemTime;
 use triomphe::Arc;
 
 /// Error for [`BeaconChainBlockBuilder`]
@@ -87,14 +85,13 @@ where
         SealBlock: AsyncFnOnce<(Blake3Hash,), Output = Option<OwnedBlockHeaderSeal>, CallOnceFuture: Send>
             + Send,
     {
-        let block_number = parent_header.prefix.number + BlockNumber::ONE;
-
-        let header_prefix = Self::create_header_prefix(
+        let header_prefix = create_header_prefix(
+            parent_header.prefix,
             parent_block_root,
-            parent_header.prefix.timestamp,
             &parent_block_details.mmr_with_block,
-            block_number,
         )?;
+        let block_number = header_prefix.number;
+
         // TODO: Handle super segment error caused by too many segments included in shard blocks.
         //  While not a concern any time soon, but it is theoretically possible and should be
         //  handled in a general case.
@@ -170,37 +167,6 @@ where
             consensus_constants,
             chain_info,
         }
-    }
-
-    fn create_header_prefix(
-        parent_block_root: &BlockRoot,
-        parent_timestamp: BlockTimestamp,
-        mmr_with_block: &BlockMerkleMountainRange,
-        block_number: BlockNumber,
-    ) -> Result<BlockHeaderPrefix, BlockBuilderError> {
-        let timestamp = SystemTime::now()
-            .duration_since(SystemTime::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_millis();
-        let mut timestamp =
-            BlockTimestamp::from_millis(u64::try_from(timestamp).unwrap_or(u64::MAX));
-
-        if timestamp <= parent_timestamp {
-            timestamp = BlockTimestamp::from_millis(parent_timestamp.as_millis().saturating_add(1));
-        }
-
-        Ok(BlockHeaderPrefix {
-            number: block_number,
-            shard_index: ShardIndex::BEACON_CHAIN,
-            padding_0: [0; _],
-            timestamp,
-            parent_root: *parent_block_root,
-            mmr_root: Blake3Hash::new(
-                mmr_with_block
-                    .root()
-                    .ok_or(BlockBuilderError::InvalidParentMmr)?,
-            ),
-        })
     }
 
     fn derive_consensus_parameters(
