@@ -1,12 +1,3 @@
-/*
- * This makes lists and a few other things occupy the whole width of the page (article contents use `article.contentWidth`
- * in `params.toml` instead), see
- * https://github.com/nunocoracao/blowfish/issues/1578 for additional discussion
- */
-.max-w-prose {
-    max-width: 100%;
-}
-
 /**
  * Tailwind CSS in Blowfish is stripped, hence manual addition here
  */
