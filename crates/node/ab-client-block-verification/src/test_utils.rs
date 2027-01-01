@@ -4,14 +4,18 @@ use ab_client_api::{
     BeaconChainInfo, BlockDetails, ChainInfo, ChainSyncStatus, ReadBlockError, ShardSegmentRoot,
     ShardSegmentRootsError,
 };
+use ab_client_block_builder::BlockBuilder;
+use ab_client_block_builder::beacon_chain::BeaconChainBlockBuilder;
 use ab_client_consensus_common::{ConsensusConstants, PotConsensusConstants};
+use ab_client_proof_of_time::PotNextSlotInput;
+use ab_client_proof_of_time::verifier::PotVerifier;
 use ab_core_primitives::block::header::owned::OwnedBeaconChainHeader;
 use ab_core_primitives::block::header::{
     BlockHeaderConsensusInfo, BlockHeaderFixedConsensusParameters, BlockHeaderPrefix,
     BlockHeaderSeal, BlockHeaderWotsPlusCSeal, OwnedBlockHeaderConsensusParameters,
     OwnedBlockHeaderSeal,
 };
-use ab_core_primitives::block::owned::OwnedBeaconChainBlock;
+use ab_core_primitives::block::owned::{OwnedBeaconChainBlock, OwnedBeaconChainBlockUnsealed};
 use ab_core_primitives::block::{BlockNumber, BlockRoot, BlockTimestamp};
 use ab_core_primitives::farm_commitments::ShardMembershipCommitmentsSeed;
 use ab_core_primitives::hashes::Blake3Hash;
@@ -19,7 +23,7 @@ use ab_core_primitives::pieces::{
     Piece, PieceOffset, PiecePosition, Record, RecordChunksRoot, RecordProof,
 };
 use ab_core_primitives::pos::PosSeed;
-use ab_core_primitives::pot::{PotOutput, SlotDuration, SlotNumber};
+use ab_core_primitives::pot::{PotCheckpoints, PotOutput, SlotDuration, SlotNumber};
 use ab_core_primitives::sectors::{SectorId, SectorIndex};
 use ab_core_primitives::segments::{
     ArchivedBlockProgress, HistorySize, LastArchivedBlock, LocalSegmentIndex,
@@ -44,6 +48,7 @@ use ab_merkle_tree::blake3::BalancedMerkleTree;
 use ab_proof_of_space::shim::ShimTable;
 use ab_proof_of_space::{Table, TableGenerator};
 use async_lock::{Mutex as AsyncMutex, Semaphore};
+use cast_as::CastFrom;
 use futures::executor::block_on;
 use futures::join;
 use std::num::{NonZeroU8, NonZeroU16, NonZeroU32, NonZeroU64};
@@ -76,6 +81,10 @@ pub(crate) const CONSENSUS_CONSTANTS: ConsensusConstants = ConsensusConstants {
     min_beacon_chain_reference_depth: BlockNumber::from(2),
     max_beacon_chain_reference_depth: BlockNumber::from(8),
 };
+
+const SLOT_ITERATIONS: NonZeroU32 = NonZeroU32::new(16).unwrap();
+/// Enough slots to find a solution for every block
+const NUM_SLOTS: u64 = 64;
 
 /// Segment of history whose pieces are the same except for their position.
 ///
@@ -481,5 +490,182 @@ impl MockBeaconChain {
         if let Some(super_segment) = maybe_super_segment {
             self.super_segment_header.replace(super_segment.header);
         }
+    }
+}
+
+/// Checkpoints of slots `1..=num_slots` after the genesis block with default proof of time
+pub(crate) fn checkpoints_chain(
+    slot_iterations: NonZeroU32,
+    num_slots: usize,
+) -> Vec<PotCheckpoints> {
+    let pot_verifier = PotVerifier::new(100);
+    let mut pot_input = PotNextSlotInput::derive(
+        slot_iterations,
+        SlotNumber::ZERO,
+        PotOutput::default(),
+        &None,
+    );
+
+    iter::repeat_with(|| {
+        let checkpoints = pot_verifier
+            .get_checkpoints(pot_input.slot_iterations, pot_input.seed)
+            .unwrap();
+        pot_input = PotNextSlotInput::derive(
+            pot_input.slot_iterations,
+            pot_input.slot,
+            checkpoints.output(),
+            &None,
+        );
+        checkpoints
+    })
+    .take(num_slots)
+    .collect()
+}
+
+/// Beacon chain with a farm that produces its blocks
+pub(crate) struct TestBeaconChain {
+    pub(crate) erasure_coding: ErasureCoding,
+    pub(crate) segment: TestSegment,
+    /// Checkpoints of slots from 1 on
+    checkpoints: Vec<PotCheckpoints>,
+    pub(crate) chain: MockBeaconChain,
+    pub(crate) farm: TestFarm,
+}
+
+impl TestBeaconChain {
+    pub(crate) fn new() -> Self {
+        let erasure_coding = ErasureCoding::new();
+        let segment = TestSegment::new(&erasure_coding);
+        let chain = MockBeaconChain::new(&segment, SLOT_ITERATIONS);
+        let farm = TestFarm::new(1, chain.genesis_root(), &segment, &erasure_coding);
+
+        Self {
+            erasure_coding,
+            segment,
+            checkpoints: checkpoints_chain(SLOT_ITERATIONS, usize::cast_from(NUM_SLOTS)),
+            chain,
+            farm,
+        }
+    }
+
+    /// Checkpoints of slots after `parent_future_slot` up to `future_slot`
+    pub(crate) fn checkpoints(
+        &self,
+        parent_future_slot: SlotNumber,
+        future_slot: SlotNumber,
+    ) -> &[PotCheckpoints] {
+        &self.checkpoints[usize::cast_from(u64::from(parent_future_slot))
+            ..usize::cast_from(u64::from(future_slot))]
+    }
+
+    /// Find the first solution for a slot from `first_slot` on, returns it with the slot and its
+    /// proof of time
+    pub(crate) fn solve(&self, first_slot: SlotNumber) -> (SlotNumber, PotOutput, Solution) {
+        (first_slot..)
+            .find_map(|slot| {
+                let proof_of_time = self.checkpoints(slot - SlotNumber::ONE, slot)[0].output();
+                let solution = self
+                    .farm
+                    .solve(slot, proof_of_time, ShardRotationIndex::ZERO)?;
+
+                Some((slot, proof_of_time, solution))
+            })
+            .unwrap()
+    }
+
+    /// Build a valid child of the best block
+    pub(crate) fn build_block(&self) -> OwnedBeaconChainBlock {
+        let (parent_header, parent_block_details) = self.chain.best_header_with_details();
+        let parent_header = parent_header.header();
+        let parent_slot = parent_header.consensus_info.slot;
+        let block_authoring_delay = CONSENSUS_CONSTANTS.block_authoring_delay;
+
+        let (slot, proof_of_time, solution) = self.solve(parent_slot + SlotNumber::ONE);
+        let future_slot = slot + block_authoring_delay;
+        let parent_future_slot = if parent_slot == SlotNumber::ZERO {
+            parent_slot
+        } else {
+            parent_slot + block_authoring_delay
+        };
+        let checkpoints = self.checkpoints(parent_future_slot, future_slot);
+        let consensus_info = BlockHeaderConsensusInfo {
+            slot,
+            proof_of_time,
+            future_proof_of_time: checkpoints.last().unwrap().output(),
+            solution,
+        };
+
+        let mut block_builder =
+            BeaconChainBlockBuilder::new(CONSENSUS_CONSTANTS, self.chain.clone());
+        let parent_root = parent_header.root();
+        let build_fut = block_builder.build(
+            &parent_root,
+            parent_header,
+            &parent_block_details,
+            &consensus_info,
+            checkpoints,
+            async |pre_seal_hash: Blake3Hash| Some(self.farm.seal(&pre_seal_hash).await),
+        );
+
+        block_on(build_fut).unwrap().block
+    }
+}
+
+/// Everything a beacon chain block is made from except the seal, to be changed and sealed again
+pub(crate) struct BeaconChainBlockParts {
+    pub(crate) first_local_segment_index: LocalSegmentIndex,
+    pub(crate) segment_roots: Vec<SegmentRoot>,
+    pub(crate) checkpoints: Vec<PotCheckpoints>,
+    pub(crate) prefix: BlockHeaderPrefix,
+    pub(crate) state_root: Blake3Hash,
+    pub(crate) consensus_info: BlockHeaderConsensusInfo,
+    pub(crate) consensus_parameters: OwnedBlockHeaderConsensusParameters,
+}
+
+impl BeaconChainBlockParts {
+    pub(crate) fn new(block: &OwnedBeaconChainBlock) -> Self {
+        let header = block.header.header();
+        let body = block.body.body();
+        let own_segments = body.own_segments();
+
+        Self {
+            first_local_segment_index: own_segments
+                .as_ref()
+                .map_or_default(|own_segments| own_segments.first_local_segment_index),
+            segment_roots: own_segments
+                .map_or_default(|own_segments| own_segments.segment_roots.to_vec()),
+            checkpoints: body.pot_checkpoints().to_vec(),
+            prefix: *header.prefix,
+            state_root: header.result.state_root,
+            consensus_info: *header.consensus_info,
+            consensus_parameters: OwnedBlockHeaderConsensusParameters::from(
+                header.consensus_parameters(),
+            ),
+        }
+    }
+
+    pub(crate) fn unsealed(&self) -> OwnedBeaconChainBlockUnsealed {
+        OwnedBeaconChainBlock::init(
+            (self.first_local_segment_index..)
+                .zip(self.segment_roots.iter().copied())
+                .collect::<Vec<_>>()
+                .into_iter(),
+            iter::empty(),
+            &self.checkpoints,
+        )
+        .unwrap()
+        .with_header(
+            &self.prefix,
+            self.state_root,
+            &self.consensus_info,
+            &self.consensus_parameters,
+        )
+        .unwrap()
+    }
+
+    pub(crate) fn seal(&self, farm: &TestFarm) -> OwnedBeaconChainBlock {
+        let unsealed = self.unsealed();
+        let seal = block_on(farm.seal(&unsealed.pre_seal_hash()));
+        unsealed.with_seal(seal.as_ref())
     }
 }
