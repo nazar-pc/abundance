@@ -10,3 +10,10 @@
         grid-template-columns: repeat(4, minmax(0, 1fr));
     }
 }
+
+/**
+ * Same background of code blocks as in the book, `!important` is needed because Hugo adds highlighting styles inline
+ */
+.highlight pre {
+    background-color: #191f26 !important;
+}

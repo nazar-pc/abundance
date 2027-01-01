@@ -1,0 +1,40 @@
+/*
+ * Matches the book: page background is from the `ayu` theme of mdBook, the rest is based on the colors of diagrams in
+ * `website/book/src/prelude.d2`
+ */
+:root {
+  --color-neutral: 255, 255, 255;
+  /* Gray */
+  --color-neutral-50: 246, 248, 250;
+  --color-neutral-100: 238, 241, 244;
+  --color-neutral-200: 225, 229, 235;
+  --color-neutral-300: 205, 211, 220;
+  --color-neutral-400: 154, 163, 176;
+  --color-neutral-500: 107, 117, 132;
+  --color-neutral-600: 62, 70, 84;
+  --color-neutral-700: 44, 51, 62;
+  --color-neutral-800: 15, 20, 25;
+  --color-neutral-900: 10, 14, 19;
+  /* Blue */
+  --color-primary-50: 238, 243, 249;
+  --color-primary-100: 227, 235, 244;
+  --color-primary-200: 195, 212, 230;
+  --color-primary-300: 163, 193, 225;
+  --color-primary-400: 130, 174, 219;
+  --color-primary-500: 91, 129, 168;
+  --color-primary-600: 68, 105, 143;
+  --color-primary-700: 51, 89, 127;
+  --color-primary-800: 45, 69, 96;
+  --color-primary-900: 34, 49, 68;
+  /* Orange */
+  --color-secondary-50: 251, 239, 230;
+  --color-secondary-100: 246, 225, 208;
+  --color-secondary-200: 241, 201, 171;
+  --color-secondary-300: 237, 181, 140;
+  --color-secondary-400: 232, 160, 108;
+  --color-secondary-500: 198, 120, 63;
+  --color-secondary-600: 163, 80, 26;
+  --color-secondary-700: 122, 63, 27;
+  --color-secondary-800: 74, 52, 38;
+  --color-secondary-900: 56, 42, 32;
+}
