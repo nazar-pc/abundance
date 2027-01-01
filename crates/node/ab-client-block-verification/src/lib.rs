@@ -1,12 +1,14 @@
 #![cfg_attr(all(test, not(miri)), feature(const_convert, const_trait_impl))]
 
 pub mod beacon_chain;
+pub mod intermediate_shard;
 mod shared;
 // Plotting takes too long under Miri
 #[cfg(all(test, not(miri)))]
 mod test_utils;
 
 use ab_client_api::BlockOrigin;
+use ab_client_consensus_common::child_shard_blocks::BeaconChainReferenceError;
 use ab_client_consensus_common::consensus_parameters::{
     DeriveConsensusParametersChainInfo, ShardMembershipEntropySourceChainInfo,
     ShardMembershipEntropySourceError,
@@ -15,7 +17,8 @@ use ab_core_primitives::block::header::owned::GenericOwnedBlockHeader;
 use ab_core_primitives::block::owned::GenericOwnedBlock;
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pot::SlotNumber;
-use ab_core_primitives::segments::{LocalSegmentIndex, SegmentRoot};
+use ab_core_primitives::segments::{LocalSegmentIndex, SegmentIndex, SegmentRoot};
+use ab_core_primitives::solutions::SolutionVerifyError;
 
 type GenericHeader<'a, Block> =
     <<Block as GenericOwnedBlock>::Header as GenericOwnedBlockHeader>::Header<'a>;
@@ -69,6 +72,38 @@ pub enum BlockVerificationError {
         /// Actual segment roots (invalid)
         actual_segment_roots: Vec<SegmentRoot>,
     },
+    /// Invalid beacon chain reference of an intermediate or leaf shard block
+    #[error("Invalid beacon chain reference: {error}")]
+    InvalidBeaconChainReference {
+        /// Low-level error
+        #[from]
+        error: BeaconChainReferenceError,
+    },
+    /// Invalid proof of time
+    #[error("Invalid proof of time")]
+    InvalidProofOfTime,
+    /// Proof of time up to the future slot of an intermediate or leaf shard block was not verified
+    /// yet.
+    ///
+    /// This doesn't mean that the block is invalid, see [`BlockVerification::verify_concurrent()`].
+    #[error("Proof of time up to the future slot of the block was not verified yet")]
+    UnknownProofOfTime,
+    /// Super segment header that the history size is derived from not found
+    #[error("Previous super segment header not found")]
+    PreviousSuperSegmentHeaderNotFound,
+    /// Super segment of the solution's piece not found
+    #[error("Super segment of the solution's piece in segment {segment_index} not found")]
+    SolutionSuperSegmentNotFound {
+        /// Segment index of the piece the solution's sector requires
+        segment_index: SegmentIndex,
+    },
+    /// Solution error
+    #[error("Solution error: {error}")]
+    SolutionError {
+        /// Solution error
+        #[from]
+        error: SolutionVerifyError,
+    },
     /// Shard membership entropy source error
     #[error("Shard membership entropy source error: {error}")]
     ShardMembershipEntropySource {
@@ -98,6 +133,15 @@ where
     ///
     /// Since verification doesn't execute the block, the state root is ignored and needs to be
     /// checked separately after/if the block is re-executed.
+    ///
+    /// Blocks of intermediate and leaf shards don't contain proof of time checkpoints. The caller
+    /// must make sure that proof of time up to the future slot of the block is verified already,
+    /// for example, by requesting missing checkpoints from the node that the block comes from.
+    /// Otherwise, verification fails with [`BlockVerificationError::UnknownProofOfTime`] and can be
+    /// repeated later.
+    ///
+    /// `beacon_chain_info` may include beacon chain blocks that are being imported. It is only used
+    /// for beacon chain blocks, blocks of other shards can only reference imported ones.
     fn verify_concurrent<BCI>(
         &self,
         parent_header: &GenericHeader<'_, Block>,

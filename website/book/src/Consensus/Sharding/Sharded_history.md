@@ -106,7 +106,7 @@ but it adds one more honest participant to the shard while the shard needs them 
 
 ## Which segments a block can include
 
-A beacon chain block with segments of shards must follow these rules ([`check_shard_segments()`]):
+A beacon chain block with segments of shards must follow these rules ([`check_beacon_chain_shard_segments()`]):
 
 - **No confirmed segments.** Once the window of a base block has passed, the segments that were not dropped can't be
   included again, even though their super segment is created `block_confirmation_depth` blocks later. Otherwise the same
@@ -118,7 +118,7 @@ A beacon chain block with segments of shards must follow these rules ([`check_sh
 - **No replacement within a block.** If a shard replaced a segment, the old and the new one can't be in the same block.
   The new one goes into a later block, so that it always starts a new window.
 
-[`check_shard_segments()`]: /rust-docs/ab_client_consensus_common/consensus_parameters/fn.check_shard_segments.html
+[`check_beacon_chain_shard_segments()`]: /rust-docs/ab_client_consensus_common/super_segments/fn.check_beacon_chain_shard_segments.html
 
 A block that breaks any of them is invalid. Together they guarantee that the segments of each shard are in global
 history exactly once, in the order of their local segment indices and without gaps.

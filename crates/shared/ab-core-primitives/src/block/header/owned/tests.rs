@@ -4,7 +4,7 @@ use crate::block::header::owned::{
     OwnedLeafShardHeaderError,
 };
 use crate::block::header::{
-    BeaconChainHeader, BlockHeader, BlockHeaderBeaconChainInfo, BlockHeaderConsensusInfo,
+    BeaconChainHeader, BlockHeader, BlockHeaderBeaconChainReference, BlockHeaderConsensusInfo,
     BlockHeaderConsensusParameters, BlockHeaderConsistencyError,
     BlockHeaderFixedConsensusParameters, BlockHeaderPotParametersChange, BlockHeaderPrefix,
     BlockHeaderResult, BlockHeaderSeal, BlockHeaderWotsPlusCSeal, GenericBlockHeader,
@@ -55,8 +55,8 @@ fn consensus_info() -> BlockHeaderConsensusInfo {
     }
 }
 
-fn beacon_chain_info() -> BlockHeaderBeaconChainInfo {
-    BlockHeaderBeaconChainInfo {
+fn beacon_chain_reference() -> BlockHeaderBeaconChainReference {
+    BlockHeaderBeaconChainReference {
         number: BlockNumber::ZERO,
         root: BlockRoot::default(),
     }
@@ -225,7 +225,7 @@ fn max_allocation_is_enough_for_largest_headers() {
         &prefix(1),
         &result(),
         &consensus_info(),
-        &beacon_chain_info(),
+        &beacon_chain_reference(),
         &Blake3Hash::default(),
     )
     .unwrap()
@@ -242,7 +242,7 @@ fn max_allocation_is_enough_for_largest_headers() {
         &prefix(1 | (1 << 10)),
         &result(),
         &consensus_info(),
-        &beacon_chain_info(),
+        &beacon_chain_reference(),
     )
     .unwrap()
     .with_seal(BlockHeaderSeal::WotsPlusC(&seal()));
@@ -306,7 +306,7 @@ fn inconsistent_parts_are_rejected_by_from_parts_and_parser() {
         &prefix,
         &result(),
         &consensus_info(),
-        &beacon_chain_info(),
+        &beacon_chain_reference(),
         &child_shard_blocks_root,
     )
     .unwrap()
@@ -319,7 +319,7 @@ fn inconsistent_parts_are_rejected_by_from_parts_and_parser() {
             &prefix,
             &result(),
             &consensus_info(),
-            &beacon_chain_info(),
+            &beacon_chain_reference(),
             &child_shard_blocks_root,
         )
         .map(|unsealed| unsealed.with_seal(seal));
@@ -334,7 +334,7 @@ fn inconsistent_parts_are_rejected_by_from_parts_and_parser() {
         &prefix,
         &result(),
         &consensus_info(),
-        &beacon_chain_info(),
+        &beacon_chain_reference(),
     )
     .unwrap()
     .with_seal(seal);
@@ -346,7 +346,7 @@ fn inconsistent_parts_are_rejected_by_from_parts_and_parser() {
             &prefix,
             &result(),
             &consensus_info(),
-            &beacon_chain_info(),
+            &beacon_chain_reference(),
         )
         .map(|unsealed| unsealed.with_seal(seal));
         assert_eq!(maybe_header.err(), Some(error));
@@ -444,7 +444,7 @@ fn seals_are_signatures_of_pre_seal_hashes() {
         &prefix(1),
         &result(),
         &consensus_info(),
-        &beacon_chain_info(),
+        &beacon_chain_reference(),
         &Blake3Hash::default(),
     )
     .unwrap();
@@ -459,7 +459,7 @@ fn seals_are_signatures_of_pre_seal_hashes() {
         &prefix(1 | (1 << 10)),
         &result(),
         &consensus_info(),
-        &beacon_chain_info(),
+        &beacon_chain_reference(),
     )
     .unwrap();
     let seal = seal_of(unsealed.pre_seal_hash());
@@ -517,7 +517,7 @@ fn from_parts_into_writes_headers_that_seal_like_owned_ones() {
         &prefix(1),
         &result(),
         &consensus_info(),
-        &beacon_chain_info(),
+        &beacon_chain_reference(),
         &child_shard_blocks_root,
         &mut buffer,
     )
@@ -526,7 +526,7 @@ fn from_parts_into_writes_headers_that_seal_like_owned_ones() {
         &prefix(1),
         &result(),
         &consensus_info(),
-        &beacon_chain_info(),
+        &beacon_chain_reference(),
         &child_shard_blocks_root,
     )
     .unwrap();
@@ -541,7 +541,7 @@ fn from_parts_into_writes_headers_that_seal_like_owned_ones() {
         &prefix(1 | (1 << 10)),
         &result(),
         &consensus_info(),
-        &beacon_chain_info(),
+        &beacon_chain_reference(),
         &mut buffer,
     )
     .unwrap();
@@ -549,7 +549,7 @@ fn from_parts_into_writes_headers_that_seal_like_owned_ones() {
         &prefix(1 | (1 << 10)),
         &result(),
         &consensus_info(),
-        &beacon_chain_info(),
+        &beacon_chain_reference(),
     )
     .unwrap();
     assert_eq!(unsealed.pre_seal_hash(), owned_unsealed.pre_seal_hash());
@@ -588,7 +588,7 @@ fn from_parts_into_rejects_inconsistent_parts() {
             &prefix,
             &result(),
             &consensus_info(),
-            &beacon_chain_info(),
+            &beacon_chain_reference(),
             &child_shard_blocks_root,
             &mut buffer,
         );
@@ -605,7 +605,7 @@ fn from_parts_into_rejects_inconsistent_parts() {
             &prefix,
             &result(),
             &consensus_info(),
-            &beacon_chain_info(),
+            &beacon_chain_reference(),
             &mut buffer,
         );
         let Err(OwnedLeafShardHeaderError::InvalidParts { error: actual }) = header else {
@@ -668,7 +668,7 @@ fn from_parts_into_writes_headers_that_parse() {
             &prefix(1),
             &result(),
             &consensus_info(),
-            &beacon_chain_info(),
+            &beacon_chain_reference(),
             &child_shard_blocks_root,
             &mut buffer,
         )
@@ -678,7 +678,7 @@ fn from_parts_into_writes_headers_that_parse() {
             &prefix(1),
             &result(),
             &consensus_info(),
-            &beacon_chain_info(),
+            &beacon_chain_reference(),
             &child_shard_blocks_root,
         )
         .unwrap()
@@ -690,7 +690,7 @@ fn from_parts_into_writes_headers_that_parse() {
             &prefix(1 | (1 << 10)),
             &result(),
             &consensus_info(),
-            &beacon_chain_info(),
+            &beacon_chain_reference(),
             &mut buffer,
         )
         .unwrap();
@@ -699,7 +699,7 @@ fn from_parts_into_writes_headers_that_parse() {
             &prefix(1 | (1 << 10)),
             &result(),
             &consensus_info(),
-            &beacon_chain_info(),
+            &beacon_chain_reference(),
         )
         .unwrap()
         .with_seal(seal);
@@ -752,7 +752,7 @@ fn header_roots_commit_to_child_block_roots() {
             &prefix(1),
             &result(),
             &consensus_info(),
-            &beacon_chain_info(),
+            &beacon_chain_reference(),
             &leaf_shard_blocks_root,
         )
         .unwrap()
@@ -1017,7 +1017,7 @@ fn to_owned_of_headers_returns_the_bytes_written_from_parts() {
         &prefix(1),
         &result(),
         &consensus_info(),
-        &beacon_chain_info(),
+        &beacon_chain_reference(),
         &child_shard_blocks_root,
     )
     .unwrap()
@@ -1028,7 +1028,7 @@ fn to_owned_of_headers_returns_the_bytes_written_from_parts() {
         &prefix(1 | (1 << 10)),
         &result(),
         &consensus_info(),
-        &beacon_chain_info(),
+        &beacon_chain_reference(),
     )
     .unwrap()
     .with_seal(seal);

@@ -24,8 +24,9 @@ use crate::block::header::owned::{
     OwnedLeafShardHeader, OwnedLeafShardHeaderUnsealed,
 };
 use crate::block::header::{
-    BlockHeader, BlockHeaderBeaconChainInfo, BlockHeaderConsensusInfo, BlockHeaderConsistencyError,
-    BlockHeaderPrefix, BlockHeaderResult, BlockHeaderSeal, OwnedBlockHeaderConsensusParameters,
+    BlockHeader, BlockHeaderBeaconChainReference, BlockHeaderConsensusInfo,
+    BlockHeaderConsistencyError, BlockHeaderPrefix, BlockHeaderResult, BlockHeaderSeal,
+    OwnedBlockHeaderConsensusParameters,
 };
 use crate::block::{
     BeaconChainBlock, Block, GenericBlock, IntermediateShardBlock, LeafShardBlock,
@@ -562,7 +563,7 @@ impl OwnedIntermediateShardBlockBuilder {
         prefix: &BlockHeaderPrefix,
         state_root: Blake3Hash,
         consensus_info: &BlockHeaderConsensusInfo,
-        beacon_chain_info: &BlockHeaderBeaconChainInfo,
+        beacon_chain_reference: &BlockHeaderBeaconChainReference,
     ) -> Result<OwnedIntermediateShardBlockUnsealed, OwnedIntermediateShardBlockBuilderError> {
         let body = self.body;
         // Header roots of leaf shard blocks are expensive to compute, so they are only computed
@@ -577,7 +578,7 @@ impl OwnedIntermediateShardBlockBuilder {
                 state_root,
             },
             consensus_info,
-            beacon_chain_info,
+            beacon_chain_reference,
             &leaf_shard_blocks_root,
         )?;
 
@@ -799,7 +800,7 @@ impl OwnedLeafShardBlockBuilder {
         prefix: &BlockHeaderPrefix,
         state_root: Blake3Hash,
         consensus_info: &BlockHeaderConsensusInfo,
-        beacon_chain_info: &BlockHeaderBeaconChainInfo,
+        beacon_chain_reference: &BlockHeaderBeaconChainReference,
     ) -> Result<OwnedLeafShardBlockUnsealed, BlockHeaderConsistencyError> {
         let body = self.body_builder.finish();
         let header = OwnedLeafShardHeader::from_parts(
@@ -809,7 +810,7 @@ impl OwnedLeafShardBlockBuilder {
                 state_root,
             },
             consensus_info,
-            beacon_chain_info,
+            beacon_chain_reference,
         )?;
         Ok(OwnedLeafShardBlockUnsealed { body, header })
     }

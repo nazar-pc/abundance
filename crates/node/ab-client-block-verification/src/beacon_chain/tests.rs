@@ -5,7 +5,7 @@ mod whole_blocks;
 use crate::BlockVerificationError;
 use crate::beacon_chain::check_proof_of_time;
 #[cfg(not(miri))]
-use ab_client_proof_of_time::PotNextSlotInput;
+use crate::test_utils::checkpoints_chain;
 use ab_client_proof_of_time::verifier::PotVerifier;
 use ab_core_primitives::block::header::{
     BlockHeaderFixedConsensusParameters, OwnedBlockHeaderConsensusParameters,
@@ -15,8 +15,6 @@ use ab_core_primitives::shard::NumShards;
 use ab_core_primitives::solutions::SolutionRange;
 #[cfg(not(miri))]
 use core::assert_matches;
-#[cfg(not(miri))]
-use core::iter;
 use core::num::{NonZeroU16, NonZeroU32};
 
 const BLOCK_AUTHORING_DELAY: u64 = 4;
@@ -34,33 +32,6 @@ fn consensus_parameters() -> OwnedBlockHeaderConsensusParameters {
         next_solution_range: None,
         pot_parameters_change: None,
     }
-}
-
-/// Checkpoints of slots `1..=num_slots` after the genesis block with default proof of time
-#[cfg(not(miri))]
-fn checkpoints_chain(num_slots: usize) -> Vec<PotCheckpoints> {
-    let pot_verifier = PotVerifier::new(100);
-    let mut pot_input = PotNextSlotInput::derive(
-        SLOT_ITERATIONS,
-        SlotNumber::ZERO,
-        PotOutput::default(),
-        &None,
-    );
-
-    iter::repeat_with(|| {
-        let checkpoints = pot_verifier
-            .get_checkpoints(pot_input.slot_iterations, pot_input.seed)
-            .unwrap();
-        pot_input = PotNextSlotInput::derive(
-            pot_input.slot_iterations,
-            pot_input.slot,
-            checkpoints.output(),
-            &None,
-        );
-        checkpoints
-    })
-    .take(num_slots)
-    .collect()
 }
 
 /// Check a block with `num_checkpoints` checkpoints and proofs of time that are not valid, only
@@ -107,7 +78,7 @@ fn assert_invalid_slot(result: Result<(), BlockVerificationError>, parent_slot: 
 #[test]
 #[cfg(not(miri))]
 fn valid_after_genesis() {
-    let checkpoints = checkpoints_chain(5);
+    let checkpoints = checkpoints_chain(SLOT_ITERATIONS, 5);
 
     // Checkpoints from slot 1 up to the future slot 5
     let result = check_proof_of_time(
@@ -132,7 +103,7 @@ fn valid_after_genesis() {
 #[test]
 #[cfg(not(miri))]
 fn valid_after_non_genesis() {
-    let checkpoints = checkpoints_chain(7);
+    let checkpoints = checkpoints_chain(SLOT_ITERATIONS, 7);
 
     // Parent at slot 1 with future slot 5, block at slot 3 with future slot 7
     let result = check_proof_of_time(

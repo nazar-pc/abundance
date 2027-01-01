@@ -14,7 +14,7 @@ use crate::block::header::owned::{
     OwnedBeaconChainHeader, OwnedIntermediateShardHeader, OwnedLeafShardHeader,
 };
 use crate::block::header::{
-    BlockHeaderBeaconChainInfo, BlockHeaderConsensusInfo, BlockHeaderFixedConsensusParameters,
+    BlockHeaderBeaconChainReference, BlockHeaderConsensusInfo, BlockHeaderFixedConsensusParameters,
     BlockHeaderPrefix, BlockHeaderResult, BlockHeaderSeal, BlockHeaderWotsPlusCSeal,
     GenericBlockHeader, LeafShardHeader, OwnedBlockHeaderConsensusParameters,
 };
@@ -95,8 +95,8 @@ fn consensus_info() -> BlockHeaderConsensusInfo {
     }
 }
 
-fn beacon_chain_info() -> BlockHeaderBeaconChainInfo {
-    BlockHeaderBeaconChainInfo {
+fn beacon_chain_reference() -> BlockHeaderBeaconChainReference {
+    BlockHeaderBeaconChainReference {
         number: BlockNumber::ZERO,
         root: BlockRoot::default(),
     }
@@ -111,7 +111,7 @@ fn leaf_shard_header(shard_index: u32, number: u64, body_root: Blake3Hash) -> Ow
         &header_prefix(shard_index, number),
         &header_result(body_root),
         &consensus_info(),
-        &beacon_chain_info(),
+        &beacon_chain_reference(),
     )
     .unwrap()
     .with_seal(BlockHeaderSeal::WotsPlusC(&seal()))
@@ -127,7 +127,7 @@ fn intermediate_shard_header(
         &header_prefix(shard_index, number),
         &header_result(body_root),
         &consensus_info(),
-        &beacon_chain_info(),
+        &beacon_chain_reference(),
         leaf_shard_blocks_root,
     )
     .unwrap()

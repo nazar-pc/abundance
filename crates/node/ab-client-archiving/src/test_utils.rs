@@ -11,7 +11,7 @@ use ab_client_consensus_common::{
 use ab_core_primitives::address::Address;
 use ab_core_primitives::block::header::owned::GenericOwnedBlockHeader;
 use ab_core_primitives::block::header::{
-    BlockHeaderBeaconChainInfo, BlockHeaderConsensusInfo, BlockHeaderFixedConsensusParameters,
+    BlockHeaderBeaconChainReference, BlockHeaderConsensusInfo, BlockHeaderFixedConsensusParameters,
     BlockHeaderPrefix, BlockHeaderSeal, BlockHeaderWotsPlusCSeal,
     OwnedBlockHeaderConsensusParameters,
 };
@@ -171,7 +171,7 @@ impl LeafShardBlockBuilder {
                     future_proof_of_time: PotOutput::default(),
                     solution: Solution::genesis_solution(),
                 },
-                &BlockHeaderBeaconChainInfo {
+                &BlockHeaderBeaconChainReference {
                     number: BlockNumber::ZERO,
                     root: BlockRoot::default(),
                 },
@@ -451,6 +451,8 @@ pub(crate) fn consensus_constants(block_confirmation_depth: BlockNumber) -> Cons
         max_block_timestamp_drift: BlockTimestamp::from_millis(30_000),
         shard_rotation_interval: BlockNumber::from(36),
         shard_rotation_delay: BlockNumber::from(18),
+        min_beacon_chain_reference_depth: BlockNumber::from(2),
+        max_beacon_chain_reference_depth: BlockNumber::from(8),
     }
 }
 

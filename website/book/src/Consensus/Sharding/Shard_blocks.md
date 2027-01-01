@@ -13,16 +13,16 @@ The three kinds of blocks share most of their structure. The table shows which p
 are in the rustdoc of [`BeaconChainHeader`], [`IntermediateShardHeader`], [`LeafShardHeader`] and the corresponding
 bodies.
 
-| Part                 | Beacon chain                                                       | Intermediate shard              | Leaf shard                 |
-|----------------------|--------------------------------------------------------------------|---------------------------------|----------------------------|
-| Header prefix        | yes                                                                | yes                             | yes                        |
-| Header result        | yes                                                                | yes                             | yes                        |
-| Consensus info       | yes                                                                | yes                             | yes                        |
-| Beacon chain info    |                                                                    | yes                             | yes                        |
-| Child blocks root    | Intermediate shard blocks root                                     | Leaf shard blocks root          |                            |
-| Consensus parameters | yes                                                                |                                 |                            |
-| Seal                 | yes                                                                | yes                             | yes                        |
-| Body                 | Own segments, intermediate shard blocks, Proof-of-Time checkpoints | Own segments, leaf shard blocks | Own segments, transactions |
+| Part                   | Beacon chain                                                       | Intermediate shard              | Leaf shard                 |
+|------------------------|--------------------------------------------------------------------|---------------------------------|----------------------------|
+| Header prefix          | yes                                                                | yes                             | yes                        |
+| Header result          | yes                                                                | yes                             | yes                        |
+| Consensus info         | yes                                                                | yes                             | yes                        |
+| Beacon chain reference |                                                                    | yes                             | yes                        |
+| Child blocks root      | Intermediate shard blocks root                                     | Leaf shard blocks root          |                            |
+| Consensus parameters   | yes                                                                |                                 |                            |
+| Seal                   | yes                                                                | yes                             | yes                        |
+| Body                   | Own segments, intermediate shard blocks, Proof-of-Time checkpoints | Own segments, leaf shard blocks | Own segments, transactions |
 
 [`BeaconChainHeader`]: /rust-docs/ab_core_primitives/block/header/struct.BeaconChainHeader.html
 [`IntermediateShardHeader`]: /rust-docs/ab_core_primitives/block/header/struct.IntermediateShardHeader.html
@@ -31,7 +31,7 @@ bodies.
 ## The beacon chain reference
 
 A shard block header doesn't have the consensus parameters that a beacon chain block header has. It has the block number
-and the block root of a beacon chain block instead ([`BlockHeaderBeaconChainInfo`]). A shard block is checked with the
+and the block root of a beacon chain block instead ([`BlockHeaderBeaconChainReference`]). A shard block is checked with the
 values that apply to the beacon chain block right after the referenced one:
 
 - the number of shards, and the solution range of the beacon chain, which is multiplied by the number of shards (see
@@ -39,7 +39,7 @@ values that apply to the beacon chain block right after the referenced one:
 - the shard rotation and its entropy (see [Shard assignment]);
 - the history size, against which the solution is checked.
 
-[`BlockHeaderBeaconChainInfo`]: /rust-docs/ab_core_primitives/block/header/struct.BlockHeaderBeaconChainInfo.html
+[`BlockHeaderBeaconChainReference`]: /rust-docs/ab_core_primitives/block/header/struct.BlockHeaderBeaconChainReference.html
 [Farming on many chains]: Farming_on_many_chains.md
 [Shard assignment]: Shard_assignment.md
 

@@ -1,3 +1,4 @@
+use crate::{ConsensusConstants, PotConsensusConstants};
 use ab_client_api::{
     BeaconChainInfo, BlockDetails, ChainInfo, ReadBlockError, ShardSegmentRoot,
     ShardSegmentRootsError,
@@ -11,23 +12,48 @@ use ab_core_primitives::block::header::{
 use ab_core_primitives::block::owned::OwnedBeaconChainBlock;
 use ab_core_primitives::block::{BlockNumber, BlockRoot, BlockTimestamp};
 use ab_core_primitives::hashes::Blake3Hash;
-use ab_core_primitives::pot::{PotOutput, SlotNumber};
+use ab_core_primitives::pot::{PotOutput, SlotDuration, SlotNumber};
 use ab_core_primitives::segments::{
-    LocalSegmentIndex, SegmentHeader, SegmentIndex, SuperSegmentHeader, SuperSegmentIndex,
-    SuperSegmentRoot,
+    HistorySize, LocalSegmentIndex, SegmentHeader, SegmentIndex, SuperSegmentHeader,
+    SuperSegmentIndex, SuperSegmentRoot,
 };
 use ab_core_primitives::shard::{NumShards, ShardIndex};
 use ab_core_primitives::solutions::{Solution, SolutionRange};
 use cast_as::CastFrom;
 use std::collections::HashMap;
-use std::num::{NonZeroU16, NonZeroU32};
+use std::num::{NonZeroU8, NonZeroU16, NonZeroU32};
 use triomphe::Arc;
+
+pub(crate) fn consensus_constants() -> ConsensusConstants {
+    ConsensusConstants {
+        block_confirmation_depth: BlockNumber::from(5),
+        shard_confirmation_depth: BlockNumber::from(2),
+        block_authoring_delay: SlotNumber::from(4),
+        pot: PotConsensusConstants {
+            entropy_injection_interval: BlockNumber::from(100),
+            entropy_injection_lookback_depth: NonZeroU8::MIN,
+            entropy_injection_delay: SlotNumber::from(15),
+        },
+        retarget_interval: BlockNumber::from(100),
+        slot_probability: (1, 2),
+        slot_duration: SlotDuration::from_millis(1000),
+        recent_segments: HistorySize::ONE,
+        recent_history_fraction: (HistorySize::ONE, HistorySize::ONE),
+        max_pieces_in_sector: NonZeroU16::MIN,
+        max_block_timestamp_drift: BlockTimestamp::default(),
+        shard_rotation_interval: BlockNumber::from(10),
+        shard_rotation_delay: BlockNumber::from(4),
+        min_beacon_chain_reference_depth: BlockNumber::from(2),
+        max_beacon_chain_reference_depth: BlockNumber::from(8),
+    }
+}
 
 /// Minimal beacon chain header, `proof_of_time` makes headers with the same number and parent
 /// unique
 pub(crate) fn beacon_chain_header(
     number: BlockNumber,
     parent_root: BlockRoot,
+    slot: SlotNumber,
     proof_of_time: PotOutput,
     next_solution_range: Option<SolutionRange>,
 ) -> OwnedBeaconChainHeader {
@@ -45,7 +71,7 @@ pub(crate) fn beacon_chain_header(
             state_root: Blake3Hash::default(),
         },
         &BlockHeaderConsensusInfo {
-            slot: SlotNumber::ZERO,
+            slot,
             proof_of_time,
             future_proof_of_time: PotOutput::default(),
             solution: Solution::genesis_solution(),
@@ -216,6 +242,7 @@ impl MockBeaconChain {
         let genesis_header = beacon_chain_header(
             BlockNumber::ZERO,
             BlockRoot::default(),
+            SlotNumber::ZERO,
             PotOutput::default(),
             None,
         );
@@ -239,6 +266,16 @@ impl MockBeaconChain {
         parent_root: BlockRoot,
         shard_segment_roots: Vec<ShardSegmentRoot>,
     ) -> BlockRoot {
+        self.add_block_at_slot(parent_root, SlotNumber::ZERO, shard_segment_roots)
+    }
+
+    /// The same as [`Self::add_block()`], but with a specific slot
+    pub(crate) fn add_block_at_slot(
+        &mut self,
+        parent_root: BlockRoot,
+        slot: SlotNumber,
+        shard_segment_roots: Vec<ShardSegmentRoot>,
+    ) -> BlockRoot {
         let parent_number = self
             .blocks
             .get(&parent_root)
@@ -252,6 +289,7 @@ impl MockBeaconChain {
         let header = beacon_chain_header(
             parent_number + BlockNumber::ONE,
             parent_root,
+            slot,
             proof_of_time,
             None,
         );

@@ -10,7 +10,7 @@ use crate::block::header::owned::{
     GenericOwnedBlockHeader, OwnedBeaconChainHeader, OwnedIntermediateShardHeader,
 };
 use crate::block::header::{
-    BeaconChainHeader, BlockHeader, BlockHeaderBeaconChainInfo, BlockHeaderConsensusInfo,
+    BeaconChainHeader, BlockHeader, BlockHeaderBeaconChainReference, BlockHeaderConsensusInfo,
     BlockHeaderConsistencyError, BlockHeaderFixedConsensusParameters,
     BlockHeaderPotParametersChange, BlockHeaderPrefix, BlockHeaderSeal, BlockHeaderWotsPlusCSeal,
     GenericBlockHeader, IntermediateShardHeader, LeafShardHeader,
@@ -63,8 +63,8 @@ fn seal() -> BlockHeaderWotsPlusCSeal {
     BlockHeaderWotsPlusCSeal::default()
 }
 
-fn beacon_chain_info() -> BlockHeaderBeaconChainInfo {
-    BlockHeaderBeaconChainInfo {
+fn beacon_chain_reference() -> BlockHeaderBeaconChainReference {
+    BlockHeaderBeaconChainReference {
         number: BlockNumber::ZERO,
         root: BlockRoot::default(),
     }
@@ -120,7 +120,7 @@ where
             &prefix(ShardIndex::new(1).unwrap()),
             Blake3Hash::default(),
             &consensus_info(),
-            &beacon_chain_info(),
+            &beacon_chain_reference(),
         )
         .unwrap()
         .with_seal(BlockHeaderSeal::WotsPlusC(&seal()))
@@ -162,7 +162,7 @@ fn leaf_shard_block_with(number: BlockNumber, state_root: Blake3Hash) -> OwnedLe
             },
             state_root,
             &consensus_info(),
-            &beacon_chain_info(),
+            &beacon_chain_reference(),
         )
         .unwrap()
         .with_seal(BlockHeaderSeal::WotsPlusC(&seal()))
@@ -292,7 +292,7 @@ fn block_builders_reject_inconsistent_header_parts() {
                 &inconsistent_prefix(ShardIndex::new(1).unwrap()),
                 Blake3Hash::default(),
                 &consensus_info,
-                &beacon_chain_info(),
+                &beacon_chain_reference(),
             )
             .map(|block_unsealed| block_unsealed.with_seal(seal));
     assert_eq!(
@@ -310,7 +310,7 @@ fn block_builders_reject_inconsistent_header_parts() {
             &inconsistent_prefix(ShardIndex::new(1 | (1 << 10)).unwrap()),
             Blake3Hash::default(),
             &consensus_info,
-            &beacon_chain_info(),
+            &beacon_chain_reference(),
         )
         .map(|block_unsealed| block_unsealed.with_seal(seal));
     assert_eq!(
@@ -334,7 +334,7 @@ fn intermediate_shard_block_builder_rejects_leaf_shard_blocks_of_other_shards() 
             &prefix(ShardIndex::new(shard_index).unwrap()),
             Blake3Hash::default(),
             &consensus_info(),
-            &beacon_chain_info(),
+            &beacon_chain_reference(),
         )
     };
 
@@ -357,7 +357,7 @@ fn intermediate_shard_block_builder_rejects_leaf_shard_blocks_of_other_shards() 
         &prefix(ShardIndex::new(2).unwrap()),
         header.result,
         header.consensus_info,
-        header.beacon_chain_info(),
+        header.beacon_chain_reference(),
         header.leaf_shard_blocks_root(),
     )
     .unwrap()
@@ -462,7 +462,7 @@ fn blocks_with_inconsistent_child_block_roots_are_rejected() {
             header.prefix,
             header.result,
             header.consensus_info,
-            header.beacon_chain_info(),
+            header.beacon_chain_reference(),
             &leaf_shard_blocks_root,
         )
         .unwrap()
@@ -706,7 +706,7 @@ fn block_encodings_are_canonical() {
                 &prefix(shard_index),
                 Blake3Hash::new([3; _]),
                 &consensus_info(),
-                &beacon_chain_info(),
+                &beacon_chain_reference(),
             )
             .unwrap()
             .with_seal(BlockHeaderSeal::WotsPlusC(&seal()))
@@ -726,7 +726,7 @@ fn block_encodings_are_canonical() {
         &prefix(ShardIndex::new(1).unwrap()),
         Blake3Hash::new([4; _]),
         &consensus_info(),
-        &beacon_chain_info(),
+        &beacon_chain_reference(),
     )
     .unwrap()
     .with_seal(BlockHeaderSeal::WotsPlusC(&seal()));
@@ -801,7 +801,7 @@ fn smallest_blocks_are_of_min_size() {
             &prefix(ShardIndex::new(1 | (1 << 10)).unwrap()),
             Blake3Hash::default(),
             &consensus_info(),
-            &beacon_chain_info(),
+            &beacon_chain_reference(),
         )
         .unwrap()
         .with_seal(BlockHeaderSeal::WotsPlusC(&seal()));

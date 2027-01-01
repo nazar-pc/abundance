@@ -5,10 +5,12 @@ use crate::{BlockBuilder, BlockBuilderError, BlockBuilderResult};
 use ab_client_api::{BeaconChainInfo, BlockDetails, ContractSlotState};
 use ab_client_consensus_common::ConsensusConstants;
 use ab_client_consensus_common::consensus_parameters::{
-    DeriveConsensusParametersError, DeriveSuperSegmentForBlockError, derive_consensus_parameters,
-    derive_super_segment_for_block,
+    DeriveConsensusParametersError, derive_consensus_parameters,
 };
 use ab_client_consensus_common::state::GlobalState;
+use ab_client_consensus_common::super_segments::{
+    DeriveSuperSegmentForBlockError, derive_super_segment_for_block,
+};
 use ab_core_primitives::block::body::owned::OwnedBeaconChainBodyError;
 use ab_core_primitives::block::header::owned::{GenericOwnedBlockHeader, OwnedBeaconChainHeader};
 use ab_core_primitives::block::header::{
