@@ -1,5 +1,6 @@
 /*
- * This makes article contents and a few other things occupy the whole width of the page, see
+ * This makes lists and a few other things occupy the whole width of the page (article contents use `article.contentWidth`
+ * in `params.toml` instead), see
  * https://github.com/nunocoracao/blowfish/issues/1578 for additional discussion
  */
 .max-w-prose {
@@ -9,6 +10,10 @@
 /**
  * Tailwind CSS in Blowfish is stripped, hence manual addition here
  */
+.border-2 {
+    border-width: 2px;
+}
+
 @media (min-width: 768px) {
     .md\:grid-cols-4 {
         grid-template-columns: repeat(4, minmax(0, 1fr));
