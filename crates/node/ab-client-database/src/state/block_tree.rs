@@ -5,7 +5,9 @@
 use crate::storage_backend_adapter::WriteLocation;
 use crate::worker::BlockToWrite;
 use crate::{ClientDatabaseError, ClientDatabaseInnerOptions, InvalidStorageItemError};
-use ab_client_api::{BlockDetails, ContractSlotState, PersistBlockError, ShardSegmentRoot};
+use ab_client_api::{
+    BlockDetails, ContractSlotState, PersistBlockError, SetBestBlockError, ShardSegmentRoot,
+};
 use ab_core_primitives::block::body::BeaconChainBody;
 use ab_core_primitives::block::header::GenericBlockHeader;
 use ab_core_primitives::block::header::owned::GenericOwnedBlockHeader;
@@ -20,6 +22,7 @@ use smallvec::SmallVec;
 use std::any::Any;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::hash::{BuildHasherDefault, Hasher};
+use std::mem;
 use std::ops::Range;
 use tracing::error;
 use triomphe::Arc;
@@ -52,9 +55,10 @@ pub(crate) struct ForkTip {
 /// How far [`BlockTree::adjust_ancestor_block_forks()`] walks towards older blocks
 #[derive(Debug, Copy, Clone)]
 enum AncestorBlockForksWalk {
-    /// Stop at the first ancestor that is already at fork offset `0`, relies on the invariant
-    /// documented on [`BlockTree::blocks`]
-    UntilCanonical,
+    /// Stop at the first ancestor that is already on the best chain: at fork offset `0` and not
+    /// above the best block at `best_block_offset`. Relies on the invariant documented on
+    /// [`BlockTree::blocks`].
+    UntilCanonical { best_block_offset: usize },
     /// Walk block offsets up to and including `max_block_offset`, for when the invariant doesn't
     /// hold (in [`ClientDatabase::open()`])
     ///
@@ -392,6 +396,8 @@ struct BlocksAtHeight<Block>
 where
     Block: GenericOwnedBlock,
 {
+    /// Block number of all blocks here
+    number: BlockNumber,
     /// Blocks in memory, the canonical one first
     forks: SmallVec<ClientDatabaseBlock<Block>, 2>,
     /// Blocks written at this height
@@ -402,16 +408,17 @@ impl<Block> BlocksAtHeight<Block>
 where
     Block: GenericOwnedBlock,
 {
-    /// Blocks at a new height, starting with `forks`
-    fn new(forks: SmallVec<ClientDatabaseBlock<Block>, 2>) -> Self {
+    /// Blocks at a new height with block number `number`, starting with `forks`
+    fn new(number: BlockNumber, forks: SmallVec<ClientDatabaseBlock<Block>, 2>) -> Self {
         Self {
+            number,
             forks,
             written: WrittenBlocks::default(),
         }
     }
 }
 
-/// Tree of blocks in memory, from the oldest block to the best block and the tips of other forks
+/// Tree of blocks in memory, from the oldest block to the highest one
 #[derive(Debug)]
 pub(crate) struct BlockTree<Block>
 where
@@ -419,32 +426,34 @@ where
 {
     /// Tips of forks that have no descendants.
     ///
-    /// The current best block is at the front, the rest are in the order from most recently
-    /// updated towards the front to least recently at the back.
+    /// The current best block is at the front, also if it has descendants after
+    /// [`Self::set_best_block()`]. The rest are in the order from most recently updated towards
+    /// the front to least recently at the back.
     fork_tips: VecDeque<ForkTip>,
     /// Map from block root to block number.
     ///
     /// Is meant to be used in conjunction with `blocks`, where the block number gives the block
-    /// offset relative to the best block.
+    /// offset relative to the highest block.
     block_roots: HashMap<BlockRoot, BlockNumber, BuildHasherDefault<BlockRootHasher>>,
     /// List of blocks with the newest at the front.
     ///
-    /// The first element of the first entry corresponds to the best block.
+    /// The first element of the first entry corresponds to the best block, unless
+    /// [`Self::set_best_block()`] made a lower block the best one.
     ///
     /// It is expected that in most block numbers there will be exactly one block, some two,
     /// anything more than that will be very rare. The list of forks for a block number is
-    /// organized in such a way that the first entry at every block number corresponds to the
-    /// canonical version of the blockchain at any point in time.
+    /// organized in such a way that the first entry at every block number up to the best block
+    /// corresponds to the canonical version of the blockchain at any point in time.
     ///
     /// In other words, except while reading blocks in [`ClientDatabase::open()`], the block at
     /// block offset `n + 1` and fork offset `0` is always the parent of the block at block offset
-    /// `n` and fork offset `0`. New best blocks establish this with
+    /// `n` and fork offset `0`, from the best block on. New best blocks establish this with
     /// [`Self::adjust_ancestor_block_forks()`], other blocks are only appended at fork
     /// offset `1` or higher, and pruning never removes the block at fork offset `0`. Block offset
     /// [`ClientDatabaseInnerOptions::fork_pruning_block_offset()`] and deeper ones have no forks.
     ///
     /// A position within this data structure is called "block offset". This is an ephemeral value
-    /// and changes as new best blocks are added. Blocks at the same height are collectively called
+    /// and changes as higher blocks are added. Blocks at the same height are collectively called
     /// "block forks" and the position of the block within the same block height is called
     /// "fork offset". While fork offset `0` always corresponds to the canonical version of the
     /// blockchain, other offsets are not guaranteed to follow any particular ordering rules.
@@ -499,26 +508,44 @@ where
     /// The best block
     #[inline(always)]
     pub(crate) fn best_block(&self) -> &ClientDatabaseBlock<Block> {
+        self.block(&self.best_tip().root)
+            .expect("The best block is always present; qed")
+    }
+
+    /// The highest block number, above the best block after [`Self::set_best_block()`]
+    #[inline(always)]
+    pub(crate) fn highest_number(&self) -> BlockNumber {
         self.blocks
             .front()
             .expect("The best block is always present; qed")
-            .forks
-            .first()
-            .expect("The best block is always present; qed")
+            .number
+    }
+
+    /// The highest block number there was, also before opening (see
+    /// [`Self::replayed_best_number`]). Determines which blocks are final.
+    #[inline(always)]
+    fn highest_number_ever(&self) -> BlockNumber {
+        self.highest_number().max(self.replayed_best_number)
+    }
+
+    /// Block offset of blocks with `block_number`, `None` if it is above the highest block
+    #[inline(always)]
+    fn block_offset(&self, block_number: BlockNumber) -> Option<usize> {
+        let block_offset = self.highest_number().checked_sub(block_number)?;
+
+        Some(usize::cast_from(u64::from(block_offset)))
     }
 
     /// Block with `block_root`
     pub(crate) fn block(&self, block_root: &BlockRoot) -> Option<&ClientDatabaseBlock<Block>> {
         let block_number = *self.block_roots.get(block_root)?;
         let block_offset = self
-            .best_tip()
-            .number
-            .checked_sub(block_number)
+            .block_offset(block_number)
             .expect("Known block roots always have valid block offset; qed");
 
         let block = self
             .blocks
-            .get(usize::cast_from(u64::from(block_offset)))
+            .get(block_offset)
             .expect("Valid block offsets always have block entries; qed")
             .forks
             .iter()
@@ -538,18 +565,14 @@ where
         ancestor_block_number: BlockNumber,
         descendant_block_root: &BlockRoot,
     ) -> Option<&ClientDatabaseBlock<Block>> {
-        let best_number = self.best_tip().number;
-
-        let ancestor_block_offset =
-            usize::cast_from(u64::from(best_number.checked_sub(ancestor_block_number)?));
+        let ancestor_block_offset = self.block_offset(ancestor_block_number)?;
         let ancestor_block_candidates = &self.blocks.get(ancestor_block_offset)?.forks;
 
         let descendant_block_number = *self.block_roots.get(descendant_block_root)?;
         if ancestor_block_number > descendant_block_number {
             return None;
         }
-        let descendant_block_offset =
-            usize::cast_from(u64::from(best_number.checked_sub(descendant_block_number)?));
+        let descendant_block_offset = self.block_offset(descendant_block_number)?;
 
         // Range of blocks where the first item is expected to contain a descendant
         let mut blocks_range_iter = self.blocks.iter().enumerate().skip(descendant_block_offset);
@@ -564,11 +587,14 @@ where
             return Some(descendant_block);
         }
 
-        // If there are no forks at this level, then this is the canonical chain and ancestor
-        // block number we're looking for is the first block at the corresponding block number.
-        // Similarly, if there is just a single ancestor candidate and descendant exists, it must be
-        // the one we care about.
-        if descendant_block_candidates.len() == 1 || ancestor_block_candidates.len() == 1 {
+        // If there are no forks at this level, then this is the canonical chain (unless it is above
+        // the best block) and ancestor block number we're looking for is the first block at the
+        // corresponding block number. Similarly, if there is just a single ancestor candidate and
+        // descendant exists, it must be the one we care about.
+        if (descendant_block_candidates.len() == 1
+            && descendant_block_number <= self.best_tip().number)
+            || ancestor_block_candidates.len() == 1
+        {
             return ancestor_block_candidates.first();
         }
 
@@ -623,17 +649,18 @@ where
         self.referenced_block_below_horizon = None;
         let beacon_chain_block_details = <dyn Any>::downcast_ref::<OwnedBeaconChainBlock>(&block)
             .map(|block| BeaconChainBlockDetails::new(block.body.body(), []));
-        self.blocks.push_front(BlocksAtHeight::new(SmallVec::from([
-            ClientDatabaseBlock::InMemory {
+        self.blocks.push_front(BlocksAtHeight::new(
+            block_number,
+            SmallVec::from([ClientDatabaseBlock::InMemory {
                 block,
                 block_details,
                 beacon_chain_block_details,
-            },
-        ])));
+            }]),
+        ));
     }
 
-    /// Insert `block` as the new best block, then prune and confirm blocks (see the block lifecycle
-    /// in [`ClientDatabaseOptions`]) and prune outdated fork tips
+    /// Insert `block` above the highest block as the new best block, then prune and confirm blocks
+    /// (see the block lifecycle in [`ClientDatabaseOptions`]) and prune outdated fork tips
     ///
     /// [`ClientDatabaseOptions`]: crate::ClientDatabaseOptions
     pub(super) fn insert_new_best_block(
@@ -647,9 +674,8 @@ where
         let block_root = *header.root();
         let parent_root = header.prefix.parent_root;
 
-        // Adjust the relative order of forks to ensure the first index always corresponds to
-        // ancestors of the new best block
-        if !self.adjust_ancestor_block_forks(parent_root, AncestorBlockForksWalk::UntilCanonical) {
+        // The parent must be one of the highest blocks so far
+        if self.block_roots.get(&parent_root) != Some(&self.highest_number()) {
             return Err(PersistBlockError::MissingParent);
         }
 
@@ -657,28 +683,19 @@ where
             self.new_beacon_chain_block_details(&block, options.shard_confirmation_depth);
 
         // Store new block in the state
-        {
-            for (index, fork_tip) in self.fork_tips.iter_mut().enumerate() {
-                // Block's parent is no longer a fork tip, remove it
-                if fork_tip.root == parent_root {
-                    self.fork_tips.remove(index);
-                    break;
-                }
-            }
-
-            self.fork_tips.push_front(ForkTip {
-                number: block_number,
-                root: block_root,
-            });
-            self.block_roots.insert(block_root, block_number);
-            self.blocks.push_front(BlocksAtHeight::new(SmallVec::from([
-                ClientDatabaseBlock::InMemory {
-                    block,
-                    block_details,
-                    beacon_chain_block_details,
-                },
-            ])));
-        }
+        self.block_roots.insert(block_root, block_number);
+        self.blocks.push_front(BlocksAtHeight::new(
+            block_number,
+            SmallVec::from([ClientDatabaseBlock::InMemory {
+                block,
+                block_details,
+                beacon_chain_block_details,
+            }]),
+        ));
+        self.switch_best_chain(ForkTip {
+            number: block_number,
+            root: block_root,
+        });
 
         // The new best block shifted all block offsets by one, other blocks that reached the fork
         // pruning block offset could only become a part of the best chain with a reorg of
@@ -686,36 +703,33 @@ where
         // `ClientDatabaseOptions`)
         self.prune_non_canonical_blocks(options.fork_pruning_block_offset());
         self.confirm_canonical_block(block_number, options);
-        self.prune_outdated_fork_tips(block_number, options);
+        self.prune_outdated_fork_tips(options);
 
         Ok(())
     }
 
-    /// Insert `block`, which is not the new best block, as a fork block
+    /// Insert `block`, which is not above the highest block, as a fork block.
+    ///
+    /// Returns whether it became the best block. That only happens if it is higher than the best
+    /// block, so after [`Self::set_best_block()`].
     pub(super) fn insert_fork_block(
         &mut self,
         block: Block,
         block_details: BlockDetails,
         options: &ClientDatabaseInnerOptions,
-    ) -> Result<(), PersistBlockError> {
-        let best_number = self.best_tip().number;
+    ) -> Result<bool, PersistBlockError> {
         let header = block.header().header();
         let block_number = header.prefix.number;
         let block_root = *header.root();
 
-        let block_offset = usize::cast_from(u64::from(
-            best_number
-                .checked_sub(block_number)
-                .ok_or(PersistBlockError::MissingParent)?,
-        ));
+        let block_offset = self
+            .block_offset(block_number)
+            .ok_or(PersistBlockError::MissingParent)?;
 
         // A fork block at the fork pruning block offset or deeper could only become a part of the
         // best chain with a reorg of at least `block_confirmation_depth` blocks (see the block
         // lifecycle in `ClientDatabaseOptions`), also from the best block before opening
-        let replayed_block_offset = usize::cast_from(u64::from(
-            self.replayed_best_number.saturating_sub(block_number),
-        ));
-        if block_offset.max(replayed_block_offset) >= options.fork_pruning_block_offset() {
+        if self.final_block_offset(block_number) >= options.fork_pruning_block_offset() {
             return Err(PersistBlockError::OutsideAcceptableRange);
         }
 
@@ -728,6 +742,7 @@ where
         let beacon_chain_block_details =
             self.new_beacon_chain_block_details(&block, options.shard_confirmation_depth);
 
+        let is_new_best = block_number > self.best_tip().number;
         let blocks_at_height = self.blocks.get_mut(block_offset).ok_or_else(|| {
             error!(
                 %block_number,
@@ -739,23 +754,7 @@ where
             PersistBlockError::OutsideAcceptableRange
         })?;
 
-        for (index, fork_tip) in self.fork_tips.iter_mut().enumerate() {
-            // Block's parent is no longer a fork tip, remove it
-            if fork_tip.root == header.prefix.parent_root {
-                self.fork_tips.remove(index);
-                break;
-            }
-        }
-
-        // Insert at position 1, which means the most recent tip, which doesn't correspond to
-        // the best block
-        self.fork_tips.insert(
-            1,
-            ForkTip {
-                number: block_number,
-                root: block_root,
-            },
-        );
+        let parent_root = header.prefix.parent_root;
         self.block_roots.insert(block_root, block_number);
         blocks_at_height.forks.push(ClientDatabaseBlock::InMemory {
             block,
@@ -765,11 +764,105 @@ where
 
         // Forks at or below soft confirmation depth are not persisted here, such forks are only
         // imported as part of a chain that is about to become the best chain and are persisted by
-        // `State::insert_new_best_block()` once it does
+        // `State::insert_new_best_block()` once it is the highest one
 
-        self.prune_outdated_fork_tips(best_number, options);
+        let fork_tip = ForkTip {
+            number: block_number,
+            root: block_root,
+        };
+        if is_new_best {
+            self.switch_best_chain(fork_tip);
+        } else {
+            // Block's parent is no longer a fork tip
+            self.fork_tips
+                .retain(|fork_tip| fork_tip.root != parent_root);
+            // Insert at position 1, which means the most recent tip, which doesn't correspond to
+            // the best block
+            self.fork_tips.insert(1, fork_tip);
+        }
+
+        self.prune_outdated_fork_tips(options);
+
+        Ok(is_new_best)
+    }
+
+    /// Make the block with `block_root` the best one, usually a lower one.
+    ///
+    /// Blocks above it stay in memory as a fork. Block offsets don't change, so the same blocks are
+    /// final and confirmed as before. The next block that is higher than the best one becomes the
+    /// best block.
+    pub(super) fn set_best_block(
+        &mut self,
+        block_root: &BlockRoot,
+        options: &ClientDatabaseInnerOptions,
+    ) -> Result<(), SetBestBlockError> {
+        let block_number = *self
+            .block_roots
+            .get(block_root)
+            .ok_or(SetBestBlockError::UnknownBlockRoot)?;
+
+        // The block at the fork pruning block offset is the deepest one that fork blocks can have
+        // as their parent
+        if self.final_block_offset(block_number) > options.fork_pruning_block_offset() {
+            return Err(SetBestBlockError::OutsideAcceptableRange);
+        }
+
+        self.switch_best_chain(ForkTip {
+            number: block_number,
+            root: *block_root,
+        });
 
         Ok(())
+    }
+
+    /// Switch to the chain that ends with the known block `best_tip`: move its blocks to fork
+    /// offset `0` and `best_tip` to the front of fork tips
+    fn switch_best_chain(&mut self, best_tip: ForkTip) {
+        let block_offset = self
+            .block_offset(best_tip.number)
+            .expect("Known block roots always have valid block offset; qed");
+        let previous_best_block_offset = self
+            .block_offset(self.best_tip().number)
+            .expect("The best block is never above the highest block; qed");
+        let are_ancestors_known = self.adjust_ancestor_block_forks(
+            block_offset,
+            best_tip.root,
+            AncestorBlockForksWalk::UntilCanonical {
+                best_block_offset: previous_best_block_offset,
+            },
+        );
+        assert!(
+            are_ancestors_known,
+            "Ancestors of known blocks are known down to the oldest block; qed"
+        );
+
+        // The previous best block and the parent of `best_tip` may have descendants, then they are
+        // not fork tips anymore
+        let mut fork_tips = mem::take(&mut self.fork_tips);
+        fork_tips.retain(|fork_tip| fork_tip.root != best_tip.root && !self.has_children(fork_tip));
+        fork_tips.push_front(best_tip);
+        self.fork_tips = fork_tips;
+    }
+
+    /// Whether there are blocks with `fork_tip` as their parent
+    fn has_children(&self, fork_tip: &ForkTip) -> bool {
+        self.block_offset(fork_tip.number)
+            .and_then(|block_offset| block_offset.checked_sub(1))
+            .and_then(|child_block_offset| self.blocks.get(child_block_offset))
+            .is_some_and(|blocks_at_height| {
+                blocks_at_height
+                    .forks
+                    .iter()
+                    .any(|block| block.header().header().prefix.parent_root == fork_tip.root)
+            })
+    }
+
+    /// Block offset of blocks with `block_number` from the highest block there was, which decides
+    /// whether they are final
+    fn final_block_offset(&self, block_number: BlockNumber) -> usize {
+        usize::cast_from(u64::from(
+            self.highest_number_ever().saturating_sub(block_number),
+        ))
     }
 
     /// Beacon chain block details of `block` that is about to be inserted, `None` for blocks of
@@ -785,10 +878,8 @@ where
         let parent_block_offset = self
             .block_roots
             .get(&ancestor_root)
-            .and_then(|&parent_number| self.best_tip().number.checked_sub(parent_number))
-            .map_or(usize::MAX, |block_offset| {
-                usize::cast_from(u64::from(block_offset))
-            });
+            .and_then(|&parent_number| self.block_offset(parent_number))
+            .unwrap_or(usize::MAX);
         let ancestors = self
             .blocks
             .iter()
@@ -808,16 +899,19 @@ where
     }
 
     /// Adjust the relative order of forks to ensure the first index always corresponds to
-    /// `parent_block_root` and its ancestors.
+    /// `parent_block_root` at `first_block_offset` and its ancestors.
     ///
     /// Returns `true` on success and `false` if one of the parents was not found.
     #[must_use = "The return value indicates whether all parent blocks were found"]
     fn adjust_ancestor_block_forks(
         &mut self,
+        first_block_offset: usize,
         mut parent_block_root: BlockRoot,
         walk: AncestorBlockForksWalk,
     ) -> bool {
-        for (block_offset, parent_blocks) in self.blocks.iter_mut().enumerate() {
+        for (block_offset, parent_blocks) in
+            self.blocks.iter_mut().enumerate().skip(first_block_offset)
+        {
             if let AncestorBlockForksWalk::UpToBlockOffset { max_block_offset } = walk
                 && block_offset > max_block_offset
             {
@@ -843,7 +937,10 @@ where
             let fork_offset;
             (fork_offset, parent_block_root) = fork_offset_parent_block_root;
 
-            if fork_offset == 0 && matches!(walk, AncestorBlockForksWalk::UntilCanonical) {
+            if let AncestorBlockForksWalk::UntilCanonical { best_block_offset } = walk
+                && fork_offset == 0
+                && block_offset >= best_block_offset
+            {
                 // All older ancestors are already at fork offset `0` too
                 break;
             }
@@ -856,15 +953,18 @@ where
 
     /// Prune outdated fork tips that are too deep and have not been updated for a long time.
     ///
+    /// Does nothing while there are blocks above the best block, they may be needed again soon.
+    ///
     /// Note that actual headers, blocks and MMRs could remain if they are currently used by
     /// something or were already persisted on disk. With persisted blocks specifically, RAM usage
     /// implications are minimal, and we wouldn't want to re-download already stored blocks in case
     /// they end up being necessary later.
-    fn prune_outdated_fork_tips(
-        &mut self,
-        best_number: BlockNumber,
-        options: &ClientDatabaseInnerOptions,
-    ) {
+    fn prune_outdated_fork_tips(&mut self, options: &ClientDatabaseInnerOptions) {
+        let best_number = self.best_tip().number;
+        if best_number < self.highest_number() {
+            return;
+        }
+
         // These forks are just candidates because they will not be pruned if the reference count is
         // not 1, indicating they are still in use by something
         let mut candidate_forks_to_remove = Vec::with_capacity(options.max_fork_tips.get());
@@ -1133,11 +1233,6 @@ where
     ) -> Option<BlockNumber> {
         self.blocks
             .front()?
-            .forks
-            .first()?
-            .header()
-            .header()
-            .prefix
             .number
             .checked_sub(block_confirmation_depth)
     }
@@ -1150,10 +1245,7 @@ where
     /// `retention_horizon` must not be above the best block number, so the best block is kept.
     pub(crate) fn drop_blocks_below(&mut self, retention_horizon: BlockNumber) {
         while let Some(blocks_at_height) = self.blocks.back() {
-            let Some(oldest_block) = blocks_at_height.forks.first() else {
-                break;
-            };
-            if oldest_block.header().header().prefix.number >= retention_horizon {
+            if blocks_at_height.number >= retention_horizon {
                 break;
             }
 
@@ -1234,13 +1326,7 @@ where
         let mut maybe_best_number = self
             .blocks
             .front()
-            .and_then(|blocks_at_height| blocks_at_height.forks.first())
-            .map(|best_block| {
-                // Type inference is not working here for some reason
-                let header: &Block::Header = best_block.header();
-
-                header.header().prefix.number
-            });
+            .map(|blocks_at_height| blocks_at_height.number);
 
         // A block other than block 1 replaces block 0, like in `ClientDatabase::persist_block()`
         // when syncing on top of a fresh database
@@ -1270,13 +1356,15 @@ where
             if let Some(block_offset) = best_number.checked_sub(block_number) {
                 usize::cast_from(u64::from(block_offset))
             } else {
-                self.blocks.push_front(BlocksAtHeight::new(SmallVec::new()));
+                self.blocks
+                    .push_front(BlocksAtHeight::new(block_number, SmallVec::new()));
                 // Will insert a new block at the front
                 0
             }
         } else {
             // The starting block
-            self.blocks.push_front(BlocksAtHeight::new(SmallVec::new()));
+            self.blocks
+                .push_front(BlocksAtHeight::new(block_number, SmallVec::new()));
             // Will insert a new block at the front
             0
         };
@@ -1317,6 +1405,7 @@ where
                 .is_some_and(|blocks_at_height| blocks_at_height.forks.len() > 1)
             {
                 if !self.adjust_ancestor_block_forks(
+                    0,
                     block_root,
                     AncestorBlockForksWalk::UpToBlockOffset {
                         max_block_offset: fork_pruning_block_offset,
@@ -1352,15 +1441,10 @@ where
         options: &ClientDatabaseInnerOptions,
     ) -> Result<(), ClientDatabaseError> {
         for blocks_at_height in &mut self.blocks {
-            if let Some(block) = blocks_at_height.forks.first() {
-                // Type inference is not working here for some reason
-                let header: &Block::Header = block.header();
-
-                blocks_at_height.written = written_blocks
-                    .get(&header.header().prefix.number)
-                    .copied()
-                    .unwrap_or_default();
-            }
+            blocks_at_height.written = written_blocks
+                .get(&blocks_at_height.number)
+                .copied()
+                .unwrap_or_default();
         }
 
         if let Some(best_block) = self.blocks.front().and_then(|blocks_at_height| {
@@ -1377,6 +1461,7 @@ where
             // Block forks are in the order they were kept in, so all block offsets that may have
             // forks are adjusted
             if !self.adjust_ancestor_block_forks(
+                0,
                 block_root,
                 AncestorBlockForksWalk::UpToBlockOffset {
                     max_block_offset: options.fork_pruning_block_offset(),
@@ -1447,7 +1532,7 @@ where
     /// block number
     pub(super) fn start_writing_blocks(&mut self, writing_depth: BlockNumber) -> Vec<BlockToWrite> {
         // Blocks that were final before opening are still final
-        let best_number = self.best_tip().number.max(self.replayed_best_number);
+        let best_number = self.highest_number_ever();
         let mut blocks_to_write = Vec::new();
         for block_offset in self.writing_block_offsets(writing_depth) {
             let num_blocks_to_write_before = blocks_to_write.len();
@@ -1568,13 +1653,13 @@ where
         write_location: WriteLocation,
         block_confirmation_depth: BlockNumber,
     ) {
-        let Some(block_offset) = self.best_tip().number.checked_sub(block_number) else {
+        let Some(block_offset) = self.block_offset(block_number) else {
             return;
         };
-        let is_confirmed = block_offset >= block_confirmation_depth;
+        let is_confirmed = block_offset >= usize::cast_from(u64::from(block_confirmation_depth));
         let Some(block) = self
             .blocks
-            .get_mut(usize::cast_from(u64::from(block_offset)))
+            .get_mut(block_offset)
             .and_then(|blocks_at_height| {
                 blocks_at_height
                     .forks
