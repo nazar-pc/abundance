@@ -6,6 +6,7 @@ use ab_client_api::{
 };
 use ab_client_block_builder::BlockBuilder;
 use ab_client_block_builder::beacon_chain::BeaconChainBlockBuilder;
+use ab_client_consensus_common::super_segments::derive_super_segment_for_block;
 use ab_client_consensus_common::{ConsensusConstants, PotConsensusConstants};
 use ab_client_proof_of_time::PotNextSlotInput;
 use ab_client_proof_of_time::verifier::PotVerifier;
@@ -608,6 +609,36 @@ impl TestBeaconChain {
         );
 
         block_on(build_fut).unwrap().block
+    }
+
+    /// Add `block` that extends the best block without verifying it
+    pub(crate) fn add_block(&mut self, block: &OwnedBeaconChainBlock) {
+        let maybe_super_segment = derive_super_segment_for_block(
+            &self.chain,
+            self.chain.best_header().header().prefix.number,
+            &self.chain.best_root(),
+            CONSENSUS_CONSTANTS.block_confirmation_depth,
+            CONSENSUS_CONSTANTS.shard_confirmation_depth,
+        )
+        .unwrap();
+        self.chain.add_block(block, maybe_super_segment.as_ref());
+    }
+
+    /// Verifier that knows proof of time of all slots already
+    pub(crate) fn pot_verifier(&self) -> PotVerifier {
+        let pot_verifier = PotVerifier::new(1000);
+        let mut output = PotOutput::default();
+        for (slot, checkpoints) in (SlotNumber::ZERO..).zip(&self.checkpoints) {
+            let pot_input = PotNextSlotInput::derive(SLOT_ITERATIONS, slot, output, &None);
+            pot_verifier.inject_verified_checkpoints(
+                pot_input.seed,
+                pot_input.slot_iterations,
+                *checkpoints,
+            );
+            output = checkpoints.output();
+        }
+
+        pot_verifier
     }
 }
 

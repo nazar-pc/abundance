@@ -80,9 +80,6 @@ pub enum BeaconChainBlockVerificationError {
     /// Invalid PoT checkpoints
     #[error("Invalid PoT checkpoints")]
     InvalidPotCheckpoints,
-    /// Invalid proof of time
-    #[error("Invalid proof of time")]
-    InvalidProofOfTime,
 }
 
 impl From<BeaconChainBlockVerificationError> for BlockVerificationError {
@@ -219,9 +216,7 @@ fn check_proof_of_time(
             proof_of_time,
             parent_pot_parameters_change,
         ) {
-            return Err(BlockVerificationError::from(
-                BeaconChainBlockVerificationError::InvalidProofOfTime,
-            ));
+            return Err(BlockVerificationError::InvalidProofOfTime);
         }
     }
 

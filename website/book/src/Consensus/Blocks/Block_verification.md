@@ -166,9 +166,12 @@ header. A block with a different state root is rejected. [The state root] descri
 > **With shards**
 >
 > Intermediate and leaf shard blocks are checked against a wider solution range (see [Farming on many chains]), and the
-> farm must be assigned to the shard (see [Shard assignment]). A beacon chain block also has to follow rules for the
-> segments of shards that it includes (see [Sharded history]).
+> farm must be assigned to the shard (see [Shard assignment]). They have no consensus parameters and no checkpoints. The
+> beacon chain block they reference is checked instead, and their Proof-of-Time outputs are compared with those of the
+> beacon chain (see [The beacon chain reference]). A beacon chain block also has to follow rules for the segments of
+> shards that it includes (see [Sharded history]).
 
 [Farming on many chains]: ../Sharding/Farming_on_many_chains.md
 [Shard assignment]: ../Sharding/Shard_assignment.md
+[The beacon chain reference]: ../Sharding/Shard_blocks.md#the-beacon-chain-reference
 [Sharded history]: ../Sharding/Sharded_history.md

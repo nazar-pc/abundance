@@ -1,19 +1,23 @@
 use crate::BlockVerificationError;
 use crate::shared::{
-    BlockSlots, check_block_size, check_header_prefix, check_own_segments, derive_block_slots,
-    is_below_archiving_point,
+    BlockSlots, check_block_size, check_child_shard_proof_of_time, check_header_prefix,
+    check_own_segments, derive_block_slots, is_below_archiving_point,
 };
+use ab_client_proof_of_time::PotNextSlotInput;
+use ab_client_proof_of_time::verifier::PotVerifier;
 use ab_core_primitives::block::body::{IntermediateShardBlockInfo, OwnSegments};
+use ab_core_primitives::block::header::owned::OwnedBeaconChainHeader;
 use ab_core_primitives::block::header::{
-    BlockHeaderConsensusInfo, BlockHeaderFixedConsensusParameters, BlockHeaderPrefix,
-    BlockHeaderSeal, BlockHeaderWotsPlusCSeal, OwnedBlockHeaderConsensusParameters,
+    BlockHeaderConsensusInfo, BlockHeaderFixedConsensusParameters, BlockHeaderPotParametersChange,
+    BlockHeaderPrefix, BlockHeaderResult, BlockHeaderSeal, BlockHeaderWotsPlusCSeal,
+    OwnedBlockHeaderConsensusParameters,
 };
 use ab_core_primitives::block::owned::{GenericOwnedBlock, OwnedBeaconChainBlock};
 use ab_core_primitives::block::{
     BeaconChainBlock, BlockNumber, BlockRoot, BlockTimestamp, GenericBlock,
 };
 use ab_core_primitives::hashes::Blake3Hash;
-use ab_core_primitives::pot::{PotOutput, SlotNumber};
+use ab_core_primitives::pot::{PotOutput, PotParametersChange, SlotNumber};
 use ab_core_primitives::segments::{
     ArchivedBlockProgress, LastArchivedBlock, LocalSegmentIndex, SegmentHeader, SegmentRoot,
 };
@@ -346,4 +350,115 @@ fn block_size_up_to_max_block_size() {
         panic!("{result:?}");
     };
     assert_eq!((error_size, max_block_size), (size, size - 1));
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "Proving is too slow under Miri")]
+fn child_shard_proof_of_time_includes_entropy_injection_before_future_slot() {
+    // Slot          10   11   12   13   14   15   16
+    // Beacon chain  last
+    // Shard block             slot                future slot
+    // Entropy                      injected
+    const LAST_BEACON_CHAIN_SLOT: u64 = 10;
+    const SHARD_BLOCK_SLOT: u64 = 12;
+    let slot_iterations = NonZeroU32::new(16).unwrap();
+    let pot_parameters_change = PotParametersChange {
+        slot: SlotNumber::from(13),
+        slot_iterations: NonZeroU32::new(32).unwrap(),
+        entropy: Blake3Hash::new([1; _]),
+    };
+    let last_proof_of_time = PotOutput::from([10; _]);
+
+    // Proof of time at the slot and at the future slot of the shard block, which `pot_verifier`
+    // knows afterward
+    let prove = |pot_verifier: &PotVerifier, pot_parameters_change: Option<PotParametersChange>| {
+        let mut pot_input = PotNextSlotInput::derive(
+            slot_iterations,
+            SlotNumber::from(LAST_BEACON_CHAIN_SLOT),
+            last_proof_of_time,
+            &pot_parameters_change,
+        );
+        let outputs = iter::repeat_with(|| {
+            let output = pot_verifier
+                .get_checkpoints(pot_input.slot_iterations, pot_input.seed)
+                .unwrap()
+                .output();
+            pot_input = PotNextSlotInput::derive(
+                pot_input.slot_iterations,
+                pot_input.slot,
+                output,
+                &pot_parameters_change,
+            );
+            output
+        })
+        .take(6)
+        .collect::<Vec<_>>();
+
+        (outputs[1], outputs[5])
+    };
+    let pot_verifier = PotVerifier::new(100);
+    let (proof_of_time, future_proof_of_time) = prove(&pot_verifier, Some(pot_parameters_change));
+    let (same_proof_of_time, other_future_proof_of_time) = prove(&pot_verifier, None);
+    assert_eq!(proof_of_time, same_proof_of_time);
+    assert_ne!(future_proof_of_time, other_future_proof_of_time);
+
+    let last_beacon_chain_header = OwnedBeaconChainHeader::from_parts(
+        &BlockHeaderPrefix {
+            number: BlockNumber::ONE,
+            shard_index: ShardIndex::BEACON_CHAIN,
+            padding_0: [0; _],
+            timestamp: BlockTimestamp::default(),
+            parent_root: BlockRoot::default(),
+            mmr_root: Blake3Hash::default(),
+        },
+        &BlockHeaderResult {
+            body_root: Blake3Hash::default(),
+            state_root: Blake3Hash::default(),
+        },
+        &BlockHeaderConsensusInfo {
+            slot: SlotNumber::from(LAST_BEACON_CHAIN_SLOT),
+            proof_of_time: last_proof_of_time,
+            future_proof_of_time: PotOutput::default(),
+            solution: Solution::genesis_solution(),
+        },
+        &Blake3Hash::default(),
+        &OwnedBlockHeaderConsensusParameters {
+            fixed_parameters: BlockHeaderFixedConsensusParameters {
+                solution_range: SolutionRange::MAX,
+                slot_iterations,
+                num_shards: NumShards::new(NonZeroU16::MIN, NonZeroU16::MIN).unwrap(),
+            },
+            super_segment_root: None,
+            next_solution_range: None,
+            pot_parameters_change: Some(BlockHeaderPotParametersChange::from(
+                pot_parameters_change,
+            )),
+        },
+    )
+    .unwrap()
+    .with_seal(BlockHeaderSeal::WotsPlusC(
+        &BlockHeaderWotsPlusCSeal::default(),
+    ));
+    let check = |pot_verifier: &PotVerifier, future_proof_of_time: PotOutput| {
+        check_child_shard_proof_of_time(
+            pot_verifier,
+            SlotNumber::from(BLOCK_AUTHORING_DELAY),
+            last_beacon_chain_header.header(),
+            SlotNumber::from(SHARD_BLOCK_SLOT),
+            proof_of_time,
+            future_proof_of_time,
+        )
+    };
+
+    assert_matches!(check(&pot_verifier, future_proof_of_time), Ok(()));
+    // Valid proofs without the entropy are not a part of the proof of time chain
+    assert_matches!(
+        check(&pot_verifier, other_future_proof_of_time),
+        Err(BlockVerificationError::InvalidProofOfTime)
+    );
+    // Nothing is computed if proofs are not known yet
+    assert_matches!(
+        check(&PotVerifier::new(100), future_proof_of_time),
+        Err(BlockVerificationError::UnknownProofOfTime)
+    );
 }

@@ -5,9 +5,10 @@ use crate::BlockVerificationError;
 use ab_client_api::BeaconChainInfo;
 use ab_client_consensus_common::ConsensusConstants;
 use ab_client_proof_of_time::PotNextSlotInput;
+use ab_client_proof_of_time::verifier::PotVerifier;
 use ab_core_primitives::block::body::OwnSegments;
 use ab_core_primitives::block::header::{
-    BlockHeaderPrefix, BlockHeaderSeal, OwnedBlockHeaderConsensusParameters,
+    BeaconChainHeader, BlockHeaderPrefix, BlockHeaderSeal, OwnedBlockHeaderConsensusParameters,
 };
 use ab_core_primitives::block::owned::GenericOwnedBlock;
 use ab_core_primitives::block::{BlockNumber, BlockRoot, BlockTimestamp};
@@ -215,6 +216,72 @@ pub(crate) fn derive_next_pot_input(
         .unwrap_or(consensus_parameters.fixed_parameters.slot_iterations);
 
     PotNextSlotInput::derive(slot_iterations, slot, output, &pot_parameters_change)
+}
+
+/// Check that proofs of time of a child shard block extend the proof of time chain of the beacon
+/// chain.
+///
+/// `last_beacon_chain_header` is the header of the last beacon chain block with a slot below
+/// `shard_block_slot`. The parent of the shard block was checked against the same proof of time
+/// chain, so proofs of time of the shard block extend the ones of its parent too.
+///
+/// Expects that `pot_verifier` has verified proofs up to the future slot of the shard block
+/// already, see [`BlockVerification::verify_concurrent()`]. Returns
+/// [`BlockVerificationError::UnknownProofOfTime`] otherwise.
+///
+/// [`BlockVerification::verify_concurrent()`]: crate::BlockVerification::verify_concurrent
+pub(crate) fn check_child_shard_proof_of_time(
+    pot_verifier: &PotVerifier,
+    block_authoring_delay: SlotNumber,
+    last_beacon_chain_header: &BeaconChainHeader<'_>,
+    shard_block_slot: SlotNumber,
+    shard_block_proof_of_time: PotOutput,
+    shard_block_future_proof_of_time: PotOutput,
+) -> Result<(), BlockVerificationError> {
+    let beacon_chain_slot = last_beacon_chain_header.consensus_info.slot;
+    let beacon_chain_proof_of_time = last_beacon_chain_header.consensus_info.proof_of_time;
+    // This is the last beacon chain block before the shard block, so its header has every change of
+    // parameters that can matter here. A later beacon chain block could only announce a change that
+    // takes effect after the future slot of the shard block.
+    let beacon_chain_consensus_parameters =
+        OwnedBlockHeaderConsensusParameters::from(last_beacon_chain_header.consensus_parameters());
+    let pot_parameters_change = beacon_chain_consensus_parameters
+        .pot_parameters_change
+        .map(PotParametersChange::from);
+
+    // From the slot of the beacon chain block to the slot of the shard block
+    let expected_proof_of_time = pot_verifier
+        .try_get_output(
+            derive_next_pot_input(
+                beacon_chain_slot,
+                beacon_chain_proof_of_time,
+                &beacon_chain_consensus_parameters,
+            ),
+            shard_block_slot - beacon_chain_slot,
+            pot_parameters_change,
+        )
+        .ok_or(BlockVerificationError::UnknownProofOfTime)?;
+    if shard_block_proof_of_time != expected_proof_of_time {
+        return Err(BlockVerificationError::InvalidProofOfTime);
+    }
+
+    // From the slot of the shard block to its future slot
+    let expected_future_proof_of_time = pot_verifier
+        .try_get_output(
+            derive_next_pot_input(
+                shard_block_slot,
+                shard_block_proof_of_time,
+                &beacon_chain_consensus_parameters,
+            ),
+            block_authoring_delay,
+            pot_parameters_change,
+        )
+        .ok_or(BlockVerificationError::UnknownProofOfTime)?;
+    if shard_block_future_proof_of_time != expected_future_proof_of_time {
+        return Err(BlockVerificationError::InvalidProofOfTime);
+    }
+
+    Ok(())
 }
 
 /// History size that solutions of beacon chain block `block_number` are checked against, which
