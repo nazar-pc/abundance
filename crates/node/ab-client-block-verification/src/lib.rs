@@ -15,7 +15,8 @@ use ab_core_primitives::block::header::owned::GenericOwnedBlockHeader;
 use ab_core_primitives::block::owned::GenericOwnedBlock;
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pot::SlotNumber;
-use ab_core_primitives::segments::{LocalSegmentIndex, SegmentRoot};
+use ab_core_primitives::segments::{LocalSegmentIndex, SegmentIndex, SegmentRoot};
+use ab_core_primitives::solutions::SolutionVerifyError;
 
 type GenericHeader<'a, Block> =
     <<Block as GenericOwnedBlock>::Header as GenericOwnedBlockHeader>::Header<'a>;
@@ -68,6 +69,22 @@ pub enum BlockVerificationError {
         actual_first_local_segment_index: Option<LocalSegmentIndex>,
         /// Actual segment roots (invalid)
         actual_segment_roots: Vec<SegmentRoot>,
+    },
+    /// Super segment header that the history size is derived from not found
+    #[error("Previous super segment header not found")]
+    PreviousSuperSegmentHeaderNotFound,
+    /// Super segment of the solution's piece not found
+    #[error("Super segment of the solution's piece in segment {segment_index} not found")]
+    SolutionSuperSegmentNotFound {
+        /// Segment index of the piece the solution's sector requires
+        segment_index: SegmentIndex,
+    },
+    /// Solution error
+    #[error("Solution error: {error}")]
+    SolutionError {
+        /// Solution error
+        #[from]
+        error: SolutionVerifyError,
     },
     /// Shard membership entropy source error
     #[error("Shard membership entropy source error: {error}")]

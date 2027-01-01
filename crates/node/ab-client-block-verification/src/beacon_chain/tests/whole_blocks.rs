@@ -226,8 +226,8 @@ fn beacon_chain_error<T>(
 }
 
 fn solution_error<T>(result: Result<T, BlockVerificationError>) -> SolutionVerifyError {
-    match beacon_chain_error(result) {
-        BeaconChainBlockVerificationError::SolutionError { error } => error,
+    match result.err().unwrap() {
+        BlockVerificationError::SolutionError { error } => error,
         error => panic!("Unexpected error {error:?}"),
     }
 }

@@ -2,8 +2,8 @@
 mod tests;
 
 use crate::shared::{
-    BlockSlots, check_block_size, check_header_prefix, check_own_segments, derive_block_slots,
-    is_below_archiving_point,
+    BlockSlots, check_block_size, check_header_prefix, check_own_segments, check_solution_piece,
+    derive_block_slots, derive_next_pot_input, history_size_before, is_below_archiving_point,
 };
 use crate::{BlockVerification, BlockVerificationError, GenericHeader};
 use ab_client_api::{BeaconChainInfo, BlockOrigin, ChainSyncStatus};
@@ -25,13 +25,9 @@ use ab_core_primitives::block::owned::OwnedBeaconChainBlock;
 use ab_core_primitives::block::{BlockNumber, BlockRoot};
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pot::{PotCheckpoints, PotOutput, PotParametersChange, SlotNumber};
-use ab_core_primitives::sectors::SectorId;
-use ab_core_primitives::segments::{HistorySize, SegmentIndex, SuperSegment, SuperSegmentRoot};
+use ab_core_primitives::segments::{SuperSegment, SuperSegmentRoot};
 use ab_core_primitives::shard::ShardIndex;
-use ab_core_primitives::solutions::{
-    ShardRotationIndex, SolutionVerifyError, SolutionVerifyPieceParams,
-    SolutionVerifyStatelessParams,
-};
+use ab_core_primitives::solutions::{ShardRotationIndex, SolutionVerifyStatelessParams};
 use ab_proof_of_space::Table;
 use cast_as::CastFrom;
 use rand::prelude::*;
@@ -73,18 +69,6 @@ pub enum BeaconChainBlockVerificationError {
         /// Actual consensus parameters
         actual: Box<OwnedBlockHeaderConsensusParameters>,
     },
-    /// Missing a super segment in the first block
-    #[error("Missing super segment in the first block")]
-    MissingSuperSegmentInFirstBlock,
-    /// Previous super segment header not found
-    #[error("Previous super segment header not found")]
-    PreviousSuperSegmentHeaderNotFound,
-    /// Super segment of the solution's piece not found
-    #[error("Super segment of the solution's piece in segment {segment_index} not found")]
-    SolutionSuperSegmentNotFound {
-        /// Segment index of the piece the solution's sector requires
-        segment_index: SegmentIndex,
-    },
     /// Invalid super segment root
     #[error("Invalid super segment root: expected {expected:?}, actual {actual:?}")]
     InvalidSuperSegmentRoot {
@@ -99,13 +83,6 @@ pub enum BeaconChainBlockVerificationError {
     /// Invalid proof of time
     #[error("Invalid proof of time")]
     InvalidProofOfTime,
-    /// Solution error
-    #[error("Solution error: {error}")]
-    SolutionError {
-        /// Solution error
-        #[from]
-        error: SolutionVerifyError,
-    },
 }
 
 impl From<BeaconChainBlockVerificationError> for BlockVerificationError {
@@ -171,19 +148,11 @@ fn check_proof_of_time(
         ));
     }
 
-    // Calculate slot iterations as of parent future slot
-    let slot_iterations = parent_pot_parameters_change
-        .and_then(|parameters_change| {
-            (parameters_change.slot <= parent_future_slot)
-                .then_some(parameters_change.slot_iterations)
-        })
-        .unwrap_or(parent_consensus_parameters.fixed_parameters.slot_iterations);
     // Derive inputs to the slot, which follows the parent future slot
-    let mut pot_input = PotNextSlotInput::derive(
-        slot_iterations,
+    let mut pot_input = derive_next_pot_input(
         parent_future_slot,
         parent_future_proof_of_time,
-        &parent_pot_parameters_change,
+        parent_consensus_parameters,
     );
 
     // Collect all the data we will use for verification so we can process it in parallel
@@ -237,18 +206,11 @@ fn check_proof_of_time(
 
     // Make sure proof of time of this block correctly extends proof of time of the parent block
     {
-        // Calculate slot iterations as of the parent slot
-        let slot_iterations = parent_pot_parameters_change
-            .and_then(|parameters_change| {
-                (parameters_change.slot <= parent_slot).then_some(parameters_change.slot_iterations)
-            })
-            .unwrap_or(parent_consensus_parameters.fixed_parameters.slot_iterations);
         // Derive inputs to the slot, which follows the parent slot
-        let pot_input = PotNextSlotInput::derive(
-            slot_iterations,
+        let pot_input = derive_next_pot_input(
             parent_slot,
             parent_proof_of_time,
-            &parent_pot_parameters_change,
+            parent_consensus_parameters,
         );
 
         if !pot_verifier.is_output_valid(
@@ -511,23 +473,20 @@ where
         )?;
 
         // Verify that the solution is valid (stateless half)
-        consensus_info
-            .solution
-            .verify_stateless::<PosTable>(
-                slot,
-                &self.genesis_root,
-                shard_rotation_index,
-                header.seal,
-                &header.pre_seal_hash(),
-                &SolutionVerifyStatelessParams {
-                    shard_index: ShardIndex::BEACON_CHAIN,
-                    proof_of_time: consensus_info.proof_of_time,
-                    solution_range,
-                    shard_membership_entropy,
-                    num_shards,
-                },
-            )
-            .map_err(BeaconChainBlockVerificationError::from)?;
+        consensus_info.solution.verify_stateless::<PosTable>(
+            slot,
+            &self.genesis_root,
+            shard_rotation_index,
+            header.seal,
+            &header.pre_seal_hash(),
+            &SolutionVerifyStatelessParams {
+                shard_index: ShardIndex::BEACON_CHAIN,
+                proof_of_time: consensus_info.proof_of_time,
+                solution_range,
+                shard_membership_entropy,
+                num_shards,
+            },
+        )?;
 
         check_proof_of_time(
             &self.pot_verifier,
@@ -617,86 +576,28 @@ where
                 self.consensus_constants.shard_rotation_interval,
                 self.consensus_constants.shard_rotation_delay,
             );
-            let pre_seal_hash = header.pre_seal_hash();
-            // Only used to look up the inputs of piece verification, which recomputes the root
-            // from the solution and the seal itself
-            let farm_commitments_root = consensus_info
-                .solution
-                .farm_commitments_root(
-                    &self.genesis_root,
-                    shard_rotation_index,
-                    header.seal,
-                    &pre_seal_hash,
-                )
-                .ok_or(BeaconChainBlockVerificationError::from(
-                    SolutionVerifyError::InvalidSeal,
-                ))?;
 
-            let solution = &consensus_info.solution;
-
-            let (current_history_size, solution_super_segment_header) = if block_number
-                == BlockNumber::ONE
-            {
-                // With history size one the piece is in the genesis segment, which is in the super
-                // segment this block creates
-                let latest_super_segment = maybe_super_segment
-                    .as_ref()
-                    .ok_or(BeaconChainBlockVerificationError::MissingSuperSegmentInFirstBlock)?;
-
-                (HistorySize::ONE, latest_super_segment.header)
-            } else {
-                let max_segment_index = self
-                    .chain_info
-                    .previous_super_segment_header(block_number)
-                    .ok_or(BeaconChainBlockVerificationError::PreviousSuperSegmentHeaderNotFound)?
-                    .max_segment_index
-                    .as_inner();
-                let current_history_size = HistorySize::from(max_segment_index);
-
-                let segment_index = SectorId::new(
-                    &farm_commitments_root,
-                    solution.sector_index,
-                    solution.history_size,
-                )
-                .derive_piece_index(
-                    solution.piece_offset,
-                    solution.history_size,
-                    self.consensus_constants.max_pieces_in_sector.get(),
-                    self.consensus_constants.recent_segments,
-                    self.consensus_constants.recent_history_fraction,
-                )
-                .segment_index();
-                let solution_super_segment_header = self
-                    .chain_info
-                    .get_super_segment_header_for_segment_index(segment_index)
-                    .ok_or(
-                        BeaconChainBlockVerificationError::SolutionSuperSegmentNotFound {
-                            segment_index,
-                        },
-                    )?;
-
-                (current_history_size, solution_super_segment_header)
-            };
-
-            solution
-                .verify_piece(
-                    &self.genesis_root,
-                    shard_rotation_index,
-                    header.seal,
-                    &pre_seal_hash,
-                    &SolutionVerifyPieceParams {
-                        max_pieces_in_sector: self.consensus_constants.max_pieces_in_sector.get(),
-                        super_segment_root: solution_super_segment_header.root,
-                        num_segments: solution_super_segment_header.num_segments,
-                        max_segment_index: solution_super_segment_header
-                            .max_segment_index
-                            .as_inner(),
-                        recent_segments: self.consensus_constants.recent_segments,
-                        recent_history_fraction: self.consensus_constants.recent_history_fraction,
-                        current_history_size,
-                    },
-                )
-                .map_err(BeaconChainBlockVerificationError::from)?;
+            check_solution_piece(
+                &self.consensus_constants,
+                &self.genesis_root,
+                shard_rotation_index,
+                &consensus_info.solution,
+                header.seal,
+                &header.pre_seal_hash(),
+                history_size_before(&self.chain_info, block_number)?,
+                |segment_index| {
+                    if block_number == BlockNumber::ONE {
+                        // With history size one the piece is in the genesis segment, which is in
+                        // the super segment this block creates
+                        maybe_super_segment
+                            .as_ref()
+                            .map(|super_segment| super_segment.header)
+                    } else {
+                        self.chain_info
+                            .get_super_segment_header_for_segment_index(segment_index)
+                    }
+                },
+            )?;
         }
 
         self.check_body(
