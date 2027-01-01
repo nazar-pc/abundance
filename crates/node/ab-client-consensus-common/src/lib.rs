@@ -1,5 +1,6 @@
 pub mod consensus_parameters;
 pub mod state;
+pub mod super_segments;
 #[cfg(test)]
 mod test_utils;
 

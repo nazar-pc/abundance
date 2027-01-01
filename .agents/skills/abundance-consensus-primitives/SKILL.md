@@ -107,8 +107,8 @@ extra stack as possible:
 ## Super segments and shard segments
 
 The book's `Consensus/Sharding/Sharded_history.md` describes how segments of shards are confirmed on the beacon chain,
-and rustdoc of `derive_super_segment_for_block()` and `check_shard_segments()` in `ab-client-consensus-common` has the
-details. On top of that:
+and rustdoc of `derive_super_segment_for_block()` and `check_beacon_chain_shard_segments()` in
+`ab-client-consensus-common` has the details. On top of that:
 
 - Recent blocks may differ between forks, so they are always read through the ancestry of the block being verified
   (`shard_segment_roots()` takes a descendant root), never by number on the best chain. Super segments themselves don't

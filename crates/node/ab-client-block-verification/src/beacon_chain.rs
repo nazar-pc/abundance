@@ -9,10 +9,13 @@ use crate::{BlockVerification, BlockVerificationError, GenericHeader};
 use ab_client_api::{BeaconChainInfo, BlockOrigin, ChainSyncStatus};
 use ab_client_consensus_common::ConsensusConstants;
 use ab_client_consensus_common::consensus_parameters::{
-    CheckShardSegmentsError, DeriveConsensusParametersChainInfo, DeriveConsensusParametersError,
-    DeriveSuperSegmentForBlockError, ShardMembershipEntropySourceChainInfo, SolutionParameters,
-    check_shard_segments, derive_consensus_parameters, derive_solution_parameters,
-    derive_super_segment_for_block,
+    DeriveConsensusParametersChainInfo, DeriveConsensusParametersError,
+    ShardMembershipEntropySourceChainInfo, SolutionParameters, derive_consensus_parameters,
+    derive_solution_parameters,
+};
+use ab_client_consensus_common::super_segments::{
+    CheckBeaconChainShardSegmentsError, DeriveSuperSegmentForBlockError,
+    check_beacon_chain_shard_segments, derive_super_segment_for_block,
 };
 use ab_client_proof_of_time::PotNextSlotInput;
 use ab_client_proof_of_time::verifier::PotVerifier;
@@ -60,7 +63,7 @@ pub enum BeaconChainBlockVerificationError {
     ShardSegmentsCheck {
         /// Shard segments check error
         #[from]
-        error: CheckShardSegmentsError,
+        error: CheckBeaconChainShardSegmentsError,
     },
     /// Invalid consensus parameters
     #[error("Invalid consensus parameters: expected {expected:?}, actual {actual:?}")]
@@ -417,7 +420,7 @@ where
         // TODO: Check headers of intermediate shard blocks included in the body, like continuity of
         //  their block numbers and parent links
 
-        check_shard_segments(
+        check_beacon_chain_shard_segments(
             &self.chain_info,
             block_number,
             parent_block_root,
