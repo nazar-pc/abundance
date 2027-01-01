@@ -1,4 +1,4 @@
-colorScheme = "congo"
+colorScheme = "abundance"
 defaultAppearance = "dark"
 autoSwitchAppearance = true
 enableSearch = false
@@ -31,6 +31,7 @@ cardViewScreenWidth = false
 layoutBackgroundBlur = false
 
 [article]
+contentWidth = "full"
 showDate = true
 showViews = false
 showLikes = false
