@@ -55,6 +55,8 @@ const CONSENSUS_CONSTANTS: ConsensusConstants = ConsensusConstants {
     // TODO: Reduced values just for testing to hit potential bugs sooner
     // shard_rotation_delay: BlockNumber::from(200),
     shard_rotation_delay: BlockNumber::from(20),
+    min_beacon_chain_reference_depth: BlockNumber::from(2),
+    max_beacon_chain_reference_depth: BlockNumber::from(8),
 };
 
 const {
@@ -103,6 +105,13 @@ const {
     assert!(
         u64::from(CONSENSUS_CONSTANTS.shard_rotation_delay)
             >= u64::from(CONSENSUS_CONSTANTS.block_confirmation_depth)
+    );
+    // There must be beacon chain blocks that shard blocks can reference, and proof of time of shard
+    // blocks extends a beacon chain block after the referenced one
+    assert!(u64::from(CONSENSUS_CONSTANTS.min_beacon_chain_reference_depth) > 0);
+    assert!(
+        u64::from(CONSENSUS_CONSTANTS.min_beacon_chain_reference_depth)
+            <= u64::from(CONSENSUS_CONSTANTS.max_beacon_chain_reference_depth)
     );
     // There must be at least two sets of farmers producing shard blocks before confirmation
     assert!(

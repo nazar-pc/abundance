@@ -1,20 +1,19 @@
+use crate::PotConsensusConstants;
 use crate::consensus_parameters::{
     DeriveConsensusParametersChainInfo, DeriveConsensusParametersConsensusInfo,
     ShardMembershipEntropySourceChainInfo, SolutionParameters, derive_pot_info,
     derive_solution_parameters, derive_solution_ranges, shard_membership_entropy_source,
 };
-use crate::test_utils::{MockBeaconChain, beacon_chain_header};
-use crate::{ConsensusConstants, PotConsensusConstants};
+use crate::test_utils::{MockBeaconChain, beacon_chain_header, consensus_constants};
 use ab_client_api::ChainInfo;
-use ab_core_primitives::block::{BlockNumber, BlockRoot, BlockTimestamp};
+use ab_core_primitives::block::{BlockNumber, BlockRoot};
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pieces::RecordChunk;
-use ab_core_primitives::pot::{PotOutput, PotParametersChange, SlotDuration, SlotNumber};
-use ab_core_primitives::segments::HistorySize;
+use ab_core_primitives::pot::{PotOutput, PotParametersChange, SlotNumber};
 use ab_core_primitives::solutions::{ShardRotationIndex, SolutionRange};
 use cast_as::CastFrom;
 use std::iter;
-use std::num::{NonZeroU8, NonZeroU16, NonZeroU32};
+use std::num::{NonZeroU8, NonZeroU32};
 
 /// Add `num_blocks` blocks on top of `parent_root` and return their roots
 fn add_chain(
@@ -102,25 +101,6 @@ fn solution_parameters_are_for_child_block() {
     }
 
     // Rotation 1 starts at block 14 with entropy from block 10
-    let consensus_constants = ConsensusConstants {
-        block_confirmation_depth: BlockNumber::from(5),
-        shard_confirmation_depth: BlockNumber::from(2),
-        block_authoring_delay: SlotNumber::from(4),
-        pot: PotConsensusConstants {
-            entropy_injection_interval: BlockNumber::from(100),
-            entropy_injection_lookback_depth: NonZeroU8::MIN,
-            entropy_injection_delay: SlotNumber::from(15),
-        },
-        retarget_interval: BlockNumber::from(100),
-        slot_probability: (1, 2),
-        slot_duration: SlotDuration::from_millis(1000),
-        recent_segments: HistorySize::ONE,
-        recent_history_fraction: (HistorySize::ONE, HistorySize::ONE),
-        max_pieces_in_sector: NonZeroU16::MIN,
-        max_block_timestamp_drift: BlockTimestamp::default(),
-        shard_rotation_interval: BlockNumber::from(10),
-        shard_rotation_delay: BlockNumber::from(4),
-    };
     let next_solution_range = SolutionRange::new(1000).unwrap();
 
     let cases = [
@@ -132,13 +112,14 @@ fn solution_parameters_are_for_child_block() {
         let parent_header = beacon_chain_header(
             BlockNumber::from(parent_number),
             BlockRoot::default(),
+            SlotNumber::ZERO,
             PotOutput::default(),
             next_solution_range,
         );
         let parent_header = parent_header.header();
 
         assert_eq!(
-            derive_solution_parameters(&consensus_constants, &ChainInfo, parent_header).unwrap(),
+            derive_solution_parameters(&consensus_constants(), &ChainInfo, parent_header).unwrap(),
             SolutionParameters {
                 solution_range,
                 num_shards: parent_header

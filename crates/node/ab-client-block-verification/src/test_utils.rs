@@ -73,6 +73,8 @@ pub(crate) const CONSENSUS_CONSTANTS: ConsensusConstants = ConsensusConstants {
     max_block_timestamp_drift: BlockTimestamp::from_millis(30_000),
     shard_rotation_interval: BlockNumber::from(10),
     shard_rotation_delay: BlockNumber::from(5),
+    min_beacon_chain_reference_depth: BlockNumber::from(2),
+    max_beacon_chain_reference_depth: BlockNumber::from(8),
 };
 
 /// Segment of history whose pieces are the same except for their position.

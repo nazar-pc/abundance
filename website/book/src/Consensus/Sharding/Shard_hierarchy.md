@@ -80,5 +80,18 @@ Every node computes block 0 of a shard itself, from the shard index and the beac
 Like the genesis block of the beacon chain, no farm produces it and it isn't verified like other blocks. The beacon
 chain genesis block creates the shards that exist from the start.
 
-<!-- TODO: describe the contents of block 0, and which beacon chain block creates a shard that is added later, once it
-     is decided -->
+Block 0 consists of:
+
+- The slot, the Proof-of-Time outputs and the timestamp are the ones of the beacon chain block that created the shard.
+- This beacon chain block is also the one it references (see [The beacon chain reference]).
+- The rest is like in the [genesis block]: a placeholder solution, a seal of zero bytes, an empty body and no parent.
+
+So block 0 is different for every shard, and block 1 follows the same rules as any other block. Block 1 can't reference
+an older beacon chain block than block 0 does, so it has to wait until the block that created the shard is deep enough
+to be referenced.
+
+[The beacon chain reference]: Shard_blocks.md#the-beacon-chain-reference
+[genesis block]: ../Blocks/Genesis_and_bootstrap.md#the-genesis-block
+
+<!-- TODO: describe which beacon chain block creates a shard that is added later, once it is decided, and the initial
+     state once it is specified -->

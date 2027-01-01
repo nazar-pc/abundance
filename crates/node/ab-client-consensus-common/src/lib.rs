@@ -1,3 +1,4 @@
+pub mod child_shard_blocks;
 pub mod consensus_parameters;
 pub mod state;
 pub mod super_segments;
@@ -107,6 +108,16 @@ pub struct ConsensusConstants {
     /// Delay after shard assignment is revealed before it actually takes effect (essentially the
     /// amount of time for a node to sync the corresponding shard).
     pub shard_rotation_delay: BlockNumber,
+    /// Min depth of the beacon chain block that an intermediate or leaf shard block references.
+    ///
+    /// The last beacon chain block with a slot below the slot of the shard block has depth 0. More
+    /// recent blocks are replaced too often, and shard blocks that reference them are lost then.
+    pub min_beacon_chain_reference_depth: BlockNumber,
+    /// Max depth of the beacon chain block that an intermediate or leaf shard block references.
+    ///
+    /// The reference decides the shard rotation, so this limits for how long farmers can continue
+    /// on a shard after the rotation has ended.
+    pub max_beacon_chain_reference_depth: BlockNumber,
 }
 
 /// Notification with information about the block that is about to be imported and acknowledgement
