@@ -61,102 +61,6 @@ impl PotVerifier {
         slot_iterations: NonZeroU32,
         seed: PotSeed,
     ) -> Option<PotCheckpoints> {
-        self.calculate_checkpoints(slot_iterations, seed, true)
-    }
-
-    /// Try to get checkpoints quickly without waiting for potentially locked mutex or proving
-    pub fn try_get_checkpoints(
-        &self,
-        slot_iterations: NonZeroU32,
-        seed: PotSeed,
-    ) -> Option<PotCheckpoints> {
-        let cache_key = CacheKey {
-            seed,
-            slot_iterations,
-        };
-
-        self.cache
-            .lock()
-            .get(&cache_key)
-            .and_then(|value| value.checkpoints.try_lock()?.as_ref().copied())
-    }
-
-    /// Verify sequence of proofs of time that covers `slots` slots starting at `slot` with provided
-    /// initial `seed`.
-    ///
-    /// In case `maybe_parameters_change` is present, it will not affect provided `seed` and
-    /// `slot_iterations`, meaning if parameters change occurred at `slot`, provided `seed` and
-    /// `slot_iterations` must already account for that.
-    ///
-    /// NOTE: Potentially much slower than checkpoints, prefer [`Self::verify_checkpoints()`]
-    /// whenever possible.
-    pub fn is_output_valid(
-        &self,
-        input: PotNextSlotInput,
-        slots: SlotNumber,
-        output: PotOutput,
-        maybe_parameters_change: Option<PotParametersChange>,
-    ) -> bool {
-        self.is_output_valid_internal(input, slots, output, maybe_parameters_change, true)
-    }
-
-    /// Does the same verification as [`Self::is_output_valid()`] except it relies on proofs being
-    /// pre-validated before and will return `false` in case proving is necessary, this is meant to
-    /// be a quick and cheap version of the function.
-    pub fn try_is_output_valid(
-        &self,
-        input: PotNextSlotInput,
-        slots: SlotNumber,
-        output: PotOutput,
-        maybe_parameters_change: Option<PotParametersChange>,
-    ) -> bool {
-        self.is_output_valid_internal(input, slots, output, maybe_parameters_change, false)
-    }
-
-    fn is_output_valid_internal(
-        &self,
-        mut input: PotNextSlotInput,
-        slots: SlotNumber,
-        output: PotOutput,
-        maybe_parameters_change: Option<PotParametersChange>,
-        do_proving_if_necessary: bool,
-    ) -> bool {
-        let mut slots = u64::from(slots);
-
-        loop {
-            let maybe_calculated_checkpoints = self.calculate_checkpoints(
-                input.slot_iterations,
-                input.seed,
-                do_proving_if_necessary,
-            );
-
-            let Some(calculated_checkpoints) = maybe_calculated_checkpoints else {
-                return false;
-            };
-            let calculated_output = calculated_checkpoints.output();
-
-            slots -= 1;
-
-            if slots == 0 {
-                return output == calculated_output;
-            }
-
-            input = PotNextSlotInput::derive(
-                input.slot_iterations,
-                input.slot,
-                calculated_output,
-                &maybe_parameters_change,
-            );
-        }
-    }
-
-    /// Derive next seed, proving might be used if necessary
-    fn calculate_checkpoints(
-        &self,
-        slot_iterations: NonZeroU32,
-        seed: PotSeed,
-        do_proving_if_necessary: bool,
-    ) -> Option<PotCheckpoints> {
         let cache_key = CacheKey {
             seed,
             slot_iterations,
@@ -174,11 +78,6 @@ impl PotVerifier {
 
                 // There was another verification for these inputs, and it wasn't successful, retry
                 continue;
-            }
-
-            if !do_proving_if_necessary {
-                // If not found and proving is not allowed, then just exit
-                return None;
             }
 
             let cache_value = CacheValue {
@@ -215,6 +114,89 @@ impl PotVerifier {
 
             checkpoints.replace(generated_checkpoints);
             return Some(generated_checkpoints);
+        }
+    }
+
+    /// Try to get checkpoints quickly without waiting for potentially locked mutex or proving
+    pub fn try_get_checkpoints(
+        &self,
+        slot_iterations: NonZeroU32,
+        seed: PotSeed,
+    ) -> Option<PotCheckpoints> {
+        let cache_key = CacheKey {
+            seed,
+            slot_iterations,
+        };
+
+        self.cache
+            .lock()
+            .get(&cache_key)
+            .and_then(|value| value.checkpoints.try_lock()?.as_ref().copied())
+    }
+
+    /// Verify sequence of proofs of time that covers `slots` slots starting at `slot` with provided
+    /// initial `seed`.
+    ///
+    /// In case `maybe_parameters_change` is present, it will not affect provided `seed` and
+    /// `slot_iterations`, meaning if parameters change occurred at `slot`, provided `seed` and
+    /// `slot_iterations` must already account for that.
+    ///
+    /// NOTE: Potentially much slower than checkpoints, prefer [`Self::verify_checkpoints()`]
+    /// whenever possible.
+    pub fn is_output_valid(
+        &self,
+        input: PotNextSlotInput,
+        slots: SlotNumber,
+        output: PotOutput,
+        maybe_parameters_change: Option<PotParametersChange>,
+    ) -> bool {
+        self.get_output_internal(input, slots, maybe_parameters_change, Self::get_checkpoints)
+            == Some(output)
+    }
+
+    /// Try to get the output after `slots` slots starting at `slot` with provided initial `seed`
+    /// quickly without waiting for potentially locked mutex or proving.
+    ///
+    /// Returns `None` if proof of time of any of these slots was not verified yet. Parameters are
+    /// the same as in [`Self::is_output_valid()`].
+    pub fn try_get_output(
+        &self,
+        input: PotNextSlotInput,
+        slots: SlotNumber,
+        maybe_parameters_change: Option<PotParametersChange>,
+    ) -> Option<PotOutput> {
+        self.get_output_internal(
+            input,
+            slots,
+            maybe_parameters_change,
+            Self::try_get_checkpoints,
+        )
+    }
+
+    fn get_output_internal(
+        &self,
+        mut input: PotNextSlotInput,
+        slots: SlotNumber,
+        maybe_parameters_change: Option<PotParametersChange>,
+        get_checkpoints: fn(&Self, NonZeroU32, PotSeed) -> Option<PotCheckpoints>,
+    ) -> Option<PotOutput> {
+        let mut slots = u64::from(slots);
+
+        loop {
+            let output = get_checkpoints(self, input.slot_iterations, input.seed)?.output();
+
+            slots -= 1;
+
+            if slots == 0 {
+                return Some(output);
+            }
+
+            input = PotNextSlotInput::derive(
+                input.slot_iterations,
+                input.slot,
+                output,
+                &maybe_parameters_change,
+            );
         }
     }
 

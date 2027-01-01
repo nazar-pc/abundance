@@ -1,9 +1,10 @@
 use crate::PotNextSlotInput;
 use crate::test_utils::{GENESIS_SEED, SLOT_ITERATIONS};
-use crate::verifier::PotVerifier;
+use crate::verifier::{CacheKey, CacheValue, PotVerifier};
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pot::{PotParametersChange, PotSeed, SlotNumber};
 use std::num::NonZeroU32;
+use triomphe::Arc;
 
 #[test]
 fn test_basic() {
@@ -228,4 +229,54 @@ fn parameters_change() {
             entropy,
         })
     ));
+}
+
+#[test]
+fn try_get_output_only_returns_known_outputs() {
+    let seed = PotSeed::from(GENESIS_SEED);
+    let slot_iterations = SLOT_ITERATIONS;
+    let checkpoints_1 = ab_proof_of_time::prove(seed, slot_iterations).unwrap();
+    let checkpoints_2 =
+        ab_proof_of_time::prove(checkpoints_1.output().seed(), slot_iterations).unwrap();
+    let verifier = PotVerifier::new(1000);
+    let try_get_output = |slots: u64| {
+        verifier.try_get_output(
+            PotNextSlotInput {
+                slot: SlotNumber::ONE,
+                slot_iterations,
+                seed,
+            },
+            SlotNumber::from(slots),
+            None,
+        )
+    };
+
+    // Not known and is not computed
+    assert_eq!(try_get_output(1), None);
+
+    // Being computed by something else, which holds the lock until it is done
+    let cache_value = CacheValue {
+        checkpoints: Arc::default(),
+    };
+    verifier.cache.lock().insert(
+        CacheKey {
+            seed,
+            slot_iterations,
+        },
+        cache_value.clone(),
+    );
+    let mut pending_checkpoints = cache_value.checkpoints.lock();
+    assert_eq!(try_get_output(1), None);
+
+    pending_checkpoints.replace(checkpoints_1);
+    drop(pending_checkpoints);
+    assert_eq!(try_get_output(1), Some(checkpoints_1.output()));
+    assert_eq!(try_get_output(2), None);
+
+    verifier.inject_verified_checkpoints(
+        checkpoints_1.output().seed(),
+        slot_iterations,
+        checkpoints_2,
+    );
+    assert_eq!(try_get_output(2), Some(checkpoints_2.output()));
 }
