@@ -158,21 +158,21 @@ impl BlockHeaderConsensusInfo {
     }
 }
 
-/// Beacon chain info
+/// Beacon chain reference
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Ord, PartialOrd, TrivialType)]
 #[cfg_attr(feature = "scale-codec", derive(Encode, Decode, MaxEncodedLen))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "camelCase"))]
 #[repr(C)]
-pub struct BlockHeaderBeaconChainInfo {
+pub struct BlockHeaderBeaconChainReference {
     /// Beacon chain block number
     pub number: BlockNumber,
     /// Beacon chain block root
     pub root: BlockRoot,
 }
 
-impl BlockHeaderBeaconChainInfo {
-    /// Hash of the beacon chain info, part of the eventual block root
+impl BlockHeaderBeaconChainReference {
+    /// Hash of the beacon chain reference, part of the eventual block root
     pub fn hash(&self) -> Blake3Hash {
         const {
             assert!(size_of::<Self>() <= BLOCK_LEN);
@@ -1033,8 +1033,8 @@ impl<'a> BeaconChainHeader<'a> {
 pub struct IntermediateShardHeader<'a> {
     /// Shared block header
     shared: SharedBlockHeader<'a>,
-    /// Beacon chain info
-    beacon_chain_info: &'a BlockHeaderBeaconChainInfo,
+    /// Beacon chain reference
+    beacon_chain_reference: &'a BlockHeaderBeaconChainReference,
     /// Root of leaf shard block roots
     leaf_shard_blocks_root: &'a Blake3Hash,
     /// All bytes of the header except the seal
@@ -1062,13 +1062,13 @@ impl<'a> GenericBlockHeader<'a> for IntermediateShardHeader<'a> {
     const MIN_SIZE: u32 = BlockHeaderPrefix::SIZE
         + BlockHeaderResult::SIZE
         + BlockHeaderConsensusInfo::SIZE
-        + BlockHeaderBeaconChainInfo::SIZE
+        + BlockHeaderBeaconChainReference::SIZE
         + <Blake3Hash as TrivialType>::SIZE
         + BlockHeaderSeal::MIN_SIZE;
     const MAX_SIZE: u32 = BlockHeaderPrefix::SIZE
         + BlockHeaderResult::SIZE
         + BlockHeaderConsensusInfo::SIZE
-        + BlockHeaderBeaconChainInfo::SIZE
+        + BlockHeaderBeaconChainReference::SIZE
         + <Blake3Hash as TrivialType>::SIZE
         + BlockHeaderSeal::MAX_SIZE;
 
@@ -1101,7 +1101,7 @@ impl<'a> IntermediateShardHeader<'a> {
     /// * block header prefix: BlockHeaderPrefix
     /// * block header result: BlockHeaderResult
     /// * consensus info: BlockHeaderConsensusInfo
-    /// * beacon chain: BlockHeaderBeaconChainInfo
+    /// * beacon chain reference: BlockHeaderBeaconChainReference
     /// * root of leaf shard block roots: Blake3Hash
     /// * block header seal: BlockHeaderSeal
     ///
@@ -1112,7 +1112,8 @@ impl<'a> IntermediateShardHeader<'a> {
         let (prefix, consensus_info, result, remainder) =
             BlockHeader::try_from_bytes_shared(bytes, RealShardKind::IntermediateShard)?;
 
-        let (beacon_chain_info, remainder) = BlockHeaderBeaconChainInfo::from_bytes(remainder)?;
+        let (beacon_chain_reference, remainder) =
+            BlockHeaderBeaconChainReference::from_bytes(remainder)?;
 
         let (leaf_shard_blocks_root, remainder) = Blake3Hash::from_bytes(remainder)?;
 
@@ -1129,7 +1130,7 @@ impl<'a> IntermediateShardHeader<'a> {
 
         let header = Self {
             shared,
-            beacon_chain_info,
+            beacon_chain_reference,
             leaf_shard_blocks_root,
             pre_seal_bytes,
             #[cfg(feature = "alloc")]
@@ -1168,10 +1169,10 @@ impl<'a> IntermediateShardHeader<'a> {
         &self.shared
     }
 
-    /// Beacon chain info
+    /// Beacon chain reference
     #[inline(always)]
-    pub fn beacon_chain_info(&self) -> &'a BlockHeaderBeaconChainInfo {
-        self.beacon_chain_info
+    pub fn beacon_chain_reference(&self) -> &'a BlockHeaderBeaconChainReference {
+        self.beacon_chain_reference
     }
 
     /// Root of leaf shard block roots.
@@ -1201,7 +1202,7 @@ impl<'a> IntermediateShardHeader<'a> {
     pub fn root(&self) -> impl Deref<Target = BlockRoot> + Send + Sync {
         let Self {
             shared,
-            beacon_chain_info,
+            beacon_chain_reference,
             leaf_shard_blocks_root,
             pre_seal_bytes: _,
             #[cfg(feature = "alloc")]
@@ -1225,7 +1226,7 @@ impl<'a> IntermediateShardHeader<'a> {
                     result.hash(),
                     consensus_info.hash(),
                     seal.hash(),
-                    beacon_chain_info.hash(),
+                    beacon_chain_reference.hash(),
                     **leaf_shard_blocks_root,
                 ],
             );
@@ -1266,8 +1267,8 @@ impl<'a> IntermediateShardHeader<'a> {
 pub struct LeafShardHeader<'a> {
     /// Shared block header
     shared: SharedBlockHeader<'a>,
-    /// Beacon chain info
-    beacon_chain_info: &'a BlockHeaderBeaconChainInfo,
+    /// Beacon chain reference
+    beacon_chain_reference: &'a BlockHeaderBeaconChainReference,
     /// All bytes of the header except the seal
     pre_seal_bytes: &'a [u8],
     /// All bytes of the header, which owned versions are created from
@@ -1293,12 +1294,12 @@ impl<'a> GenericBlockHeader<'a> for LeafShardHeader<'a> {
     const MIN_SIZE: u32 = BlockHeaderPrefix::SIZE
         + BlockHeaderResult::SIZE
         + BlockHeaderConsensusInfo::SIZE
-        + BlockHeaderBeaconChainInfo::SIZE
+        + BlockHeaderBeaconChainReference::SIZE
         + BlockHeaderSeal::MIN_SIZE;
     const MAX_SIZE: u32 = BlockHeaderPrefix::SIZE
         + BlockHeaderResult::SIZE
         + BlockHeaderConsensusInfo::SIZE
-        + BlockHeaderBeaconChainInfo::SIZE
+        + BlockHeaderBeaconChainReference::SIZE
         + BlockHeaderSeal::MAX_SIZE;
 
     #[cfg(feature = "alloc")]
@@ -1330,7 +1331,7 @@ impl<'a> LeafShardHeader<'a> {
     /// * block header prefix: BlockHeaderPrefix
     /// * block header result: BlockHeaderResult
     /// * consensus info: BlockHeaderConsensusInfo
-    /// * beacon chain: BlockHeaderBeaconChainInfo
+    /// * beacon chain reference: BlockHeaderBeaconChainReference
     /// * block header seal: BlockHeaderSeal
     ///
     /// Returns an instance and remaining bytes on success, `None` if too few bytes were given,
@@ -1340,7 +1341,8 @@ impl<'a> LeafShardHeader<'a> {
         let (prefix, consensus_info, result, remainder) =
             BlockHeader::try_from_bytes_shared(bytes, RealShardKind::LeafShard)?;
 
-        let (beacon_chain_info, remainder) = BlockHeaderBeaconChainInfo::from_bytes(remainder)?;
+        let (beacon_chain_reference, remainder) =
+            BlockHeaderBeaconChainReference::from_bytes(remainder)?;
 
         let pre_seal_bytes = &bytes[..bytes.len() - remainder.len()];
 
@@ -1355,7 +1357,7 @@ impl<'a> LeafShardHeader<'a> {
 
         let header = Self {
             shared,
-            beacon_chain_info,
+            beacon_chain_reference,
             pre_seal_bytes,
             #[cfg(feature = "alloc")]
             bytes: &bytes[..bytes.len() - remainder.len()],
@@ -1393,10 +1395,10 @@ impl<'a> LeafShardHeader<'a> {
         &self.shared
     }
 
-    /// Beacon chain info
+    /// Beacon chain reference
     #[inline(always)]
-    pub fn beacon_chain_info(&self) -> &'a BlockHeaderBeaconChainInfo {
-        self.beacon_chain_info
+    pub fn beacon_chain_reference(&self) -> &'a BlockHeaderBeaconChainReference {
+        self.beacon_chain_reference
     }
 
     /// Hash of the block before seal is applied to it
@@ -1416,7 +1418,7 @@ impl<'a> LeafShardHeader<'a> {
     pub fn root(&self) -> impl Deref<Target = BlockRoot> + Send + Sync {
         let Self {
             shared,
-            beacon_chain_info,
+            beacon_chain_reference,
             pre_seal_bytes: _,
             #[cfg(feature = "alloc")]
                 bytes: _,
@@ -1439,7 +1441,7 @@ impl<'a> LeafShardHeader<'a> {
                     result.hash(),
                     consensus_info.hash(),
                     seal.hash(),
-                    beacon_chain_info.hash(),
+                    beacon_chain_reference.hash(),
                 ],
             );
 

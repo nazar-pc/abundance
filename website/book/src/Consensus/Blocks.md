@@ -104,10 +104,10 @@ A byte of flags follows. It says which of three optional values are present:
 > **With shards**
 >
 > Intermediate and leaf shard block headers have the same four shared parts. Instead of the parts of beacon chain
-> headers, they reference a beacon chain block by its block number and block root ([`BlockHeaderBeaconChainInfo`]),
+> headers, they reference a beacon chain block by its block number and block root ([`BlockHeaderBeaconChainReference`]),
 > and an intermediate shard header also carries the root of the leaf shard blocks it includes. See [Shard blocks].
 
-[`BlockHeaderBeaconChainInfo`]: /rust-docs/ab_core_primitives/block/header/struct.BlockHeaderBeaconChainInfo.html
+[`BlockHeaderBeaconChainReference`]: /rust-docs/ab_core_primitives/block/header/struct.BlockHeaderBeaconChainReference.html
 
 ## The block root
 

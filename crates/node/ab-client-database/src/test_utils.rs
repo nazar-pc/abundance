@@ -26,7 +26,7 @@ use ab_core_primitives::block::body::owned::{
 };
 use ab_core_primitives::block::header::owned::GenericOwnedBlockHeader;
 use ab_core_primitives::block::header::{
-    BlockHeaderBeaconChainInfo, BlockHeaderConsensusInfo, BlockHeaderFixedConsensusParameters,
+    BlockHeaderBeaconChainReference, BlockHeaderConsensusInfo, BlockHeaderFixedConsensusParameters,
     BlockHeaderPrefix, BlockHeaderSeal, BlockHeaderWotsPlusCSeal,
     OwnedBlockHeaderConsensusParameters,
 };
@@ -579,11 +579,12 @@ fn shard_header_prefix(
     }
 }
 
-/// Beacon chain info of shard blocks of tests
-const SHARD_BLOCK_BEACON_CHAIN_INFO: BlockHeaderBeaconChainInfo = BlockHeaderBeaconChainInfo {
-    number: BlockNumber::ZERO,
-    root: BlockRoot::new(Blake3Hash::new([0; _])),
-};
+/// Beacon chain reference of shard blocks of tests
+const SHARD_BLOCK_BEACON_CHAIN_REFERENCE: BlockHeaderBeaconChainReference =
+    BlockHeaderBeaconChainReference {
+        number: BlockNumber::ZERO,
+        root: BlockRoot::new(Blake3Hash::new([0; _])),
+    };
 
 /// Minimal block of intermediate shard `shard_index` at `number` on top of `parent_root`, `salt`
 /// makes blocks with the same number and parent unique
@@ -599,7 +600,7 @@ pub(crate) fn intermediate_shard_block(
             &shard_header_prefix(shard_index, number, parent_root, salt),
             Blake3Hash::default(),
             &consensus_info(),
-            &SHARD_BLOCK_BEACON_CHAIN_INFO,
+            &SHARD_BLOCK_BEACON_CHAIN_REFERENCE,
         )
         .unwrap()
         .with_seal(BlockHeaderSeal::WotsPlusC(&seal()))
@@ -619,7 +620,7 @@ pub(crate) fn leaf_shard_block(
             &shard_header_prefix(shard_index, number, parent_root, salt),
             Blake3Hash::default(),
             &consensus_info(),
-            &SHARD_BLOCK_BEACON_CHAIN_INFO,
+            &SHARD_BLOCK_BEACON_CHAIN_REFERENCE,
         )
         .unwrap()
         .with_seal(BlockHeaderSeal::WotsPlusC(&seal()))
@@ -640,7 +641,7 @@ fn intermediate_shard_block_info(
                     &shard_header_prefix(shard_index, leaf_number, BlockRoot::default(), 0),
                     Blake3Hash::default(),
                     &consensus_info(),
-                    &SHARD_BLOCK_BEACON_CHAIN_INFO,
+                    &SHARD_BLOCK_BEACON_CHAIN_REFERENCE,
                 )
                 .unwrap()
                 .with_seal(BlockHeaderSeal::WotsPlusC(&seal()));
@@ -659,7 +660,7 @@ fn intermediate_shard_block_info(
         &shard_header_prefix(segments.shard_index, number, BlockRoot::default(), 0),
         Blake3Hash::default(),
         &consensus_info(),
-        &SHARD_BLOCK_BEACON_CHAIN_INFO,
+        &SHARD_BLOCK_BEACON_CHAIN_REFERENCE,
     )
     .unwrap()
     .with_seal(BlockHeaderSeal::WotsPlusC(&seal()));

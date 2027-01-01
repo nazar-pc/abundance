@@ -14,7 +14,7 @@ mod tests;
 
 use crate::block::BlockRoot;
 use crate::block::header::{
-    BeaconChainHeader, BlockHeader, BlockHeaderBeaconChainInfo, BlockHeaderConsensusInfo,
+    BeaconChainHeader, BlockHeader, BlockHeaderBeaconChainReference, BlockHeaderConsensusInfo,
     BlockHeaderConsensusParameters, BlockHeaderConsistencyError,
     BlockHeaderFixedConsensusParameters, BlockHeaderPrefix, BlockHeaderResult, BlockHeaderSeal,
     BlockHeaderSealType, GenericBlockHeader, IntermediateShardHeader, LeafShardHeader,
@@ -500,7 +500,7 @@ impl OwnedIntermediateShardHeader {
         prefix: &BlockHeaderPrefix,
         result: &BlockHeaderResult,
         consensus_info: &BlockHeaderConsensusInfo,
-        beacon_chain_info: &BlockHeaderBeaconChainInfo,
+        beacon_chain_reference: &BlockHeaderBeaconChainReference,
         leaf_shard_blocks_root: &Blake3Hash,
     ) -> Result<OwnedIntermediateShardHeaderUnsealed, BlockHeaderConsistencyError> {
         BlockHeader::check_shared_parts(prefix, RealShardKind::IntermediateShard)?;
@@ -511,7 +511,7 @@ impl OwnedIntermediateShardHeader {
             prefix,
             result,
             consensus_info,
-            beacon_chain_info,
+            beacon_chain_reference,
             leaf_shard_blocks_root,
             &mut buffer,
         )
@@ -531,7 +531,7 @@ impl OwnedIntermediateShardHeader {
         prefix: &BlockHeaderPrefix,
         result: &BlockHeaderResult,
         consensus_info: &BlockHeaderConsensusInfo,
-        beacon_chain_info: &BlockHeaderBeaconChainInfo,
+        beacon_chain_reference: &BlockHeaderBeaconChainReference,
         leaf_shard_blocks_root: &Blake3Hash,
         buffer: &'a mut OwnedAlignedBuffer,
     ) -> Result<OwnedIntermediateShardHeaderUnsealedRef<'a>, OwnedIntermediateShardHeaderError>
@@ -544,7 +544,7 @@ impl OwnedIntermediateShardHeader {
             prefix,
             result,
             consensus_info,
-            beacon_chain_info,
+            beacon_chain_reference,
             leaf_shard_blocks_root,
             buffer,
         )?;
@@ -560,7 +560,7 @@ impl OwnedIntermediateShardHeader {
         prefix: &BlockHeaderPrefix,
         result: &BlockHeaderResult,
         consensus_info: &BlockHeaderConsensusInfo,
-        beacon_chain_info: &BlockHeaderBeaconChainInfo,
+        beacon_chain_reference: &BlockHeaderBeaconChainReference,
         leaf_shard_blocks_root: &Blake3Hash,
         buffer: &mut OwnedAlignedBuffer,
     ) -> Result<(), OwnedIntermediateShardHeaderError> {
@@ -580,7 +580,7 @@ impl OwnedIntermediateShardHeader {
             .append(consensus_info.as_bytes())
             .expect("Checked size above; qed");
         buffer
-            .append(beacon_chain_info.as_bytes())
+            .append(beacon_chain_reference.as_bytes())
             .expect("Checked size above; qed");
         buffer
             .append(leaf_shard_blocks_root.as_bytes())
@@ -798,7 +798,7 @@ impl OwnedLeafShardHeader {
         prefix: &BlockHeaderPrefix,
         result: &BlockHeaderResult,
         consensus_info: &BlockHeaderConsensusInfo,
-        beacon_chain_info: &BlockHeaderBeaconChainInfo,
+        beacon_chain_reference: &BlockHeaderBeaconChainReference,
     ) -> Result<OwnedLeafShardHeaderUnsealed, BlockHeaderConsistencyError> {
         BlockHeader::check_shared_parts(prefix, RealShardKind::LeafShard)?;
 
@@ -808,7 +808,7 @@ impl OwnedLeafShardHeader {
             prefix,
             result,
             consensus_info,
-            beacon_chain_info,
+            beacon_chain_reference,
             &mut buffer,
         )
         .expect("The header with the largest seal fits into an empty buffer; qed");
@@ -827,14 +827,20 @@ impl OwnedLeafShardHeader {
         prefix: &BlockHeaderPrefix,
         result: &BlockHeaderResult,
         consensus_info: &BlockHeaderConsensusInfo,
-        beacon_chain_info: &BlockHeaderBeaconChainInfo,
+        beacon_chain_reference: &BlockHeaderBeaconChainReference,
         buffer: &'a mut OwnedAlignedBuffer,
     ) -> Result<OwnedLeafShardHeaderUnsealedRef<'a>, OwnedLeafShardHeaderError> {
         BlockHeader::check_shared_parts(prefix, RealShardKind::LeafShard)?;
 
         let header_offset = buffer.len();
 
-        Self::append_unsealed(prefix, result, consensus_info, beacon_chain_info, buffer)?;
+        Self::append_unsealed(
+            prefix,
+            result,
+            consensus_info,
+            beacon_chain_reference,
+            buffer,
+        )?;
 
         Ok(OwnedLeafShardHeaderUnsealedRef {
             buffer,
@@ -847,7 +853,7 @@ impl OwnedLeafShardHeader {
         prefix: &BlockHeaderPrefix,
         result: &BlockHeaderResult,
         consensus_info: &BlockHeaderConsensusInfo,
-        beacon_chain_info: &BlockHeaderBeaconChainInfo,
+        beacon_chain_reference: &BlockHeaderBeaconChainReference,
         buffer: &mut OwnedAlignedBuffer,
     ) -> Result<(), OwnedLeafShardHeaderError> {
         // The header with the largest seal must fit after the bytes already in the buffer, so
@@ -866,7 +872,7 @@ impl OwnedLeafShardHeader {
             .append(consensus_info.as_bytes())
             .expect("Checked size above; qed");
         buffer
-            .append(beacon_chain_info.as_bytes())
+            .append(beacon_chain_reference.as_bytes())
             .expect("Checked size above; qed");
 
         Ok(())
