@@ -1,3 +1,4 @@
+mod best_block;
 mod shards;
 
 use crate::page_group::PageGroupKind;

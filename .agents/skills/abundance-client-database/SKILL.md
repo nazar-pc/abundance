@@ -26,6 +26,8 @@ things are the way they are, what was proposed and not taken up, and what is pla
   next block commits them.
 - Orphaned blocks were tracked by block root and by block number before they were counted for each page group. Both were
   more complex and had gaps after reopening.
+- Removing blocks that became invalid in a beacon chain reorg from memory was implemented and dropped. They stay as a
+  fork, otherwise they would be written again once the beacon chain switches back, which complicates writes and replay.
 - `fsync` or another barrier isn't wanted, lost data is synced again.
 
 ### Format

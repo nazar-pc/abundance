@@ -3,7 +3,7 @@ use crate::task::{
 };
 use ab_client_api::{
     BlockDetails, ChainInfo, ChainInfoWrite, PersistBlockError, PersistSegmentHeadersError,
-    PersistedBlockInfo, ReadBlockError,
+    PersistedBlockInfo, ReadBlockError, SetBestBlockError,
 };
 use ab_client_consensus_common::{
     BlockImportingNotification, ConsensusConstants, PotConsensusConstants,
@@ -339,6 +339,10 @@ where
         _block: Block,
         _block_details: BlockDetails,
     ) -> Result<PersistedBlockInfo, PersistBlockError> {
+        unimplemented!()
+    }
+
+    async fn set_best_block(&self, _block_root: &BlockRoot) -> Result<(), SetBestBlockError> {
         unimplemented!()
     }
 

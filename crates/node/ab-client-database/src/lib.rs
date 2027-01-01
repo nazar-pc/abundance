@@ -197,12 +197,13 @@
 //! nothing but a bug as the cause, like a change of the format without a change of the database
 //! version. Pruning and confirmation are not recorded either, [`ClientDatabase::open()`] prunes and
 //! confirms blocks again as it replays them, and the best block after opening doesn't have to be
-//! the best block before shutdown. Written blocks record the best block number though, so forks
-//! still can't revert blocks that were final before shutdown. Headers after the last page are
-//! written again with later storage items, [`ClientDatabase::open()`] replays them once. Only the
-//! highest local segment indices of shards that changed are written, [`ClientDatabase::open()`]
-//! merges them. A known block is never written again, so a block that continues the log a second
-//! time is an error.
+//! the best block before shutdown. That includes a best block set to a lower one (see
+//! [`ChainInfoWrite::set_best_block()`]), so whoever opens a shard has to check its blocks again.
+//! Written blocks record the best block number though, so forks still can't revert blocks that were
+//! final before shutdown. Headers after the last page are written again with later storage items,
+//! [`ClientDatabase::open()`] replays them once. Only the highest local segment indices of shards
+//! that changed are written, [`ClientDatabase::open()`] merges them. A known block is never written
+//! again, so a block that continues the log a second time is an error.
 //!
 //! A crash can lose a write while a temporary page group header written after it reaches the disk.
 //! [`ClientDatabase::open()`] then starts from an older temporary page group header, whose base
@@ -281,7 +282,8 @@ use crate::worker::{ClientDatabaseWorker, InstanceState, Task};
 use ab_client_api::{
     BeaconChainInfo, BeaconChainInfoWrite, BlockDetails, ChainInfo, ChainInfoWrite,
     ContractSlotState, PersistBlockError, PersistSegmentHeadersError, PersistSuperSegmentsError,
-    PersistedBlockInfo, ReadBlockError, ShardSegmentRoot, ShardSegmentRootsError,
+    PersistedBlockInfo, ReadBlockError, SetBestBlockError, ShardSegmentRoot,
+    ShardSegmentRootsError,
 };
 use ab_core_primitives::block::body::owned::GenericOwnedBlockBody;
 use ab_core_primitives::block::header::GenericBlockHeader;
@@ -349,6 +351,11 @@ pub struct GenesisBlockBuilderResult<Block> {
 /// `soft_confirmation_depth` are written to disk. A block whose write hasn't finished yet is
 /// confirmed once the worker marks it as persisted. Block details of confirmed blocks are only left
 /// on disk, [`ChainInfo::header_with_details()`] doesn't return them.
+///
+/// The best block can also be set to a lower one (see [`ChainInfoWrite::set_best_block()`]), down
+/// to block offset `block_confirmation_depth - 1`. Blocks above it stay as a fork, and block
+/// offsets are counted from the highest block instead of the best one until a new block is higher
+/// than both. So blocks that are confirmed or can't change stay so.
 ///
 /// At most one block per height stays canonical. A block written at a height that already has a
 /// written block is counted as orphaned. It counts the pages of the largest block written at that
@@ -1389,7 +1396,7 @@ where
             .await
             .map_err(|_error| PersistBlockError::Unavailable)?;
         let mut state = self.inner.state.write().await;
-        let best_number = state.block_tree.best_tip().number;
+        let highest_number = state.block_tree.highest_number();
 
         let header = block.header().header();
 
@@ -1405,7 +1412,7 @@ where
         // TODO: A database instance with blocks can only continue from them one by one. A shard
         //  that is opened again after a long time needs a way to start over with Snap sync, since
         //  other nodes don't have the blocks in between anymore
-        if best_number == BlockNumber::ZERO && block_number != BlockNumber::ONE {
+        if highest_number == BlockNumber::ZERO && block_number != BlockNumber::ONE {
             // Special case when syncing on top of the fresh database
             state.insert_first_block(block, block_details);
 
@@ -1415,7 +1422,7 @@ where
         // The heaviest chain is the best one, and the first one of the same weight stays the best
         // one. The solution range only depends on confirmed blocks, so for forks that are accepted
         // here the heaviest chain is the longest one, and there is no need to know the weight.
-        if block_number == best_number + BlockNumber::ONE {
+        if block_number == highest_number + BlockNumber::ONE {
             let (maybe_new_base, blocks) =
                 state.insert_new_best_block(block, block_details, &self.inner.options)?;
 
@@ -1436,9 +1443,17 @@ where
             return Ok(PersistedBlockInfo { is_new_best: true });
         }
 
-        state.insert_fork_block(block, block_details, &self.inner.options)?;
+        let is_new_best = state.insert_fork_block(block, block_details, &self.inner.options)?;
 
-        Ok(PersistedBlockInfo { is_new_best: false })
+        Ok(PersistedBlockInfo { is_new_best })
+    }
+
+    async fn set_best_block(&self, block_root: &BlockRoot) -> Result<(), SetBestBlockError> {
+        self.inner
+            .state
+            .write()
+            .await
+            .set_best_block(block_root, &self.inner.options)
     }
 
     async fn persist_segment_headers(

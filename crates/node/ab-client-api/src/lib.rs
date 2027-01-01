@@ -110,6 +110,19 @@ pub enum PersistBlockError {
     Unavailable,
 }
 
+/// Error for [`ChainInfoWrite::set_best_block()`]
+#[derive(Debug, thiserror::Error)]
+pub enum SetBestBlockError {
+    /// Unknown block root
+    #[error("Unknown block root")]
+    UnknownBlockRoot,
+    // TODO: A very deep beacon chain reorg can make a final block of a shard invalid, then the
+    //  shard has to start over with sync, like after following an abandoned fork for too long
+    /// Block is outside the acceptable range, blocks above it can't change anymore
+    #[error("Block is outside the acceptable range")]
+    OutsideAcceptableRange,
+}
+
 /// Error for [`ChainInfoWrite::persist_segment_headers()`]
 #[derive(Debug, thiserror::Error)]
 pub enum PersistSegmentHeadersError {
@@ -252,6 +265,20 @@ where
         block: Block,
         block_details: BlockDetails,
     ) -> impl Future<Output = Result<PersistedBlockInfo, PersistBlockError>> + Send;
+
+    /// Make a known block the best one, which can be lower than the current best block.
+    ///
+    /// Blocks of intermediate and leaf shards become invalid if the beacon chain switches to a fork
+    /// on which they aren't valid. The shard then continues from an earlier block. Confirmed blocks
+    /// stay confirmed.
+    ///
+    /// The blocks above stay known as a fork, in case the beacon chain switches back. The database
+    /// doesn't know that they are invalid: the next block that is higher than the best one becomes
+    /// the best block, and after a restart the longest chain is the best one again.
+    fn set_best_block(
+        &self,
+        block_root: &BlockRoot,
+    ) -> impl Future<Output = Result<(), SetBestBlockError>> + Send;
 
     /// Persist segment headers.
     ///

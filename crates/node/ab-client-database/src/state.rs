@@ -16,6 +16,7 @@ use crate::storage_backend_adapter::WriteLocation;
 use crate::worker::{BlockToWrite, NewBase};
 use ab_client_api::{
     BlockDetails, PersistBlockError, PersistSegmentHeadersError, PersistSuperSegmentsError,
+    SetBestBlockError,
 };
 use ab_core_primitives::block::header::owned::GenericOwnedBlockHeader;
 use ab_core_primitives::block::owned::GenericOwnedBlock;
@@ -66,7 +67,8 @@ where
         self.block_tree.insert_first_block(block, block_details);
     }
 
-    /// Insert `block` as the new best block, see [`BlockTree::insert_new_best_block()`].
+    /// Insert `block` above the highest block as the new best block, see
+    /// [`BlockTree::insert_new_best_block()`].
     ///
     /// Drops blocks below the retention horizon. Returns the base block if it moved to another page
     /// group (see [`Self::new_base()`]) and blocks to write (see the block lifecycle in
@@ -136,16 +138,25 @@ where
             .saturating_sub(num_freed_orphaned_pages);
     }
 
-    /// Insert `block`, which is not the new best block, as a fork block, see
-    /// [`BlockTree::insert_fork_block()`]
+    /// Insert `block`, which is not above the highest block, as a fork block. Returns whether it
+    /// became the best block, see [`BlockTree::insert_fork_block()`].
     pub(crate) fn insert_fork_block(
         &mut self,
         block: Block,
         block_details: BlockDetails,
         options: &ClientDatabaseInnerOptions,
-    ) -> Result<(), PersistBlockError> {
+    ) -> Result<bool, PersistBlockError> {
         self.block_tree
             .insert_fork_block(block, block_details, options)
+    }
+
+    /// Make the block with `block_root` the best one, see [`BlockTree::set_best_block()`]
+    pub(crate) fn set_best_block(
+        &mut self,
+        block_root: &BlockRoot,
+        options: &ClientDatabaseInnerOptions,
+    ) -> Result<(), SetBestBlockError> {
+        self.block_tree.set_best_block(block_root, options)
     }
 
     /// Record the oldest block as the base block sent to the worker and return it with the storage
