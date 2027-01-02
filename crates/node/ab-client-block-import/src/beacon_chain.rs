@@ -1,21 +1,11 @@
-#[cfg(test)]
-mod tests;
-
-use crate::importing_blocks::ImportingBlocks;
 use crate::shared::{SharedBlockImport, StartedBlockImport};
 use crate::{BlockImport, BlockImportError, BlockImportedNotification};
-use ab_client_api::{BeaconChainInfoWrite, BlockOrigin, ChainInfo, PersistSuperSegmentsError};
+use ab_client_api::{BeaconChainInfoWrite, BlockOrigin, PersistSuperSegmentsError};
 use ab_client_block_verification::{BlockVerification, BlockVerificationError};
 use ab_client_consensus_common::BlockImportingNotification;
-use ab_client_consensus_common::consensus_parameters::{
-    DeriveConsensusParametersChainInfo, DeriveConsensusParametersConsensusInfo,
-    ShardMembershipEntropySourceChainInfo,
-};
 use ab_client_consensus_common::state::GlobalState;
 use ab_core_primitives::block::header::owned::OwnedBeaconChainHeader;
 use ab_core_primitives::block::owned::OwnedBeaconChainBlock;
-use ab_core_primitives::block::{BlockNumber, BlockRoot};
-use ab_core_primitives::pot::PotOutput;
 use ab_core_primitives::segments::SuperSegment;
 use ab_proof_of_space::Table;
 use async_lock::Mutex as AsyncMutex;
@@ -51,91 +41,6 @@ impl From<BeaconChainBlockImportError> for BlockImportError {
         Self::Custom {
             error: error.into(),
         }
-    }
-}
-
-/// A custom wrapper that will query chain info from either already persisted blocks or blocks that
-/// are currently queued for import
-#[derive(Debug)]
-struct VerificationChainInfo<'a, CI> {
-    chain_info: &'a CI,
-    importing_blocks: &'a ImportingBlocks<OwnedBeaconChainHeader>,
-}
-
-impl<CI> DeriveConsensusParametersChainInfo for VerificationChainInfo<'_, CI>
-where
-    CI: ChainInfo<OwnedBeaconChainBlock>,
-{
-    fn ancestor_header_consensus_info(
-        &self,
-        ancestor_block_number: BlockNumber,
-        descendant_block_root: &BlockRoot,
-    ) -> Option<DeriveConsensusParametersConsensusInfo> {
-        let header = self.ancestor_header(ancestor_block_number, descendant_block_root)?;
-
-        Some(DeriveConsensusParametersConsensusInfo::from_header(
-            header.header(),
-        ))
-    }
-}
-
-impl<CI> ShardMembershipEntropySourceChainInfo for VerificationChainInfo<'_, CI>
-where
-    CI: ChainInfo<OwnedBeaconChainBlock>,
-{
-    fn ancestor_header_proof_of_time(
-        &self,
-        ancestor_block_number: BlockNumber,
-        descendant_block_root: &BlockRoot,
-    ) -> Option<PotOutput> {
-        let header = self.ancestor_header(ancestor_block_number, descendant_block_root)?;
-
-        Some(header.header().consensus_info.proof_of_time)
-    }
-}
-
-impl<CI> VerificationChainInfo<'_, CI>
-where
-    CI: ChainInfo<OwnedBeaconChainBlock>,
-{
-    /// Like [`ChainInfo::ancestor_header()`], but the chain may end with blocks that are being
-    /// imported.
-    ///
-    /// Block numbers of blocks being imported aren't verified yet. On a chain where one of them is
-    /// invalid, the result may not match the description of [`ChainInfo::ancestor_header()`], which
-    /// only changes the error that verification of that chain fails with.
-    fn ancestor_header(
-        &self,
-        ancestor_block_number: BlockNumber,
-        descendant_block_root: &BlockRoot,
-    ) -> Option<OwnedBeaconChainHeader> {
-        // The descendant is usually already in the database, so this is the shortest path to the
-        // ancestor
-        if let Some(header) = self
-            .chain_info
-            .ancestor_header(ancestor_block_number, descendant_block_root)
-        {
-            return Some(header);
-        }
-
-        // Walk down the blocks that are being imported, it ends because block roots are hashes of
-        // headers, so parent roots can't form a cycle
-        let mut block_root = *descendant_block_root;
-        while let Some(importing_entry) = self.importing_blocks.get(&block_root) {
-            let header = importing_entry.header().header();
-
-            if header.prefix.number == ancestor_block_number {
-                return Some(importing_entry.header().clone());
-            }
-
-            block_root = header.prefix.parent_root;
-        }
-
-        // Blocks are removed from importing blocks once they are persisted or their import failed,
-        // so the block where the walk stopped is either in the database or unknown. This finds
-        // ancestors below the blocks being imported and blocks persisted since the first query.
-        self.chain_info
-            .ancestor_header(ancestor_block_number, &block_root)
     }
 }
 
@@ -216,10 +121,7 @@ where
                 &parent_block_mmr_root,
                 &block,
                 &origin,
-                &VerificationChainInfo {
-                    chain_info: &self.shared.chain_info,
-                    importing_blocks: &self.shared.importing_blocks,
-                },
+                &self.shared.importing_chain(),
             )
             .send()
             .await

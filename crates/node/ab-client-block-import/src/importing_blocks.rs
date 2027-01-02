@@ -2,9 +2,11 @@
 mod tests;
 
 use crate::importing_blocks::private::ImportingBlockEntryInner;
-use ab_client_api::ContractSlotState;
-use ab_core_primitives::block::BlockRoot;
+use ab_client_api::{ChainInfo, ContractSlotState};
+use ab_client_block_verification::VerificationChainInfo;
 use ab_core_primitives::block::header::owned::GenericOwnedBlockHeader;
+use ab_core_primitives::block::owned::GenericOwnedBlock;
+use ab_core_primitives::block::{BlockNumber, BlockRoot};
 use ab_core_primitives::trees::BlockMerkleMountainRange;
 use async_lock::{RwLock, RwLockWriteGuard};
 use parking_lot::Mutex;
@@ -285,5 +287,55 @@ where
             .rev()
             .find(|entry| entry.block_root() == block_root)
             .cloned()
+    }
+}
+
+/// Chain of a shard that is looked up in both the database and blocks that are being imported
+#[derive(Debug)]
+pub(crate) struct ImportingChain<'a, Block, CI>
+where
+    Block: GenericOwnedBlock,
+{
+    pub(crate) chain_info: &'a CI,
+    pub(crate) importing_blocks: &'a ImportingBlocks<Block::Header>,
+}
+
+impl<Block, CI> VerificationChainInfo<Block> for ImportingChain<'_, Block, CI>
+where
+    Block: GenericOwnedBlock,
+    CI: ChainInfo<Block>,
+{
+    fn ancestor_header(
+        &self,
+        ancestor_block_number: BlockNumber,
+        descendant_block_root: &BlockRoot,
+    ) -> Option<Block::Header> {
+        // The descendant is usually already in the database, so this is the shortest path to the
+        // ancestor
+        if let Some(header) = self
+            .chain_info
+            .ancestor_header(ancestor_block_number, descendant_block_root)
+        {
+            return Some(header);
+        }
+
+        // Walk down the blocks that are being imported, it ends because block roots are hashes of
+        // headers, so parent roots can't form a cycle
+        let mut block_root = *descendant_block_root;
+        while let Some(importing_entry) = self.importing_blocks.get(&block_root) {
+            let header = importing_entry.header().header();
+
+            if header.prefix.number == ancestor_block_number {
+                return Some(importing_entry.header().clone());
+            }
+
+            block_root = header.prefix.parent_root;
+        }
+
+        // Blocks are removed from importing blocks once they are persisted or their import failed,
+        // so the block where the walk stopped is either in the database or unknown. This finds
+        // ancestors below the blocks being imported and blocks persisted since the first query.
+        self.chain_info
+            .ancestor_header(ancestor_block_number, &block_root)
     }
 }

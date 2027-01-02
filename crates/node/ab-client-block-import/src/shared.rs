@@ -1,6 +1,8 @@
 //! Parts of block import that are the same for all shard kinds
 
-use crate::importing_blocks::{ImportingBlockHandle, ImportingBlocks, ParentBlockImportStatus};
+use crate::importing_blocks::{
+    ImportingBlockHandle, ImportingBlocks, ImportingChain, ParentBlockImportStatus,
+};
 use crate::{BlockImportError, BlockImportedNotification};
 use ab_client_api::{BlockDetails, BlockOrigin, ChainInfoWrite, ContractSlotState};
 use ab_client_consensus_common::BlockImportingNotification;
@@ -34,7 +36,7 @@ where
     Block: GenericOwnedBlock,
 {
     pub(crate) chain_info: CI,
-    pub(crate) importing_blocks: ImportingBlocks<Block::Header>,
+    importing_blocks: ImportingBlocks<Block::Header>,
     block_importing_notification_sender: mpsc::Sender<BlockImportingNotification>,
     block_import_notification_sender: AsyncMutex<mpsc::Sender<BlockImportedNotification<Block>>>,
 }
@@ -54,6 +56,14 @@ where
             importing_blocks: ImportingBlocks::new(),
             block_importing_notification_sender,
             block_import_notification_sender: AsyncMutex::new(block_import_notification_sender),
+        }
+    }
+
+    /// The chain including blocks that are being imported
+    pub(crate) fn importing_chain(&self) -> ImportingChain<'_, Block, CI> {
+        ImportingChain {
+            chain_info: &self.chain_info,
+            importing_blocks: &self.importing_blocks,
         }
     }
 

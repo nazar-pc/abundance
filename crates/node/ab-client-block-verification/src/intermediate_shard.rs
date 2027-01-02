@@ -5,15 +5,14 @@ use crate::shared::{
     check_block_size, check_child_shard_proof_of_time, check_header_prefix, check_own_segments,
     check_solution_piece, history_size_before, is_below_archiving_point,
 };
-use crate::{BlockVerification, BlockVerificationError, GenericHeader};
+use crate::{BlockVerification, BlockVerificationError, GenericHeader, VerificationChainInfo};
 use ab_client_api::{BeaconChainInfo, BlockOrigin, ChainInfo};
 use ab_client_consensus_common::ConsensusConstants;
 use ab_client_consensus_common::child_shard_blocks::{
     ReferencedBeaconChainBlock, find_referenced_beacon_chain_block,
 };
 use ab_client_consensus_common::consensus_parameters::{
-    DeriveConsensusParametersChainInfo, ShardMembershipEntropySourceChainInfo, SolutionParameters,
-    derive_solution_parameters,
+    SolutionParameters, derive_solution_parameters,
 };
 use ab_client_proof_of_time::verifier::PotVerifier;
 use ab_core_primitives::block::body::OwnSegments;
@@ -52,16 +51,16 @@ where
     BCI: BeaconChainInfo,
 {
     #[inline(always)]
-    fn verify_concurrent<VBCI>(
+    fn verify_concurrent<VCI>(
         &self,
         parent_header: &GenericHeader<'_, OwnedIntermediateShardBlock>,
         parent_block_mmr_root: &Blake3Hash,
         block: &OwnedIntermediateShardBlock,
         origin: &BlockOrigin,
-        _beacon_chain_info: &VBCI,
+        _verification_chain_info: &VCI,
     ) -> impl Future<Output = Result<(), BlockVerificationError>>
     where
-        VBCI: DeriveConsensusParametersChainInfo + ShardMembershipEntropySourceChainInfo,
+        VCI: VerificationChainInfo<OwnedIntermediateShardBlock>,
     {
         ready(self.verify_concurrent(parent_header, parent_block_mmr_root, block, origin))
     }
