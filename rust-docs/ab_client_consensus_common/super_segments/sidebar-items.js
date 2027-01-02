@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["CheckBeaconChainShardSegmentsError","DeriveSuperSegmentForBlockError"],"fn":["check_beacon_chain_shard_segments","derive_super_segment_for_block"],"trait":["CheckBeaconChainShardSegmentsChainInfo","DeriveSuperSegmentForBlockChainInfo"]};

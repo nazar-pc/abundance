@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["BeaconChainReferenceError"],"fn":["create_first_intermediate_shard_block","find_referenced_beacon_chain_block"],"struct":["ReferencedBeaconChainBlock"]};

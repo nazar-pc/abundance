@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["CHAINS","HASH_LEN","MIN_RANDOMIZER_BITS","MIN_RANDOMIZER_BYTES","SIGNATURE_BYTES"],"struct":["WotsPlusC","WotsPlusCParams","WotsPlusCSignature"],"trait":["WotsCHasher"],"type":["SigningAttempt"]};

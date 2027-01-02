@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["BlockOrigin","PersistBlockError","PersistSegmentHeadersError","PersistSuperSegmentsError","ReadBlockError","SetBestBlockError","ShardSegmentRootsError"],"struct":["BlockDetails","ContractSlotState","PersistedBlockInfo","ShardSegmentRoot"],"trait":["BeaconChainInfo","BeaconChainInfoWrite","ChainInfo","ChainInfoWrite","ChainSyncStatus"]};
