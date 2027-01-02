@@ -394,7 +394,8 @@ impl FarmingError {
         match self {
             FarmingError::FailedToSubscribeSlotInfo { .. } => true,
             FarmingError::FailedToGetFarmerInfo { .. } => true,
-            FarmingError::LowLevelAuditing(error) => error.is_fatal(),
+            // Only becomes a problem if it keeps happening
+            FarmingError::LowLevelAuditing(_) => false,
             // Only affects the sector that is being proven
             FarmingError::LowLevelProving(_) => false,
             FarmingError::Io(_) => true,
