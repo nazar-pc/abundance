@@ -16,10 +16,11 @@ use ab_direct_io_file::OwnedPages;
 use ab_io_type::trivial_type::TrivialType;
 use cast_as::CastFrom;
 use rayon::prelude::*;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::{io, mem};
 use thiserror::Error;
 
-/// Errors that happen during proving
+/// Errors that happen during auditing
 #[derive(Debug, Error)]
 pub enum AuditingError {
     /// Failed read s-bucket
@@ -32,6 +33,13 @@ pub enum AuditingError {
         /// Low-level error
         error: io::Error,
     },
+    /// None of the s-buckets could be read, so the problem is likely with the whole plot rather
+    /// than with individual sectors
+    #[error("Failed to read s-buckets of all audited sectors: {error}")]
+    PlotReading {
+        /// Low-level error of one of the sectors
+        error: io::Error,
+    },
 }
 
 /// Result of sector audit
@@ -41,6 +49,15 @@ pub struct AuditResult<'a, Sector> {
     pub sector_index: SectorIndex,
     /// Solution candidates
     pub solution_candidates: SolutionCandidates<'a, Sector>,
+}
+
+/// Result of audit of a single sector of the plot, see [`audit_plot_sync()`]
+#[derive(Debug)]
+pub struct PlotSectorAuditResult<'a, Plot> {
+    /// Sector index
+    pub sector_index: SectorIndex,
+    /// Solution candidates or an error if the sector failed to be read
+    pub solution_candidates: Result<SolutionCandidates<'a, ReadAtOffset<'a, Plot>>, AuditingError>,
 }
 
 /// Chunk candidate, contains one or more winning audit chunks
@@ -119,12 +136,18 @@ where
 
 /// Audit the whole plot and generate streams of results.
 ///
-/// Each audit result contains a solution candidate that might be converted into solution (but will
-/// not necessarily succeed, auditing only does quick checks and can't know for sure).
+/// Results are only returned for sectors with solution candidates that might be converted into
+/// solutions (but will not necessarily succeed, auditing only does quick checks and can't know for
+/// sure) and for sectors that failed to be read.
 ///
 /// Plot is assumed to contain concatenated series of sectors as created by functions in
 /// [`plotting`](crate::plotting) module earlier, sectors whose metadata is `None` are not plotted
 /// and are skipped.
+///
+/// A sector that failed to be read doesn't affect results of other sectors, but if none of the
+/// sectors could be read, then [`AuditingError::PlotReading`] is returned for the whole plot.
+/// Sectors with an empty s-bucket are not read, so this may also happen when only some of the
+/// sectors are affected.
 pub fn audit_plot_sync<'a, Plot>(
     farm_commitments: &'a FarmCommitments,
     shard_rotation_index: ShardRotationIndex,
@@ -133,12 +156,14 @@ pub fn audit_plot_sync<'a, Plot>(
     pieces_in_sector: u16,
     plot: &'a Plot,
     sectors_metadata: &'a [Option<SectorMetadataChecksummed>],
-) -> Result<Vec<AuditResult<'a, ReadAtOffset<'a, Plot>>>, AuditingError>
+) -> Result<Vec<PlotSectorAuditResult<'a, Plot>>, AuditingError>
 where
     Plot: ReadAtSync + 'a,
 {
+    let any_sector_read = AtomicBool::new(false);
+
     // Create auditing info for all plotted sectors in parallel
-    sectors_metadata
+    let mut audit_results = sectors_metadata
         .par_iter()
         .filter_map(Option::as_ref)
         .map(|sector_metadata| {
@@ -159,28 +184,33 @@ where
             |buffer, (sector_auditing_info, sector_metadata)| {
                 if sector_auditing_info.s_bucket_audit_size == 0 {
                     // S-bucket is empty
-                    return Ok(None);
+                    return None;
                 }
 
+                let sector_index = sector_metadata.sector_index;
                 let sector = plot.offset(
-                    u64::from(sector_metadata.sector_index)
-                        * u64::cast_from(sector_size(pieces_in_sector)),
+                    u64::from(sector_index) * u64::cast_from(sector_size(pieces_in_sector)),
                 );
 
-                let s_bucket = sector
-                    .read_at(
-                        mem::take(buffer),
-                        sector_auditing_info.s_bucket_audit_size,
-                        sector_auditing_info.s_bucket_audit_offset_in_sector,
-                    )
-                    .map_err(|error| {
+                let s_bucket = match sector.read_at(
+                    mem::take(buffer),
+                    sector_auditing_info.s_bucket_audit_size,
+                    sector_auditing_info.s_bucket_audit_offset_in_sector,
+                ) {
+                    Ok(s_bucket) => s_bucket,
+                    Err(error) => {
                         *buffer = error.buffer;
-                        AuditingError::SBucketReading {
-                            sector_index: sector_metadata.sector_index,
-                            s_bucket_audit_index: sector_auditing_info.s_bucket_audit_index,
-                            error: error.error.into(),
-                        }
-                    })?;
+                        return Some(PlotSectorAuditResult {
+                            sector_index,
+                            solution_candidates: Err(AuditingError::SBucketReading {
+                                sector_index,
+                                s_bucket_audit_index: sector_auditing_info.s_bucket_audit_index,
+                                error: error.error.into(),
+                            }),
+                        });
+                    }
+                };
+                any_sector_read.store(true, Ordering::Relaxed);
 
                 let maybe_winning_chunks = map_winning_chunks(
                     &s_bucket,
@@ -189,13 +219,11 @@ where
                     solution_range,
                 );
                 *buffer = s_bucket.into_empty();
-                let Some(winning_chunks) = maybe_winning_chunks else {
-                    return Ok(None);
-                };
+                let winning_chunks = maybe_winning_chunks?;
 
-                Ok(Some(AuditResult {
-                    sector_index: sector_metadata.sector_index,
-                    solution_candidates: SolutionCandidates::new(
+                Some(PlotSectorAuditResult {
+                    sector_index,
+                    solution_candidates: Ok(SolutionCandidates::new(
                         sector_auditing_info.sector_id,
                         farm_commitments,
                         shard_rotation_index,
@@ -204,12 +232,29 @@ where
                         sector,
                         sector_metadata,
                         winning_chunks.into(),
-                    ),
-                }))
+                    )),
+                })
             },
         )
-        .filter_map(Result::transpose)
-        .collect()
+        .flatten_iter()
+        .collect::<Vec<_>>();
+
+    // There are only errors if nothing was read
+    if !any_sector_read.into_inner()
+        && let Some(PlotSectorAuditResult {
+            sector_index: _,
+            solution_candidates:
+                Err(AuditingError::SBucketReading {
+                    sector_index: _,
+                    s_bucket_audit_index: _,
+                    error,
+                }),
+        }) = audit_results.pop()
+    {
+        return Err(AuditingError::PlotReading { error });
+    }
+
+    Ok(audit_results)
 }
 
 struct SectorAuditingDetails {

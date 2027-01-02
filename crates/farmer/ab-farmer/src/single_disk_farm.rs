@@ -121,39 +121,109 @@ fn sector_metadata_offset(sector_index: SectorIndex) -> u64 {
     u64::from(sector_index) * sector_metadata_entry_size()
 }
 
+/// Read metadata of `sector_count` sectors starting with `first_sector_index` from `metadata_file`
+/// at once and append it to `sectors_metadata`, `None` for sectors that are not plotted.
+///
+/// `buffer` is returned for reuse. Nothing is appended in case of an error.
+fn read_sectors_metadata_batch(
+    metadata_file: &DirectIoFile,
+    buffer: OwnedPages,
+    first_sector_index: u16,
+    sector_count: u16,
+    sectors_metadata: &mut Vec<Option<SectorMetadataChecksummed>>,
+) -> Result<OwnedPages, IoBufError<OwnedPages>> {
+    let buffer = metadata_file.read_pages_at(
+        buffer,
+        u32::from(sector_count) * SectorMetadataChecksummed::DISK_PAGES,
+        sector_metadata_offset(SectorIndex::from(first_sector_index))
+            / u64::from(OwnedPages::ALIGN),
+    )?;
+
+    // Whole entries were read, so there is no remainder
+    let (sectors_metadata_bytes, _remainder) = buffer
+        .as_slice()
+        .as_chunks::<{ SectorMetadataChecksummed::disk_size() }>();
+    for (sector_index, sector_metadata_bytes) in (first_sector_index..)
+        .map(SectorIndex::from)
+        .zip(sectors_metadata_bytes)
+    {
+        // Metadata of a sector that is not plotted was either never written or is corrupted,
+        // either way it fails to decode or belongs to a different sector
+        let maybe_sector_metadata =
+            SectorMetadataChecksummed::decode_from_disk(sector_metadata_bytes)
+                .ok()
+                .filter(|sector_metadata| sector_metadata.sector_index == sector_index);
+        sectors_metadata.push(maybe_sector_metadata);
+    }
+
+    Ok(buffer)
+}
+
 /// Read metadata of `sector_count` sectors from `metadata_file` in batches of up to
-/// [`SECTOR_METADATA_READ_BATCH`] sectors, `None` for sectors that are not plotted
+/// [`SECTOR_METADATA_READ_BATCH`] sectors, `None` for sectors that are not plotted.
+///
+/// A sector whose metadata can't be read is considered not plotted, the same as one with corrupted
+/// metadata, so it will be plotted again. An error is only returned if metadata can't be read for
+/// any of the sectors.
 fn read_sectors_metadata(
     metadata_file: &DirectIoFile,
     sector_count: u16,
 ) -> Result<Vec<Option<SectorMetadataChecksummed>>, IoBufError<OwnedPages>> {
     let mut sectors_metadata = Vec::with_capacity(usize::from(sector_count));
-    let mut batch_bytes = OwnedPages::EMPTY;
+    let mut any_sector_read = false;
+    let mut last_error = None;
+    let mut buffer = OwnedPages::EMPTY;
+
     for first_sector_index in (0..sector_count).step_by(usize::from(SECTOR_METADATA_READ_BATCH)) {
         let batch_len = SECTOR_METADATA_READ_BATCH.min(sector_count - first_sector_index);
-        batch_bytes = metadata_file.read_pages_at(
-            batch_bytes,
-            u32::from(batch_len) * SectorMetadataChecksummed::DISK_PAGES,
-            sector_metadata_offset(SectorIndex::from(first_sector_index))
-                / u64::from(OwnedPages::ALIGN),
-        )?;
+        let batch_result = read_sectors_metadata_batch(
+            metadata_file,
+            buffer,
+            first_sector_index,
+            batch_len,
+            &mut sectors_metadata,
+        );
+        let batch_error = match batch_result {
+            Ok(batch_buffer) => {
+                any_sector_read = true;
+                buffer = batch_buffer;
+                continue;
+            }
+            Err(error) => error,
+        };
+        buffer = batch_error.buffer;
 
-        // Whole entries were read, so there is no remainder
-        let (sectors_metadata_bytes, _remainder) = batch_bytes
-            .as_slice()
-            .as_chunks::<{ SectorMetadataChecksummed::disk_size() }>();
-        for (sector_index, sector_metadata_bytes) in (first_sector_index..)
-            .map(SectorIndex::from)
-            .zip(sectors_metadata_bytes)
-        {
-            // Metadata of a sector that is not plotted was either never written or is corrupted,
-            // either way it fails to decode or belongs to a different sector
-            let maybe_sector_metadata =
-                SectorMetadataChecksummed::decode_from_disk(sector_metadata_bytes)
-                    .ok()
-                    .filter(|sector_metadata| sector_metadata.sector_index == sector_index);
-            sectors_metadata.push(maybe_sector_metadata);
+        // Only some of the sectors in the batch may be affected, so read them one by one
+        for sector_index in first_sector_index..first_sector_index + batch_len {
+            let sector_result = read_sectors_metadata_batch(
+                metadata_file,
+                buffer,
+                sector_index,
+                1,
+                &mut sectors_metadata,
+            );
+            buffer = match sector_result {
+                Ok(buffer) => {
+                    any_sector_read = true;
+                    buffer
+                }
+                Err(IoBufError { error, buffer }) => {
+                    warn!(
+                        %sector_index,
+                        %error,
+                        "Failed to read sector metadata, the sector will be plotted again"
+                    );
+                    sectors_metadata.push(None);
+                    last_error.replace(error);
+                    buffer
+                }
+            };
         }
+    }
+
+    // The problem is with the whole file rather than with individual sectors
+    if !any_sector_read && let Some(error) = last_error {
+        return Err(IoBufError { error, buffer });
     }
 
     Ok(sectors_metadata)
