@@ -103,3 +103,49 @@ fn read_all_sectors_metadata_with_sectors_that_are_not_plotted() {
     assert!(sectors_metadata[1].is_none());
     assert!(sectors_metadata[2].is_none());
 }
+
+#[test]
+// TODO: Extremely slow under Miri: https://github.com/rust-lang/miri/issues/4463
+#[cfg_attr(miri, ignore)]
+fn read_sectors_metadata_unreadable() {
+    let tempdir = tempdir().unwrap();
+    let mut open_options = OpenOptions::new();
+    open_options
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false);
+    let file = DirectIoFile::open(open_options, tempdir.path().join("metadata.bin")).unwrap();
+
+    // Reads past the end of the file fail, so metadata of the last sector can't be read, unlike
+    // that of the other sector in the same batch
+    let sector_count = SECTOR_METADATA_READ_BATCH + 2;
+    file.set_len(u64::from(sector_count - 1) * sector_metadata_entry_size())
+        .unwrap();
+    for sector_index in (0..sector_count - 1).map(SectorIndex::from) {
+        let sector_metadata = SectorMetadataChecksummed::from(SectorMetadata {
+            sector_index,
+            s_bucket_sizes: Box::new([1; Record::NUM_S_BUCKETS]),
+            history_size: HistorySize::ONE,
+        });
+        file.write_at(
+            sector_metadata.encode_for_disk(),
+            sector_metadata_offset(sector_index),
+        )
+        .unwrap();
+    }
+
+    let read_sectors = read_sectors_metadata(&file, sector_count).unwrap();
+    assert_eq!(read_sectors.len(), usize::from(sector_count));
+    assert!(
+        read_sectors
+            .iter()
+            .take(usize::from(sector_count - 1))
+            .all(Option::is_some)
+    );
+    assert!(read_sectors.last().unwrap().is_none());
+
+    // The problem is not with individual sectors if none of them can be read
+    file.set_len(0).unwrap();
+    read_sectors_metadata(&file, sector_count).unwrap_err();
+}
