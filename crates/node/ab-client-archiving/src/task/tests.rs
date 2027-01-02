@@ -9,6 +9,7 @@ use ab_core_primitives::segments::{
     ArchivedBlockProgress, LastArchivedBlock, LocalSegmentIndex, RecordedHistorySegment,
     SegmentHeader, SegmentRoot,
 };
+use std::iter;
 
 /// Blocks with this body size fill a segment in less than three blocks
 const LARGE_BODY_SIZE: usize = RecordedHistorySegment::SIZE * 3 / 8;
@@ -158,45 +159,53 @@ fn continues_after_block_inserted_by_snap_sync() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore = "Archives a segment of 128 MiB, too slow under Miri")]
-fn gap_after_reinitialization_is_an_error() {
+#[cfg_attr(miri, ignore = "Archives segments of 128 MiB, too slow under Miri")]
+fn catches_up_when_best_block_went_back() {
     run(async {
         let block_confirmation_depth = BlockNumber::from(3);
-        let block_builder = BeaconChainBlockBuilder::new(0);
+        let block_builder = BeaconChainBlockBuilder::new(LARGE_BODY_SIZE);
         let genesis_block = block_builder.genesis();
-        let chain = MockChain::new(genesis_block.clone());
+        let chain = iter::successors(Some(genesis_block.clone()), |parent| {
+            Some(block_builder.child(parent))
+        })
+        .take(9)
+        .collect::<Vec<_>>();
 
-        let mut task = ArchiverTask::start(&chain, block_confirmation_depth)
+        let reference_chain = MockChain::new(genesis_block.clone());
+        let mut task = ArchiverTask::start(&reference_chain, block_confirmation_depth)
             .await
             .unwrap();
-
-        let mut parent = genesis_block;
-        for _ in 1..=10 {
-            let block = block_builder.child(&parent);
+        for block in &chain[1..] {
             task.import(block.clone()).await;
-            parent = block;
         }
+        task.stop().await.unwrap();
 
-        // `c12` is about to be imported while its parent `c11` is not in the chain, which block
-        // import never does:
+        // The node restarts and the best block goes back from `c7` to `c5`, then `c8` is imported
+        // on top of `c7`:
         //
-        // genesis - c1 - .. - c10   (c11 missing)   c12
-        let c11 = block_builder.child(&parent);
-        let c12 = block_builder.child(&c11);
-        task.import(c12).await;
+        // genesis - c1 - .. - c5 - c6 - c7 - c8
+        //
+        // The archiver resumes with `c2` as the last archived block, and needs to archive `c3`,
+        // `c4` and `c5`
+        let chain_info = MockChain::new(genesis_block);
+        for block in &chain[1..=7] {
+            chain_info.add_block(block.clone());
+        }
+        chain_info
+            .set_best_block(&chain[5].header.root())
+            .await
+            .unwrap();
+        let mut task = ArchiverTask::start(&chain_info, block_confirmation_depth)
+            .await
+            .unwrap();
+        task.import(chain[8].clone()).await;
+        task.stop().await.unwrap();
 
-        let result = task.stop().await;
-        let Err(SegmentArchiverTaskError::BlockGap {
-            best_archived_block_number,
-            block_number_to_archive,
-            importing_block_number,
-        }) = result
-        else {
-            panic!("Unexpected result {result:?}");
-        };
-        assert_eq!(best_archived_block_number, BlockNumber::from(7));
-        assert_eq!(block_number_to_archive, BlockNumber::from(9));
-        assert_eq!(importing_block_number, BlockNumber::from(12));
+        assert_eq!(
+            chain_info.segment_headers(),
+            reference_chain.segment_headers()
+        );
+        assert_eq!(segments(&chain_info.segment_headers()).len(), 2);
     });
 }
 

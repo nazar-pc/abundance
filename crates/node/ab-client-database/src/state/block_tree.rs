@@ -22,8 +22,8 @@ use smallvec::SmallVec;
 use std::any::Any;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::hash::{BuildHasherDefault, Hasher};
-use std::mem;
 use std::ops::Range;
+use std::{iter, mem};
 use tracing::error;
 use triomphe::Arc;
 
@@ -616,6 +616,32 @@ where
         }
 
         None
+    }
+
+    /// Blocks without descendants in memory, highest first.
+    ///
+    /// Unlike [`Self::fork_tips`], it includes the ones that are only known from opening the
+    /// database and the ones that were removed from fork tips because they are outdated, but are
+    /// still in memory.
+    pub(crate) fn blocks_without_descendants(
+        &self,
+    ) -> impl Iterator<Item = &ClientDatabaseBlock<Block>> {
+        let blocks_above = iter::once(None).chain(self.blocks.iter().map(Some));
+
+        self.blocks
+            .iter()
+            .zip(blocks_above)
+            .flat_map(|(blocks_at_height, maybe_blocks_above)| {
+                blocks_at_height.forks.iter().filter(move |block| {
+                    let block_root = *block.header().root();
+
+                    !maybe_blocks_above.is_some_and(|blocks_above| {
+                        blocks_above.forks.iter().any(|block_above| {
+                            block_above.header().header().prefix.parent_root == block_root
+                        })
+                    })
+                })
+            })
     }
 
     /// Whether the block with `block_root` is in memory

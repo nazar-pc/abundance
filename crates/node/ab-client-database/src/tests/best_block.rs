@@ -197,3 +197,40 @@ fn blocks_above_best_block_are_not_treated_as_best_chain() {
     assert_best_chain(&database, &chain);
     assert_consistent(&database, 4);
 }
+
+#[test]
+#[cfg_attr(miri, ignore = "Reopening is safe code, too slow under Miri")]
+fn fork_tip_headers_are_blocks_without_descendants() {
+    // genesis - c1 .. c5 -+- c6 -+- c7 .. c10 (`c8 .. c10` are not written)
+    //                     |      \- b7
+    //                     \- a6
+    let storage_backend = MemoryStorageBackend::new();
+    let database = open_database(&storage_backend);
+    let fork_tips = |database: &Database| {
+        database
+            .fork_tip_headers()
+            .iter()
+            .map(|header| *header.root())
+            .collect::<Vec<_>>()
+    };
+    let genesis_root = database.best_root();
+    assert_eq!(fork_tips(&database), [genesis_root]);
+
+    let mut chain = vec![genesis_root];
+    chain.extend(persist_chain(&database, chain[0], 1..=8, 0));
+    let a6 = persist_block(&database, 6, chain[5], 1).unwrap();
+    let b7 = persist_block(&database, 7, chain[6], 2).unwrap();
+    assert_eq!(fork_tips(&database), [chain[8], b7, a6]);
+
+    // The best block is not a fork tip while it has descendants
+    set_best_block(&database, &chain[6]).unwrap();
+    assert_eq!(fork_tips(&database), [chain[8], b7, a6]);
+
+    // `a6` can't become a part of the best chain anymore
+    persist_chain(&database, chain[8], 9..=10, 0);
+    assert_eq!(fork_tips(&database), [database.best_root(), b7]);
+
+    // `b7` is written along with `c7`
+    let database = reopen(database, &storage_backend);
+    assert_eq!(fork_tips(&database), [chain[7], b7]);
+}

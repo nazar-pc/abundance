@@ -1,5 +1,8 @@
 pub mod beacon_chain;
+pub mod child_shard;
 mod importing_blocks;
+pub mod intermediate_shard;
+mod shared;
 #[cfg(test)]
 mod test_utils;
 
@@ -63,7 +66,11 @@ pub struct BlockImportedNotification<Block> {
     /// Whether the block became the new best block on import.
     ///
     /// Notifications are sent in the same order as blocks are persisted, so the most recent
-    /// notification with this flag set corresponds to the current best block.
+    /// notification with this flag set corresponds to the current best block. The exception are
+    /// intermediate and leaf shards, where the best block also changes with the beacon chain, see
+    /// [`IntermediateShardBlockImport::update_best_block()`].
+    ///
+    /// [`IntermediateShardBlockImport::update_best_block()`]: intermediate_shard::IntermediateShardBlockImport::update_best_block
     pub is_new_best: bool,
 }
 

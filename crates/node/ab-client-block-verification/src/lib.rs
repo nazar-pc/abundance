@@ -9,12 +9,10 @@ mod test_utils;
 
 use ab_client_api::BlockOrigin;
 use ab_client_consensus_common::child_shard_blocks::BeaconChainReferenceError;
-use ab_client_consensus_common::consensus_parameters::{
-    DeriveConsensusParametersChainInfo, ShardMembershipEntropySourceChainInfo,
-    ShardMembershipEntropySourceError,
-};
+use ab_client_consensus_common::consensus_parameters::ShardMembershipEntropySourceError;
 use ab_core_primitives::block::header::owned::GenericOwnedBlockHeader;
 use ab_core_primitives::block::owned::GenericOwnedBlock;
+use ab_core_primitives::block::{BlockNumber, BlockRoot};
 use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pot::SlotNumber;
 use ab_core_primitives::segments::{LocalSegmentIndex, SegmentIndex, SegmentRoot};
@@ -120,6 +118,27 @@ pub enum BlockVerificationError {
     },
 }
 
+/// Chain of a shard that blocks are verified with. It may end with blocks that are being imported,
+/// which are not in the database yet.
+pub trait VerificationChainInfo<Block>: Send + Sync
+where
+    Block: GenericOwnedBlock,
+{
+    /// Like [`ChainInfo::ancestor_header()`], but the chain may end with blocks that are being
+    /// imported.
+    ///
+    /// Block numbers of blocks being imported aren't verified yet. On a chain where one of them is
+    /// invalid, the result may not match the description of [`ChainInfo::ancestor_header()`], which
+    /// only changes the error that verification of that chain fails with.
+    ///
+    /// [`ChainInfo::ancestor_header()`]: ab_client_api::ChainInfo::ancestor_header
+    fn ancestor_header(
+        &self,
+        ancestor_block_number: BlockNumber,
+        descendant_block_root: &BlockRoot,
+    ) -> Option<Block::Header>;
+}
+
 /// Block verification interface
 pub trait BlockVerification<Block, ExtraBlockVerificationDetails>: Send + Sync
 where
@@ -140,18 +159,19 @@ where
     /// Otherwise, verification fails with [`BlockVerificationError::UnknownProofOfTime`] and can be
     /// repeated later.
     ///
-    /// `beacon_chain_info` may include beacon chain blocks that are being imported. It is only used
-    /// for beacon chain blocks, blocks of other shards can only reference imported ones.
-    fn verify_concurrent<BCI>(
+    /// `verification_chain_info` is the chain of the same shard as the block. It includes the
+    /// parent block, which may still be imported. In contrast, intermediate and leaf shard blocks
+    /// can only reference beacon chain blocks that are imported already.
+    fn verify_concurrent<VCI>(
         &self,
         parent_header: &GenericHeader<'_, Block>,
         parent_block_mmr_root: &Blake3Hash,
         block: &Block,
         origin: &BlockOrigin,
-        beacon_chain_info: &BCI,
+        verification_chain_info: &VCI,
     ) -> impl Future<Output = Result<(), BlockVerificationError>> + Send
     where
-        BCI: DeriveConsensusParametersChainInfo + ShardMembershipEntropySourceChainInfo;
+        VCI: VerificationChainInfo<Block>;
 
     /// Complementary to [`Self::verify_concurrent()`] that expects the parent block to be already
     /// successfully imported.
@@ -161,4 +181,22 @@ where
         block: &Block,
         origin: &BlockOrigin,
     ) -> impl Future<Output = Result<ExtraBlockVerificationDetails, BlockVerificationError>> + Send;
+}
+
+/// Extension of [`BlockVerification`] for blocks of child shards, which are intermediate and leaf
+/// shards
+pub trait ChildShardBlockVerification<Block>: BlockVerification<Block, ()>
+where
+    Block: GenericOwnedBlock,
+{
+    /// Repeat the checks of [`BlockVerification::verify_concurrent()`] that depend on the best
+    /// beacon chain: the beacon chain reference and proof of time.
+    ///
+    /// Results of all other checks stay the same when the best beacon chain changes, so this is
+    /// sufficient to check a block that was verified before. It is cheap.
+    fn verify_on_best_beacon_chain(
+        &self,
+        parent_header: &GenericHeader<'_, Block>,
+        header: &GenericHeader<'_, Block>,
+    ) -> Result<(), BlockVerificationError>;
 }

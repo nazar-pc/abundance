@@ -285,6 +285,10 @@ where
         unimplemented!()
     }
 
+    fn fork_tip_headers(&self) -> Vec<Block::Header> {
+        unimplemented!()
+    }
+
     fn header_with_details(
         &self,
         _block_root: &BlockRoot,
@@ -342,8 +346,13 @@ where
         unimplemented!()
     }
 
-    async fn set_best_block(&self, _block_root: &BlockRoot) -> Result<(), SetBestBlockError> {
-        unimplemented!()
+    fn set_best_block(
+        &self,
+        block_root: &BlockRoot,
+    ) -> impl Future<Output = Result<(), SetBestBlockError>> + Send {
+        self.state.lock().unwrap().best_root = *block_root;
+
+        future::ready(Ok(()))
     }
 
     fn persist_segment_headers(

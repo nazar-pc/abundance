@@ -1,8 +1,8 @@
-use crate::BlockVerificationError;
 use crate::intermediate_shard::IntermediateShardBlockVerification;
 use crate::test_utils::{
     BeaconChainBlockParts, CONSENSUS_CONSTANTS, MockBeaconChain, TestBeaconChain,
 };
+use crate::{BlockVerificationError, ChildShardBlockVerification};
 use ab_client_api::{BlockDetails, BlockOrigin, ChainInfo, ReadBlockError};
 use ab_client_consensus_common::child_shard_blocks::{
     BeaconChainReferenceError, create_first_intermediate_shard_block,
@@ -23,7 +23,7 @@ use ab_core_primitives::trees::BlockMerkleMountainRange;
 use ab_proof_of_space::shim::ShimTable;
 use core::assert_matches;
 use futures::executor::block_on;
-use std::iter;
+use std::{iter, mem};
 
 /// The only intermediate shard of the test network
 const SHARD_INDEX: ShardIndex = ShardIndex::new(1).unwrap();
@@ -59,6 +59,10 @@ impl ChainInfo<OwnedIntermediateShardBlock> for MockShardChain {
     }
 
     fn header(&self, _block_root: &BlockRoot) -> Option<OwnedIntermediateShardHeader> {
+        unimplemented!()
+    }
+
+    fn fork_tip_headers(&self) -> Vec<OwnedIntermediateShardHeader> {
         unimplemented!()
     }
 
@@ -313,6 +317,43 @@ fn beacon_chain_reference_must_be_valid() {
                 parent_number: _
             }
         })
+    );
+}
+
+#[test]
+fn verified_block_depends_on_best_beacon_chain() {
+    let verify = |setup: &TestSetup, block: &OwnedIntermediateShardBlock| {
+        setup
+            .block_verification()
+            .verify_on_best_beacon_chain(setup.chain.best_header().header(), block.header.header())
+    };
+    let mut setup = TestSetup::new(4);
+    let shorter_beacon_chain = setup.beacon_chain.chain.clone();
+    setup
+        .beacon_chain
+        .add_block(&setup.beacon_chain.build_block());
+    let block = setup.seal(&setup.block_parts(3));
+    verify(&setup, &block).unwrap();
+
+    // Without beacon chain block 5, the depth of block 3 is too low
+    let beacon_chain = mem::replace(&mut setup.beacon_chain.chain, shorter_beacon_chain);
+    assert_matches!(
+        verify(&setup, &block),
+        Err(BlockVerificationError::InvalidBeaconChainReference {
+            error: BeaconChainReferenceError::TooRecent {
+                number: _,
+                depth: BlockNumber::ONE,
+            }
+        })
+    );
+    setup.beacon_chain.chain = beacon_chain;
+    verify(&setup, &block).unwrap();
+
+    // Proof of time is checked again too
+    setup.pot_verifier = PotVerifier::new(1000);
+    assert_matches!(
+        verify(&setup, &block),
+        Err(BlockVerificationError::UnknownProofOfTime)
     );
 }
 

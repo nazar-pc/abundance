@@ -5,13 +5,13 @@ use crate::shared::{
     BlockSlots, check_block_size, check_header_prefix, check_own_segments, check_solution_piece,
     derive_block_slots, derive_next_pot_input, history_size_before, is_below_archiving_point,
 };
-use crate::{BlockVerification, BlockVerificationError, GenericHeader};
+use crate::{BlockVerification, BlockVerificationError, GenericHeader, VerificationChainInfo};
 use ab_client_api::{BeaconChainInfo, BlockOrigin, ChainSyncStatus};
 use ab_client_consensus_common::ConsensusConstants;
 use ab_client_consensus_common::consensus_parameters::{
-    DeriveConsensusParametersChainInfo, DeriveConsensusParametersError,
-    ShardMembershipEntropySourceChainInfo, SolutionParameters, derive_consensus_parameters,
-    derive_solution_parameters,
+    DeriveConsensusParametersChainInfo, DeriveConsensusParametersConsensusInfo,
+    DeriveConsensusParametersError, ShardMembershipEntropySourceChainInfo, SolutionParameters,
+    derive_consensus_parameters, derive_solution_parameters,
 };
 use ab_client_consensus_common::super_segments::{
     CheckBeaconChainShardSegmentsError, DeriveSuperSegmentForBlockError,
@@ -233,6 +233,45 @@ pub struct BeaconChainBlockVerification<PosTable, CI, CSS> {
     _pos_table: PhantomData<PosTable>,
 }
 
+/// [`VerificationChainInfo`] of the beacon chain as the source of consensus parameters
+struct VerificationBeaconChainInfo<'a, VCI>(&'a VCI);
+
+impl<VCI> DeriveConsensusParametersChainInfo for VerificationBeaconChainInfo<'_, VCI>
+where
+    VCI: VerificationChainInfo<OwnedBeaconChainBlock>,
+{
+    fn ancestor_header_consensus_info(
+        &self,
+        ancestor_block_number: BlockNumber,
+        descendant_block_root: &BlockRoot,
+    ) -> Option<DeriveConsensusParametersConsensusInfo> {
+        let header = self
+            .0
+            .ancestor_header(ancestor_block_number, descendant_block_root)?;
+
+        Some(DeriveConsensusParametersConsensusInfo::from_header(
+            header.header(),
+        ))
+    }
+}
+
+impl<VCI> ShardMembershipEntropySourceChainInfo for VerificationBeaconChainInfo<'_, VCI>
+where
+    VCI: VerificationChainInfo<OwnedBeaconChainBlock>,
+{
+    fn ancestor_header_proof_of_time(
+        &self,
+        ancestor_block_number: BlockNumber,
+        descendant_block_root: &BlockRoot,
+    ) -> Option<PotOutput> {
+        let header = self
+            .0
+            .ancestor_header(ancestor_block_number, descendant_block_root)?;
+
+        Some(header.header().consensus_info.proof_of_time)
+    }
+}
+
 impl<PosTable, CI, CSS> BlockVerification<OwnedBeaconChainBlock, Option<SuperSegment>>
     for BeaconChainBlockVerification<PosTable, CI, CSS>
 where
@@ -241,23 +280,23 @@ where
     CSS: ChainSyncStatus,
 {
     #[inline(always)]
-    fn verify_concurrent<BCI>(
+    fn verify_concurrent<VCI>(
         &self,
         parent_header: &GenericHeader<'_, OwnedBeaconChainBlock>,
         parent_block_mmr_root: &Blake3Hash,
         block: &OwnedBeaconChainBlock,
         origin: &BlockOrigin,
-        beacon_chain_info: &BCI,
+        verification_chain_info: &VCI,
     ) -> impl Future<Output = Result<(), BlockVerificationError>>
     where
-        BCI: DeriveConsensusParametersChainInfo + ShardMembershipEntropySourceChainInfo,
+        VCI: VerificationChainInfo<OwnedBeaconChainBlock>,
     {
         ready(self.verify_concurrent(
             parent_header,
             parent_block_mmr_root,
             block,
             origin,
-            beacon_chain_info,
+            &VerificationBeaconChainInfo(verification_chain_info),
         ))
     }
 

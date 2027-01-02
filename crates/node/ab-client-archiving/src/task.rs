@@ -149,20 +149,6 @@ pub enum SegmentArchiverTaskError {
         /// Best archived block root
         best_archived_block_root: BlockRoot,
     },
-    /// Re-initialization left a gap before the block to archive
-    #[error(
-        "Re-initialization left a gap before the block to archive (best archived block number \
-        {best_archived_block_number}, block number to archive {block_number_to_archive}, block \
-        about to be imported {importing_block_number})"
-    )]
-    BlockGap {
-        /// Best archived block number
-        best_archived_block_number: BlockNumber,
-        /// Block number to archive
-        block_number_to_archive: BlockNumber,
-        /// Importing block number
-        importing_block_number: BlockNumber,
-    },
 }
 
 /// Add `block` with `block_number` to `archiver`
@@ -464,34 +450,28 @@ where
                     best_archived_block: (best_archived_block_root, best_archived_block_number),
                 } = initialize_archiver_fut.await?;
 
-                if best_archived_block_number + BlockNumber::ONE == block_number_to_archive {
-                    // As expected, can archive this block
-                } else if best_archived_block_number >= block_number_to_archive {
+                if best_archived_block_number >= block_number_to_archive {
                     // This block was already archived, skip
                     continue;
-                } else {
-                    // Re-initialization leaves the best archived block at
-                    // `best_block_number - block_confirmation_depth` or higher, and the best block
-                    // it reads is the parent of the block being imported, so there can't be a gap
-                    // here unless there is a logic error elsewhere. A block that Snap sync inserts
-                    // directly is found archived, since its segment header is stored first.
-                    return Err(SegmentArchiverTaskError::BlockGap {
-                        best_archived_block_number,
-                        block_number_to_archive,
-                        importing_block_number,
-                    });
                 }
             }
 
-            (best_archived_block_root, best_archived_block_number) = archive_block(
-                &mut archiver,
-                &chain_info,
-                &mut archived_segment_notification_sender,
-                best_archived_block_root,
-                block_number_to_archive,
-                &best_block_root,
-            )
-            .await?;
+            // Just one block, except after initialization with a best block that is not the parent
+            // of the block being imported. The best block of a shard can go back to an earlier one
+            // (see `ChainInfoWrite::set_best_block()`), for example from `c7` to `c5` when the
+            // shard is opened, and then `c8` is imported on top of `c7`. Blocks to archive are the
+            // same on both chains.
+            while best_archived_block_number < block_number_to_archive {
+                (best_archived_block_root, best_archived_block_number) = archive_block(
+                    &mut archiver,
+                    &chain_info,
+                    &mut archived_segment_notification_sender,
+                    best_archived_block_root,
+                    best_archived_block_number + BlockNumber::ONE,
+                    &best_block_root,
+                )
+                .await?;
+            }
         }
 
         Ok(())
