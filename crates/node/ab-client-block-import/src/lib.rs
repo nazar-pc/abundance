@@ -1,5 +1,6 @@
 pub mod beacon_chain;
 mod importing_blocks;
+mod shared;
 #[cfg(test)]
 mod test_utils;
 

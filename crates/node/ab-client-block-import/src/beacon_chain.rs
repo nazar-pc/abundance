@@ -1,11 +1,10 @@
 #[cfg(test)]
 mod tests;
 
-use crate::importing_blocks::{ImportingBlockHandle, ImportingBlocks, ParentBlockImportStatus};
+use crate::importing_blocks::ImportingBlocks;
+use crate::shared::{SharedBlockImport, StartedBlockImport};
 use crate::{BlockImport, BlockImportError, BlockImportedNotification};
-use ab_client_api::{
-    BeaconChainInfoWrite, BlockDetails, BlockOrigin, ChainInfo, PersistSuperSegmentsError,
-};
+use ab_client_api::{BeaconChainInfoWrite, BlockOrigin, ChainInfo, PersistSuperSegmentsError};
 use ab_client_block_verification::{BlockVerification, BlockVerificationError};
 use ab_client_consensus_common::BlockImportingNotification;
 use ab_client_consensus_common::consensus_parameters::{
@@ -16,7 +15,6 @@ use ab_client_consensus_common::state::GlobalState;
 use ab_core_primitives::block::header::owned::OwnedBeaconChainHeader;
 use ab_core_primitives::block::owned::OwnedBeaconChainBlock;
 use ab_core_primitives::block::{BlockNumber, BlockRoot};
-use ab_core_primitives::hashes::Blake3Hash;
 use ab_core_primitives::pot::PotOutput;
 use ab_core_primitives::segments::SuperSegment;
 use ab_proof_of_space::Table;
@@ -26,8 +24,7 @@ use futures::prelude::*;
 use send_future::SendFuture;
 use std::marker::PhantomData;
 use std::slice;
-use tracing::{info, warn};
-use triomphe::Arc;
+use tracing::warn;
 
 /// Errors for [`BeaconChainBlockImport`]
 #[derive(Debug, thiserror::Error)]
@@ -144,13 +141,9 @@ where
 
 #[derive(Debug)]
 pub struct BeaconChainBlockImport<PosTable, CI, BV> {
-    chain_info: CI,
+    shared: SharedBlockImport<OwnedBeaconChainBlock, CI>,
     block_verification: BV,
-    importing_blocks: ImportingBlocks<OwnedBeaconChainHeader>,
-    block_importing_notification_sender: mpsc::Sender<BlockImportingNotification>,
     super_segments_sender: AsyncMutex<mpsc::Sender<SuperSegment>>,
-    block_import_notification_sender:
-        AsyncMutex<mpsc::Sender<BlockImportedNotification<OwnedBeaconChainBlock>>>,
     _pos_table: PhantomData<PosTable>,
 }
 
@@ -166,61 +159,9 @@ where
         block: OwnedBeaconChainBlock,
         origin: BlockOrigin,
     ) -> Result<impl Future<Output = Result<(), BlockImportError>> + Send, BlockImportError> {
-        let parent_root = &block.header.header().prefix.parent_root;
+        let started_import = self.shared.start(&block.header)?;
 
-        let (parent_header, parent_block_mmr, parent_block_import_status) =
-            if let Some((parent_header, parent_block_details)) =
-                self.chain_info.header_with_details(parent_root)
-            {
-                (
-                    parent_header,
-                    parent_block_details.mmr_with_block,
-                    ParentBlockImportStatus::Imported {
-                        system_contract_states: parent_block_details.system_contract_states,
-                    },
-                )
-            } else if let Some(importing_entry) = self.importing_blocks.get(parent_root) {
-                (
-                    importing_entry.header().clone(),
-                    Arc::clone(importing_entry.mmr()),
-                    ParentBlockImportStatus::Importing {
-                        entry: importing_entry,
-                    },
-                )
-            } else {
-                return Err(BlockImportError::UnknownParentBlock {
-                    block_root: *parent_root,
-                });
-            };
-
-        let parent_block_mmr_root = Blake3Hash::from(
-            parent_block_mmr
-                .root()
-                .ok_or(BlockImportError::ParentBlockMmrInvalid)?,
-        );
-        let mut block_mmr = *parent_block_mmr;
-
-        if !block_mmr.add_leaf(&block.header.root()) {
-            return Err(BlockImportError::CantExtendMmr);
-        }
-
-        let importing_handle = self
-            .importing_blocks
-            .insert(block.header.clone(), Arc::new(block_mmr))
-            .ok_or(BlockImportError::AlreadyImporting)?;
-
-        if self.chain_info.header(&block.header.root()).is_some() {
-            return Err(BlockImportError::AlreadyImported);
-        }
-
-        Ok(self.import_with_parent(
-            parent_header,
-            parent_block_mmr_root,
-            block,
-            origin,
-            importing_handle,
-            parent_block_import_status,
-        ))
+        Ok(self.finish_import(block, origin, started_import))
     }
 }
 
@@ -242,37 +183,30 @@ where
         >,
     ) -> Self {
         Self {
-            chain_info,
+            shared: SharedBlockImport::new(
+                chain_info,
+                block_importing_notification_sender,
+                block_import_notification_sender,
+            ),
             block_verification,
-            importing_blocks: ImportingBlocks::new(),
-            block_importing_notification_sender,
             super_segments_sender: AsyncMutex::new(super_segments_sender),
-            block_import_notification_sender: AsyncMutex::new(block_import_notification_sender),
             _pos_table: PhantomData,
         }
     }
 
-    async fn import_with_parent(
+    async fn finish_import(
         &self,
-        parent_header: OwnedBeaconChainHeader,
-        parent_block_mmr_root: Blake3Hash,
         block: OwnedBeaconChainBlock,
         origin: BlockOrigin,
-        importing_handle: ImportingBlockHandle<OwnedBeaconChainHeader>,
-        parent_block_import_status: ParentBlockImportStatus<OwnedBeaconChainHeader>,
+        started_import: StartedBlockImport<OwnedBeaconChainHeader>,
     ) -> Result<(), BlockImportError> {
+        let StartedBlockImport {
+            parent_header,
+            parent_block_mmr_root,
+            parent_block_import_status,
+            importing_handle,
+        } = started_import;
         let parent_header = parent_header.header();
-        let header = block.header.header();
-
-        #[expect(
-            clippy::rest_pattern_accessible_field,
-            reason = "Do not care about fields"
-        )]
-        let log_block_import = match origin {
-            BlockOrigin::LocalBlockBuilder { .. } => true,
-            BlockOrigin::Sync => false,
-            BlockOrigin::Broadcast => true,
-        };
 
         // TODO: `.send()` is a hack for compiler bug, see:
         //  https://github.com/rust-lang/rust/issues/100013#issuecomment-2210995259
@@ -283,8 +217,8 @@ where
                 &block,
                 &origin,
                 &VerificationChainInfo {
-                    chain_info: &self.chain_info,
-                    importing_blocks: &self.importing_blocks,
+                    chain_info: &self.shared.chain_info,
+                    importing_blocks: &self.shared.importing_blocks,
                 },
             )
             .send()
@@ -304,6 +238,7 @@ where
             .await
             .map_err(BeaconChainBlockImportError::from)?;
 
+        let header = block.header.header();
         let global_state = GlobalState::new(&system_contract_states);
 
         // TODO: Execute block
@@ -319,29 +254,12 @@ where
 
         let system_contract_states = global_state.to_system_contract_states();
 
-        let (acknowledgement_sender, mut acknowledgement_receiver) = mpsc::channel(0);
-        if let Err(error) = self
-            .block_importing_notification_sender
-            .clone()
-            .send(BlockImportingNotification {
-                block_number: header.prefix.number,
-                acknowledgement_sender,
-            })
-            .await
-        {
-            warn!(%error, "Failed to send block importing notification");
-        }
-
-        while acknowledgement_receiver.next().await.is_some() {
-            // Wait for all the acknowledgements to arrive
-        }
-
-        let number = header.prefix.number;
-        let root = *header.root();
+        self.shared.notify_importing(header.prefix.number).await;
 
         if let Some(super_segment) = maybe_super_segment {
             let mut super_segment_sender = self.super_segments_sender.lock().await;
             if self
+                .shared
                 .chain_info
                 .persist_super_segments(slice::from_ref(&super_segment))
                 .await
@@ -352,47 +270,8 @@ where
             }
         }
 
-        // Blocks are imported concurrently, the lock ensures notifications are sent in the same
-        // order as blocks are persisted
-        let mut block_import_notification_sender =
-            self.block_import_notification_sender.lock().await;
-
-        let persisted_block_info = self
-            .chain_info
-            .persist_block(
-                block.clone(),
-                BlockDetails {
-                    mmr_with_block: Arc::clone(importing_handle.mmr()),
-                    system_contract_states: Arc::clone(&system_contract_states),
-                },
-            )
-            .await?;
-
-        importing_handle.set_success(system_contract_states);
-
-        if let Err(error) = block_import_notification_sender
-            .send(BlockImportedNotification {
-                block,
-                is_new_best: persisted_block_info.is_new_best,
-            })
+        self.shared
+            .persist(block, &origin, importing_handle, system_contract_states)
             .await
-        {
-            warn!(
-                %error,
-                block_number = %number,
-                block_root = %root,
-                "Failed to send block import notification"
-            );
-        }
-
-        if log_block_import {
-            info!(
-                %number,
-                %root,
-                "🏆 Imported block",
-            );
-        }
-
-        Ok(())
     }
 }
