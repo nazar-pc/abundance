@@ -144,6 +144,44 @@ fn referenced_block_must_be_on_the_best_chain() {
 }
 
 #[test]
+fn block_can_be_valid_on_a_fork_where_its_parent_is_not() {
+    // beacon chain: 0 - .. - 5 -+- 6 (slot 60) - 7 (slot 70) - ..
+    //                           \- a6 (slot 61) - a7 (slot 80) - a8 (slot 90)
+    // shard:        parent (slot 75) - child (slot 95), both reference block 5
+    let (mut chain, block_roots) = beacon_chain();
+    let a6 = chain.add_block_at_slot(block_roots[5], SlotNumber::from(61), Vec::new());
+    let a7 = chain.add_block_at_slot(a6, SlotNumber::from(80), Vec::new());
+    let a8 = chain.add_block_at_slot(a7, SlotNumber::from(90), Vec::new());
+    let depth = |best_root: BlockRoot, slot: u64| {
+        find_referenced_beacon_chain_block(
+            &consensus_constants(),
+            &chain,
+            &best_root,
+            &reference(0, block_roots[0]),
+            &reference(5, block_roots[5]),
+            SlotNumber::from(slot),
+        )
+        .map(|referenced_block| {
+            let last_header = referenced_block.last_beacon_chain_header;
+            u64::from(last_header.header().prefix.number) - 5
+        })
+    };
+
+    assert_eq!(depth(block_roots[11], 75), Ok(2));
+    assert_eq!(depth(block_roots[11], 95), Ok(4));
+
+    // Only `a6` is before the slot of the parent
+    assert_eq!(
+        depth(a8, 75),
+        Err(BeaconChainReferenceError::TooRecent {
+            number: BlockNumber::from(5),
+            depth: BlockNumber::ONE,
+        })
+    );
+    assert_eq!(depth(a8, 95), Ok(3));
+}
+
+#[test]
 fn referenced_block_must_not_be_older_than_the_one_of_the_parent() {
     let (chain, block_roots) = beacon_chain();
     let find = |parent_number: u8, number: u8| {

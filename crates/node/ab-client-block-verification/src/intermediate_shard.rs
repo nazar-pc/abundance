@@ -5,7 +5,10 @@ use crate::shared::{
     check_block_size, check_child_shard_proof_of_time, check_header_prefix, check_own_segments,
     check_solution_piece, history_size_before, is_below_archiving_point,
 };
-use crate::{BlockVerification, BlockVerificationError, GenericHeader, VerificationChainInfo};
+use crate::{
+    BlockVerification, BlockVerificationError, ChildShardBlockVerification, GenericHeader,
+    VerificationChainInfo,
+};
 use ab_client_api::{BeaconChainInfo, BlockOrigin, ChainInfo};
 use ab_client_consensus_common::ConsensusConstants;
 use ab_client_consensus_common::child_shard_blocks::{
@@ -17,6 +20,7 @@ use ab_client_consensus_common::consensus_parameters::{
 use ab_client_proof_of_time::verifier::PotVerifier;
 use ab_core_primitives::block::body::OwnSegments;
 use ab_core_primitives::block::header::IntermediateShardHeader;
+use ab_core_primitives::block::header::owned::OwnedBeaconChainHeader;
 use ab_core_primitives::block::owned::OwnedIntermediateShardBlock;
 use ab_core_primitives::block::{BlockNumber, BlockRoot};
 use ab_core_primitives::hashes::Blake3Hash;
@@ -31,8 +35,6 @@ use tracing::{debug, trace};
 /// The beacon chain reference and proof of time are checked against the best beacon chain at the
 /// time of verification, so a block may become invalid if it changes later. All other checks only
 /// depend on the referenced beacon chain block itself, and their results stay the same.
-// TODO: Block import needs to repeat checks of the beacon chain reference and proof of time right
-//  before persisting the block, and for persisted blocks when the best beacon chain changes
 #[derive(Debug)]
 pub struct IntermediateShardBlockVerification<PosTable, CI, BCI> {
     consensus_constants: ConsensusConstants,
@@ -76,6 +78,24 @@ where
     }
 }
 
+impl<PosTable, CI, BCI> ChildShardBlockVerification<OwnedIntermediateShardBlock>
+    for IntermediateShardBlockVerification<PosTable, CI, BCI>
+where
+    PosTable: Table,
+    CI: ChainInfo<OwnedIntermediateShardBlock>,
+    BCI: BeaconChainInfo,
+{
+    #[inline(always)]
+    fn verify_on_best_beacon_chain(
+        &self,
+        parent_header: &GenericHeader<'_, OwnedIntermediateShardBlock>,
+        header: &GenericHeader<'_, OwnedIntermediateShardBlock>,
+    ) -> Result<(), BlockVerificationError> {
+        self.check_reference_and_proof_of_time(parent_header, header)
+            .map(|_referenced_beacon_chain_header| ())
+    }
+}
+
 impl<PosTable, CI, BCI> IntermediateShardBlockVerification<PosTable, CI, BCI>
 where
     PosTable: Table,
@@ -102,6 +122,38 @@ where
             beacon_chain_info,
             _pos_table: PhantomData,
         }
+    }
+
+    /// Check the beacon chain reference and proof of time of a block against the best beacon chain,
+    /// returns the header of the referenced beacon chain block
+    fn check_reference_and_proof_of_time(
+        &self,
+        parent_header: &IntermediateShardHeader<'_>,
+        header: &IntermediateShardHeader<'_>,
+    ) -> Result<OwnedBeaconChainHeader, BlockVerificationError> {
+        let consensus_info = header.consensus_info;
+        let ReferencedBeaconChainBlock {
+            referenced_beacon_chain_header,
+            last_beacon_chain_header,
+        } = find_referenced_beacon_chain_block(
+            &self.consensus_constants,
+            &self.beacon_chain_info,
+            &self.beacon_chain_info.best_root(),
+            parent_header.beacon_chain_reference(),
+            header.beacon_chain_reference(),
+            consensus_info.slot,
+        )?;
+
+        check_child_shard_proof_of_time(
+            &self.pot_verifier,
+            self.consensus_constants.block_authoring_delay,
+            last_beacon_chain_header.header(),
+            consensus_info.slot,
+            consensus_info.proof_of_time,
+            consensus_info.future_proof_of_time,
+        )?;
+
+        Ok(referenced_beacon_chain_header)
     }
 
     fn check_body(
@@ -167,26 +219,8 @@ where
             return Err(BlockVerificationError::InvalidSlot { slot, parent_slot });
         }
 
-        let ReferencedBeaconChainBlock {
-            referenced_beacon_chain_header,
-            last_beacon_chain_header,
-        } = find_referenced_beacon_chain_block(
-            &self.consensus_constants,
-            &self.beacon_chain_info,
-            &self.beacon_chain_info.best_root(),
-            parent_header.beacon_chain_reference(),
-            header.beacon_chain_reference(),
-            slot,
-        )?;
-
-        check_child_shard_proof_of_time(
-            &self.pot_verifier,
-            self.consensus_constants.block_authoring_delay,
-            last_beacon_chain_header.header(),
-            slot,
-            consensus_info.proof_of_time,
-            consensus_info.future_proof_of_time,
-        )?;
+        let referenced_beacon_chain_header =
+            self.check_reference_and_proof_of_time(parent_header, header)?;
 
         let SolutionParameters {
             solution_range,

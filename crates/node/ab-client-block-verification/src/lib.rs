@@ -182,3 +182,21 @@ where
         origin: &BlockOrigin,
     ) -> impl Future<Output = Result<ExtraBlockVerificationDetails, BlockVerificationError>> + Send;
 }
+
+/// Extension of [`BlockVerification`] for blocks of child shards, which are intermediate and leaf
+/// shards
+pub trait ChildShardBlockVerification<Block>: BlockVerification<Block, ()>
+where
+    Block: GenericOwnedBlock,
+{
+    /// Repeat the checks of [`BlockVerification::verify_concurrent()`] that depend on the best
+    /// beacon chain: the beacon chain reference and proof of time.
+    ///
+    /// Results of all other checks stay the same when the best beacon chain changes, so this is
+    /// sufficient to check a block that was verified before. It is cheap.
+    fn verify_on_best_beacon_chain(
+        &self,
+        parent_header: &GenericHeader<'_, Block>,
+        header: &GenericHeader<'_, Block>,
+    ) -> Result<(), BlockVerificationError>;
+}
