@@ -91,25 +91,6 @@ impl<B> From<IoBufError<B>> for ReadingError {
     }
 }
 
-impl ReadingError {
-    /// Whether this error is fatal and renders farm unusable
-    pub fn is_fatal(&self) -> bool {
-        #[expect(
-            clippy::rest_pattern_accessible_field,
-            reason = "Do not care about fields"
-        )]
-        match self {
-            ReadingError::FailedToReadChunk { .. } => false,
-            ReadingError::PosProofsMismatch { .. } => false,
-            ReadingError::FailedToErasureDecodeRecord { .. } => false,
-            ReadingError::WrongRecordSizeAfterDecoding { .. } => false,
-            ReadingError::FailedToDecodeSectorContentsMap(_) => false,
-            ReadingError::Io(_) => true,
-            ReadingError::ChecksumMismatch => false,
-        }
-    }
-}
-
 /// Record chunks read from a sector.
 ///
 /// Contents of chunks that are not present are unspecified.

@@ -4,6 +4,10 @@
 //! be useful externally (for example for benchmarking purposes in CLI).
 
 pub mod rayon_files;
+// Hashing all shard membership commitment chains takes too long under Miri
+#[cfg(not(miri))]
+#[cfg(test)]
+mod tests;
 
 use crate::farm::{
     AuditingDetails, FarmingError, FarmingNotification, ProvingDetails, ProvingResult,
@@ -30,7 +34,7 @@ use futures::channel::mpsc;
 use rayon::ThreadPool;
 use std::sync::Arc as StdArc;
 use std::time::Instant;
-use tracing::{Span, debug, error, info, trace, warn};
+use tracing::{Span, debug, info, trace, warn};
 use triomphe::Arc;
 
 /// How many non-fatal errors should happen in a row before farm is considered non-operational
@@ -116,7 +120,11 @@ where
         Self(plot)
     }
 
-    /// Audit this plot
+    /// Audit this plot.
+    ///
+    /// Sectors that can't be audited or whose solution candidates can't be turned into solutions
+    /// are returned with an error, such that they can be replotted. An error for the whole plot is
+    /// only returned if none of the sectors can be audited.
     #[expect(
         clippy::type_complexity,
         reason = "Probably not worth creating type aliases"
@@ -127,7 +135,12 @@ where
     ) -> Result<
         Vec<(
             SectorIndex,
-            impl ProvableSolutions<Item = Result<Solution, ProvingError>> + use<'a, Plot, PosTable> + 'a,
+            Result<
+                impl ProvableSolutions<Item = Result<Solution, ProvingError>>
+                + use<'a, Plot, PosTable>
+                + 'a,
+                FarmingError,
+            >,
         )>,
         AuditingError,
     >
@@ -155,31 +168,24 @@ where
 
         Ok(audit_results
             .into_iter()
-            .filter_map(|audit_results| {
-                let sector_index = audit_results.sector_index;
+            .filter_map(|audit_result| {
+                let sector_index = audit_result.sector_index;
+                let solution_candidates = match audit_result.solution_candidates {
+                    Ok(solution_candidates) => solution_candidates,
+                    Err(error) => {
+                        return Some((sector_index, Err(FarmingError::LowLevelAuditing(error))));
+                    }
+                };
 
-                if audit_results.solution_candidates.is_empty() {
+                if solution_candidates.is_empty() {
                     return None;
                 }
 
-                let sector_solutions = audit_results
-                    .solution_candidates
+                let sector_solutions = solution_candidates
                     .into_solutions(erasure_coding, |seed: &PosSeed| {
                         table_generator.create_proofs_parallel(seed)
-                    });
-
-                let sector_solutions = match sector_solutions {
-                    Ok(solutions) => solutions,
-                    Err(error) => {
-                        warn!(
-                            %error,
-                            %sector_index,
-                            "Failed to turn solution candidates into solutions",
-                        );
-
-                        return None;
-                    }
-                };
+                    })
+                    .map_err(FarmingError::LowLevelProving);
 
                 Some((sector_index, sector_solutions))
             })
@@ -267,7 +273,7 @@ where
 
             debug!(%slot, sector_count = %sectors_count, "Reading sectors");
 
-            let mut sectors_solutions = thread_pool
+            let audit_results = thread_pool
                 .install(|| {
                     let _span_guard = span.enter();
 
@@ -281,6 +287,38 @@ where
                     })
                 })
                 .map_err(FarmingError::LowLevelAuditing)?;
+
+            let mut sectors_solutions = Vec::with_capacity(audit_results.len());
+            for (sector_index, maybe_sector_solutions) in audit_results {
+                let error = match maybe_sector_solutions {
+                    Ok(sector_solutions) => {
+                        sectors_solutions.push((sector_index, sector_solutions));
+                        continue;
+                    }
+                    Err(error) => error,
+                };
+
+                // Only this sector is affected, replotting overwrites data that can't be read or is
+                // corrupted
+                warn!(
+                    %slot,
+                    %sector_index,
+                    %error,
+                    "Failed to audit, scheduling sector for replotting"
+                );
+                if let Some(sector_metadata) = sectors_metadata
+                    .get(usize::from(sector_index))
+                    .and_then(Option::as_ref)
+                {
+                    problematic_sectors.push((sector_index, sector_metadata.history_size));
+                }
+                if let Some(metrics) = &metrics {
+                    metrics.note_farming_error(&error);
+                }
+                handlers
+                    .farming_notification
+                    .call_simple(&FarmingNotification::NonFatalError(StdArc::new(error)));
+            }
 
             // Sectors due for replotting are no longer valid, their solutions would be rejected
             sectors_solutions.retain(|(sector_index, _sector_solutions)| {
@@ -340,7 +378,7 @@ where
                                 metrics
                                     .observe_proving_time(&start.elapsed(), ProvingResult::Failed);
                             }
-                            error!(
+                            warn!(
                                 %slot,
                                 %sector_index,
                                 %error,
