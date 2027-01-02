@@ -173,7 +173,13 @@ where
         }
 
         self.shared
-            .persist(block, &origin, importing_handle, system_contract_states)
+            .persist(
+                block,
+                &origin,
+                importing_handle,
+                system_contract_states,
+                || Ok(()),
+            )
             .await
     }
 }

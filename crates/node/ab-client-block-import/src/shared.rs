@@ -4,11 +4,13 @@ use crate::importing_blocks::{
     ImportingBlockHandle, ImportingBlocks, ImportingChain, ParentBlockImportStatus,
 };
 use crate::{BlockImportError, BlockImportedNotification};
-use ab_client_api::{BlockDetails, BlockOrigin, ChainInfoWrite, ContractSlotState};
+use ab_client_api::{
+    BlockDetails, BlockOrigin, ChainInfoWrite, ContractSlotState, SetBestBlockError,
+};
 use ab_client_consensus_common::BlockImportingNotification;
-use ab_core_primitives::block::BlockNumber;
 use ab_core_primitives::block::header::owned::GenericOwnedBlockHeader;
 use ab_core_primitives::block::owned::GenericOwnedBlock;
+use ab_core_primitives::block::{BlockNumber, BlockRoot};
 use ab_core_primitives::hashes::Blake3Hash;
 use async_lock::Mutex as AsyncMutex;
 use futures::channel::mpsc;
@@ -149,14 +151,21 @@ where
         }
     }
 
-    /// Persist the block and notify about it
-    pub(crate) async fn persist(
+    /// Persist the block and notify about it.
+    ///
+    /// `final_check` is called right before that. The best block doesn't change in between, neither
+    /// by another block nor by [`Self::update_best_block()`].
+    pub(crate) async fn persist<FinalCheck>(
         &self,
         block: Block,
         origin: &BlockOrigin,
         importing_handle: ImportingBlockHandle<Block::Header>,
         system_contract_states: Arc<[ContractSlotState]>,
-    ) -> Result<(), BlockImportError> {
+        final_check: FinalCheck,
+    ) -> Result<(), BlockImportError>
+    where
+        FinalCheck: FnOnce() -> Result<(), BlockImportError>,
+    {
         let number = block.header().header().prefix.number;
         let root = *block.header().root();
 
@@ -174,6 +183,8 @@ where
         // order as blocks are persisted
         let mut block_import_notification_sender =
             self.block_import_notification_sender.lock().await;
+
+        final_check()?;
 
         let persisted_block_info = self
             .chain_info
@@ -209,6 +220,24 @@ where
                 %root,
                 "🏆 Imported block",
             );
+        }
+
+        Ok(())
+    }
+    /// Make the block that `find_best_block` returns the best one, if any.
+    ///
+    /// No block is persisted in the meantime, see [`Self::persist()`].
+    pub(crate) async fn update_best_block<FindBestBlock>(
+        &self,
+        find_best_block: FindBestBlock,
+    ) -> Result<(), SetBestBlockError>
+    where
+        FindBestBlock: FnOnce() -> Option<BlockRoot>,
+    {
+        let _block_import_notification_sender = self.block_import_notification_sender.lock().await;
+
+        if let Some(block_root) = find_best_block() {
+            self.chain_info.set_best_block(&block_root).await?;
         }
 
         Ok(())
