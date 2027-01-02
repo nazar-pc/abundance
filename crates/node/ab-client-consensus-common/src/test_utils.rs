@@ -147,6 +147,10 @@ impl ChainInfo<OwnedBeaconChainBlock> for MockBeaconChain {
         unimplemented!()
     }
 
+    fn fork_tip_headers(&self) -> Vec<OwnedBeaconChainHeader> {
+        unimplemented!()
+    }
+
     fn header_with_details(
         &self,
         _block_root: &BlockRoot,

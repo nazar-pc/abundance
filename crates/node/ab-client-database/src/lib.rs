@@ -1200,6 +1200,19 @@ where
     }
 
     #[inline]
+    fn fork_tip_headers(&self) -> Vec<Block::Header> {
+        // Blocking read lock is fine because where a write lock is only taken for a short time and
+        // most locks are read locks
+        self.inner
+            .state
+            .read_blocking()
+            .block_tree
+            .blocks_without_descendants()
+            .map(|block| block.header().clone())
+            .collect()
+    }
+
+    #[inline]
     fn header_with_details(&self, block_root: &BlockRoot) -> Option<(Block::Header, BlockDetails)> {
         // Blocking read lock is fine because where a write lock is only taken for a short time and
         // most locks are read locks

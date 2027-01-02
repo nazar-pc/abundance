@@ -62,6 +62,10 @@ impl ChainInfo<OwnedIntermediateShardBlock> for MockShardChain {
         unimplemented!()
     }
 
+    fn fork_tip_headers(&self) -> Vec<OwnedIntermediateShardHeader> {
+        unimplemented!()
+    }
+
     fn header_with_details(
         &self,
         _block_root: &BlockRoot,

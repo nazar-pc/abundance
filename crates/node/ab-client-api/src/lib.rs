@@ -236,6 +236,13 @@ where
     /// Block header
     fn header(&self, block_root: &BlockRoot) -> Option<Block::Header>;
 
+    /// Headers of blocks that end the best chain and its forks, which are the blocks without known
+    /// descendants.
+    ///
+    /// Forks that can't become a part of the best chain anymore are not included. The best block is
+    /// not included if it has descendants (see [`ChainInfoWrite::set_best_block()`]).
+    fn fork_tip_headers(&self) -> Vec<Block::Header>;
+
     /// Returns a block header like [`Self::header()`] with additional block details
     fn header_with_details(&self, block_root: &BlockRoot) -> Option<(Block::Header, BlockDetails)>;
 

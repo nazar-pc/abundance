@@ -285,6 +285,10 @@ where
         unimplemented!()
     }
 
+    fn fork_tip_headers(&self) -> Vec<Block::Header> {
+        unimplemented!()
+    }
+
     fn header_with_details(
         &self,
         _block_root: &BlockRoot,
